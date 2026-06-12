@@ -1,8 +1,8 @@
 // Mystery Item System - Manages mystery items that spawn on the map
 
-import { CONFIG, getFireTypeConfig, addPlayerScore, getPowerUpMultiplier } from '../config.js';
+import { CONFIG, getFireTypeConfig, addPlayerScore, getPowerUpMultiplier, getHeroPowerMysteryItemSpawnMultiplier, getHeroPowerFireDamageResistanceMultiplier } from '../config.js';
+import { isValidMysteryDropHex } from './currencyItemSystem.js';
 import { getNeighbors } from '../utils/hexMath.js';
-
 let mysteryItemIdCounter = 0;
 
 export class MysteryItemSystem {
@@ -128,7 +128,8 @@ export class MysteryItemSystem {
     
     const powerUps = this.gameState?.player?.powerUps || {};
     const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
-    const rareChanceMult = getPowerUpMultiplier('rareChanceBonus', powerUps, tempPowerUps);
+    const rareChanceMult = getPowerUpMultiplier('rareChanceBonus', powerUps, tempPowerUps, this.gameState);
+    const mysterySpawnMult = getHeroPowerMysteryItemSpawnMultiplier(this.gameState);
     
     // Check each available item type for random spawn
     let anySpawned = false;
@@ -138,7 +139,7 @@ export class MysteryItemSystem {
       if (itemConfig.id === 'mystery_rare') {
         baseChance *= rareChanceMult;
       }
-      let scaledChance = baseChance * (1 + wavesSinceMin * scalingFactor);
+      let scaledChance = baseChance * mysterySpawnMult * (1 + wavesSinceMin * scalingFactor);
       
       // Check if we should spawn this item type
       if (Math.random() < scaledChance) {
@@ -231,19 +232,9 @@ export class MysteryItemSystem {
     // Get the 7 hexes: center + 6 neighbors
     const hexes = [{ q, r }, ...getNeighbors(q, r)];
     
-    // Filter to only available hexes (not already occupied)
-    const availableHexes = hexes.filter(({ q: hexQ, r: hexR }) => {
-      const hexData = this.gridSystem.getHex(hexQ, hexR);
-      if (!hexData) return false;
-      
-      // Can't spawn on town, path, or if hex already has something
-      if (hexData.isTown || hexData.isPath || hexData.hasTower || hexData.hasWaterTank || 
-          hexData.hasTempPowerUpItem || hexData.hasMysteryItem || hexData.hasCurrencyItem || hexData.hasArtifactItem) {
-        return false;
-      }
-      
-      return true;
-    });
+    const availableHexes = hexes.filter(({ q: hexQ, r: hexR }) =>
+      isValidMysteryDropHex(this.gridSystem.getHex(hexQ, hexR))
+    );
     
     // Adjust max items based on available hexes
     const actualMaxItems = Math.min(maxItems, availableHexes.length);
@@ -343,7 +334,8 @@ export class MysteryItemSystem {
         const fireConfig = getFireTypeConfig(itemHex.fireType);
         const powerUps = this.gameState?.player?.powerUps || {};
         const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
-        const fireDamageMult = getPowerUpMultiplier('fireDamage', powerUps, tempPowerUps);
+        const fireDamageMult = getPowerUpMultiplier('fireDamage', powerUps, tempPowerUps, this.gameState)
+          * getHeroPowerFireDamageResistanceMultiplier(this.gameState);
         const damagePerSecond = (fireConfig ? fireConfig.damagePerSecond : 1) * fireDamageMult;
         const damageThisTick = deltaTime * damagePerSecond;
         

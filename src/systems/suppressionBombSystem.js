@@ -1,6 +1,6 @@
 // Suppression Bomb System - Manages suppression bomb placement, detection, and explosions
 
-import { CONFIG, getSuppressionBombRadius, getSuppressionBombCost, getSuppressionBombImpactZone, getSuppressionBombTotalUses } from '../config.js';
+import { CONFIG, getSuppressionBombRadius, getSuppressionBombCost, getSuppressionBombImpactZone, getSuppressionBombTotalUses, getEffectiveSuppressionBombPower } from '../config.js';
 import { getNeighbors } from '../utils/hexMath.js';
 
 let suppressionBombIdCounter = 0;
@@ -239,7 +239,7 @@ export class SuppressionBombSystem {
       window.AudioManager.playSFX('suppression_bomb_explodes', { volume: 0.7, dedupeMs: 50 });
     }
 
-    const finalPower = CONFIG.SUPPRESSION_BOMB_POWER;
+    const finalPower = getEffectiveSuppressionBombPower(this.gameState, bomb.level);
 
     // Fires + anything tower water can hit (same idea as bomber explosion / jet spray)
     impactHexes.forEach(impactHex => {

@@ -1,6 +1,6 @@
 // Burning Vault — high-health map object; fire refills it, water drains it (net = fire DPS − water “strength” per tick)
 
-import { CONFIG, getFireTypeConfig, getPowerUpMultiplier, addPlayerScore, getPowerUpGraphicFilename } from '../config.js';
+import { CONFIG, getFireTypeConfig, getPowerUpMultiplier, addPlayerScore, getPowerUpGraphicFilename, getWaterTankTypeConfig, resolveWaterTankTypeIdFromPoolRow, getHeroPowerFireDamageResistanceMultiplier } from '../config.js';
 import { isMetaItemUnlocked } from '../utils/metaProgression.js';
 import { filterWeightedRewardPool } from '../utils/rewardPoolUnlocks.js';
 
@@ -180,9 +180,11 @@ export class BurningVaultSystem {
     };
 
     const type = selected.type;
-    if (type === 'water_tank') {
-      const id = this.gameState.waterTankSystem?.spawnWaterTank(q, r);
-      return { ok: !!id, preview: id ? itemPreview('water_tank.png') : null };
+    const waterTypeId = resolveWaterTankTypeIdFromPoolRow(selected);
+    if (waterTypeId) {
+      const id = this.gameState.waterTankSystem?.spawnWaterTank(q, r, { typeId: waterTypeId });
+      const sprite = getWaterTankTypeConfig(waterTypeId).sprite;
+      return { ok: !!id, preview: id ? itemPreview(sprite) : null };
     }
     if (type === 'permanent_power_up') {
       const powerUpId = selected.powerUpId;
@@ -226,10 +228,7 @@ export class BurningVaultSystem {
    */
   _spawnPoolRewardOnVaultHex(q, r, selected) {
     this._ensureExtinguishedForRewardDrop(q, r);
-    const { ok, preview } = this._trySpawnOnePoolRewardAt(q, r, selected);
-    if (ok && preview?.spriteFilename) {
-      this.gameState.notificationSystem?.addBurningVaultRewardSpawnPreview?.(q, r, preview);
-    }
+    this._trySpawnOnePoolRewardAt(q, r, selected);
   }
 
   openVault(item) {
@@ -266,7 +265,8 @@ export class BurningVaultSystem {
         const fireConfig = getFireTypeConfig(hex.fireType);
         const powerUps = this.gameState?.player?.powerUps || {};
         const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
-        const fireDamageMult = getPowerUpMultiplier('fireDamage', powerUps, tempPowerUps);
+        const fireDamageMult = getPowerUpMultiplier('fireDamage', powerUps, tempPowerUps, this.gameState)
+          * getHeroPowerFireDamageResistanceMultiplier(this.gameState);
         fireDps = (fireConfig ? fireConfig.damagePerSecond : 0) * fireDamageMult;
       }
 

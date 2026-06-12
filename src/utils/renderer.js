@@ -1,6 +1,8 @@
 // Renderer - Handles all canvas drawing operations
 
-import { CONFIG, getFireTypeDisplayColor, getTowerRange, getSpreadTowerRange, getSuppressionBombImpactZone, getRainRange, getPowerUpGraphicFilename, getTowerRangeHexBonusFromTemps, getArtifactById, getBomberMinDistance, getBossPatternForWaveGroup, getBossPatternForSpeech } from '../config.js';
+import { CONFIG, getFireTypeDisplayColor, getShieldColorRgba, getShieldOverlayAlphaFromHp, getTowerRange, getSpreadTowerRange, getSuppressionBombImpactZone, getRainRange, getPowerUpGraphicFilename, getArtifactById, getBomberMinDistance, getBossPatternForWaveGroup, getBossPatternForSpeech, getHeroPatternForWaveGroup, getWaterTankTypeConfig, getWaterTankMapSpriteSize, getArtifactMapSpriteSize, getMapCollectibleSpriteBaseSize, isWaterTankSpriteFilename, isArtifactSpriteFilename, getCampaignEndWaveGroup, getGroveIncarnateHeroSpriteGroup, isGroveIncarnateHeroPatternGroup, getBackgroundWaveGroupIndex, getSentinelTurretSizeMultiplier } from '../config.js';
+import { getTowerRangeHexBonusForGameState } from './tempPowerUpClock.js';
+import { assetUrl, assetCacheKey } from './assetUrl.js';
 import { getTempPowerUpTimeReference } from './tempPowerUpClock.js';
 import { axialToPixel, pixelToAxial, getHexVertices, getDirectionAngle, getDirectionAngle12, getHexInDirection, getHexLineFromAngle, getSpreadTowerTargets, getSpreadTowerSprayEndpoints, getNeighbors, getHexesInRadius, isInBounds } from './hexMath.js';
 
@@ -9,6 +11,22 @@ function getSpawnerDrawColor(hex) {
     return getFireTypeDisplayColor(hex.fireSpawnerType);
   }
   return hex.fireSpawnerColor || CONFIG.COLOR_FIRE_CINDER;
+}
+
+/** Burning hexes with a tower or map pickup get a late-pass draining fire border (see drawBurningOccupiedHexBorders). */
+function hexQualifiesForDrainingFireBorder(hex) {
+  if (!hex?.isBurning) return false;
+  return !!(
+    hex.hasTower ||
+    hex.hasSuppressionBomb ||
+    hex.hasWaterTank ||
+    hex.hasTempPowerUpItem ||
+    hex.hasMysteryItem ||
+    hex.hasCurrencyItem ||
+    hex.hasArtifactItem ||
+    hex.hasDigSite ||
+    hex.hasBurningVault
+  );
 }
 
 export class Renderer {
@@ -36,6 +54,10 @@ export class Renderer {
     // every tower (~30+ towers × 60fps = mega-allocations + pixel work). Now cached by
     // (towerType, rangeLevel, sizeBucket, brightness).
     this.brightenedTurretSpriteCache = new Map();
+    // Cache for smooth (bilinear) downscaled tower sprites, used by sentinel base + turret.
+    // High-quality downscaling of the large source PNGs every frame for every sentinel was
+    // the single biggest cost with many sentinels on the map; pre-render once and blit after.
+    this.smoothScaledTowerSpriteCache = new Map();
     // Static grid cache (offscreen canvas)
     this.gridStaticCache = null;
     this.isBuildingGridCache = false;
@@ -47,23 +69,14 @@ export class Renderer {
     this.waterParticles = new Map(); // Map<towerId, Array<Particle>>
     this.particlePool = []; // Reusable particle objects
     this.glowFrameSkip = 0; // Frame counter for glow rendering optimization
-    this.particleMetrics = {
-      enabled: CONFIG.DEBUG_PARTICLE_METRICS,
-      lastLogTime: performance.now(),
-      frames: 0,
-      accumUpdateMs: 0,
-      accumDrawMs: 0,
-      accumParticles: 0,
-      accumDrawnParticles: 0,
-      accumUpdatedTowers: 0,
-      accumDrawnTowers: 0,
-      frameUpdateMs: 0,
-      frameDrawMs: 0,
-      frameParticles: 0,
-      frameDrawnParticles: 0,
-      frameUpdatedTowers: 0,
-      frameDrawnTowers: 0,
-    };
+    // Pre-rendered water particle sprites keyed by cachedColorBase. Each entry is an
+    // offscreen canvas that bakes in main-blob + glow at sizeMult=1 / alpha=1, so the
+    // hot draw loop becomes a single drawImage + globalAlpha set per particle instead
+    // of two arc()+fill() ops + two rgba-string allocations. Built lazily on first use
+    // since cachedColorBase strings come from getRandomWaterColor / suppression gas /
+    // boss FX — generating on demand keeps startup cheap and bounds memory by the
+    // number of distinct base colors actually used in play (~12-15 entries).
+    this._waterParticleSpriteCache = new Map(); // Map<colorBase, { canvas, refRadiusPx }>
     // Explosion particles (keyed by explosion id)
     this.explosionParticles = new Map(); // Map<explosionId, Array<Particle>>
     // Fire particle system (for fire/smoke explosions)
@@ -82,6 +95,8 @@ export class Renderer {
     
     /** Tower Status panel focus pulse — same hex rings as upgrade mode, white, finite duration */
     this.towerFocusPulseRings = new Map();
+    /** Hover-intent pierce hint — expanding rings on the buried tower (from 500ms dwell) */
+    this.towerPierceHint = null;
     
     // Expanding ring animations for fire spawners (keyed by hex coord string)
     this.spawnerRings = new Map(); // Map<"q,r", {rings: Array<{startTime, scale, alpha}>, lastSpawnTime: number}>
@@ -117,6 +132,9 @@ export class Renderer {
     
     // Boss creature images cache (keyed by group number, e.g., "group1")
     this.bossSprites = new Map(); // Map<"groupN", Image>
+
+    // Hero creature images for map portraits (keyed by "heroN")
+    this.heroSprites = new Map();
     
     // Boss pulse animation time
     this.bossPulseTime = 0;
@@ -126,15 +144,52 @@ export class Renderer {
     this.bossTextContainer = null; // DOM container for boss ability text
     this.bossPowerSpeechBubble = null; // DOM element for power activation speech
     this.bossPowerSpeechBubbleFadeOutStart = null; // When fade-out started (for removal after transition)
+    this.summonedBossPowerSpeechBubble = null;
+    this.summonedBossPowerSpeechBubbleFadeOutStart = null;
     
-    // Boss sidebar transition animation
+    // Summoned boss portrait offset (behind main boss: up and slightly right on screen)
+    this.summonedBossOffsetX = 42;
+    this.summonedBossOffsetY = -208;
+    this.summonedBossScale = 0.88;
+    this.summonedBossPulsePhaseOffsetSec = 0.3; // Stagger idle pulse vs main boss
+    this.bossSpeechBubbleMinWidth = 280;
     this.bossSidebarOffset = 0; // Current animated offset
     this.bossSidebarTargetOffset = 0; // Target offset
     this.bossSidebarAnimationStart = null; // Animation start time
     this.bossSidebarAnimationStartOffset = undefined; // Starting offset for interpolation
     this.bossSidebarAnimationDuration = 0.4; // Animation duration in seconds
     this.bossSidebarLastState = null; // Track previous sidebar state
-    
+    /** Creep-up from bottom of viewport when boss first appears after START PLACEMENT */
+    this.bossPlacementRevealStartMs = null;
+    this.bossPlacementRevealDuration = 0.9;
+    this._bossPlacementRevealOffsetY = 0;
+
+    /** Boss-wave hero power portrait (bottom-left, mirrors boss on the right). */
+    this.heroPowerLeftViewportPx = 140;
+    this.heroNameplateLeftViewportPx = 130;
+    this.nameplateBottomInsetPx = 0;
+    this.nameplateVerticalOffsetPx = 5;
+    this.bossNameplateRightShiftPx = 15;
+    this.bossNameplateSidebarOpenExtraShiftPx = 40;
+    this.heroPowerNameplateExtraOffsetPx = -2;
+    this.standardNameplateWidthPx = 168;
+    this.nameplatePillGapPx = -11;
+    this.heroPowerPlateHeightReductionPx = 15;
+    this.heroNameplateRevealStartMs = null;
+    this.heroNameplateRevealDuration = 0.6;
+    this._heroNameplatesAwaitStart = false;
+    this._heroPowerNameplateBounds = null;
+    this._bossNameplateBounds = null;
+    this.heroPowerSizeScale = 0.81; // Midpoint between 1.08 (original) and 0.54 (50% reduction)
+    this.survivalHeroSizeScale = 0.81; // Group 30 allies — 25% larger than prior 0.648
+    this.survivalHeroVerticalOffsetPx = -100; // Shift survival portraits up (negative = up)
+    this.heroPowerVerticalOffsetPx = 50;
+    /** All boss-wave hero portraits: shift left (px, viewport). */
+    this.heroPowerGlobalOffsetXPx = -40;
+    this.heroPlacementRevealStartMs = null;
+    this.heroPlacementRevealDuration = 0.9;
+    this._heroPlacementRevealOffsetY = 0;
+
     // Minimap sidebar transition animation
     this.minimapSidebarOffset = 0; // Current animated offset
     this.minimapSidebarTargetOffset = 0; // Target offset
@@ -152,6 +207,8 @@ export class Renderer {
     this.loadHexBackgrounds();
     this.loadBackgroundImages();
     this.loadBossSprites();
+    this.loadHeroSprites();
+    this.loadNameplateFrames();
   }
 
   /**
@@ -335,9 +392,37 @@ export class Renderer {
         console.warn(`Spawner sprite not found: ${filename}`);
       };
       
-      img.src = `assets/images/items/${filename}`;
+      img.src = assetUrl(`assets/images/items/${filename}`);
       this.spawnerSprites.set(spawnerType, img);
     });
+  }
+
+  /**
+   * @param {Map<string, HTMLImageElement>} imageMap
+   * @param {string} cacheStem
+   * @param {string} urlPath - path under project root, e.g. `assets/images/items/foo.png`
+   */
+  _getCachedImage(imageMap, cacheStem, urlPath) {
+    const cacheKey = assetCacheKey(cacheStem);
+    let img = imageMap.get(cacheKey);
+    if (!img) {
+      img = new Image();
+      img.onerror = () => {
+        console.warn(`Asset not found: ${urlPath}`);
+      };
+      img.src = assetUrl(urlPath);
+      imageMap.set(cacheKey, img);
+    }
+    return img;
+  }
+
+  /**
+   * Cached `assets/images/items/` sprite. Bump CONFIG.ASSET_CACHE_BUST after art changes.
+   * @param {string} filename - e.g. `water_bucket.png`
+   * @returns {HTMLImageElement}
+   */
+  getItemSprite(filename) {
+    return this._getCachedImage(this.itemSprites, filename, `assets/images/items/${filename}`);
   }
 
   /**
@@ -422,8 +507,9 @@ export class Renderer {
    * @param {number} groupNum - Wave group number (1-indexed)
    */
   ensureBackgroundForGroup(groupNum) {
-    if (groupNum < 1) return;
-    const g = this.clampBossPortraitGroup(groupNum);
+    const maxBg = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP)) || 30);
+    const g = Math.min(maxBg, Math.max(1, Math.floor(Number(groupNum)) || 1));
+    if (g < 1) return;
     const groupKey = `group${g}`;
     if (this.backgroundImages.has(groupKey)) return;
 
@@ -465,11 +551,7 @@ export class Renderer {
   updateBackgroundImage() {
     if (!this.gameState?.waveSystem) return;
 
-    const ws = this.gameState.waveSystem;
-    const currentWaveGroup =
-      typeof ws.getDisplayWaveGroupForEnvironment === 'function'
-        ? ws.getDisplayWaveGroupForEnvironment()
-        : ws.currentWaveGroup || 1;
+    const currentWaveGroup = getBackgroundWaveGroupIndex(this.gameState);
     this.ensureBackgroundForGroup(currentWaveGroup);
 
     const groupKey = this.getEffectiveBackgroundGroupKey(currentWaveGroup);
@@ -498,6 +580,543 @@ export class Renderer {
       img.onerror = () => { /* use group1 fallback */ };
       img.src = `${basePath}${groupKey}.png`;
     }
+  }
+
+  /**
+   * Load hero creature sprites for map portraits (heroN.png).
+   */
+  loadHeroSprites() {
+    const cap = Math.max(10, getCampaignEndWaveGroup());
+    for (let n = 1; n <= cap; n++) {
+      this.ensureHeroSpriteForGroup(n);
+    }
+  }
+
+  clampHeroPortraitGroup(waveGroup) {
+    const campaignEnd = getCampaignEndWaveGroup();
+    const g = Math.max(1, Math.floor(Number(waveGroup)) || 1);
+    return Math.min(g, campaignEnd);
+  }
+
+  ensureHeroSpriteForGroup(groupNum) {
+    if (groupNum < 1) return;
+    const g = this.clampHeroPortraitGroup(groupNum);
+    const heroKey = `hero${g}`;
+    if (this.heroSprites.has(heroKey)) return;
+
+    const img = new Image();
+    img.onload = () => {
+      this.heroSprites.set(heroKey, img);
+    };
+    img.onerror = () => { /* fall back to hero1 when drawing */ };
+    img.src = assetUrl(`assets/images/creatures/hero${g}.png`);
+    this.heroSprites.set(heroKey, img);
+  }
+
+  /** Load UI frame images for in-game hero/boss nameplates. */
+  loadNameplateFrames() {
+    this.nameplateFrames = new Map();
+    const load = (key, path) => {
+      const img = new Image();
+      img.onload = () => {
+        this.nameplateFrames.set(key, img);
+      };
+      img.src = assetUrl(path);
+      this.nameplateFrames.set(key, img);
+    };
+    load('nameplate', 'assets/images/ui/frame-nameplate.png');
+    load('boss-nameplate', 'assets/images/ui/frame-nameplate-boss.png');
+    load('hero-power', 'assets/images/ui/frame-hero-power.png');
+  }
+
+  /**
+   * @param {'nameplate'|'boss-nameplate'|'hero-power'} frameKey
+   * @returns {number}
+   */
+  _getNameplateFrameAspect(frameKey = 'nameplate') {
+    const img = this.nameplateFrames?.get(frameKey);
+    if (img?.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      return img.naturalWidth / img.naturalHeight;
+    }
+    if (frameKey === 'hero-power') return 413 / 138;
+    return 398 / 186;
+  }
+
+  /**
+   * Size a nameplate frame to fit content while preserving image aspect ratio.
+   * @param {number} contentWidth
+   * @param {number} contentHeight
+   * @param {'nameplate'|'boss-nameplate'|'hero-power'} frameKey
+   */
+  _fitNameplateFrameSize(contentWidth, contentHeight, frameKey = 'nameplate') {
+    const aspect = this._getNameplateFrameAspect(frameKey);
+    let frameWidth = contentWidth;
+    let frameHeight = frameWidth / aspect;
+    if (frameHeight < contentHeight) {
+      frameHeight = contentHeight;
+      frameWidth = frameHeight * aspect;
+    }
+    return { frameWidth, frameHeight };
+  }
+
+  /**
+   * Draw a nameplate frame at native aspect ratio (falls back to legacy pill if image not ready).
+   * @param {number} x
+   * @param {number} y
+   * @param {number} width
+   * @param {number} height
+   * @param {'nameplate'|'boss-nameplate'|'hero-power'} frameKey
+   * @returns {boolean} True when the image frame was drawn
+   */
+  _drawNameplateFrameAt(x, y, width, height, frameKey = 'nameplate') {
+    const img = this.nameplateFrames?.get(frameKey);
+    if (img?.complete && img.naturalWidth > 0) {
+      this.ctx.drawImage(img, x, y, width, height);
+      return true;
+    }
+
+    this.ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+    const radius = Math.min(height / 2, width / 2 - 2);
+    this.ctx.beginPath();
+    this.ctx.moveTo(x + radius, y);
+    this.ctx.lineTo(x + width - radius, y);
+    this.ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+    this.ctx.lineTo(x + width, y + height - radius);
+    this.ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+    this.ctx.lineTo(x + radius, y + height);
+    this.ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+    this.ctx.lineTo(x, y + radius);
+    this.ctx.quadraticCurveTo(x, y, x + radius, y);
+    this.ctx.closePath();
+    this.ctx.fill();
+    return false;
+  }
+
+  /**
+   * Sprite key for a hero portrait; Grove Incarnate (pattern group 30) uses hero22.png.
+   * @param {number} heroGroup
+   * @returns {string}
+   */
+  getHeroSpriteKeyForPortraitGroup(heroGroup) {
+    if (isGroveIncarnateHeroPatternGroup(heroGroup)) {
+      const spriteG = getGroveIncarnateHeroSpriteGroup();
+      this.ensureHeroSpriteForGroup(spriteG);
+      return this.getEffectiveHeroSpriteKey(spriteG);
+    }
+    return this.getEffectiveHeroSpriteKey(heroGroup);
+  }
+
+  getEffectiveHeroSpriteKey(waveGroup) {
+    const g = this.clampHeroPortraitGroup(waveGroup);
+    this.ensureHeroSpriteForGroup(g);
+    const exactKey = `hero${g}`;
+    const exactImg = this.heroSprites.get(exactKey);
+    if (exactImg?.complete && exactImg.naturalWidth > 0) return exactKey;
+    if (exactImg && !exactImg.complete) return exactKey;
+
+    let maxN = 0;
+    this.heroSprites.forEach((img, key) => {
+      const m = key.match(/^hero(\d+)$/);
+      if (m && img.complete && img.naturalWidth > 0) {
+        const n = parseInt(m[1], 10);
+        if (n <= g && n > maxN) maxN = n;
+      }
+    });
+    return maxN > 0 ? `hero${maxN}` : 'hero1';
+  }
+
+  /**
+   * Per wave-group tuning for boss-wave (5th wave) hero portraits on the map.
+   * offsetY negative = shift up; scaleMult multiplies base heroPowerSizeScale.
+   * @param {number} waveGroup
+   * @returns {{ scaleMult: number, offsetX: number, offsetY: number }}
+   */
+  _getBossWaveHeroPortraitTuning(waveGroup) {
+    const g = Math.max(1, Math.floor(Number(waveGroup)) || 1);
+    /** Groups that skip the global +50px upward shift. */
+    const skipGlobalUp = new Set([4, 8, 12, 13, 17, 18, 19, 22]);
+    /** @type {Record<number, { scaleMult?: number, offsetY?: number }>} */
+    const byGroup = {
+      3: { scaleMult: 0.6 },
+      7: { offsetY: -80 },
+      9: { offsetY: -40 },
+      11: { scaleMult: 1.2, offsetY: -50 },
+      12: { scaleMult: 0.75 },
+      14: { offsetY: -50 },
+      15: { scaleMult: 0.75 },
+      16: { offsetY: -100 },
+      17: { offsetY: -80 },
+      18: { offsetY: -80 },
+      19: { offsetY: -50 },
+      20: { offsetY: -80 },
+      21: { offsetY: -120 },
+    };
+    const entry = byGroup[g] || {};
+    let offsetY = entry.offsetY ?? 0;
+    if (g >= 22 && g <= 29) offsetY -= 150;
+    if (!skipGlobalUp.has(g)) offsetY -= 50;
+    if (g === 16) offsetY -= 40;
+    return {
+      scaleMult: entry.scaleMult ?? 1,
+      offsetX: this.heroPowerGlobalOffsetXPx ?? -40,
+      offsetY,
+    };
+  }
+
+  /**
+   * Layout for the boss-wave hero power portrait (bottom-left). Shared by draw, hit-test, and speech bubbles.
+   * @returns {{ canvasWidth: number, canvasHeight: number, imageWidth: number, imageHeight: number, visibleHeight: number, x: number, y: number, pulseOffset: number, scale: number } | null}
+   */
+  _getHeroPowerPortraitLayout() {
+    if (!this.gameState?.waveSystem) return null;
+
+    const waveInGroup = this.gameState.waveSystem.waveInGroup || 1;
+    if (waveInGroup !== CONFIG.WAVES_PER_GROUP) return null;
+
+    const waveCompleteModal = document.getElementById('waveCompleteModal');
+    if (waveCompleteModal?.classList.contains('active')) return null;
+
+    const currentWaveGroup = this.gameState.waveSystem.currentWaveGroup || 1;
+    this.ensureHeroSpriteForGroup(currentWaveGroup);
+    const heroSpriteKey = this.getEffectiveHeroSpriteKey(currentWaveGroup);
+    const heroSprite = this.heroSprites.get(heroSpriteKey);
+    if (!heroSprite?.complete || heroSprite.naturalWidth === 0) return null;
+
+    const canvasWidth = this.canvasCssWidth ?? (this.canvas.width / (this.dpr || 1));
+    const canvasHeight = this.canvasCssHeight ?? (this.canvas.height / (this.dpr || 1));
+    const tuning = this._getBossWaveHeroPortraitTuning(currentWaveGroup);
+    const imageAspectRatio = heroSprite.naturalWidth / heroSprite.naturalHeight;
+    const imageWidth = canvasWidth * 0.3 * (this.heroPowerSizeScale || 1) * tuning.scaleMult;
+    const imageHeight = imageWidth / imageAspectRatio;
+    const visibleHeight = imageHeight * 0.5;
+    const pulseOffset = Math.sin((this.bossPulseTime || 0) * Math.PI * 2 * 0.5) * 10;
+    const revealOffsetY = this._getHeroPlacementRevealOffsetY(imageHeight);
+    const overflowX = imageWidth * 0.2;
+    const canvasRect = this.canvas.getBoundingClientRect();
+    const x = Math.max(0, (this.heroPowerLeftViewportPx || 140) + tuning.offsetX - canvasRect.left) - overflowX;
+    const y = canvasHeight - visibleHeight + pulseOffset + revealOffsetY + (this.heroPowerVerticalOffsetPx || 0) + tuning.offsetY;
+
+    return {
+      canvasWidth,
+      canvasHeight,
+      imageWidth,
+      imageHeight,
+      visibleHeight,
+      x,
+      y,
+      pulseOffset,
+      scale: 1,
+    };
+  }
+
+  startHeroPlacementReveal() {
+    this.heroPlacementRevealStartMs = Date.now();
+    this._heroPlacementRevealOffsetY = 0;
+    this.heroNameplateRevealStartMs = null;
+    this._heroNameplatesAwaitStart = true;
+  }
+
+  resetHeroPlacementReveal() {
+    this.heroPlacementRevealStartMs = null;
+    this._heroPlacementRevealOffsetY = 0;
+    this.heroNameplateRevealStartMs = null;
+    this._heroNameplatesAwaitStart = false;
+  }
+
+  /** Begin fading in hero name + power plates after Start Wave is clicked. */
+  startHeroNameplateFadeIn() {
+    if (!this._heroNameplatesAwaitStart) return;
+    this.heroNameplateRevealStartMs = Date.now();
+  }
+
+  /**
+   * @returns {number} 0–1 alpha for hero/power nameplates during placement → wave start fade-in.
+   */
+  _getHeroNameplateRevealAlpha() {
+    if (!this._heroNameplatesAwaitStart) return 1;
+    if (!this.heroNameplateRevealStartMs) return 0;
+    const elapsed = (Date.now() - this.heroNameplateRevealStartMs) / 1000;
+    const duration = this.heroNameplateRevealDuration ?? 0.6;
+    const progress = Math.min(elapsed / duration, 1);
+    if (progress >= 1) {
+      this._heroNameplatesAwaitStart = false;
+      this.heroNameplateRevealStartMs = null;
+      return 1;
+    }
+    return 1 - (1 - progress) ** 2;
+  }
+
+  /**
+   * @param {number} imageHeight
+   * @returns {number}
+   */
+  _getHeroPlacementRevealOffsetY(imageHeight) {
+    if (!this.heroPlacementRevealStartMs) return 0;
+
+    const elapsed = (Date.now() - this.heroPlacementRevealStartMs) / 1000;
+    const progress = Math.min(elapsed / (this.heroPlacementRevealDuration || 0.9), 1);
+    if (progress >= 1) {
+      this.heroPlacementRevealStartMs = null;
+      return 0;
+    }
+    const eased = 1 - (1 - progress) ** 3;
+    const startBelow = imageHeight * 0.55;
+    return startBelow * (1 - eased);
+  }
+
+  /**
+   * Draw hero portrait on boss waves (bottom-left) with name + power pills.
+   */
+  drawHeroPowerPortrait() {
+    if (this.gameState?.survivalHeroSystem?.shouldDraw?.()) return;
+
+    const layout = this._getHeroPowerPortraitLayout();
+    if (!layout) {
+      this.resetHeroPlacementReveal();
+      return;
+    }
+
+    const currentWaveGroup = this.gameState.waveSystem.currentWaveGroup || 1;
+    const heroSpriteKey = this.getEffectiveHeroSpriteKey(currentWaveGroup);
+    const heroSprite = this.heroSprites.get(heroSpriteKey);
+    if (!heroSprite?.complete || heroSprite.naturalWidth === 0) return;
+
+    const { imageWidth, imageHeight, x, y, scale } = layout;
+    this.ctx.save();
+    this.ctx.imageSmoothingEnabled = true;
+    const scaledWidth = imageWidth * scale;
+    const scaledHeight = imageHeight * scale;
+    const scaleOffsetX = (scaledWidth - imageWidth) / 2;
+    const scaleOffsetY = (scaledHeight - imageHeight) / 2;
+    this.ctx.translate(x + imageWidth + scaleOffsetX, y - scaleOffsetY);
+    this.ctx.scale(-scale, scale);
+    this.ctx.drawImage(heroSprite, 0, 0, imageWidth, imageHeight);
+    this.ctx.restore();
+
+    this.drawHeroNameLabel();
+  }
+
+  /**
+   * Per-hero tuning for group 30 survival portraits (sprite / pattern group key).
+   * offsetY negative = shift up; scaleMult multiplies survivalHeroSizeScale.
+   * @param {number} heroGroup
+   * @returns {{ scaleMult: number, offsetX: number, offsetY: number }}
+   */
+  _getSurvivalHeroPortraitTuning(heroGroup) {
+    const g = Math.max(1, Math.floor(Number(heroGroup)) || 1);
+    /** @type {Record<number, { scaleMult?: number, offsetX?: number, offsetY?: number }>} */
+    const byHero = {
+      2: { scaleMult: 0.95 }, // Shylen — 5% smaller
+      3: { scaleMult: 0.6 }, // Roshka — 40% smaller
+      4: { scaleMult: 0.9 }, // Jawn Jarly — 10% smaller
+      6: { scaleMult: 1.05 }, // Leelia — 5% larger
+      7: { scaleMult: 1.15, offsetY: -20 }, // Rendwhisp — 15% larger, 20px up
+      8: { scaleMult: 0.85 }, // Hothymar — 15% smaller
+      11: { scaleMult: 1.2 }, // Lord Finstable — 20% larger
+      12: { scaleMult: 0.75 }, // Ael — 25% smaller
+      13: { scaleMult: 0.85 }, // Dornthyr — 15% smaller
+      15: { scaleMult: 0.7 }, // Jazel — 30% smaller
+      16: { scaleMult: 0.85, offsetY: -40 }, // Sprigget — 15% smaller, 40px up
+      18: { scaleMult: 1.1 }, // Calistys — 10% larger
+      20: { scaleMult: 1.25 }, // Queen Ardent — 25% larger
+      21: { scaleMult: 1.15 }, // Frostwing — 15% larger
+      30: { scaleMult: 1.15 }, // Grove Incarnate (pattern group) — 15% larger
+    };
+    const entry = byHero[g] || {};
+    return {
+      scaleMult: entry.scaleMult ?? 1,
+      offsetX: entry.offsetX ?? 0,
+      offsetY: entry.offsetY ?? 0,
+    };
+  }
+
+  /**
+   * Layout shared by survival rotating hero (group 30) — bottom-left portrait slot.
+   * @param {number} heroGroup
+   * @param {number} revealOffsetY
+   * @returns {{ canvasWidth: number, canvasHeight: number, imageWidth: number, imageHeight: number, visibleHeight: number, x: number, y: number, pulseOffset: number, scale: number } | null}
+   */
+  _getBottomLeftHeroPortraitLayout(heroGroup, revealOffsetY = 0) {
+    if (!heroGroup) return null;
+
+    const heroSpriteKey = this.getHeroSpriteKeyForPortraitGroup(heroGroup);
+    const heroSprite = this.heroSprites.get(heroSpriteKey);
+    if (!heroSprite?.complete || heroSprite.naturalWidth === 0) return null;
+
+    const canvasWidth = this.canvasCssWidth ?? (this.canvas.width / (this.dpr || 1));
+    const canvasHeight = this.canvasCssHeight ?? (this.canvas.height / (this.dpr || 1));
+    const tuning = this._getSurvivalHeroPortraitTuning(heroGroup);
+    const imageAspectRatio = heroSprite.naturalWidth / heroSprite.naturalHeight;
+    const imageWidth = canvasWidth * 0.3 * (this.survivalHeroSizeScale || 1) * tuning.scaleMult;
+    const imageHeight = imageWidth / imageAspectRatio;
+    const visibleHeight = imageHeight * 0.5;
+    const pulseOffset = Math.sin((this.bossPulseTime || 0) * Math.PI * 2 * 0.5) * 10;
+    const overflowX = imageWidth * 0.2;
+    const canvasRect = this.canvas.getBoundingClientRect();
+    const x = Math.max(0, (this.heroPowerLeftViewportPx || 140) + tuning.offsetX - canvasRect.left) - overflowX;
+    const y = canvasHeight - visibleHeight + pulseOffset + revealOffsetY
+      + (this.heroPowerVerticalOffsetPx || 0)
+      + (this.survivalHeroVerticalOffsetPx || 0)
+      + tuning.offsetY;
+
+    return {
+      canvasWidth,
+      canvasHeight,
+      imageWidth,
+      imageHeight,
+      visibleHeight,
+      x,
+      y,
+      pulseOffset,
+      scale: 1,
+    };
+  }
+
+  /**
+   * Draw rotating hero ally on the final survival wave (group 30). Replaces Grove Incarnate.
+   */
+  drawSurvivalRotatingHero() {
+    const sys = this.gameState?.survivalHeroSystem;
+    if (!sys?.shouldDraw?.()) return;
+
+    const heroGroup = sys.getDisplayHeroGroup();
+    if (!heroGroup) return;
+
+    const heroSpriteKey = this.getHeroSpriteKeyForPortraitGroup(heroGroup);
+    const heroSprite = this.heroSprites.get(heroSpriteKey);
+    if (!heroSprite?.complete || heroSprite.naturalWidth === 0) return;
+
+    const canvasWidth = this.canvasCssWidth ?? (this.canvas.width / (this.dpr || 1));
+    const imageWidth = canvasWidth * 0.3 * (this.survivalHeroSizeScale || 1);
+    const imageHeight = imageWidth / (heroSprite.naturalWidth / heroSprite.naturalHeight);
+    const revealOffsetY = sys.getRevealOffsetY?.(imageHeight) ?? 0;
+    const layout = this._getBottomLeftHeroPortraitLayout(heroGroup, revealOffsetY);
+    if (!layout) return;
+
+    const { x, y, scale } = layout;
+    this.ctx.save();
+    this.ctx.imageSmoothingEnabled = true;
+    const scaledWidth = layout.imageWidth * scale;
+    const scaledHeight = layout.imageHeight * scale;
+    const scaleOffsetX = (scaledWidth - layout.imageWidth) / 2;
+    const scaleOffsetY = (scaledHeight - layout.imageHeight) / 2;
+    this.ctx.translate(x + layout.imageWidth + scaleOffsetX, y - scaleOffsetY);
+    this.ctx.scale(-scale, scale);
+    this.ctx.drawImage(heroSprite, 0, 0, layout.imageWidth, layout.imageHeight);
+    this.ctx.restore();
+  }
+
+  /**
+   * Viewport position for survival rotating hero (speech bubble, hit tests).
+   * @returns {{ centerX: number, top: number } | null}
+   */
+  getSurvivalHeroViewportPosition() {
+    const sys = this.gameState?.survivalHeroSystem;
+    if (!sys?.shouldDraw?.()) return null;
+
+    const heroGroup = sys.getDisplayHeroGroup();
+    if (!heroGroup) return null;
+
+    const canvasWidth = this.canvasCssWidth ?? (this.canvas.width / (this.dpr || 1));
+    const heroSpriteKey = this.getHeroSpriteKeyForPortraitGroup(heroGroup);
+    const heroSprite = this.heroSprites.get(heroSpriteKey);
+    const imageHeight = heroSprite?.complete && heroSprite.naturalWidth > 0
+      ? (canvasWidth * 0.3 * (this.survivalHeroSizeScale || 1)) / (heroSprite.naturalWidth / heroSprite.naturalHeight)
+      : 400;
+    const revealOffsetY = sys.getRevealOffsetY?.(imageHeight) ?? 0;
+    const layout = this._getBottomLeftHeroPortraitLayout(heroGroup, revealOffsetY);
+    if (!layout) return null;
+
+    const rect = this.canvas.getBoundingClientRect();
+    return {
+      centerX: rect.left + layout.x + layout.imageWidth / 2,
+      top: rect.top + layout.y,
+    };
+  }
+
+  /**
+   * Hit-test for bottom-left hero portrait layouts (boss-wave + survival).
+   * Uses full sprite height and extra top padding so tooltips work over the upper portion of the art.
+   * @param {{ imageWidth: number, imageHeight: number, visibleHeight?: number, x: number, y: number, scale?: number }} layout
+   * @param {number} canvasMouseX
+   * @param {number} canvasMouseY
+   * @returns {boolean}
+   */
+  _isCanvasPointOverBottomLeftHeroLayout(layout, canvasMouseX, canvasMouseY) {
+    const { x, y, imageWidth, imageHeight, scale = 1 } = layout;
+    const scaledWidth = imageWidth * scale;
+    const scaledHeight = imageHeight * scale;
+    const scaleOffsetX = (scaledWidth - imageWidth) / 2;
+    const scaleOffsetY = (scaledHeight - imageHeight) / 2;
+    const translateX = x + imageWidth + scaleOffsetX;
+    const translateY = y - scaleOffsetY;
+    const heroLeft = translateX - scaledWidth;
+    const heroRight = translateX;
+    const heroTop = translateY;
+    const heroBottom = translateY + scaledHeight;
+
+    const paddingLeft = 10;
+    const paddingRight = -120;
+    const paddingBottom = 10;
+    const paddingTop = 120;
+
+    return canvasMouseX >= (heroLeft - paddingLeft)
+      && canvasMouseX <= (heroRight + paddingRight)
+      && canvasMouseY >= (heroTop - paddingTop)
+      && canvasMouseY <= (heroBottom + paddingBottom);
+  }
+
+  /**
+   * @param {number} canvasMouseX
+   * @param {number} canvasMouseY
+   * @returns {boolean}
+   */
+  isCanvasPointOverSurvivalHeroPortrait(canvasMouseX, canvasMouseY) {
+    const sys = this.gameState?.survivalHeroSystem;
+    if (!sys?.isPortraitInteractive?.()) return false;
+
+    const heroGroup = sys.getDisplayHeroGroup();
+    if (!heroGroup) return false;
+
+    const heroSpriteKey = this.getEffectiveHeroSpriteKey(heroGroup);
+    const heroSprite = this.heroSprites.get(heroSpriteKey);
+    if (!heroSprite?.complete || heroSprite.naturalWidth === 0) return false;
+
+    const canvasWidth = this.canvasCssWidth ?? (this.canvas.width / (this.dpr || 1));
+    const imageWidth = canvasWidth * 0.3 * (this.survivalHeroSizeScale || 1);
+    const imageHeight = imageWidth / (heroSprite.naturalWidth / heroSprite.naturalHeight);
+    const revealOffsetY = sys.getRevealOffsetY?.(imageHeight) ?? 0;
+    const layout = this._getBottomLeftHeroPortraitLayout(heroGroup, revealOffsetY);
+    if (!layout) return false;
+
+    return this._isCanvasPointOverBottomLeftHeroLayout(layout, canvasMouseX, canvasMouseY);
+  }
+
+  /**
+   * Viewport position for hero power portrait UI (speech bubble, hit tests).
+   * @returns {{ centerX: number, top: number } | null}
+   */
+  getHeroViewportPosition() {
+    const layout = this._getHeroPowerPortraitLayout();
+    if (!layout) return null;
+
+    const rect = this.canvas.getBoundingClientRect();
+    const { x, y, imageWidth } = layout;
+    return {
+      centerX: rect.left + x + imageWidth / 2,
+      top: rect.top + y,
+    };
+  }
+
+  /**
+   * @param {number} canvasMouseX
+   * @param {number} canvasMouseY
+   * @returns {boolean}
+   */
+  isCanvasPointOverHeroPortrait(canvasMouseX, canvasMouseY) {
+    const layout = this._getHeroPowerPortraitLayout();
+    if (!layout) return false;
+    return this._isCanvasPointOverBottomLeftHeroLayout(layout, canvasMouseX, canvasMouseY);
   }
 
   /**
@@ -580,6 +1199,7 @@ export class Renderer {
     if (!isBossWave) {
       this.clearBossVisualRelics();
       this.updateBossPowerSpeechBubble(null);
+      this.updateSummonedBossPowerSpeechBubble(null);
       return;
     }
     
@@ -588,6 +1208,7 @@ export class Renderer {
     if (waveCompleteModal?.classList.contains('active')) {
       this.clearBossVisualRelics();
       this.updateBossPowerSpeechBubble(null);
+      this.updateSummonedBossPowerSpeechBubble(null);
       return;
     }
     
@@ -603,219 +1224,277 @@ export class Renderer {
       return; // No boss sprite loaded yet
     }
     
-    // Check boss casting animation state
     const bossSystem = this.gameState?.bossSystem;
-    const castingState = bossSystem?.castingState || 'idle';
-    const animationStart = bossSystem?.castingAnimationStart || 0;
-    
-    // Get canvas dimensions in CSS pixels
     const canvasWidth = this.canvasCssWidth ?? (this.canvas.width / (this.dpr || 1));
     const canvasHeight = this.canvasCssHeight ?? (this.canvas.height / (this.dpr || 1));
-    
-    // Calculate base image dimensions (no scaling)
-    const imageAspectRatio = bossSprite.naturalWidth / bossSprite.naturalHeight;
-    const imageWidth = canvasWidth * 0.3;
-    const imageHeight = imageWidth / imageAspectRatio;
-    
-    // Animation durations
-    const entryDuration = 0.4; // Entry: 0.4 seconds (ease-in)
-    const exitDuration = 0.2; // Exit: 0.2 seconds (ease-out, half of entry)
-    
-    // Calculate visible height, horizontal offset, and scale based on animation state
-    let visibleHeight = imageHeight * 0.5; // Default: 50% visible (idle)
-    let xOffset = 0; // Default: no horizontal offset
-    let scale = 1.0; // Default: no scaling (idle)
-    let pulseOffset = Math.sin(this.bossPulseTime * Math.PI * 2 * 0.5) * 10; // Normal pulse
-    
-    if (castingState === 'entering') {
-      // Entry animation: ease-in transition from 50% to 75%
-      const elapsed = (Date.now() - animationStart) / 1000;
-      const progress = Math.min(elapsed / entryDuration, 1);
-      
-      // Ease-in function: t^2
-      const easedProgress = progress * progress;
-      
-      // Interpolate from 50% to 75%
-      const startVisible = imageHeight * 0.5;
-      const endVisible = imageHeight * 0.75;
-      visibleHeight = startVisible + (endVisible - startVisible) * easedProgress;
-      
-      // Interpolate horizontal offset from 0 to -25px (reduced by 75%)
-      xOffset = -25 * easedProgress;
-      
-      // Interpolate scale from 1.0 to 1.2 (20% larger when active)
-      scale = 1.0 + (0.2 * easedProgress);
-      
-      // No pulse during entry
-      pulseOffset = 0;
-    } else if (castingState === 'active') {
-      // Active state: show 75%, shifted left 25px (reduced by 75%), scaled 20% larger
-      visibleHeight = imageHeight * 0.75;
-      xOffset = -25;
-      scale = 1.2; // 20% larger
-      pulseOffset = 0; // No pulse during active casting
-    } else if (castingState === 'exiting') {
-      // Exit animation: ease-out transition from 75% back to 50%
-      const elapsed = (Date.now() - animationStart) / 1000;
-      const progress = Math.min(elapsed / exitDuration, 1);
-      
-      // Ease-out function: 1 - (1-t)^2
-      const easedProgress = 1 - (1 - progress) * (1 - progress);
-      
-      // Interpolate from 75% back to 50%
-      const startVisible = imageHeight * 0.75;
-      const endVisible = imageHeight * 0.5;
-      visibleHeight = startVisible + (endVisible - startVisible) * easedProgress;
-      
-      // Interpolate horizontal offset from -25px back to 0
-      xOffset = -25 * (1 - easedProgress);
-      
-      // Interpolate scale from 1.2 back to 1.0
-      scale = 1.2 - (0.2 * easedProgress);
-      
-      // No pulse during exit
-      pulseOffset = 0;
+    this._updateBossSidebarOffset();
+
+    const summonedBoss = bossSystem?.summonedBoss;
+    if (summonedBoss?.waveGroup) {
+      this.ensureBossSpriteForGroup(summonedBoss.waveGroup);
+      const summonedSpriteKey = this.getEffectiveBossGroupKey(summonedBoss.waveGroup);
+      const summonedSprite = this.bossSprites.get(summonedSpriteKey);
+      if (summonedSprite?.complete && summonedSprite.naturalWidth > 0) {
+        this._drawBossPortraitLayer({
+          bossSprite: summonedSprite,
+          canvasWidth,
+          canvasHeight,
+          castingState: summonedBoss.castingState || 'idle',
+          animationStart: summonedBoss.castingAnimationStart || 0,
+          positionOffsetX: this.summonedBossOffsetX,
+          positionOffsetY: this.summonedBossOffsetY,
+          sizeScale: this.summonedBossScale,
+          enablePulse: true,
+          pulsePhaseOffsetSec: this.summonedBossPulsePhaseOffsetSec,
+        });
+      }
+      this.updateSummonedBossPowerSpeechBubble(summonedBoss.castingState || 'idle');
+    } else {
+      this.updateSummonedBossPowerSpeechBubble(null);
     }
+
+    const castingState = bossSystem?.castingState || 'idle';
+    const mainRevealOffsetY = this._getBossPlacementRevealOffsetY(
+      (canvasWidth * 0.3) / (bossSprite.naturalWidth / bossSprite.naturalHeight),
+      castingState
+    );
+    this._bossPlacementRevealOffsetY = mainRevealOffsetY;
+    this._drawBossPortraitLayer({
+      bossSprite,
+      canvasWidth,
+      canvasHeight,
+      castingState,
+      animationStart: bossSystem?.castingAnimationStart || 0,
+      positionOffsetX: 0,
+      positionOffsetY: mainRevealOffsetY,
+      sizeScale: 1,
+      enablePulse: true,
+    });
     
-    // Check if sidebar is open (sidebar has 'collapsed' class when closed)
+    this.drawBossNameLabel();
+    this.drawBossAbilityTexts();
+    this.updateBossPowerSpeechBubble(castingState);
+  }
+
+  startBossPlacementReveal() {
+    this.bossPlacementRevealStartMs = Date.now();
+    this._bossPlacementRevealOffsetY = 0;
+  }
+
+  resetBossPlacementReveal() {
+    this.bossPlacementRevealStartMs = null;
+    this._bossPlacementRevealOffsetY = 0;
+  }
+
+  /**
+   * Vertical offset while boss creeps up from below the viewport (placement phase entry).
+   * @param {number} imageHeight - Boss sprite draw height in CSS px
+   * @param {string} castingState - idle | entering | active | exiting
+   * @returns {number} Extra Y offset (positive = lower on screen)
+   */
+  _getBossPlacementRevealOffsetY(imageHeight, castingState) {
+    if (!this.bossPlacementRevealStartMs) return 0;
+    if (castingState && castingState !== 'idle') return 0;
+
+    const elapsed = (Date.now() - this.bossPlacementRevealStartMs) / 1000;
+    const progress = Math.min(elapsed / this.bossPlacementRevealDuration, 1);
+    if (progress >= 1) {
+      this.bossPlacementRevealStartMs = null;
+      return 0;
+    }
+    const eased = 1 - (1 - progress) ** 3;
+    const startBelow = imageHeight * 0.55;
+    return startBelow * (1 - eased);
+  }
+
+  _updateBossSidebarOffset() {
     const sidePanel = document.getElementById('sidePanel');
     const isSidebarOpen = sidePanel && !sidePanel.classList.contains('collapsed');
-    const targetOffset = isSidebarOpen ? -340 : 0; // Shift left by sidebar width (340px) when open
-    
-    // Detect sidebar state change and start animation
+    const targetOffset = isSidebarOpen ? -340 : 0;
+
     if (this.bossSidebarLastState !== isSidebarOpen) {
-      // Store the current offset as the animation start point
       const animationStartOffset = this.bossSidebarOffset;
       this.bossSidebarAnimationStart = Date.now();
       this.bossSidebarTargetOffset = targetOffset;
       this.bossSidebarLastState = isSidebarOpen;
-      // Store the start offset for interpolation
       this.bossSidebarAnimationStartOffset = animationStartOffset;
     }
-    
-    // Animate sidebar offset smoothly
+
     if (this.bossSidebarAnimationStart !== null && this.bossSidebarAnimationStartOffset !== undefined) {
       const elapsed = (Date.now() - this.bossSidebarAnimationStart) / 1000;
       const progress = Math.min(elapsed / this.bossSidebarAnimationDuration, 1);
-      
-      // Ease-in-out function for smooth transition
       const easedProgress = progress < 0.5
         ? 2 * progress * progress
         : 1 - Math.pow(-2 * progress + 2, 2) / 2;
-      
-      // Interpolate from start offset to target offset
-      this.bossSidebarOffset = this.bossSidebarAnimationStartOffset + 
+      this.bossSidebarOffset = this.bossSidebarAnimationStartOffset +
         (this.bossSidebarTargetOffset - this.bossSidebarAnimationStartOffset) * easedProgress;
-      
-      // If animation complete, snap to final value and clear animation
       if (progress >= 1) {
         this.bossSidebarOffset = this.bossSidebarTargetOffset;
         this.bossSidebarAnimationStart = null;
         this.bossSidebarAnimationStartOffset = undefined;
       }
     } else if (this.bossSidebarAnimationStart === null) {
-      // No animation in progress, use current target
       this.bossSidebarOffset = targetOffset;
     }
-    
-    // X position: position so image extends beyond right edge of canvas
-    // Place image so its right edge extends 20% beyond canvas width
-    // Adjust position when sidebar is open to prevent overlap (using animated offset)
-    const overflowX = imageWidth * 0.2;
-    const x = canvasWidth - imageWidth + overflowX + xOffset + this.bossSidebarOffset;
-    
-    // Y position: bottom of canvas, but offset upward by visible height, plus pulse offset
-    // Position so only top portion is visible, with the rest extending below the canvas
-    const y = canvasHeight - visibleHeight + pulseOffset;
-    
-    // Draw the image (flipped horizontally)
-    this.ctx.save();
-    this.ctx.imageSmoothingEnabled = true; // Smooth scaling for boss image
-    
-    // Calculate scaled dimensions
-    const scaledWidth = imageWidth * scale;
-    const scaledHeight = imageHeight * scale;
-    
-    // Adjust position to account for scaling (scale from center)
-    const scaleOffsetX = (scaledWidth - imageWidth) / 2;
-    const scaleOffsetY = (scaledHeight - imageHeight) / 2;
-    
-    // Flip horizontally by scaling and translating
-    // Translate to the right edge of where we want to draw, then scale -1 on X axis
-    this.ctx.translate(x + imageWidth + scaleOffsetX, y - scaleOffsetY);
-    this.ctx.scale(-scale, scale); // Flip horizontally and apply scale
-    
-    this.ctx.drawImage(
-      bossSprite,
-      0,                    // X position (0 because we translated)
-      0,                    // Y position (0 because we translated)
-      imageWidth,           // Base width
-      imageHeight           // Base height
-    );
-    this.ctx.restore();
-    
-    // Draw boss name label at bottom right (on top of creature, z-axis)
-    this.drawBossNameLabel();
-    
-    // Draw boss ability text animations (above the creature)
-    this.drawBossAbilityTexts();
-    
-    // Update boss power activation speech bubble (fade in when entering, fade out when exiting)
-    this.updateBossPowerSpeechBubble(castingState);
   }
 
-  /**
-   * Update boss power activation speech bubble. Show when entering/active, fade out when exiting.
-   * @param {string|null} castingState - 'entering'|'active'|'exiting'|'idle', or null to hide
-   */
-  updateBossPowerSpeechBubble(castingState) {
-    const wg = this.gameState?.waveSystem?.currentWaveGroup ?? 1;
-    const speechPattern = getBossPatternForSpeech(wg);
-    const speeches = speechPattern?.powerActivationSpeech;
-    const hasSpeeches = Array.isArray(speeches) && speeches.length > 0;
+  /** Extra right shift for boss nameplate when sidebar is open (portrait uses full -340px left shift). */
+  _getBossNameplateSidebarCompensation() {
+    const portraitOpenOffset = -340;
+    const extra = this.bossNameplateSidebarOpenExtraShiftPx ?? 40;
+    const offset = this.bossSidebarOffset ?? 0;
+    if (portraitOpenOffset >= 0) return 0;
+    const t = Math.max(0, Math.min(1, offset / portraitOpenOffset));
+    return extra * t;
+  }
 
+  _drawBossPortraitLayer({
+    bossSprite,
+    canvasWidth,
+    canvasHeight,
+    castingState,
+    animationStart,
+    positionOffsetX = 0,
+    positionOffsetY = 0,
+    sizeScale = 1,
+    enablePulse = true,
+    pulsePhaseOffsetSec = 0,
+  }) {
+    const imageAspectRatio = bossSprite.naturalWidth / bossSprite.naturalHeight;
+    const imageWidth = canvasWidth * 0.3 * sizeScale;
+    const imageHeight = imageWidth / imageAspectRatio;
+    const entryDuration = 0.4;
+    const exitDuration = 0.2;
+
+    let visibleHeight = imageHeight * 0.5;
+    let xOffset = 0;
+    let scale = 1.0;
+    let pulseOffset = enablePulse
+      ? Math.sin((this.bossPulseTime - pulsePhaseOffsetSec) * Math.PI * 2 * 0.5) * 10
+      : 0;
+
+    if (castingState === 'entering') {
+      const elapsed = (Date.now() - animationStart) / 1000;
+      const progress = Math.min(elapsed / entryDuration, 1);
+      const easedProgress = progress * progress;
+      visibleHeight = imageHeight * 0.5 + (imageHeight * 0.25) * easedProgress;
+      xOffset = -25 * easedProgress;
+      scale = 1.0 + 0.2 * easedProgress;
+      pulseOffset = 0;
+    } else if (castingState === 'active') {
+      visibleHeight = imageHeight * 0.75;
+      xOffset = -25;
+      scale = 1.2;
+      pulseOffset = 0;
+    } else if (castingState === 'exiting') {
+      const elapsed = (Date.now() - animationStart) / 1000;
+      const progress = Math.min(elapsed / exitDuration, 1);
+      const easedProgress = 1 - (1 - progress) * (1 - progress);
+      visibleHeight = imageHeight * 0.75 - (imageHeight * 0.25) * easedProgress;
+      xOffset = -25 * (1 - easedProgress);
+      scale = 1.2 - 0.2 * easedProgress;
+      pulseOffset = 0;
+    }
+
+    const overflowX = imageWidth * 0.2;
+    const x = canvasWidth - imageWidth + overflowX + xOffset + this.bossSidebarOffset + positionOffsetX;
+    const y = canvasHeight - visibleHeight + pulseOffset + positionOffsetY;
+
+    this.ctx.save();
+    this.ctx.imageSmoothingEnabled = true;
+    const scaledWidth = imageWidth * scale;
+    const scaledHeight = imageHeight * scale;
+    const scaleOffsetX = (scaledWidth - imageWidth) / 2;
+    const scaleOffsetY = (scaledHeight - imageHeight) / 2;
+    this.ctx.translate(x + imageWidth + scaleOffsetX, y - scaleOffsetY);
+    this.ctx.scale(-scale, scale);
+    this.ctx.drawImage(bossSprite, 0, 0, imageWidth, imageHeight);
+    this.ctx.restore();
+  }
+
+  updateSummonedBossPowerSpeechBubble(castingState) {
+    const summonedPattern = this.gameState?.bossSystem?.summonedBoss?.bossPattern ?? null;
+    this._updateBossPowerSpeechBubbleForLayer({
+      castingState,
+      speechPattern: summonedPattern,
+      bubbleRef: 'summonedBossPowerSpeechBubble',
+      fadeRef: 'summonedBossPowerSpeechBubbleFadeOutStart',
+      viewportOptions: { syncCasting: true, layer: 'summoned' },
+      extraClass: 'boss-power-speech-bubble boss-power-speech-bubble-summoned',
+    });
+  }
+
+  _clampBossSpeechBubbleCenterX(centerX, bubbleWidth, scale = 1, padding = 12) {
+    const halfVisual = (bubbleWidth * scale) / 2;
+    const minCenterX = halfVisual + padding;
+    const maxCenterX = window.innerWidth - halfVisual - padding;
+    if (minCenterX > maxCenterX) return centerX;
+    return Math.max(minCenterX, Math.min(maxCenterX, centerX));
+  }
+
+  _resolvePowerActivationSpeeches(speechPattern, viewportOptions = {}) {
+    const castingAbility = this.gameState?.bossSystem?.currentCastingAbility;
+    if (viewportOptions.layer !== 'summoned' && castingAbility?.activationSpeech != null) {
+      const custom = castingAbility.activationSpeech;
+      return Array.isArray(custom) ? custom : [custom];
+    }
+    return speechPattern?.powerActivationSpeech;
+  }
+
+  _updateBossPowerSpeechBubbleForLayer({
+    castingState,
+    speechPattern,
+    bubbleRef,
+    fadeRef,
+    viewportOptions,
+    extraClass,
+  }) {
+    const speeches = this._resolvePowerActivationSpeeches(speechPattern, viewportOptions);
+    const hasSpeeches = Array.isArray(speeches) && speeches.length > 0;
     const FADE_OUT_DURATION = 200;
 
-    // Handle fade-out completion: remove bubble after transition
-    if (this.bossPowerSpeechBubbleFadeOutStart !== null) {
-      const elapsed = Date.now() - this.bossPowerSpeechBubbleFadeOutStart;
-      if (elapsed >= FADE_OUT_DURATION && this.bossPowerSpeechBubble?.parentElement) {
-        this.bossPowerSpeechBubble.remove();
-        this.bossPowerSpeechBubble = null;
-        this.bossPowerSpeechBubbleFadeOutStart = null;
+    const fadeOutStart = this[fadeRef];
+    if (fadeOutStart !== null && fadeOutStart !== undefined) {
+      const elapsed = Date.now() - fadeOutStart;
+      const bubble = this[bubbleRef];
+      if (elapsed >= FADE_OUT_DURATION && bubble?.parentElement) {
+        bubble.remove();
+        this[bubbleRef] = null;
+        this[fadeRef] = null;
       }
     }
 
-    // Hide when not in boss wave or no speeches
     if (!castingState || castingState === 'idle' || !hasSpeeches) {
-      if (this.bossPowerSpeechBubble) {
-        if (this.bossPowerSpeechBubbleFadeOutStart === null) {
-          this.bossPowerSpeechBubbleFadeOutStart = Date.now();
-          this.bossPowerSpeechBubble.style.transition = `opacity ${FADE_OUT_DURATION}ms ease-out`;
-          this.bossPowerSpeechBubble.style.opacity = '0';
-        }
+      const bubble = this[bubbleRef];
+      if (bubble && (this[fadeRef] === null || this[fadeRef] === undefined)) {
+        this[fadeRef] = Date.now();
+        bubble.style.transition = `opacity ${FADE_OUT_DURATION}ms ease-out`;
+        bubble.style.opacity = '0';
       }
       return;
     }
 
-    // Show when entering (pick random text)
-    if (castingState === 'entering' && !this.bossPowerSpeechBubble) {
-      const text = speeches[Math.floor(Math.random() * speeches.length)];
+    if (castingState === 'entering' && !this[bubbleRef]) {
+      const text = speeches.length === 1
+        ? speeches[0]
+        : speeches[Math.floor(Math.random() * speeches.length)];
       const bubble = document.createElement('div');
-      bubble.className = 'character-speech-bubble character-speech-bubble-boss boss-power-speech-bubble';
+      bubble.className = `character-speech-bubble character-speech-bubble-boss ${extraClass}`;
       bubble.innerHTML = text;
       bubble.style.cssText = 'margin: 0; padding: 15px 20px; font-size: 32px; transition: opacity 0.3s ease-in; opacity: 0; transform-origin: bottom center;';
+      if (viewportOptions?.layer === 'summoned') {
+        bubble.style.zIndex = '100000';
+      }
       document.body.appendChild(bubble);
-      this.bossPowerSpeechBubble = bubble;
-      this.bossPowerSpeechBubbleFadeOutStart = null;
+      this[bubbleRef] = bubble;
+      this[fadeRef] = null;
       requestAnimationFrame(() => {
         if (bubble.parentElement) bubble.style.opacity = '1';
       });
-      // Lock width once after layout so text cannot reflow as the bubble is repositioned / scaled
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           if (!bubble.parentElement) return;
-          const w = Math.ceil(bubble.getBoundingClientRect().width);
+          const w = Math.max(this.bossSpeechBubbleMinWidth, Math.ceil(bubble.getBoundingClientRect().width));
           if (w <= 0) return;
           bubble.style.boxSizing = 'border-box';
           bubble.style.width = `${w}px`;
@@ -825,39 +1504,60 @@ export class Renderer {
       });
     }
 
-    // Update position + scale (match canvas boss animation so DOM bubble and portrait stay visually in sync)
+    const activeBubble = this[bubbleRef];
     if (
       (castingState === 'entering' || castingState === 'active' || castingState === 'exiting') &&
-      this.bossPowerSpeechBubble
+      activeBubble
     ) {
-      const pos = this.getBossViewportPosition(0.5, { syncCasting: true });
+      const pos = this.getBossViewportPosition(0.5, viewportOptions);
       if (pos) {
-        const bubbleWidth = this.bossPowerSpeechBubble.offsetWidth || 340;
+        const bubbleWidth = activeBubble.offsetWidth || 340;
         const gapAbove = 20;
         const scale = pos.castingScale ?? 1;
-        this.bossPowerSpeechBubble.style.left = `${pos.centerX - bubbleWidth / 2}px`;
-        this.bossPowerSpeechBubble.style.bottom = `${window.innerHeight - pos.top + gapAbove}px`;
-        this.bossPowerSpeechBubble.style.transform = `scale(${scale})`;
-        this.bossPowerSpeechBubble.style.transformOrigin = 'bottom center';
+        const centerX = this._clampBossSpeechBubbleCenterX(pos.centerX, bubbleWidth, scale);
+        activeBubble.style.left = `${centerX - bubbleWidth / 2}px`;
+        activeBubble.style.bottom = `${window.innerHeight - pos.top + gapAbove}px`;
+        activeBubble.style.transform = `scale(${scale})`;
+        activeBubble.style.transformOrigin = 'bottom center';
       }
     }
 
-    // Fade out when exiting
-    if (castingState === 'exiting' && this.bossPowerSpeechBubble && this.bossPowerSpeechBubbleFadeOutStart === null) {
-      this.bossPowerSpeechBubbleFadeOutStart = Date.now();
-      this.bossPowerSpeechBubble.style.transition = `opacity ${FADE_OUT_DURATION}ms ease-out`;
-      this.bossPowerSpeechBubble.style.opacity = '0';
+    if (castingState === 'exiting' && this[bubbleRef] && (this[fadeRef] === null || this[fadeRef] === undefined)) {
+      this[fadeRef] = Date.now();
+      this[bubbleRef].style.transition = `opacity ${FADE_OUT_DURATION}ms ease-out`;
+      this[bubbleRef].style.opacity = '0';
     }
+  }
+
+  /**
+   * Update boss power activation speech bubble. Show when entering/active, fade out when exiting.
+   * @param {string|null} castingState - 'entering'|'active'|'exiting'|'idle', or null to hide
+   */
+  updateBossPowerSpeechBubble(castingState) {
+    this._updateBossPowerSpeechBubbleForLayer({
+      castingState,
+      speechPattern: getBossPatternForSpeech(this.gameState?.waveSystem?.currentWaveGroup ?? 1),
+      bubbleRef: 'bossPowerSpeechBubble',
+      fadeRef: 'bossPowerSpeechBubbleFadeOutStart',
+      viewportOptions: { syncCasting: true, layer: 'main' },
+      extraClass: 'boss-power-speech-bubble',
+    });
   }
 
   /**
    * Same interpolation as drawBossImage() for casting — keeps DOM overlays aligned with the canvas boss.
    * @param {number} imageHeight - Boss sprite draw height in CSS pixels
    */
-  _getBossCastingAnimationValues(imageHeight) {
+  _getBossCastingAnimationValues(imageHeight, layer = 'main') {
     const bossSystem = this.gameState?.bossSystem;
-    const castingState = bossSystem?.castingState || 'idle';
-    const animationStart = bossSystem?.castingAnimationStart || 0;
+    const isSummoned = layer === 'summoned';
+    const summonedBoss = bossSystem?.summonedBoss;
+    const castingState = isSummoned
+      ? (summonedBoss?.castingState || 'idle')
+      : (bossSystem?.castingState || 'idle');
+    const animationStart = isSummoned
+      ? (summonedBoss?.castingAnimationStart || 0)
+      : (bossSystem?.castingAnimationStart || 0);
     const entryDuration = 0.4;
     const exitDuration = 0.2;
 
@@ -869,9 +1569,7 @@ export class Renderer {
       const elapsed = (Date.now() - animationStart) / 1000;
       const progress = Math.min(elapsed / entryDuration, 1);
       const easedProgress = progress * progress;
-      const startVisible = imageHeight * 0.5;
-      const endVisible = imageHeight * 0.75;
-      visibleHeight = startVisible + (endVisible - startVisible) * easedProgress;
+      visibleHeight = imageHeight * 0.5 + (imageHeight * 0.25) * easedProgress;
       xOffset = -25 * easedProgress;
       scale = 1.0 + 0.2 * easedProgress;
     } else if (castingState === 'active') {
@@ -882,9 +1580,7 @@ export class Renderer {
       const elapsed = (Date.now() - animationStart) / 1000;
       const progress = Math.min(elapsed / exitDuration, 1);
       const easedProgress = 1 - (1 - progress) * (1 - progress);
-      const startVisible = imageHeight * 0.75;
-      const endVisible = imageHeight * 0.5;
-      visibleHeight = startVisible + (endVisible - startVisible) * easedProgress;
+      visibleHeight = imageHeight * 0.75 - (imageHeight * 0.25) * easedProgress;
       xOffset = -25 * (1 - easedProgress);
       scale = 1.2 - 0.2 * easedProgress;
     }
@@ -896,7 +1592,7 @@ export class Renderer {
    * Get boss viewport position for positioning UI (e.g. speech bubble) above the boss.
    * Returns { centerX, top } in viewport pixels, or null if not a boss wave or boss not ready.
    * @param {number} [visibleFraction=0.5] - Fraction of image height visible (ignored when options.syncCasting)
-   * @param {{ syncCasting?: boolean }} [options] - If syncCasting, match drawBossImage() casting animation (adds castingScale)
+   * @param {{ syncCasting?: boolean, layer?: 'main'|'summoned' }} [options]
    */
   getBossViewportPosition(visibleFraction = 0.5, options = {}) {
     if (!this.gameState?.waveSystem) return null;
@@ -906,8 +1602,14 @@ export class Renderer {
     const waveCompleteModal = document.getElementById('waveCompleteModal');
     if (waveCompleteModal?.classList.contains('active')) return null;
 
-    const currentWaveGroup = this.gameState.waveSystem.currentWaveGroup || 1;
-    const bossSpriteKey = this.getEffectiveBossGroupKey(currentWaveGroup);
+    const layer = options.layer ?? 'main';
+    const isSummoned = layer === 'summoned';
+    const summonedBoss = this.gameState?.bossSystem?.summonedBoss;
+    if (isSummoned && !summonedBoss?.waveGroup) return null;
+
+    const portraitGroup = isSummoned ? summonedBoss.waveGroup : (this.gameState.waveSystem.currentWaveGroup || 1);
+    const sizeScale = isSummoned ? this.summonedBossScale : 1;
+    const bossSpriteKey = this.getEffectiveBossGroupKey(portraitGroup);
     const bossSprite = this.bossSprites.get(bossSpriteKey);
     if (!bossSprite || !bossSprite.complete || bossSprite.naturalWidth === 0) return null;
 
@@ -915,14 +1617,14 @@ export class Renderer {
     const canvasWidth = this.canvasCssWidth ?? this.canvas.clientWidth ?? (this.canvas.width / (this.dpr || 1));
     const canvasHeight = this.canvasCssHeight ?? this.canvas.clientHeight ?? (this.canvas.height / (this.dpr || 1));
     const imageAspectRatio = bossSprite.naturalWidth / bossSprite.naturalHeight;
-    const imageWidth = canvasWidth * 0.3;
+    const imageWidth = canvasWidth * 0.3 * sizeScale;
     const imageHeight = imageWidth / imageAspectRatio;
 
     let visibleHeight;
     let xOffset = 0;
     let castingScale = 1;
     if (options.syncCasting) {
-      const anim = this._getBossCastingAnimationValues(imageHeight);
+      const anim = this._getBossCastingAnimationValues(imageHeight, layer);
       visibleHeight = anim.visibleHeight;
       xOffset = anim.xOffset;
       castingScale = anim.scale;
@@ -930,10 +1632,16 @@ export class Renderer {
       visibleHeight = imageHeight * visibleFraction;
     }
 
+    const positionOffsetX = isSummoned ? this.summonedBossOffsetX : 0;
+    let positionOffsetY = isSummoned ? this.summonedBossOffsetY : 0;
+    if (!isSummoned && options.syncCasting) {
+      const castingState = this.gameState?.bossSystem?.castingState || 'idle';
+      positionOffsetY += this._getBossPlacementRevealOffsetY(imageHeight, castingState);
+    }
     const overflowX = imageWidth * 0.2;
     const sidebarOffset = this.bossSidebarOffset ?? 0;
-    const x = canvasWidth - imageWidth + overflowX + sidebarOffset + xOffset;
-    const y = canvasHeight - visibleHeight;
+    const x = canvasWidth - imageWidth + overflowX + sidebarOffset + xOffset + positionOffsetX;
+    const y = canvasHeight - visibleHeight + positionOffsetY;
     const bossCenterX = x + imageWidth / 2;
     const bossTopY = y;
     const out = {
@@ -946,86 +1654,397 @@ export class Renderer {
     return out;
   }
   
+  /** Fixed nameplate dimensions (hero and boss share width; aspect from frame art). */
+  _getStandardNameplateDimensions(frameKey = 'nameplate') {
+    const frameWidth = this.standardNameplateWidthPx ?? 168;
+    const aspect = this._getNameplateFrameAspect(frameKey);
+    return { frameWidth, frameHeight: frameWidth / aspect };
+  }
+
+  /** Hero power plate: shorter than standard nameplate, aspect-locked width. */
+  _getPowerPlateBaseDimensions() {
+    const { frameHeight: standardHeight } = this._getStandardNameplateDimensions();
+    const reduction = this.heroPowerPlateHeightReductionPx ?? 20;
+    const frameHeight = Math.max(48, standardHeight - reduction);
+    const aspect = this._getNameplateFrameAspect('hero-power');
+    return { frameHeight, minFrameWidth: frameHeight * aspect };
+  }
+
+  /**
+   * Canvas Y of the bottom edge of `.controls` (matches DOM control button bar).
+   * @returns {number|null}
+   */
+  _getControlsBottomCanvasY() {
+    const controlsDiv = document.querySelector('.controls');
+    const canvasRect = this.canvas?.getBoundingClientRect?.();
+    const canvasHeight = this.canvasCssHeight ?? (this.canvas.width / (this.dpr || 1));
+    if (!controlsDiv || !canvasRect || canvasRect.height <= 0) return null;
+    const controlsRect = controlsDiv.getBoundingClientRect();
+    const canvasScaleY = canvasHeight / canvasRect.height;
+    return (controlsRect.bottom - canvasRect.top) * canvasScaleY;
+  }
+
+  /**
+   * Y coordinate so nameplate bottom aligns with the bottom of `.controls`.
+   * @param {number} frameHeight
+   * @param {number} [extraOffsetPx] - Additional Y offset (negative = up)
+   * @returns {number}
+   */
+  _getNameplateY(frameHeight, extraOffsetPx = 0) {
+    const canvasHeight = this.canvasCssHeight ?? (this.canvas.width / (this.dpr || 1));
+    const verticalOffset = (this.nameplateVerticalOffsetPx ?? 0) + extraOffsetPx;
+    const controlsBottom = this._getControlsBottomCanvasY();
+    if (controlsBottom != null) {
+      return controlsBottom - frameHeight + verticalOffset;
+    }
+    const bottomInset = this.nameplateBottomInsetPx ?? 0;
+    return canvasHeight - frameHeight - bottomInset + verticalOffset;
+  }
+
+  _getNameplateTypography() {
+    return {
+      primaryFontMax: 14,
+      primaryFontMin: 10,
+      secondaryFontMax: 10,
+      secondaryFontMin: 8,
+      labelPaddingX: 20,
+      labelPaddingY: 6,
+      lineGap: 3,
+    };
+  }
+
+  _getPowerPlateTypography() {
+    return {
+      primaryFontMax: 18,
+      primaryFontMin: 14,
+      secondaryFontMax: 14,
+      secondaryFontMin: 9,
+      labelPaddingX: 18,
+      labelPaddingY: 6,
+      lineGap: 3,
+    };
+  }
+
+  /**
+   * @param {string} text
+   * @param {number} maxSize
+   * @param {number} minSize
+   * @param {number} maxWidth
+   * @param {boolean} [bold]
+   * @returns {number}
+   */
+  _fitFontSizeForWidth(text, maxSize, minSize, maxWidth, bold = true) {
+    const weight = bold ? 'bold ' : '';
+    let size = maxSize;
+    this.ctx.save();
+    while (size >= minSize) {
+      this.ctx.font = `${weight}${size}px "Exo 2", sans-serif`;
+      if (this.ctx.measureText(text).width <= maxWidth) break;
+      size--;
+    }
+    this.ctx.restore();
+    return Math.max(minSize, size);
+  }
+
+  /**
+   * Animated light-blue → grove-green gradient across power name text.
+   * @param {string} text
+   * @param {number} centerX
+   * @param {number} centerY
+   * @param {number} fontSize
+   */
+  _drawAnimatedPowerGradientText(text, centerX, centerY, fontSize) {
+    this.ctx.font = `bold ${fontSize}px "Exo 2", sans-serif`;
+    const textWidth = this.ctx.measureText(text).width;
+    const timeSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+    const cycleSec = 2.4;
+    const phase = (timeSec % cycleSec) / cycleSec;
+    const span = textWidth * 1.6;
+    const offset = (phase * 2 - 0.5) * span;
+    const gradStart = centerX - textWidth / 2 + offset - span / 2;
+    const gradEnd = centerX + textWidth / 2 + offset + span / 2;
+    const gradient = this.ctx.createLinearGradient(gradStart, centerY, gradEnd, centerY);
+    gradient.addColorStop(0, '#00EEFF');
+    gradient.addColorStop(0.35, '#00FFAA');
+    gradient.addColorStop(0.5, '#16fb16');
+    gradient.addColorStop(0.65, '#00FFAA');
+    gradient.addColorStop(1, '#00EEFF');
+    this.ctx.fillStyle = gradient;
+    this.ctx.fillText(text, centerX, centerY);
+  }
+
+  /**
+   * Measure a name/title pill (matches boss nameplate typography).
+   * @param {string} primaryLine - Large bold line (typically uppercase name)
+   * @param {string} [secondaryLine] - Smaller subtitle line
+   * @param {{ frame?: 'nameplate'|'boss-nameplate'|'hero-power', fixedSize?: 'standard'|'power' }} [options]
+   */
+  _measureNameTitlePill(primaryLine, secondaryLine = '', options = {}) {
+    const frameKey = options.frame === 'hero-power'
+      ? 'hero-power'
+      : options.frame === 'boss-nameplate'
+        ? 'boss-nameplate'
+        : 'nameplate';
+    const isPowerFrame = frameKey === 'hero-power';
+    const typography = isPowerFrame ? this._getPowerPlateTypography() : this._getNameplateTypography();
+    const {
+      primaryFontMax,
+      primaryFontMin,
+      secondaryFontMax,
+      secondaryFontMin,
+      labelPaddingX,
+      labelPaddingY,
+      lineGap,
+    } = typography;
+    const hasSecondary = Boolean(secondaryLine && secondaryLine.length > 0);
+    const displayPrimary = String(primaryLine || '').toUpperCase();
+
+    if (options.fixedSize === 'standard') {
+      const { frameWidth, frameHeight } = this._getStandardNameplateDimensions(frameKey);
+      const maxTextWidth = frameWidth - labelPaddingX * 2;
+      const primaryFontSize = this._fitFontSizeForWidth(displayPrimary, primaryFontMax, primaryFontMin, maxTextWidth, true);
+      let secondaryFontSize = secondaryFontMax;
+      if (hasSecondary) {
+        secondaryFontSize = this._fitFontSizeForWidth(secondaryLine, secondaryFontMax, secondaryFontMin, maxTextWidth, false);
+      }
+      const lineHeight = primaryFontSize + 2;
+      return {
+        frameWidth,
+        frameHeight,
+        labelWidth: frameWidth,
+        labelHeight: frameHeight,
+        hasSecondary,
+        primaryFontSize,
+        secondaryFontSize,
+        lineGap,
+        lineHeight,
+        displayPrimary,
+      };
+    }
+
+    if (options.fixedSize === 'power') {
+      const { frameHeight, minFrameWidth } = this._getPowerPlateBaseDimensions();
+
+      const fitPowerFonts = (frameWidth) => {
+        const maxTextWidth = frameWidth - labelPaddingX * 2;
+        const primaryFontSize = this._fitFontSizeForWidth(displayPrimary, primaryFontMax, primaryFontMin, maxTextWidth, true);
+        let secondaryFontSize = secondaryFontMax;
+        if (hasSecondary) {
+          secondaryFontSize = this._fitFontSizeForWidth(secondaryLine, secondaryFontMax, secondaryFontMin, maxTextWidth, false);
+        }
+        this.ctx.save();
+        this.ctx.font = `bold ${primaryFontSize}px "Exo 2", sans-serif`;
+        const primaryWidth = this.ctx.measureText(displayPrimary).width;
+        let secondaryWidth = 0;
+        if (hasSecondary) {
+          this.ctx.font = `${secondaryFontSize}px "Exo 2", sans-serif`;
+          secondaryWidth = this.ctx.measureText(secondaryLine).width;
+        }
+        this.ctx.restore();
+        return { primaryFontSize, secondaryFontSize, primaryWidth, secondaryWidth };
+      };
+
+      let frameWidth = minFrameWidth;
+      let { primaryFontSize, secondaryFontSize } = fitPowerFonts(frameWidth);
+      const lineHeight = primaryFontSize + 2;
+      return {
+        frameWidth,
+        frameHeight,
+        labelWidth: frameWidth,
+        labelHeight: frameHeight,
+        hasSecondary,
+        primaryFontSize,
+        secondaryFontSize,
+        lineGap,
+        lineHeight,
+        displayPrimary,
+      };
+    }
+
+    const primaryFontSize = primaryFontMax;
+    const secondaryFontSize = secondaryFontMax;
+
+    this.ctx.save();
+    this.ctx.font = `bold ${primaryFontSize}px "Exo 2", sans-serif`;
+    const primaryWidth = this.ctx.measureText(displayPrimary).width;
+    let secondaryWidth = 0;
+    if (hasSecondary) {
+      this.ctx.font = `${secondaryFontSize}px "Exo 2", sans-serif`;
+      secondaryWidth = this.ctx.measureText(secondaryLine).width;
+    }
+    this.ctx.restore();
+
+    const textWidth = Math.max(primaryWidth, secondaryWidth);
+    const contentWidth = textWidth + (labelPaddingX * 2);
+    const lineHeight = primaryFontSize + 2;
+    const contentHeight = hasSecondary
+      ? (labelPaddingY * 2) + lineHeight + lineGap + secondaryFontSize
+      : (labelPaddingY * 2) + lineHeight;
+    const { frameWidth, frameHeight } = this._fitNameplateFrameSize(contentWidth, contentHeight, frameKey);
+
+    return {
+      frameWidth,
+      frameHeight,
+      labelWidth: frameWidth,
+      labelHeight: frameHeight,
+      hasSecondary,
+      primaryFontSize,
+      secondaryFontSize,
+      lineGap,
+      lineHeight,
+      displayPrimary,
+    };
+  }
+
+  /**
+   * Draw a name/title pill at canvas coordinates.
+   * @param {number} x
+   * @param {number} y
+   * @param {string} primaryLine - Large bold line
+   * @param {string} [secondaryLine] - Smaller line
+   * @param {{ titleFirst?: boolean, frame?: 'nameplate'|'boss-nameplate'|'hero-power', fixedSize?: 'standard'|'power', animatedPrimaryGradient?: boolean }} [options]
+   */
+  _drawNameTitlePillAt(x, y, primaryLine, secondaryLine = '', options = {}) {
+    const frameKey = options.frame === 'hero-power'
+      ? 'hero-power'
+      : options.frame === 'boss-nameplate'
+        ? 'boss-nameplate'
+        : 'nameplate';
+    const measureOptions = { frame: frameKey };
+    if (options.fixedSize) measureOptions.fixedSize = options.fixedSize;
+    const metrics = this._measureNameTitlePill(primaryLine, secondaryLine, measureOptions);
+    const { frameWidth, frameHeight, hasSecondary, primaryFontSize, secondaryFontSize, lineGap, lineHeight, displayPrimary } = metrics;
+    const titleFirst = options.titleFirst === true;
+    const animatePrimary = options.animatedPrimaryGradient === true;
+
+    this.ctx.save();
+    this._drawNameplateFrameAt(x, y, frameWidth, frameHeight, frameKey);
+
+    this.ctx.textAlign = 'center';
+    this.ctx.textBaseline = 'middle';
+    const centerX = x + frameWidth / 2;
+    const centerY = y + frameHeight / 2;
+
+    if (titleFirst && hasSecondary) {
+      const blockHeight = secondaryFontSize + lineGap + lineHeight;
+      const blockTop = centerY - blockHeight / 2;
+      this.ctx.fillStyle = '#FFFFFF';
+      this.ctx.font = `${secondaryFontSize}px "Exo 2", sans-serif`;
+      this.ctx.fillText(secondaryLine, centerX, blockTop + secondaryFontSize / 2);
+      const primaryY = blockTop + secondaryFontSize + lineGap + lineHeight / 2;
+      if (animatePrimary) {
+        this._drawAnimatedPowerGradientText(displayPrimary, centerX, primaryY, primaryFontSize);
+      } else {
+        this.ctx.font = `bold ${primaryFontSize}px "Exo 2", sans-serif`;
+        this.ctx.fillText(displayPrimary, centerX, primaryY);
+      }
+    } else if (hasSecondary) {
+      const blockHeight = lineHeight + lineGap + secondaryFontSize;
+      const blockTop = centerY - blockHeight / 2;
+      this.ctx.fillStyle = '#FFFFFF';
+      this.ctx.font = `bold ${primaryFontSize}px "Exo 2", sans-serif`;
+      this.ctx.fillText(displayPrimary, centerX, blockTop + lineHeight / 2);
+      this.ctx.font = `${secondaryFontSize}px "Exo 2", sans-serif`;
+      this.ctx.fillText(secondaryLine, centerX, blockTop + lineHeight + lineGap + secondaryFontSize / 2);
+    } else {
+      if (animatePrimary) {
+        this._drawAnimatedPowerGradientText(displayPrimary, centerX, centerY, primaryFontSize);
+      } else {
+        this.ctx.fillStyle = '#FFFFFF';
+        this.ctx.font = `bold ${primaryFontSize}px "Exo 2", sans-serif`;
+        this.ctx.fillText(displayPrimary, centerX, centerY);
+      }
+    }
+
+    this.ctx.restore();
+    return metrics;
+  }
+
+  /**
+   * @param {number} canvasMouseX
+   * @param {number} canvasMouseY
+   * @returns {boolean}
+   */
+  isCanvasPointOverHeroPowerNameplate(canvasMouseX, canvasMouseY) {
+    const b = this._heroPowerNameplateBounds;
+    if (!b) return false;
+    return canvasMouseX >= b.x && canvasMouseX <= b.x + b.width
+      && canvasMouseY >= b.y && canvasMouseY <= b.y + b.height;
+  }
+
+  /**
+   * Draw hero name + power pills on boss waves (bottom-left, offset from viewport edge).
+   */
+  drawHeroNameLabel() {
+    this._heroPowerNameplateBounds = null;
+    const layout = this._getHeroPowerPortraitLayout();
+    if (!layout) return;
+
+    const currentWaveGroup = this.gameState.waveSystem?.currentWaveGroup || 1;
+    const heroPattern = getHeroPatternForWaveGroup(currentWaveGroup);
+    if (!heroPattern) return;
+
+    const heroName = heroPattern.name || 'Hero';
+    const heroTitle = heroPattern.title || '';
+    const powerName = heroPattern.powers?.[0]?.name || "The Knight's Blessing";
+
+    const alpha = this._getHeroNameplateRevealAlpha();
+    if (alpha <= 0) return;
+
+    const canvasRect = this.canvas.getBoundingClientRect();
+    const leftX = Math.max(0, (this.heroNameplateLeftViewportPx ?? 130) - canvasRect.left);
+    const pillGap = this.nameplatePillGapPx ?? -11;
+    const { frameWidth, frameHeight } = this._getStandardNameplateDimensions();
+    const y = this._getNameplateY(frameHeight);
+
+    this.ctx.save();
+    this.ctx.globalAlpha = alpha;
+
+    this._drawNameTitlePillAt(leftX, y, heroName, heroTitle, { fixedSize: 'standard' });
+    const powerX = leftX + frameWidth + pillGap;
+    const powerMetrics = this._measureNameTitlePill(powerName, "Hero's Power", { frame: 'hero-power', fixedSize: 'power' });
+    const powerY = this._getNameplateY(powerMetrics.frameHeight, this.heroPowerNameplateExtraOffsetPx ?? -2);
+    this._drawNameTitlePillAt(powerX, powerY, powerName, "Hero's Power", {
+      fixedSize: 'power',
+      titleFirst: true,
+      frame: 'hero-power',
+      animatedPrimaryGradient: true,
+    });
+
+    this.ctx.restore();
+
+    this._heroPowerNameplateBounds = {
+      x: powerX,
+      y: powerY,
+      width: powerMetrics.frameWidth,
+      height: powerMetrics.frameHeight,
+    };
+  }
+
   /**
    * Draw boss name label at bottom right corner
    * Shows whenever boss graphic is displayed (including placement phase)
    * Name on first line (40% smaller font), title on second line in smaller font
    */
   drawBossNameLabel() {
+    this._bossNameplateBounds = null;
     // Get boss pattern from bossSystem or CONFIG (bossSystem may not have it during placement)
     const bossPattern = (this.gameState?.bossSystem?.bossPattern ??
       (this.gameState?.waveSystem && getBossPatternForWaveGroup(this.gameState.waveSystem.currentWaveGroup))) ?? null;
     if (!bossPattern) return;
     const bossName = bossPattern.name || 'Unknown';
     const bossTitle = bossPattern.title || '';
-    const hasTitle = bossTitle.length > 0;
-    
-    // Get canvas dimensions in CSS pixels
+
     const canvasWidth = this.canvasCssWidth ?? (this.canvas.width / (this.dpr || 1));
     const canvasHeight = this.canvasCssHeight ?? (this.canvas.height / (this.dpr || 1));
-    
-    // Font sizes: 40% smaller than original 32px = 19px for name, 12px for title
-    const nameFontSize = 19;
-    const titleFontSize = 12;
-    const lineGap = hasTitle ? 4 : 0;
     const labelPadding = 20;
-    const labelPaddingX = 20;
-    const labelPaddingY = 8;
-    
-    // Measure both lines
-    this.ctx.save();
-    this.ctx.font = `bold ${nameFontSize}px "Exo 2", sans-serif`;
-    const upperBossName = bossName.toUpperCase();
-    const nameMetrics = this.ctx.measureText(upperBossName);
-    const nameWidth = nameMetrics.width;
-    let titleWidth = 0;
-    if (hasTitle) {
-      this.ctx.font = `${titleFontSize}px "Exo 2", sans-serif`;
-      titleWidth = this.ctx.measureText(bossTitle).width;
-    }
-    const textWidth = Math.max(nameWidth, titleWidth);
-    const labelWidth = textWidth + (labelPaddingX * 2);
-    const lineHeight = nameFontSize + 2;
-    const labelHeight = hasTitle
-      ? (labelPaddingY * 2) + lineHeight + lineGap + titleFontSize
-      : (labelPaddingY * 2) + lineHeight;
-    
-    // Position: bottom right corner, adjusted for sidebar (use animated offset)
-    const x = canvasWidth - labelWidth - labelPadding + this.bossSidebarOffset;
-    const y = canvasHeight - labelHeight - labelPadding;
-    
-    // Draw rounded pill background (black, 70% opacity)
-    this.ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-    const radius = Math.min(labelHeight / 2, labelWidth / 2 - 2);
-    this.ctx.beginPath();
-    this.ctx.moveTo(x + radius, y);
-    this.ctx.lineTo(x + labelWidth - radius, y);
-    this.ctx.quadraticCurveTo(x + labelWidth, y, x + labelWidth, y + radius);
-    this.ctx.lineTo(x + labelWidth, y + labelHeight - radius);
-    this.ctx.quadraticCurveTo(x + labelWidth, y + labelHeight, x + labelWidth - radius, y + labelHeight);
-    this.ctx.lineTo(x + radius, y + labelHeight);
-    this.ctx.quadraticCurveTo(x, y + labelHeight, x, y + labelHeight - radius);
-    this.ctx.lineTo(x, y + radius);
-    this.ctx.quadraticCurveTo(x, y, x + radius, y);
-    this.ctx.closePath();
-    this.ctx.fill();
-    
-    // Draw text: name on first line, title on second (if present)
-    this.ctx.fillStyle = '#FFFFFF';
-    this.ctx.textAlign = 'center';
-    const nameY = hasTitle
-      ? y + labelPaddingY + (lineHeight / 2)
-      : y + labelHeight / 2;
-    this.ctx.font = `bold ${nameFontSize}px "Exo 2", sans-serif`;
-    this.ctx.textBaseline = 'middle';
-    this.ctx.fillText(upperBossName, x + labelWidth / 2, nameY);
-    if (hasTitle) {
-      const titleY = y + labelPaddingY + lineHeight + lineGap + (titleFontSize / 2);
-      this.ctx.font = `${titleFontSize}px "Exo 2", sans-serif`;
-      this.ctx.fillText(bossTitle, x + labelWidth / 2, titleY);
-    }
-    
-    this.ctx.restore();
+    const { frameWidth, frameHeight } = this._getStandardNameplateDimensions('boss-nameplate');
+    const x = canvasWidth - frameWidth - labelPadding + (this.bossNameplateRightShiftPx ?? 0)
+      + this.bossSidebarOffset + this._getBossNameplateSidebarCompensation();
+    const y = this._getNameplateY(frameHeight);
+
+    this._drawNameTitlePillAt(x, y, bossName, bossTitle, { fixedSize: 'standard', frame: 'boss-nameplate' });
+    this._bossNameplateBounds = { x, y, width: frameWidth, height: frameHeight };
   }
 
   /**
@@ -1059,10 +2078,11 @@ export class Renderer {
     
     // Fixed position in bottom right corner (independent of boss creature position)
     // Closer to right edge and moved up, adjusted for sidebar (use animated offset)
-    const fixedX = canvasWidth - 50 + this.bossSidebarOffset; // 50px from right edge (closer to edge)
-    const fixedStartY = canvasHeight - 300; // 300px from bottom edge (moved further up)
+    const fixedX = canvasWidth - 50 + this.bossSidebarOffset;
+    const fixedStartY = canvasHeight - 300;
+    const summonedFixedX = fixedX - 70;
+    const summonedFixedStartY = fixedStartY - 260;
     
-    // Update and draw each text animation
     this.bossAbilityTexts = this.bossAbilityTexts.filter(textAnim => {
       const elapsed = (now - textAnim.startTime) / 1000; // Convert to seconds
       const progress = elapsed / textAnim.duration;
@@ -1082,32 +2102,32 @@ export class Renderer {
       if (!textAnim.element) {
         textAnim.element = document.createElement('div');
         textAnim.element.textContent = textAnim.text;
-        textAnim.element.className = 'text-fire text-glow-pulse text-jitter';
+        textAnim.element.className = 'text-fire boss-ability-float-text';
         this.bossTextContainer.appendChild(textAnim.element);
       }
       
-      // Calculate position (float up from fixed bottom-right position)
-      const floatDistance = progress * 100; // Float up 100px
-      const y = fixedStartY - floatDistance;
-      
-      // Calculate opacity (fade out)
+      const floatDistance = progress * 100;
+      const layer = textAnim.layer ?? 'main';
+      const baseX = layer === 'summoned' ? summonedFixedX : fixedX;
+      const baseStartY = layer === 'summoned' ? summonedFixedStartY : fixedStartY;
+      const y = baseStartY - floatDistance;
       const opacity = 1 - progress;
-      
-      // Calculate final positions
-      const rightPos = canvasWidth - fixedX;
+      const rightPos = canvasWidth - baseX;
       const bottomPos = canvasHeight - y;
+      const zIndex = layer === 'summoned' ? 100000 : 100001;
+      const fontSize = layer === 'summoned' ? 58 : 75;
       
       // Update element styles - text-fire text-glow-pulse text-jitter for color/glow/jitter
       // Keep large size and float-up-fade behavior; transform-origin so fireFlicker scale anchors at bottom-right
       textAnim.element.style.cssText = `
         position: absolute;
         font-family: 'Exo 2', sans-serif;
-        font-size: 75px;
+        font-size: ${fontSize}px;
         white-space: nowrap;
         pointer-events: none;
         text-align: right;
         line-height: 1;
-        z-index: 100001;
+        z-index: ${zIndex};
         right: ${rightPos}px;
         bottom: ${bottomPos}px;
         opacity: ${opacity};
@@ -1119,28 +2139,89 @@ export class Renderer {
   }
 
   /**
-   * Trigger boss ability text animation
-   * If another ability text started within the last second, stagger this one by 1 second so they don't overlap
+   * Trigger boss ability text animation.
+   * If another ability text started within the last second, stagger this one by 1 second so they don't overlap.
+   *
+   * Defensive hygiene: sweep expired entries (and orphan DOM nodes) on every push,
+   * and hard-cap the queue. Normally `drawBossAbilityTexts` (which runs from
+   * `drawBossImage` every frame) handles cleanup, and `clearBossVisualRelics` drains
+   * the queue whenever the boss isn't visible. But if the draw path ever stops
+   * running mid-cast (e.g. an exotic UI state where neither boss-visible nor
+   * boss-hidden conditions fully resolve), entries could otherwise linger. The sweep
+   * + cap means nothing ever accumulates beyond a tight bound regardless.
    * @param {string} abilityName - Name of the ability (e.g., "SCATTER STRIKE")
+   * @param {{ layer?: 'main'|'summoned' }} [options]
    */
-  triggerBossAbilityText(abilityName) {
+  triggerBossAbilityText(abilityName, options = {}) {
     const now = Date.now();
     const staggerDelay = 1000; // 1 second between overlapping ability texts
-    let startTime = now;
 
-    // If another text started very recently (within 1 second), stagger this one
-    const recent = this.bossAbilityTexts.filter(t => (now - t.startTime) < staggerDelay);
-    if (recent.length > 0) {
-      const latestStart = Math.max(...recent.map(t => t.startTime));
-      startTime = latestStart + staggerDelay;
+    // Sweep expired entries first so they don't influence stagger calc and don't pile up
+    // if the draw path has been stalled. duration is in seconds; allow a small grace
+    // window so we don't fight the draw-path's natural removal.
+    const list = this.bossAbilityTexts;
+    let writeIdx = 0;
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      const elapsedMs = now - t.startTime;
+      const lifetimeMs = (t.duration || 3.75) * 1000 + 500; // 500ms grace
+      if (elapsedMs >= lifetimeMs) {
+        // Drop expired entry; also drop any orphan DOM node
+        if (t.element?.parentNode) {
+          t.element.parentNode.removeChild(t.element);
+        }
+        continue;
+      }
+      if (writeIdx !== i) list[writeIdx] = t;
+      writeIdx++;
+    }
+    list.length = writeIdx;
+
+    // Hard cap on queue size — boss casts in flight rarely exceed 4-6, so 16 is well
+    // above any legitimate need but well below "something is broken".
+    const MAX_QUEUE = 16;
+    while (list.length >= MAX_QUEUE) {
+      const oldest = list.shift();
+      if (oldest?.element?.parentNode) {
+        oldest.element.parentNode.removeChild(oldest.element);
+      }
     }
 
-    this.bossAbilityTexts.push({
+    let startTime = now;
+    // If another text started very recently (within 1 second), stagger this one
+    let latestRecentStart = -Infinity;
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      if ((now - t.startTime) < staggerDelay && t.startTime > latestRecentStart) {
+        latestRecentStart = t.startTime;
+      }
+    }
+    if (latestRecentStart !== -Infinity) {
+      startTime = latestRecentStart + staggerDelay;
+    }
+
+    list.push({
       text: abilityName.toUpperCase(),
       startTime,
-      duration: 3.75, // 3.75 seconds to float up and fade
-      startY: 0 // Not used anymore, but keeping for compatibility
+      duration: 3.75,
+      startY: 0,
+      layer: options.layer ?? 'main',
     });
+  }
+
+  clearSummonedBossVisualRelics() {
+    this.bossAbilityTexts = this.bossAbilityTexts.filter((t) => {
+      if (t.layer === 'summoned') {
+        if (t.element?.parentNode) t.element.parentNode.removeChild(t.element);
+        return false;
+      }
+      return true;
+    });
+    if (this.summonedBossPowerSpeechBubble?.parentElement) {
+      this.summonedBossPowerSpeechBubble.remove();
+      this.summonedBossPowerSpeechBubble = null;
+      this.summonedBossPowerSpeechBubbleFadeOutStart = null;
+    }
   }
 
   /**
@@ -1148,6 +2229,8 @@ export class Renderer {
    * `drawBossAbilityTexts()` only runs inside `drawBossImage()`, so otherwise queued labels never expire.
    */
   clearBossVisualRelics() {
+    this.resetBossPlacementReveal();
+    this.resetHeroPlacementReveal();
     this.bossAbilityTexts.forEach((t) => {
       if (t.element?.parentNode) {
         t.element.parentNode.removeChild(t.element);
@@ -1159,6 +2242,7 @@ export class Renderer {
       this.bossPowerSpeechBubble = null;
       this.bossPowerSpeechBubbleFadeOutStart = null;
     }
+    this.clearSummonedBossVisualRelics();
   }
 
   /**
@@ -1434,25 +2518,40 @@ export class Renderer {
       default: intensityMultiplier = 0.1; break;
     }
     
-    // Calculate distances for different coverage areas
     const hexRadius = CONFIG.HEX_RADIUS;
-    const adjacentDistance = hexRadius * 1.5; // Distance to adjacent hex center
-    const extendedDistance = hexRadius * 2.5; // Distance to reach edges of surrounding hexes
-    
-    // Generate particles in all 6 directions (hexagonal directions)
-    const directions = [
-      { angle: 0, q: 1, r: 0 },           // East
-      { angle: Math.PI / 3, q: 1, r: -1 }, // Northeast  
-      { angle: 2 * Math.PI / 3, q: 0, r: -1 }, // Northwest
-      { angle: Math.PI, q: -1, r: 0 },    // West
-      { angle: 4 * Math.PI / 3, q: -1, r: 1 }, // Southwest
-      { angle: 5 * Math.PI / 3, q: 0, r: 1 }   // Southeast
-    ];
-    
-    directions.forEach(direction => {
+    const adjacentDistance = hexRadius * 1.5;
+    const { x: towerWorldX, y: towerWorldY } = axialToPixel(tower.q, tower.r);
+
+    // Aim bursts at every hex in the tower AoE (includes Range Extender rings)
+    const burstTargets = (tower.affectedHexes || []).filter(
+      (hex) => hex.q !== tower.q || hex.r !== tower.r
+    );
+    const directions = burstTargets.length > 0
+      ? burstTargets.map((hex) => {
+          const { x, y } = axialToPixel(hex.q, hex.r);
+          const dx = x - towerWorldX;
+          const dy = y - towerWorldY;
+          return { angle: Math.atan2(dy, dx), distance: Math.hypot(dx, dy) };
+        })
+      : [
+          { angle: 0, distance: adjacentDistance },
+          { angle: Math.PI / 3, distance: adjacentDistance },
+          { angle: 2 * Math.PI / 3, distance: adjacentDistance },
+          { angle: Math.PI, distance: adjacentDistance },
+          { angle: 4 * Math.PI / 3, distance: adjacentDistance },
+          { angle: 5 * Math.PI / 3, distance: adjacentDistance },
+        ];
+
+    const perDirectionScale = burstTargets.length > 6 ? 6 / burstTargets.length : 1;
+
+    directions.forEach((direction) => {
+      const targetDistance = (direction.distance || adjacentDistance) * 1.05;
       // Generate particles for this direction (scaled by power level) - halved for performance
-      const baseParticleCount = 4; // Halved from 8 to 4
-      const particleCount = Math.max(1, Math.floor(baseParticleCount * intensityMultiplier)); // Ensure at least 1 particle for level 1
+      const baseParticleCount = 4;
+      const particleCount = Math.max(
+        1,
+        Math.floor(baseParticleCount * intensityMultiplier * perDirectionScale)
+      );
       
       for (let i = 0; i < particleCount; i++) {
         // Start particles from tower center with increased random spread
@@ -1508,8 +2607,7 @@ export class Renderer {
         // Scale particle size based on power level
         particle.sizeMultiplier = Math.max(1.0, intensityMultiplier);
         
-        // Distance constraint - middle ground between original and current (spread further but not as far as original)
-        particle.maxDistance = adjacentDistance * (1.0 + Math.random() * 0.5); // 100-150% of adjacent distance (middle ground)
+        particle.maxDistance = targetDistance * (0.92 + Math.random() * 0.12);
         particle.startOffsetX = particle.offsetX;
         particle.startOffsetY = particle.offsetY;
         
@@ -1977,12 +3075,6 @@ export class Renderer {
     const particles = this.waterParticles.get(towerId) || [];
     
     this.ctx.save();
-    let drawStart;
-    if (this.particleMetrics.enabled) {
-      drawStart = performance.now();
-      this.particleMetrics.frameDrawnParticles += particles.length;
-      this.particleMetrics.frameDrawnTowers += 1;
-    }
     
     // Viewport bounds for culling. ctx is in CSS-pixel space (scaled by DPR), but
     // canvas.width is in device pixels — on Retina that bug made culling permissive,
@@ -2042,45 +3134,8 @@ export class Renderer {
       this.ctx.fill();
       }
     });
-    if (this.particleMetrics.enabled) {
-      this.particleMetrics.frameDrawMs += performance.now() - drawStart;
-    }
     
     this.ctx.restore();
-  }
-
-  logParticleMetrics() {
-    if (!this.particleMetrics.enabled) return;
-    const now = performance.now();
-    this.particleMetrics.frames += 1;
-    this.particleMetrics.accumUpdateMs += this.particleMetrics.frameUpdateMs;
-    this.particleMetrics.accumDrawMs += this.particleMetrics.frameDrawMs;
-    this.particleMetrics.accumParticles += this.particleMetrics.frameParticles;
-    this.particleMetrics.accumDrawnParticles += this.particleMetrics.frameDrawnParticles;
-    this.particleMetrics.accumUpdatedTowers += this.particleMetrics.frameUpdatedTowers;
-    this.particleMetrics.accumDrawnTowers += this.particleMetrics.frameDrawnTowers;
-    if (now - this.particleMetrics.lastLogTime >= 1000) {
-      const frames = Math.max(1, this.particleMetrics.frames);
-      const avgUpdateMs = (this.particleMetrics.accumUpdateMs / frames).toFixed(2);
-      const avgDrawMs = (this.particleMetrics.accumDrawMs / frames).toFixed(2);
-      const avgParticles = Math.round(this.particleMetrics.accumParticles / frames);
-      const avgDrawnParticles = Math.round(this.particleMetrics.accumDrawnParticles / frames);
-      const avgUpdatedTowers = Math.round(this.particleMetrics.accumUpdatedTowers / frames);
-      const avgDrawnTowers = Math.round(this.particleMetrics.accumDrawnTowers / frames);
-      console.log(
-        `[Particle Metrics] update=${avgUpdateMs}ms draw=${avgDrawMs}ms ` +
-        `particles=${avgParticles} drawn=${avgDrawnParticles} ` +
-        `towers(updated/drawn)=${avgUpdatedTowers}/${avgDrawnTowers}`
-      );
-      this.particleMetrics.lastLogTime = now;
-      this.particleMetrics.frames = 0;
-      this.particleMetrics.accumUpdateMs = 0;
-      this.particleMetrics.accumDrawMs = 0;
-      this.particleMetrics.accumParticles = 0;
-      this.particleMetrics.accumDrawnParticles = 0;
-      this.particleMetrics.accumUpdatedTowers = 0;
-      this.particleMetrics.accumDrawnTowers = 0;
-    }
   }
 
   /**
@@ -2788,14 +3843,6 @@ export class Renderer {
     // Without this the per-call recompute showed up disproportionately at late waves
     // where isHexInViewport is hit hundreds of times per frame.
     this._refreshViewportBounds();
-    if (this.particleMetrics.enabled) {
-      this.particleMetrics.frameUpdateMs = 0;
-      this.particleMetrics.frameDrawMs = 0;
-      this.particleMetrics.frameParticles = 0;
-      this.particleMetrics.frameDrawnParticles = 0;
-      this.particleMetrics.frameUpdatedTowers = 0;
-      this.particleMetrics.frameDrawnTowers = 0;
-    }
     
     // Update flash animation time
     this.flashAnimationTime += deltaTime;
@@ -2822,20 +3869,8 @@ export class Renderer {
     // Draw is only in drawAllWaterParticles(). updateWaterParticles is allowed to delete
     // its own entry from the Map when empty; per JS spec, deleting the current entry
     // during Map iteration is safe (already-visited).
-    const metricsOn = this.particleMetrics.enabled;
-    let particleUpdateStart;
-    if (metricsOn) {
-      particleUpdateStart = performance.now();
-    }
     for (const towerId of this.waterParticles.keys()) {
-      const count = this.updateWaterParticles(towerId, deltaTime);
-      if (metricsOn) {
-        this.particleMetrics.frameParticles += count;
-        this.particleMetrics.frameUpdatedTowers += 1;
-      }
-    }
-    if (metricsOn) {
-      this.particleMetrics.frameUpdateMs = performance.now() - particleUpdateStart;
+      this.updateWaterParticles(towerId, deltaTime);
     }
     
     // Update all fire particles
@@ -3950,21 +4985,7 @@ export class Renderer {
       const screenY = y + this.offsetY;
       
       // Load and draw town graphic (use town.png for map, town_defense.png for shop)
-      const spriteKey = 'town.png';
-      let townSprite = this.itemSprites.get(spriteKey);
-      
-      if (!townSprite) {
-        // Create and load new image
-        townSprite = new Image();
-        townSprite.onload = () => {
-          // Image loaded successfully
-        };
-        townSprite.onerror = () => {
-          console.warn(`Town sprite not found: ${spriteKey}`);
-        };
-        townSprite.src = `assets/images/items/${spriteKey}`;
-        this.itemSprites.set(spriteKey, townSprite);
-      }
+      const townSprite = this.getItemSprite('town.png');
       
       // Draw town graphic if loaded
       if (townSprite.complete && townSprite.naturalWidth > 0) {
@@ -4201,7 +5222,7 @@ export class Renderer {
             if (tower) {
               const towerHex = gridSystem.getHex(hex.q, hex.r);
               const isOnFire = towerHex && towerHex.isBurning;
-              if (isOnFire) {
+              if (isOnFire && !hexQualifiesForDrainingFireBorder(towerHex)) {
                 shouldFlash = true;
                 flashColor = '#FF0000'; // Red
               }
@@ -4312,7 +5333,7 @@ export class Renderer {
           const tower = this.gameState.towerSystem.getTowerAt(hex.q, hex.r);
           if (tower) {
             const isOnFire = hex.isBurning;
-            if (isOnFire) {
+            if (isOnFire && !hexQualifiesForDrainingFireBorder(hex)) {
               shouldFlash = true;
               flashColor = '#FF0000'; // Red
             }
@@ -4429,8 +5450,10 @@ export class Renderer {
 
       this.drawDrainingFireHexWithKey(screenX, screenY, fireColor, fillLevel, fireAnimationKey, fireInset);
 
-      // Outline the hex so the fire type underneath remains readable.
-      this.drawHex(screenX, screenY, null, borderColor, 2);
+      // Subtle outline on open ground fires; occupied hexes use the late-pass draining red border.
+      if (!hexQualifiesForDrainingFireBorder(hex)) {
+        this.drawHex(screenX, screenY, null, borderColor, 2);
+      }
       
       // Fire glow and animation removed - only background color draining effect remains
       
@@ -4572,6 +5595,60 @@ export class Renderer {
   }
 
   /**
+   * Animated fire fill level for a hex (shared by fire overlay + draining border).
+   * @param {object} hex
+   * @returns {number} 0..1
+   */
+  getAnimatedHexFireFillLevel(hex) {
+    const max = hex.maxExtinguishTime || 0;
+    if (max <= 0) return 1;
+    const raw = (hex.extinguishProgress || 0) / max;
+    const fillLevel = raw < 0 ? 0 : raw > 1 ? 1 : raw;
+    return this.getAnimatedValue(`fire-${hex.q},${hex.r}`, fillLevel, this.deltaTime || 0.016);
+  }
+
+  /**
+   * Flashing hex outline clipped to remaining fire (drains top-to-bottom with the fire overlay).
+   * @param {number} screenX
+   * @param {number} screenY
+   * @param {object} hex
+   * @param {string} strokeColor
+   * @param {number} [lineWidth]
+   */
+  drawDrainingHexBorder(screenX, screenY, hex, strokeColor, lineWidth = 5) {
+    const radius = CONFIG.HEX_RADIUS;
+    const smoothFillLevel = this.getAnimatedHexFireFillLevel(hex);
+    const vertices = getHexVertices(screenX, screenY, radius);
+    const isFull = smoothFillLevel >= 0.9995;
+
+    if (!isFull) {
+      const hexHeight = radius * 2;
+      const fillHeight = hexHeight * smoothFillLevel;
+      const fillY = screenY + radius - fillHeight;
+      this.ctx.save();
+      this.ctx.beginPath();
+      this.ctx.rect(screenX - radius * 2, fillY, radius * 4, fillHeight + radius);
+      this.ctx.clip();
+    }
+
+    this.ctx.strokeStyle = strokeColor;
+    this.ctx.lineWidth = lineWidth;
+    this.ctx.lineCap = 'round';
+    this.ctx.lineJoin = 'round';
+    this.ctx.beginPath();
+    this.ctx.moveTo(vertices[0].x, vertices[0].y);
+    for (let i = 1; i < vertices.length; i++) {
+      this.ctx.lineTo(vertices[i].x, vertices[i].y);
+    }
+    this.ctx.closePath();
+    this.ctx.stroke();
+
+    if (!isFull) {
+      this.ctx.restore();
+    }
+  }
+
+  /**
    * Memoized {@link addOpacityToColor} used by hot-path draws (fires, draining hexes).
    * Map<color, Map<opacity, rgbaString>>. Fire colors are static hex constants from CONFIG,
    * so this caps at a handful of entries.
@@ -4600,10 +5677,14 @@ export class Renderer {
    * @param {number} maxHealth - Maximum health value
    * @param {number} barWidth - Width of the health bar in pixels
    * @param {number} barHeight - Height of the health bar in pixels
+   * @param {string|null} [animationKey] - When set, fill width eases toward target (same as fire drain)
    */
-  drawHealthBar(x, y, currentHealth, maxHealth, barWidth = 40, barHeight = 4) {
+  drawHealthBar(x, y, currentHealth, maxHealth, barWidth = 40, barHeight = 4, animationKey = null) {
     // Don't draw health bar if at 100% health
     if (currentHealth >= maxHealth) {
+      if (animationKey) {
+        this.animatedValues.delete(animationKey);
+      }
       return;
     }
 
@@ -4611,7 +5692,10 @@ export class Renderer {
     barWidth *= scale;
     barHeight *= scale;
 
-    const healthPercent = Math.max(0, Math.min(1, currentHealth / maxHealth));
+    const targetPercent = Math.max(0, Math.min(1, currentHealth / maxHealth));
+    const healthPercent = animationKey
+      ? this.getAnimatedValue(animationKey, targetPercent, this.deltaTime || 0.016)
+      : targetPercent;
     const barX = x - barWidth / 2;
     const barY = y - 8 * scale; // Position above the anchor point
     
@@ -4761,18 +5845,7 @@ export class Renderer {
     if (!centerHex || !this.gameState) return;
 
     // Load and draw town graphic (use town.png for map, town_defense.png for shop)
-    const spriteKey = 'town.png';
-    let townSprite = this.itemSprites.get(spriteKey);
-
-    if (!townSprite) {
-      townSprite = new Image();
-      townSprite.onload = () => {};
-      townSprite.onerror = () => {
-        console.warn(`Town sprite not found: ${spriteKey}`);
-      };
-      townSprite.src = `assets/images/items/${spriteKey}`;
-      this.itemSprites.set(spriteKey, townSprite);
-    }
+    const townSprite = this.getItemSprite('town.png');
 
     if (townSprite.complete && townSprite.naturalWidth > 0) {
       this.ctx.save();
@@ -4919,6 +5992,59 @@ export class Renderer {
   }
 
   /**
+   * Pre-render a tower sprite downscaled with high-quality bilinear filtering (and optional
+   * brightness) into a cached offscreen canvas sized exactly to the draw target. The expensive
+   * smoothing pass runs once per (sprite, size, brightness) instead of every frame per tower.
+   * @returns {HTMLCanvasElement|null}
+   */
+  getSmoothScaledTowerSprite(sprite, width, height, brightness = 1) {
+    const w = Math.max(1, Math.round(width));
+    const h = Math.max(1, Math.round(height));
+    const brightnessKey = brightness.toFixed(2);
+    const src = sprite?.src || '';
+    const cacheKey = `${src}|${w}x${h}|${brightnessKey}`;
+    const cached = this.smoothScaledTowerSpriteCache.get(cacheKey);
+    if (cached) return cached;
+
+    const tempCanvas = document.createElement('canvas');
+    tempCanvas.width = w;
+    tempCanvas.height = h;
+    const tempCtx = tempCanvas.getContext('2d');
+    if (!tempCtx) return null;
+    tempCtx.imageSmoothingEnabled = true;
+    tempCtx.imageSmoothingQuality = 'high';
+    if (brightness !== 1) {
+      tempCtx.filter = `brightness(${brightness})`;
+    }
+    tempCtx.drawImage(sprite, 0, 0, w, h);
+    this.smoothScaledTowerSpriteCache.set(cacheKey, tempCanvas);
+    return tempCanvas;
+  }
+
+  /**
+   * Draw tower sprite with bilinear scaling (main canvas keeps smoothing off for pixel-art items).
+   * Used for high-detail sentinel art, especially while the turret rotates. The smooth downscale
+   * is cached (see getSmoothScaledTowerSprite) so the per-frame cost is just a 1:1 blit.
+   */
+  _drawSmoothTowerSprite(sprite, dx, dy, w, h, brightness = 1) {
+    if (!sprite) return;
+    const cached = this.getSmoothScaledTowerSprite(sprite, w, h, brightness);
+    this.ctx.save();
+    this.ctx.imageSmoothingEnabled = true;
+    this.ctx.imageSmoothingQuality = 'high';
+    if (cached) {
+      // Cached canvas is already sized to (w, h); blit 1:1 (cheap even under rotation).
+      this.ctx.drawImage(cached, dx, dy, Math.round(w), Math.round(h));
+    } else {
+      if (brightness !== 1) {
+        this.ctx.filter = `brightness(${brightness})`;
+      }
+      this.ctx.drawImage(sprite, dx, dy, w, h);
+    }
+    this.ctx.restore();
+  }
+
+  /**
    * Draw a tower
    * @param {Object} tower - Tower data
    * @param {boolean} isSelected - Whether tower is selected
@@ -4965,7 +6091,7 @@ export class Renderer {
     if (!towerHex || (!towerHex.isPath && !towerHex.isTown)) {
       let borderColor = baseBorderColor;
       let finalBorderWidth = borderWidth;
-      if (isOnFire) {
+      if (isOnFire && (!towerHex || !hexQualifiesForDrainingFireBorder(towerHex))) {
         borderColor = this.getFlashingColor(baseBorderColor, '#FF0000', 3.0);
         finalBorderWidth = 5; // Use same thickness as path hex flashing borders
       }
@@ -4973,15 +6099,7 @@ export class Renderer {
       this.drawHex(screenX, screenY, null, borderColor, finalBorderWidth);
     }
     
-    let baseColor = isSelected ? CONFIG.COLOR_TOWER_SELECTED : CONFIG.COLOR_TOWER;
-    // Flash tower color if on fire
-    const color = isOnFire ? this.getFlashingColor(baseColor, '#FF0000', 3.0) : baseColor;
-    const size = CONFIG.HEX_RADIUS * 0.75; // 50% larger (was 0.5, now 0.75)
-    
-    // Use immediate direction (no animation)
-    const smoothDirection = tower.direction;
-    
-    if (tower.type === CONFIG.TOWER_TYPE_PULSING || tower.type === CONFIG.TOWER_TYPE_RAIN || tower.type === CONFIG.TOWER_TYPE_SPREAD || tower.type === CONFIG.TOWER_TYPE_JET || tower.type === CONFIG.TOWER_TYPE_BOMBER) {
+    if (tower.type === CONFIG.TOWER_TYPE_PULSING || tower.type === CONFIG.TOWER_TYPE_RAIN || tower.type === CONFIG.TOWER_TYPE_SPREAD || tower.type === CONFIG.TOWER_TYPE_JET || tower.type === CONFIG.TOWER_TYPE_BOMBER || tower.type === CONFIG.TOWER_TYPE_SENTINEL) {
       // Draw tower with base + turret sprites (all types use same base + turret system)
       const rangeLevel = tower.rangeLevel || 1;
       const powerLevel = tower.powerLevel || 1;
@@ -4990,8 +6108,8 @@ export class Renderer {
       // Power always maps to base, range always maps to turret
       const baseSprite = this.loadTowerSprite(tower.type, 'power', powerLevel);
       
-      // Draw base sprite (fills the hex)
-      if (baseSprite && baseSprite.complete && baseSprite.naturalWidth > 0) {
+      // Draw base sprite (fills the hex) — power level 1 uses a 1×1 transparent placeholder
+      if (powerLevel > 1 && baseSprite && baseSprite.complete && baseSprite.naturalWidth > 0) {
         this.ctx.save();
         this.ctx.translate(screenX, screenY);
         
@@ -5009,12 +6127,13 @@ export class Renderer {
         
         // Bases are 1:1 aspect ratio, so use same size for width and height
         const baseSize = CONFIG.HEX_RADIUS * baseSizeMultiplier;
+        const baseDrawSize = Math.round(baseSize);
         
         // Rain and pulsing power level 1: shift up 3px
-        const baseOffsetY = ((tower.type === CONFIG.TOWER_TYPE_RAIN || tower.type === CONFIG.TOWER_TYPE_PULSING) && powerLevel === 1) ? -3 : 0;
+        const baseOffsetY = ((tower.type === CONFIG.TOWER_TYPE_RAIN || tower.type === CONFIG.TOWER_TYPE_PULSING || tower.type === CONFIG.TOWER_TYPE_SENTINEL) && powerLevel === 1) ? -3 : 0;
         
         // Darken base: 40% for jet/spread/bomber, 20% for rain/pulsing (half as much darkening)
-        const isRainOrPulsing = tower.type === CONFIG.TOWER_TYPE_RAIN || tower.type === CONFIG.TOWER_TYPE_PULSING;
+        const isRainOrPulsing = tower.type === CONFIG.TOWER_TYPE_RAIN || tower.type === CONFIG.TOWER_TYPE_PULSING || tower.type === CONFIG.TOWER_TYPE_SENTINEL;
         const shouldDarkenBase =
           tower.type === CONFIG.TOWER_TYPE_JET ||
           tower.type === CONFIG.TOWER_TYPE_SPREAD ||
@@ -5028,100 +6147,53 @@ export class Renderer {
             brightnessMultiplier = 0.8; // 20% darker
           } else if (tower.type === CONFIG.TOWER_TYPE_PULSING) {
             brightnessMultiplier = 0.9; // 10% darker (half of rain's darkening)
+          } else if (tower.type === CONFIG.TOWER_TYPE_SENTINEL) {
+            brightnessMultiplier = 0.8; // Same as rain
           }
           
-          // Use cached darkened sprite to avoid per-frame pixel processing
-          const darkenedSprite = this.getDarkenedTowerSprite(baseSprite, baseSize, brightnessMultiplier);
-          if (darkenedSprite) {
-            this.ctx.drawImage(darkenedSprite, -baseSize / 2, -baseSize / 2 + baseOffsetY, baseSize, baseSize);
+          if (tower.type === CONFIG.TOWER_TYPE_SENTINEL) {
+            this._drawSmoothTowerSprite(
+              baseSprite,
+              -baseDrawSize / 2,
+              -baseDrawSize / 2 + baseOffsetY,
+              baseDrawSize,
+              baseDrawSize,
+              brightnessMultiplier
+            );
           } else {
-            this.ctx.drawImage(baseSprite, -baseSize / 2, -baseSize / 2 + baseOffsetY, baseSize, baseSize);
+            const darkenedSprite = this.getDarkenedTowerSprite(baseSprite, baseDrawSize, brightnessMultiplier);
+            if (darkenedSprite) {
+              this.ctx.drawImage(darkenedSprite, -baseDrawSize / 2, -baseDrawSize / 2 + baseOffsetY, baseDrawSize, baseDrawSize);
+            } else {
+              this.ctx.drawImage(baseSprite, -baseDrawSize / 2, -baseDrawSize / 2 + baseOffsetY, baseDrawSize, baseDrawSize);
+            }
           }
         } else {
           // Draw base sprite normally (shouldn't happen with current logic)
-          this.ctx.drawImage(baseSprite, -baseSize / 2, -baseSize / 2 + baseOffsetY, baseSize, baseSize);
+          if (tower.type === CONFIG.TOWER_TYPE_SENTINEL) {
+            this._drawSmoothTowerSprite(
+              baseSprite,
+              -baseDrawSize / 2,
+              -baseDrawSize / 2 + baseOffsetY,
+              baseDrawSize,
+              baseDrawSize,
+              0.8
+            );
+          } else {
+            this.ctx.drawImage(baseSprite, -baseDrawSize / 2, -baseDrawSize / 2 + baseOffsetY, baseDrawSize, baseDrawSize);
+          }
         }
         
         this.ctx.restore();
-      } else {
-        // Fallback to triangle/star/hexagon if sprite not loaded (for backward compatibility)
-        if (tower.type === CONFIG.TOWER_TYPE_JET || tower.type === CONFIG.TOWER_TYPE_SPREAD || tower.type === CONFIG.TOWER_TYPE_BOMBER) {
-          const angle = getDirectionAngle(smoothDirection);
-          this.ctx.save();
-          this.ctx.translate(screenX, screenY);
-          this.ctx.rotate(angle);
-          this.ctx.beginPath();
-          this.ctx.moveTo(size, 0);
-          this.ctx.lineTo(-size * 0.5, size * 0.5);
-          this.ctx.lineTo(-size * 0.5, -size * 0.5);
-          this.ctx.closePath();
-          const jetBorderColor = isOnFire ? this.getFlashingColor(CONFIG.COLOR_TOWER_BORDER, '#FF0000', 3.0) : CONFIG.COLOR_TOWER_BORDER;
-          this.ctx.fillStyle = color;
-          this.ctx.fill();
-          this.ctx.strokeStyle = jetBorderColor;
-          this.ctx.lineWidth = 2;
-          this.ctx.stroke();
-          this.ctx.restore();
-        } else if (tower.type === CONFIG.TOWER_TYPE_PULSING) {
-          // Fallback: 6-pointed star
-          this.ctx.save();
-          this.ctx.translate(screenX, screenY);
-          this.ctx.beginPath();
-          for (let i = 0; i < 6; i++) {
-            const angle = (i * Math.PI * 2) / 6 - Math.PI / 2;
-            const outerRadius = size;
-            const innerRadius = size * 0.5;
-            this.ctx.lineTo(Math.cos(angle) * outerRadius, Math.sin(angle) * outerRadius);
-            const innerAngle = angle + Math.PI / 6;
-            this.ctx.lineTo(Math.cos(innerAngle) * innerRadius, Math.sin(innerAngle) * innerRadius);
-          }
-          this.ctx.closePath();
-          const pulsingFillColor = isOnFire ? this.getFlashingColor('#FF6B35', '#FF0000', 3.0) : '#FF6B35';
-          const pulsingBorderColor = isOnFire ? this.getFlashingColor(CONFIG.COLOR_TOWER_BORDER, '#FF0000', 3.0) : CONFIG.COLOR_TOWER_BORDER;
-          this.ctx.fillStyle = pulsingFillColor;
-          this.ctx.fill();
-          this.ctx.strokeStyle = pulsingBorderColor;
-          this.ctx.lineWidth = 2;
-          this.ctx.stroke();
-          this.ctx.restore();
-        } else if (tower.type === CONFIG.TOWER_TYPE_RAIN) {
-          // Fallback: hexagon
-          this.ctx.save();
-          this.ctx.translate(screenX, screenY);
-          this.ctx.beginPath();
-          for (let i = 0; i < 6; i++) {
-            const angle = (i * Math.PI * 2) / 6;
-            const x = Math.cos(angle) * size * 0.8;
-            const y = Math.sin(angle) * size * 0.8;
-            if (i === 0) {
-              this.ctx.moveTo(x, y);
-            } else {
-              this.ctx.lineTo(x, y);
-            }
-          }
-          this.ctx.closePath();
-          const rainFillColor = isOnFire ? this.getFlashingColor('#00BFBF', '#FF0000', 3.0) : '#00BFBF';
-          const rainBorderColor = isOnFire ? this.getFlashingColor(CONFIG.COLOR_TOWER_BORDER, '#FF0000', 3.0) : CONFIG.COLOR_TOWER_BORDER;
-          this.ctx.fillStyle = rainFillColor;
-          this.ctx.fill();
-          this.ctx.strokeStyle = rainBorderColor;
-          this.ctx.lineWidth = 2;
-          this.ctx.stroke();
-          this.ctx.restore();
-        }
       }
       
       // Turret will be drawn later in drawAllTowerTurrets() (after water particles for proper z-index)
     }
     
     // Tower + shield HP bars are drawn in drawAllWorldHealthBarsAfterParticles()
+    // Shield hex overlay is drawn in drawAllTowerShieldOverlays() after turrets
     
-    // Draw shield overlay if tower has a shield
-    if (tower.shield && tower.shield.health > 0) {
-      this.drawTowerShield(screenX, screenY, tower.shield);
-    }
-    
-    // Update upgrade/sellback rings (but draw them later after path borders)
+    // Update upgrade/sellback/movement-token rings (but draw them later after path borders)
     if (this.gameState?.isTowerSellbackMode) {
       this.updateUpgradeRings(tower.id, screenX, screenY);
     } else if (this.gameState?.isUpgradeSelectionMode) {
@@ -5132,8 +6204,13 @@ export class Renderer {
         // Clean up rings if tower is fully upgraded
         this.upgradeRings.delete(tower.id);
       }
+    } else if (
+      this.gameState?.isMovementTokenMode &&
+      this.gameState?.movementTokenTargetTowerId === tower.id
+    ) {
+      this.updateUpgradeRings(tower.id, screenX, screenY);
     } else {
-      // Clean up rings when not in upgrade mode
+      // Clean up rings when not in a selection mode
       this.upgradeRings.delete(tower.id);
     }
   }
@@ -5220,8 +6297,20 @@ export class Renderer {
    * @param {TowerSystem} towerSystem - The tower system
    */
   drawAllUpgradeRings(towerSystem) {
-    if (!towerSystem || (!this.gameState?.isUpgradeSelectionMode && !this.gameState?.isTowerSellbackMode)) return;
-    const ringColor = this.gameState?.isTowerSellbackMode ? '#ff2d2d' : '#ff67e7';
+    const gs = this.gameState;
+    const movementTargetId =
+      gs?.isMovementTokenMode && gs?.movementTokenTargetTowerId
+        ? gs.movementTokenTargetTowerId
+        : null;
+    if (
+      !towerSystem ||
+      (!gs?.isUpgradeSelectionMode && !gs?.isTowerSellbackMode && !movementTargetId)
+    ) {
+      return;
+    }
+    let ringColor = '#ff67e7';
+    if (gs?.isTowerSellbackMode) ringColor = '#ff2d2d';
+    else if (movementTargetId) ringColor = '#4FC3F7';
     
     this.ctx.save();
     
@@ -5280,6 +6369,66 @@ export class Renderer {
   /** @param {string} towerId */
   clearTowerFocusPulse(towerId) {
     this.towerFocusPulseRings.delete(towerId);
+  }
+
+  /** @param {string} towerId */
+  startTowerPierceHint(towerId) {
+    if (!towerId) {
+      this.clearTowerPierceHint();
+      return;
+    }
+    if (this.towerPierceHint?.towerId === towerId) return;
+
+    this.towerPierceHint = {
+      towerId,
+      flashStartMs: performance.now(),
+      secondFlash: false,
+    };
+  }
+
+  clearTowerPierceHint() {
+    this.towerPierceHint = null;
+  }
+
+  /**
+   * Brief white overlay on the buried tower hex (visible pierce hint).
+   * @returns {number} Alpha 0–1, or 0 when flash finished
+   */
+  getTowerPierceFlashAlpha() {
+    const hint = this.towerPierceHint;
+    if (!hint) return 0;
+
+    const elapsed = performance.now() - hint.flashStartMs;
+    const flashMs = CONFIG.TOWER_PIERCE_FLASH_MS ?? 420;
+    if (elapsed >= flashMs) return 0;
+
+    const t = elapsed / flashMs;
+    const peak = 0.58;
+    if (t < 0.22) return (t / 0.22) * peak;
+    return peak * (1 - (t - 0.22) / 0.78);
+  }
+
+  /** White hex overlay above rotation arrows. */
+  drawTowerPierceHint() {
+    const hint = this.towerPierceHint;
+    if (!hint || !this.gameState?.towerSystem) return;
+
+    const alpha = this.getTowerPierceFlashAlpha();
+    if (alpha <= 0.01) return;
+
+    const tower = this.gameState.towerSystem.getTower(hint.towerId);
+    if (!tower) {
+      this.clearTowerPierceHint();
+      return;
+    }
+
+    const { x, y } = axialToPixel(tower.q, tower.r);
+    const sx = x + this.offsetX;
+    const sy = y + this.offsetY;
+
+    this.ctx.save();
+    this.drawHex(sx, sy, `rgba(255, 255, 255, ${alpha})`, null, 0);
+    this.ctx.restore();
   }
 
   /**
@@ -5467,57 +6616,25 @@ export class Renderer {
   }
 
   /**
-   * Redraw shield borders for all shielded towers
-   * This ensures shield borders take precedence over path hex borders
-   * @param {GridSystem} gridSystem - The grid system
+   * Late pass: draining red fire border on burning towers and map pickups (matches fire overlay drain).
+   * @param {import('../systems/gridSystem.js').GridSystem} gridSystem
    */
-  redrawShieldBorders(gridSystem) {
-    if (!gridSystem || !this.gameState?.towerSystem) return;
-    
-    const towers = this.gameState.towerSystem.getAllTowers();
-    towers.forEach(tower => {
-      if (tower.shield && tower.shield.health > 0) {
-        const { x, y } = axialToPixel(tower.q, tower.r);
-        const screenX = x + this.offsetX;
-        const screenY = y + this.offsetY;
-        
-        // Redraw shield border to ensure it's on top of path borders
-        this.ctx.save();
-        this.ctx.strokeStyle = 'rgba(145, 75, 225, 0.8)';
-        this.ctx.lineWidth = 3;
-        this.ctx.lineCap = 'round';
-        this.ctx.lineJoin = 'round';
-        this.drawHex(screenX, screenY, null, 'rgba(145, 75, 225, 0.8)', 3);
-        this.ctx.restore();
-      }
-    });
-  }
+  drawBurningOccupiedHexBorders(gridSystem) {
+    if (!gridSystem) return;
 
-  /**
-   * Draw a high-priority burning border around towers that are on fire.
-   * This intentionally runs in a late render pass so the red warning outline sits
-   * above shield overlays/borders, turret art, upgrade rings, and other tower FX.
-   * It matches the burning-vault/dig-site flashing red border style.
-   * @param {TowerSystem} towerSystem
-   */
-  drawBurningTowerBorders(towerSystem) {
-    if (!towerSystem || !this.gameState?.gridSystem) return;
+    const burningHexes = gridSystem.getBurningHexes();
+    const borderColor = this.getFlashingColor('#FFFFFF', '#FF0000', 3.0);
 
-    const towers = towerSystem.getAllTowers();
-    const baseBorderColor = CONFIG.COLOR_HEX_NORMAL_BORDER;
-    const burningBorderColor = this.getFlashingColor(baseBorderColor, '#FF0000', 3.0);
+    for (let i = 0; i < burningHexes.length; i++) {
+      const hex = burningHexes[i];
+      if (!hexQualifiesForDrainingFireBorder(hex)) continue;
 
-    for (let i = 0; i < towers.length; i++) {
-      const tower = towers[i];
-      const hex = this.gameState.gridSystem.getHex(tower.q, tower.r);
-      if (!hex?.isBurning) continue;
-
-      const { x, y } = axialToPixel(tower.q, tower.r);
+      const { x, y } = axialToPixel(hex.q, hex.r);
       const screenX = x + this.offsetX;
       const screenY = y + this.offsetY;
       if (!this.isHexInViewport(screenX, screenY)) continue;
 
-      this.drawHex(screenX, screenY, null, burningBorderColor, 5);
+      this.drawDrainingHexBorder(screenX, screenY, hex, borderColor, 5);
     }
   }
 
@@ -5528,38 +6645,28 @@ export class Renderer {
    * @param {Object} shield - Shield data { level, health, maxHealth }
    */
   drawTowerShield(screenX, screenY, shield) {
+    const alpha = getShieldOverlayAlphaFromHp(shield.health);
+
     this.ctx.save();
-    
-    // Calculate shield health percentage
-    const shieldHealthPercent = Math.max(0, Math.min(1, shield.health / shield.maxHealth));
-    
-    // Level-based opacity: level 4 = full opacity, lower levels = less opaque
-    // Level 4: 0.3 to 0.7 (current), Level 3: 0.2 to 0.5, Level 2: 0.15 to 0.4, Level 1: 0.1 to 0.3
-    const levelOpacityRanges = {
-      1: { min: 0.1, max: 0.3 },
-      2: { min: 0.15, max: 0.4 },
-      3: { min: 0.2, max: 0.5 },
-      4: { min: 0.3, max: 0.7 }
-    };
-    const opacityRange = levelOpacityRanges[shield.level] || levelOpacityRanges[4];
-    const alpha = opacityRange.min + (shieldHealthPercent * (opacityRange.max - opacityRange.min));
-    
-    // Cooler, brighter purple-blue color (shifted towards blue, away from red)
-    // Original: rgba(156, 39, 176, ...) - warmer purple
-    // New: rgba(140, 120, 240, ...) - cooler, brighter purple-blue
-    const shieldColor = `rgba(145, 75, 225, ${alpha})`;
+    const shieldColor = getShieldColorRgba(alpha);
+    const shieldBorder = getShieldColorRgba(Math.min(1, alpha + 0.08));
+    // Same hex size/center as the occupied tile (drawHex uses CONFIG.HEX_RADIUS at screenX/screenY).
     this.drawHex(screenX, screenY, shieldColor, null);
-    
-    // Draw shield border with cooler color
-    // Original border: #7B1FA2 (darker purple)
-    // New border: cooler purple-blue
-    this.ctx.strokeStyle = 'rgba(145, 75, 225, 0.8)';
-    this.ctx.lineWidth = 3;
-    this.drawHex(screenX, screenY, null, 'rgba(145, 75, 225, 0.8)', 3);
-
-    // Shield HP bar is drawn in drawTowerShieldHealthBarsOverlay() so particles never cover it
-
+    this.drawHex(screenX, screenY, null, shieldBorder, 3);
     this.ctx.restore();
+  }
+
+  /**
+   * Shield tint on the tower tile (after turrets so fill sits on top of base + turret art).
+   * @param {import('../systems/towerSystem.js').TowerSystem} towerSystem
+   */
+  drawAllTowerShieldOverlays(towerSystem) {
+    if (!towerSystem) return;
+    towerSystem.getAllTowers().forEach((tower) => {
+      if (!tower.shield || tower.shield.health <= 0) return;
+      const { x, y } = axialToPixel(tower.q, tower.r);
+      this.drawTowerShield(x + this.offsetX, y + this.offsetY, tower.shield);
+    });
   }
 
   /**
@@ -5652,8 +6759,14 @@ export class Renderer {
 
     const wVis = this.getWaterVisualAlphaScale();
 
-    // Rain/pulsing placement AOE: draw before water alpha scale so tint stays readable on all terrain
-    if (this.gameState?.wave?.isPlacementPhase) {
+    const rangeHexBonus = getTowerRangeHexBonusForGameState(
+      this.gameState,
+      typeof window !== 'undefined' ? window.gameLoop : null
+    );
+
+    // Rain/pulsing AOE tint: placement phase only (not during active waves, including with Range Extender)
+    const showAoeOverlay = this.gameState?.wave?.isPlacementPhase;
+    if (showAoeOverlay) {
       const overlayFill =
         tower.type === CONFIG.TOWER_TYPE_RAIN
           ? CONFIG.AOE_HEX_OVERLAY_RAIN
@@ -5700,7 +6813,6 @@ export class Renderer {
     } else if (tower.type === CONFIG.TOWER_TYPE_SPREAD) {
       // Draw spread tower spray: 5 jets (main + 4 flanking at ±15° and ±30°)
       if (CONFIG.USE_WATER_PARTICLES) {
-      const rangeHexBonus = getTowerRangeHexBonusFromTemps(this.gameState?.player?.tempPowerUps || []);
       const range = getSpreadTowerRange(tower.rangeLevel) + rangeHexBonus;
       
       // Get spray endpoints (includes border termination points for even ranges)
@@ -5728,7 +6840,6 @@ export class Renderer {
         // Only draw fallback lines during placement phase (when player needs to see range)
         const shouldShowRange = this.gameState?.wave?.isPlacementPhase;
         if (shouldShowRange) {
-          const rangeHexBonus = getTowerRangeHexBonusFromTemps(this.gameState?.player?.tempPowerUps || []);
           const range = getSpreadTowerRange(tower.rangeLevel) + rangeHexBonus;
           const endpoints = getSpreadTowerSprayEndpoints(tower.q, tower.r, tower.direction, range);
           
@@ -5843,6 +6954,7 @@ export class Renderer {
       const markerScale = 0.4;
       const towerSalt = (tower.id?.length || 0) * 0.31;
       const minDetonateDistance = Math.max(1, Math.floor(getBomberMinDistance() || 1));
+
       for (let i = 1; i < affectedHexes.length; i++) {
         const hex = affectedHexes[i];
         const { x, y } = axialToPixel(hex.q, hex.r);
@@ -5942,11 +7054,13 @@ export class Renderer {
   }
 
   /**
-   * In-flight bomber bomb and trajectory markers: same layered circles, cyan ↔ white pulse as water FX.
+   * In-flight water bombs and trajectory markers: layered circles with tower-tinted pulse.
+   * Bomber: cool violet-magenta water; Sentinel: cool bright lemon/chartreuse water.
    * @param {number} screenX
    * @param {number} screenY
-   * @param {{ idSalt?: number, impactLevel?: number, timeOffset?: number, sizeScale?: number, jitter?: boolean, animationDamp?: number }} [opts]
+   * @param {{ idSalt?: number, impactLevel?: number, timeOffset?: number, sizeScale?: number, jitter?: boolean, animationDamp?: number, sentinelTint?: boolean }} [opts]
    * @param {number} [opts.animationDamp] - 1 = full motion (in-flight bombs). Lower for aim line only (e.g. 0.5 = half movement & half color-cycle speed).
+   * @param {boolean} [opts.sentinelTint] - Cool lemon/chartreuse palette (sentinel); default is cool violet-magenta (bomber).
    */
   _drawBomberWaterProjectile(screenX, screenY, opts = {}) {
     const idSalt = opts.idSalt ?? 0;
@@ -5989,12 +7103,26 @@ export class Renderer {
     }
 
     const colorPhase = (Math.sin(t * 3.4 * d) + 1) / 2;
-    const br = Math.round(90 + colorPhase * 165);
-    const bg = Math.round(215 + colorPhase * 40);
-    const bb = Math.round(238 + colorPhase * 17);
+    const sentinelTint = opts.sentinelTint === true;
+    let br;
+    let bg;
+    let bb;
+    if (sentinelTint) {
+      // Cool bright lemon/chartreuse — less warm yellow, max luminance (high G/B, moderate R).
+      br = Math.round(200 + colorPhase * 45);
+      bg = Math.round(238 + colorPhase * 17);
+      bb = Math.round(145 + colorPhase * 95);
+    } else {
+      // Cool bright violet-magenta — nudged toward purple/magenta, still max luminance.
+      br = Math.round(178 + colorPhase * 58);
+      bg = Math.round(168 + colorPhase * 48);
+      bb = Math.round(246 + colorPhase * 9);
+    }
     const bombColor = `rgb(${br}, ${bg}, ${bb})`;
 
-    const glowA = useJitter ? 0.48 : 0.38;
+    const glowA = sentinelTint
+      ? (useJitter ? 0.6 : 0.5)
+      : (useJitter ? 0.56 : 0.46);
     this.ctx.beginPath();
     this.ctx.arc(drawX, drawY, r * 1.42, 0, 2 * Math.PI);
     this.ctx.fillStyle = `rgba(${br}, ${bg}, ${bb}, ${glowA})`;
@@ -6007,19 +7135,31 @@ export class Renderer {
 
     this.ctx.beginPath();
     this.ctx.arc(drawX, drawY, r * 0.38, 0, 2 * Math.PI);
-    this.ctx.fillStyle = `rgba(255, 255, 255, ${0.45 + 0.35 * colorPhase})`;
+    if (sentinelTint) {
+      this.ctx.fillStyle = `rgba(215, 255, ${185 + colorPhase * 55}, ${0.5 + 0.34 * colorPhase})`;
+    } else {
+      this.ctx.fillStyle = `rgba(${238 + colorPhase * 17}, ${200 + colorPhase * 30}, 255, ${0.48 + 0.34 * colorPhase})`;
+    }
     this.ctx.fill();
 
     const rimR = r * (1.18 + d * 0.07 * Math.sin(t * 2.1 * d));
     this.ctx.beginPath();
     this.ctx.arc(drawX, drawY, rimR, 0, 2 * Math.PI);
-    this.ctx.strokeStyle = `rgba(${Math.min(255, br + 90)}, ${Math.min(255, bg + 50)}, 255, ${0.75 + 0.17 * useJitter})`;
+    if (sentinelTint) {
+      this.ctx.strokeStyle = `rgba(185, 255, 175, ${0.82 + 0.14 * useJitter})`;
+    } else {
+      this.ctx.strokeStyle = `rgba(200, 145, 255, ${0.8 + 0.16 * useJitter})`;
+    }
     this.ctx.lineWidth = Math.max(0.9, 2.5 * sizeScale);
     this.ctx.stroke();
 
     this.ctx.beginPath();
     this.ctx.arc(drawX, drawY, r * 0.72, 0, 2 * Math.PI);
-    this.ctx.strokeStyle = `rgba(255, 255, 255, ${0.35 + d * 0.25 * Math.sin(t * 3 * d)})`;
+    if (sentinelTint) {
+      this.ctx.strokeStyle = `rgba(170, 250, 190, ${0.46 + d * 0.26 * Math.sin(t * 3 * d)})`;
+    } else {
+      this.ctx.strokeStyle = `rgba(185, 135, 255, ${0.42 + d * 0.24 * Math.sin(t * 3 * d)})`;
+    }
     this.ctx.lineWidth = Math.max(0.55, 1.25 * sizeScale);
     this.ctx.stroke();
   }
@@ -6049,6 +7189,7 @@ export class Renderer {
           impactLevel,
           jitter: true,
           sizeScale: 1,
+          sentinelTint: bomb.isSentinel === true,
         });
       });
     }
@@ -7048,8 +8189,8 @@ export class Renderer {
    */
   drawRotationArrows(q, r, currentDirection, towerType) {
     try {
-      // Don't draw rotation arrows for AOE towers (pulsing and rain)
-      if (towerType === CONFIG.TOWER_TYPE_PULSING || towerType === CONFIG.TOWER_TYPE_RAIN) {
+      // Don't draw rotation arrows for AOE / non-directional towers (pulsing, rain, sentinel)
+      if (towerType === CONFIG.TOWER_TYPE_PULSING || towerType === CONFIG.TOWER_TYPE_RAIN || towerType === CONFIG.TOWER_TYPE_SENTINEL) {
         return;
       }
       
@@ -7234,7 +8375,10 @@ export class Renderer {
         
         // Rain tower: show AOE range
         if (towerType === CONFIG.TOWER_TYPE_RAIN) {
-          const rangeHexBonus = getTowerRangeHexBonusFromTemps(this.gameState?.player?.tempPowerUps || []);
+          const rangeHexBonus = getTowerRangeHexBonusForGameState(
+            this.gameState,
+            typeof window !== 'undefined' ? window.gameLoop : null
+          );
           const rainRange = getRainRange(rangeLevel) + rangeHexBonus;
           affectedHexes = getHexesInRadius(q, r, rainRange);
           // Filter out hexes that don't exist in the grid
@@ -7255,7 +8399,10 @@ export class Renderer {
         } 
         // Pulsing tower: AOE rings (matches tower system + Range Extender)
         else if (towerType === CONFIG.TOWER_TYPE_PULSING) {
-          const rangeHexBonus = getTowerRangeHexBonusFromTemps(this.gameState?.player?.tempPowerUps || []);
+          const rangeHexBonus = getTowerRangeHexBonusForGameState(
+            this.gameState,
+            typeof window !== 'undefined' ? window.gameLoop : null
+          );
           const pulseRadius = 1 + rangeHexBonus;
           affectedHexes = getHexesInRadius(q, r, pulseRadius);
           affectedHexes = affectedHexes.filter(hex => {
@@ -7418,45 +8565,30 @@ export class Renderer {
 
         let img;
         if (isArtifacts) {
-          img = this.itemSprites.get(cacheKey);
-          if (!img) {
-            img = new Image();
-            img.onload = () => {};
-            img.onerror = () => {
-              console.warn(`Floating pickup sprite not found: ${baseUrl}${notif.spriteFilename}`);
-            };
-            img.src = `${baseUrl}${notif.spriteFilename}`;
-            this.itemSprites.set(cacheKey, img);
-          }
+          img = this._getCachedImage(
+            this.itemSprites,
+            cacheKey,
+            `${baseUrl}${notif.spriteFilename}`,
+          );
         } else if (isPowerUp) {
-          img = this.powerUpSprites.get(notif.spriteFilename);
-          if (!img) {
-            img = new Image();
-            img.onload = () => {};
-            img.onerror = () => {
-              console.warn(`Floating pickup sprite not found: ${baseUrl}${notif.spriteFilename}`);
-            };
-            img.src = `${baseUrl}${notif.spriteFilename}`;
-            this.powerUpSprites.set(notif.spriteFilename, img);
-          }
+          img = this._getCachedImage(
+            this.powerUpSprites,
+            notif.spriteFilename,
+            `${baseUrl}${notif.spriteFilename}`,
+          );
         } else {
-          img = this.itemSprites.get(notif.spriteFilename);
-          if (!img) {
-            img = new Image();
-            img.onload = () => {};
-            img.onerror = () => {
-              console.warn(`Floating pickup sprite not found: ${baseUrl}${notif.spriteFilename}`);
-            };
-            img.src = `${baseUrl}${notif.spriteFilename}`;
-            this.itemSprites.set(notif.spriteFilename, img);
-          }
+          img = this.getItemSprite(notif.spriteFilename);
         }
 
         this.ctx.save();
         this.ctx.globalAlpha = opacity;
         this.ctx.translate(screenX, screenY - floatHeight);
 
-        const spriteSize = CONFIG.HEX_RADIUS * 0.8 * 1.5 * 0.85;
+        const spriteSize = isWaterTankSpriteFilename(notif.spriteFilename)
+          ? getWaterTankMapSpriteSize()
+          : isArtifactSpriteFilename(notif.spriteFilename) || isArtifacts
+            ? getArtifactMapSpriteSize()
+            : getMapCollectibleSpriteBaseSize();
         const spriteWidth = spriteSize;
         let spriteHeight =
           img.complete && img.naturalWidth > 0
@@ -7496,16 +8628,32 @@ export class Renderer {
       this.ctx.scale(1.0, 1.0);
       
       this.ctx.fillStyle = notif.color;
-      this.ctx.font = 'bold 26px "Exo 2", sans-serif'; // Use bold with quotes around font name
+      const comboMainFontSize = 68;
+      const comboXpFontSize = 52;
+      this.ctx.font = notif.isCombo
+        ? `bold ${comboMainFontSize}px "Exo 2", sans-serif`
+        : 'bold 26px "Exo 2", sans-serif';
       this.ctx.textAlign = 'center';
       this.ctx.textBaseline = 'middle';
       this.ctx.strokeStyle = 'rgba(0, 0, 0, 0.8)';
       // Adjust lineWidth for scale (will be scaled by 1.0)
-      this.ctx.lineWidth = 3;
-      
-      // Draw at origin (0, 0) since we translated to the position
-      this.ctx.strokeText(notif.text, 0, 0);
-      this.ctx.fillText(notif.text, 0, 0);
+      this.ctx.lineWidth = notif.isCombo ? 6 : 3;
+
+      if (notif.isCombo && notif.comboXpText) {
+        const lineGap = 10;
+        const mainY = -(comboXpFontSize + lineGap) * 0.5;
+        const xpY = mainY + comboMainFontSize * 0.72 + lineGap;
+        this.ctx.strokeText(notif.text, 0, mainY);
+        this.ctx.fillText(notif.text, 0, mainY);
+        this.ctx.font = `bold ${comboXpFontSize}px "Exo 2", sans-serif`;
+        this.ctx.lineWidth = 5;
+        this.ctx.strokeText(notif.comboXpText, 0, xpY);
+        this.ctx.fillText(notif.comboXpText, 0, xpY);
+      } else {
+        // Draw at origin (0, 0) since we translated to the position
+        this.ctx.strokeText(notif.text, 0, 0);
+        this.ctx.fillText(notif.text, 0, 0);
+      }
       
       this.ctx.restore();
     });
@@ -7519,8 +8667,8 @@ export class Renderer {
    * @param {string} towerType - Type of tower
    */
   drawRotationArrows(q, r, currentDirection, towerType) {
-    // Don't draw rotation arrows for AOE towers (pulsing and rain)
-    if (towerType === CONFIG.TOWER_TYPE_PULSING || towerType === CONFIG.TOWER_TYPE_RAIN) {
+      // Don't draw rotation arrows for AOE / non-directional towers (pulsing, rain, sentinel)
+      if (towerType === CONFIG.TOWER_TYPE_PULSING || towerType === CONFIG.TOWER_TYPE_RAIN || towerType === CONFIG.TOWER_TYPE_SENTINEL) {
       return;
     }
     // All towers use 6 directions for rotation
@@ -7548,8 +8696,8 @@ export class Renderer {
     // Draw each surrounding hex with pulsing effect
     neighbors.forEach(({ q: neighborQ, r: neighborR, dir }) => {
       const worldPos = axialToPixel(neighborQ, neighborR);
-      const screenX = worldPos.x + this.offsetX + this.cameraX;
-      const screenY = worldPos.y + this.offsetY + this.cameraY;
+      const screenX = worldPos.x + this.offsetX;
+      const screenY = worldPos.y + this.offsetY;
       
       // Pulsing effect
       const time = Date.now() * 0.003; // Slow pulse
@@ -7557,16 +8705,16 @@ export class Renderer {
       
       this.ctx.save();
       
-      // Highlight current direction with different color
+      // Hex shades match arrow colors: light blue = facing, white = other directions
       if (dir === currentDirection) {
-        this.ctx.globalAlpha = pulse * 0.8;
-        this.ctx.fillStyle = '#FFD700'; // Gold for current direction
-        this.ctx.strokeStyle = '#FFA500';
+        this.ctx.globalAlpha = pulse * 0.75;
+        this.ctx.fillStyle = 'rgba(150, 220, 255, 1)';
+        this.ctx.strokeStyle = 'rgba(100, 190, 235, 1)';
         this.ctx.lineWidth = 3;
       } else {
-        this.ctx.globalAlpha = pulse * 0.6;
-        this.ctx.fillStyle = '#4CAF50'; // Green for other directions
-        this.ctx.strokeStyle = '#2E7D32';
+        this.ctx.globalAlpha = pulse * 0.55;
+        this.ctx.fillStyle = 'rgba(255, 255, 255, 1)';
+        this.ctx.strokeStyle = 'rgba(210, 210, 210, 1)';
         this.ctx.lineWidth = 2;
       }
       
@@ -7752,35 +8900,17 @@ export class Renderer {
       // For path hexes, don't draw border here - let redrawPathHexBorders() handle it
       // For non-path hexes, draw the border here
       if (!tankHex || !tankHex.isPath) {
-        let baseBorderColor = CONFIG.COLOR_HEX_NORMAL_BORDER;
-        let borderWidth = 1;
-        
-        // Flash border color if being hit by water
-        let borderColor = baseBorderColor;
-        let finalBorderWidth = borderWidth;
+        let borderColor = 'rgba(255, 255, 255, 0.125)';
+        let finalBorderWidth = 1;
+
         if (isBeingHitByWater) {
-          borderColor = this.getFlashingColor(baseBorderColor, CONFIG.COLOR_TOWER, 3.0);
-          finalBorderWidth = 5; // Use same thickness as path hex flashing borders
+          borderColor = this.getFlashingColor('#FFFFFF', CONFIG.COLOR_TOWER, 3.0);
+          finalBorderWidth = 5;
         }
         this.drawHex(screenX, screenY, null, borderColor, finalBorderWidth);
       }
       
-      // Load and draw water tank sprite
-      const spriteKey = 'water_tank.png';
-      let waterTankSprite = this.itemSprites.get(spriteKey);
-      
-      if (!waterTankSprite) {
-        // Create and load new image
-        waterTankSprite = new Image();
-        waterTankSprite.onload = () => {
-          // Image loaded successfully
-        };
-        waterTankSprite.onerror = () => {
-          console.warn(`Water tank sprite not found: ${spriteKey}`);
-        };
-        waterTankSprite.src = `assets/images/items/${spriteKey}`;
-        this.itemSprites.set(spriteKey, waterTankSprite);
-      }
+      const waterTankSprite = this.getItemSprite(getWaterTankTypeConfig(tank.typeId).sprite);
       
       // Draw water tank graphic if loaded (similar to temp power-ups)
       if (waterTankSprite.complete && waterTankSprite.naturalWidth > 0) {
@@ -7796,9 +8926,7 @@ export class Renderer {
           this.ctx.globalAlpha = 0.5 + flashValue * 0.5; // Fade between 0.5 and 1.0
         }
         
-        // Size the sprite to match temp power-ups (same size as temp power-ups)
-        const spriteSize = CONFIG.HEX_RADIUS * 0.8 * 1.5 * 0.85;
-        const spriteWidth = spriteSize;
+        const spriteWidth = getWaterTankMapSpriteSize();
         const spriteHeight = (waterTankSprite.naturalHeight / waterTankSprite.naturalWidth) * spriteWidth;
         
         this.ctx.imageSmoothingEnabled = true;
@@ -7833,14 +8961,13 @@ export class Renderer {
     const isBurning = !!(hex && hex.isBurning);
     const isSprayed = !!(hex && hex.isBeingSprayed && this.isWaveActiveForSprayHitVisuals());
     if (!hex || !hex.isPath) {
-      const baseBorderColor = CONFIG.COLOR_HEX_NORMAL_BORDER;
-      let borderColor = baseBorderColor;
+      let borderColor = 'rgba(255, 255, 255, 0.125)';
       let finalBorderWidth = 1;
-      if (isBurning) {
-        borderColor = this.getFlashingColor(baseBorderColor, '#FF0000', 3.0);
+      if (isBurning && !hexQualifiesForDrainingFireBorder(hex)) {
+        borderColor = this.getFlashingColor('#FFFFFF', '#FF0000', 3.0);
         finalBorderWidth = 5;
       } else if (isSprayed) {
-        borderColor = this.getFlashingColor(baseBorderColor, CONFIG.COLOR_TOWER, 3.0);
+        borderColor = this.getFlashingColor('#FFFFFF', CONFIG.COLOR_TOWER, 3.0);
         finalBorderWidth = 5;
       }
       this.drawHex(screenX, screenY, null, borderColor, finalBorderWidth);
@@ -7893,21 +9020,7 @@ export class Renderer {
       const siteConfig = CONFIG.DIG_SITE_TYPES[site.type];
       if (!siteConfig) return;
       
-      const spriteKey = siteConfig.sprite;
-      let digSiteSprite = this.itemSprites.get(spriteKey);
-      
-      if (!digSiteSprite) {
-        // Create and load new image
-        digSiteSprite = new Image();
-        digSiteSprite.onload = () => {
-          // Image loaded successfully
-        };
-        digSiteSprite.onerror = () => {
-          console.warn(`Dig site sprite not found: ${spriteKey}`);
-        };
-        digSiteSprite.src = `assets/images/items/${spriteKey}`;
-        this.itemSprites.set(spriteKey, digSiteSprite);
-      }
+      const digSiteSprite = this.getItemSprite(siteConfig.sprite);
       
       // Draw dig site graphic if loaded
       if (digSiteSprite.complete && digSiteSprite.naturalWidth > 0) {
@@ -7986,22 +9099,7 @@ export class Renderer {
         });
       }
       
-      // Load suppression bomb sprite
-      const spriteKey = `suppression_${bomb.level}.png`;
-      let bombSprite = this.itemSprites.get(spriteKey);
-      
-      if (!bombSprite) {
-        // Create and load new image
-        bombSprite = new Image();
-        bombSprite.onload = () => {
-          // Image loaded successfully
-        };
-        bombSprite.onerror = () => {
-          console.warn(`Suppression bomb sprite not found: ${spriteKey}`);
-        };
-        bombSprite.src = `assets/images/items/${spriteKey}`;
-        this.itemSprites.set(spriteKey, bombSprite);
-      }
+      const bombSprite = this.getItemSprite(`suppression_${bomb.level}.png`);
       
       // Draw suppression bomb sprite (no hex background/border)
       this.ctx.save();
@@ -8065,16 +9163,63 @@ export class Renderer {
   }
 
   /**
-   * Draw all water particles (highest z-index)
+   * Lazily build / fetch a pre-rendered water particle sprite for a given color base.
+   *
+   * The sprite bakes the original two-pass look (main blob @ alpha 0.8 + glow @ alpha 0.5
+   * drawn on top) into a single offscreen canvas. Center pixel alpha-composites to
+   * 1 − (1 − 0.8) × (1 − 0.5) = 0.9 and the outer ring is 0.5 — matching the original
+   * visual at sizeMult=1. The hot draw path then becomes a single drawImage per
+   * particle instead of two beginPath/arc/fillStyle/fill ops + two rgba string allocs.
+   *
+   * Reference geometry (CSS px): main radius 16, glow radius 32, 2px margin so the
+   * anti-aliased edge of the glow doesn't clip when scaled.
+   *
+   * @param {string} colorBase - rgba prefix like "rgba(100, 200, 255, " (alpha appended later was the old pattern)
+   * @returns {{ canvas: HTMLCanvasElement, refRadius: number, halfSize: number, size: number }}
+   */
+  _getWaterParticleSprite(colorBase) {
+    let entry = this._waterParticleSpriteCache.get(colorBase);
+    if (entry) return entry;
+
+    const REF_RADIUS = 16;
+    const GLOW_RADIUS = REF_RADIUS * 2; // glow is 2x main radius in original code
+    const MARGIN = 2;
+    const size = GLOW_RADIUS * 2 + MARGIN * 2; // 68
+
+    const off = document.createElement('canvas');
+    off.width = size;
+    off.height = size;
+    const octx = off.getContext('2d');
+    const cx = size * 0.5;
+    const cy = size * 0.5;
+
+    // Main blob first (alpha 0.8), then glow on top (alpha 0.5) — same compositing
+    // order as the original two-pass renderer.
+    octx.fillStyle = colorBase + '0.8)';
+    octx.beginPath();
+    octx.arc(cx, cy, REF_RADIUS, 0, Math.PI * 2);
+    octx.fill();
+
+    octx.fillStyle = colorBase + '0.5)';
+    octx.beginPath();
+    octx.arc(cx, cy, GLOW_RADIUS, 0, Math.PI * 2);
+    octx.fill();
+
+    entry = { canvas: off, refRadius: REF_RADIUS, halfSize: size * 0.5, size };
+    this._waterParticleSpriteCache.set(colorBase, entry);
+    return entry;
+  }
+
+  /**
+   * Draw all water particles (highest z-index).
+   *
+   * Performance hot path: previously did 2x beginPath/arc/fillStyle/fill per particle
+   * (~5400 canvas ops/frame at ~900 particles). Now uses pre-rendered sprites cached
+   * per colorBase and a single drawImage per particle. Per-particle globalAlpha set
+   * substitutes for the per-particle rgba string concatenation.
    */
   drawAllWaterParticles() {
     if (this.waterParticles.size === 0) return;
-
-    const metricsEnabled = this.particleMetrics.enabled;
-    let drawStart;
-    if (metricsEnabled) {
-      drawStart = performance.now();
-    }
 
     // Viewport culling bounds (margin keeps fade-in/out smooth). ctx is in CSS-pixel
     // space (scaled by DPR), so we cull against CSS dims — using device-pixel
@@ -8086,18 +9231,16 @@ export class Renderer {
     const maxX = cssW + cullMargin;
     const minY = -cullMargin;
     const maxY = cssH + cullMargin;
-    const glowMinSize = CONFIG.PARTICLE_GLOW_MIN_SIZE;
-    const TWO_PI = Math.PI * 2;
     const ctx = this.ctx;
     const offsetX = this.offsetX;
     const offsetY = this.offsetY;
 
     ctx.save();
     const wVis = this.getWaterVisualAlphaScale();
-    ctx.globalAlpha *= wVis;
-
-    let drawnTowers = 0;
-    let drawnParticles = 0;
+    // Composite the wave-wide alpha scale into our baseline once. We then set
+    // globalAlpha per-particle as baseAlpha * particleLifeAlpha (already includes
+    // the 0.8/0.5 mix baked into the sprite).
+    const baseAlpha = ctx.globalAlpha * wVis;
 
     // Walk every active particle group. Most groups use one hex (spray towers, explosions),
     // but RAIN towers spawn particles across every hex in the AoE — so we cache
@@ -8105,11 +9248,17 @@ export class Renderer {
     // single hex for the whole group. for-of avoids forEach callback allocation.
     // hexScreenCache is allocated once and cleared per group to avoid GC churn.
     const hexScreenCache = this._waterHexScreenCache || (this._waterHexScreenCache = new Map());
+    // Per-call sprite cache shortcut: avoid a Map.get for every particle by remembering
+    // the last colorBase we resolved (spray towers spawn a single color per group).
+    let lastColorBase = null;
+    let lastSprite = null;
+    let lastSpriteCanvas = null;
+    let lastSpriteRefRadius = 0;
+    let lastSpriteSize = 0;
+
     for (const particles of this.waterParticles.values()) {
       const len = particles ? particles.length : 0;
       if (len === 0) continue;
-      drawnTowers += 1;
-      drawnParticles += len;
 
       hexScreenCache.clear();
 
@@ -8140,36 +9289,32 @@ export class Renderer {
           screenY = particle.y;
         }
 
-        // Off-screen culling
+        // Off-screen culling — checks center against margin. Sprite extends ~2x finalSize
+        // from center, which for typical finalSize <= 6 is well within PARTICLE_CULL_MARGIN.
         if (screenX < minX || screenX > maxX || screenY < minY || screenY > maxY) continue;
 
-        const alpha = particle.life / particle.maxLife;
+        const lifeAlpha = particle.life / particle.maxLife;
         const sizeMult = particle.sizeMultiplier || 1;
-        const finalSize = particle.size * alpha * sizeMult;
+        const finalSize = particle.size * lifeAlpha * sizeMult;
+        if (finalSize <= 0) continue;
 
         const colorBase = particle.cachedColorBase || 'rgba(100, 200, 255, ';
-        const particleAlpha = alpha * 0.8;
-        const fillColor = colorBase + particleAlpha + ')';
-
-        ctx.beginPath();
-        ctx.arc(screenX, screenY, finalSize, 0, TWO_PI);
-        ctx.fillStyle = fillColor;
-        ctx.fill();
-
-        if (finalSize >= glowMinSize) {
-          const glowAlpha = alpha * 0.5 * sizeMult;
-          ctx.beginPath();
-          ctx.arc(screenX, screenY, finalSize * 2.0, 0, TWO_PI);
-          ctx.fillStyle = colorBase + glowAlpha + ')';
-          ctx.fill();
+        if (colorBase !== lastColorBase) {
+          lastSprite = this._getWaterParticleSprite(colorBase);
+          lastColorBase = colorBase;
+          lastSpriteCanvas = lastSprite.canvas;
+          lastSpriteRefRadius = lastSprite.refRadius;
+          lastSpriteSize = lastSprite.size;
         }
-      }
-    }
 
-    if (metricsEnabled) {
-      this.particleMetrics.frameDrawnTowers += drawnTowers;
-      this.particleMetrics.frameDrawnParticles += drawnParticles;
-      this.particleMetrics.frameDrawMs += performance.now() - drawStart;
+        // Scale sprite so its main-blob radius (refRadius in sprite space) maps to finalSize.
+        const scale = finalSize / lastSpriteRefRadius;
+        const drawSize = lastSpriteSize * scale;
+        const half = drawSize * 0.5;
+
+        ctx.globalAlpha = baseAlpha * lifeAlpha;
+        ctx.drawImage(lastSpriteCanvas, screenX - half, screenY - half, drawSize, drawSize);
+      }
     }
 
     this.ctx.restore();
@@ -8185,7 +9330,7 @@ export class Renderer {
     const towers = towerSystem.getAllTowers();
     towers.forEach(tower => {
       // Draw turrets for all tower types that use sprites
-      if (tower.type === CONFIG.TOWER_TYPE_JET || tower.type === CONFIG.TOWER_TYPE_SPREAD || tower.type === CONFIG.TOWER_TYPE_BOMBER || tower.type === CONFIG.TOWER_TYPE_RAIN || tower.type === CONFIG.TOWER_TYPE_PULSING) {
+      if (tower.type === CONFIG.TOWER_TYPE_JET || tower.type === CONFIG.TOWER_TYPE_SPREAD || tower.type === CONFIG.TOWER_TYPE_BOMBER || tower.type === CONFIG.TOWER_TYPE_RAIN || tower.type === CONFIG.TOWER_TYPE_PULSING || tower.type === CONFIG.TOWER_TYPE_SENTINEL) {
         const { x, y } = axialToPixel(tower.q, tower.r);
         const screenX = x + this.offsetX;
         const screenY = y + this.offsetY;
@@ -8298,7 +9443,9 @@ export class Renderer {
             let baseTurretMultiplier = 1.84797223453125;
             
             // Rain and pulsing towers: reduce size by 15%, then increase by 10% (net: 6.5% smaller)
-            if (tower.type === CONFIG.TOWER_TYPE_RAIN || tower.type === CONFIG.TOWER_TYPE_PULSING) {
+            if (tower.type === CONFIG.TOWER_TYPE_SENTINEL) {
+              baseTurretMultiplier = getSentinelTurretSizeMultiplier(rangeLevel);
+            } else if (tower.type === CONFIG.TOWER_TYPE_RAIN || tower.type === CONFIG.TOWER_TYPE_PULSING) {
               baseTurretMultiplier *= 0.85; // Reduce by 15%
               baseTurretMultiplier *= 1.1; // Increase by 10%
               
@@ -8333,25 +9480,33 @@ export class Renderer {
           }
           
           // Turret size: use height multiplier and calculate width to preserve aspect ratio
-          const turretHeight = CONFIG.HEX_RADIUS * turretHeightMultiplier;
+          let turretHeight = CONFIG.HEX_RADIUS * turretHeightMultiplier;
           const aspectRatio = turretSprite.naturalWidth / turretSprite.naturalHeight;
-          const turretWidth = turretHeight * aspectRatio;
+          let turretWidth = turretHeight * aspectRatio;
+          turretHeight = Math.round(turretHeight);
+          turretWidth = Math.round(turretWidth);
 
-          // Brighten turret by 35% — cached offscreen canvas so this is a hot-path
-          // ctx.drawImage instead of getImageData/putImageData per tower per frame.
-          // Cache key includes rounded size so live resizes still produce a sharp result
-          // after the cache miss settles. Falls back to the raw sprite if the brightener
-          // ever fails (e.g. tainted canvas / 2D context unavailable).
-          const brightenedTurret = this.getBrightenedTurretSprite(
-            turretSprite,
-            turretWidth,
-            turretHeight,
-            1.35
-          );
-          if (brightenedTurret) {
-            this.ctx.drawImage(brightenedTurret, -turretWidth / 2, -turretHeight / 2, turretWidth, turretHeight);
+          if (tower.type === CONFIG.TOWER_TYPE_SENTINEL) {
+            this._drawSmoothTowerSprite(
+              turretSprite,
+              -turretWidth / 2,
+              -turretHeight / 2,
+              turretWidth,
+              turretHeight,
+              1
+            );
           } else {
-            this.ctx.drawImage(turretSprite, -turretWidth / 2, -turretHeight / 2, turretWidth, turretHeight);
+            const brightenedTurret = this.getBrightenedTurretSprite(
+              turretSprite,
+              turretWidth,
+              turretHeight,
+              1.35
+            );
+            if (brightenedTurret) {
+              this.ctx.drawImage(brightenedTurret, -turretWidth / 2, -turretHeight / 2, turretWidth, turretHeight);
+            } else {
+              this.ctx.drawImage(turretSprite, -turretWidth / 2, -turretHeight / 2, turretWidth, turretHeight);
+            }
           }
 
           this.ctx.restore();
@@ -8382,11 +9537,11 @@ export class Renderer {
       const screenY = y + this.offsetY;
       if (!this.isHexInViewport(screenX, screenY)) continue;
 
-      const currentHealth = Math.round(Math.max(0, rawHealth));
-      const maxHealth = Math.round(Math.max(1, rawMax));
+      const currentHealth = Math.max(0, rawHealth);
+      const maxHealth = Math.max(1, rawMax);
       const healthLabelY = screenY + CONFIG.HEX_RADIUS * 0.7;
 
-      this.drawHealthBar(screenX, healthLabelY, currentHealth, maxHealth, 40, 4);
+      this.drawHealthBar(screenX, healthLabelY, currentHealth, maxHealth, 40, 4, `hp-tower-${tower.id}`);
     }
   }
 
@@ -8406,10 +9561,10 @@ export class Renderer {
 
     if (!this.isHexInViewport(screenX, screenY)) return;
 
-    const currentHealth = Math.round(centerHex.townHealth || 0);
-    const maxHealth = Math.round(centerHex.maxTownHealth || 0);
+    const currentHealth = Math.max(0, centerHex.townHealth || 0);
+    const maxHealth = Math.max(1, centerHex.maxTownHealth || 1);
     const healthY = screenY + Math.max(18, CONFIG.HEX_RADIUS * 0.45);
-    this.drawHealthBar(screenX, healthY, currentHealth, maxHealth, 45, 4.5);
+    this.drawHealthBar(screenX, healthY, currentHealth, maxHealth, 45, 4.5, 'hp-grove');
   }
 
   /**
@@ -8424,11 +9579,11 @@ export class Renderer {
       const screenY = y + this.offsetY;
       if (!this.isHexInViewport(screenX, screenY)) return;
 
-      const currentHealth = Math.round(Math.max(0, tank.health || 0));
-      const maxHealth = Math.round(Math.max(1, tank.maxHealth || CONFIG.WATER_TANK_HEALTH));
+      const currentHealth = Math.max(0, tank.health || 0);
+      const maxHealth = Math.max(1, tank.maxHealth || getWaterTankTypeConfig(tank.typeId).health);
       const healthLabelY = screenY + CONFIG.HEX_RADIUS * 0.6;
       if (currentHealth < maxHealth) {
-        this.drawHealthBar(screenX, healthLabelY, currentHealth, maxHealth, CONFIG.HEX_RADIUS * 0.8, 4);
+        this.drawHealthBar(screenX, healthLabelY, currentHealth, maxHealth, CONFIG.HEX_RADIUS * 0.8, 4, `hp-tank-${tank.id}`);
       }
     });
   }
@@ -8448,11 +9603,11 @@ export class Renderer {
       const screenY = y + this.offsetY;
       if (!this.isHexInViewport(screenX, screenY)) return;
 
-      const currentHealth = Math.round(Math.max(0, site.health || 0));
-      const maxHealth = Math.round(Math.max(1, site.maxHealth || siteConfig.health));
+      const currentHealth = Math.max(0, site.health || 0);
+      const maxHealth = Math.max(1, site.maxHealth || siteConfig.health);
       const healthLabelY = screenY + CONFIG.HEX_RADIUS * 0.6;
       if (currentHealth < maxHealth) {
-        this.drawHealthBar(screenX, healthLabelY, currentHealth, maxHealth, CONFIG.HEX_RADIUS * 0.8, 4);
+        this.drawHealthBar(screenX, healthLabelY, currentHealth, maxHealth, CONFIG.HEX_RADIUS * 0.8, 4, `hp-dig-${site.id}`);
       }
     });
   }
@@ -8473,9 +9628,9 @@ export class Renderer {
 
       const landY = this.getMapSpawnLandDropYOffsetMs(item.mysteryLandDropAtMs);
       const healthLabelY = screenY + landY + CONFIG.HEX_RADIUS * 0.62;
-      const currentHealth = Math.round(Math.max(0, item.health || 0));
-      const maxHealth = Math.round(Math.max(1, item.maxHealth || 1));
-      this.drawHealthBar(screenX, healthLabelY, currentHealth, maxHealth, CONFIG.HEX_RADIUS * 0.8, 4);
+      const currentHealth = Math.max(0, item.health || 0);
+      const maxHealth = Math.max(1, item.maxHealth || 1);
+      this.drawHealthBar(screenX, healthLabelY, currentHealth, maxHealth, CONFIG.HEX_RADIUS * 0.8, 4, `hp-vault-${item.id}`);
     });
   }
 
@@ -8489,7 +9644,7 @@ export class Renderer {
     const labelY = (screenY, item) =>
       screenY + this.getMapSpawnLandDropYOffsetMs(item.mysteryLandDropAtMs) + CONFIG.HEX_RADIUS * 0.6;
 
-    const drawOne = (item, q, r) => {
+    const drawOne = (item, q, r, keyPrefix) => {
       const { x, y } = axialToPixel(q, r);
       const screenX = x + this.offsetX;
       const screenY = y + this.offsetY;
@@ -8497,24 +9652,25 @@ export class Renderer {
       this.drawHealthBar(
         screenX,
         labelY(screenY, item),
-        Math.round(Math.max(0, item.health)),
-        Math.round(Math.max(1, item.maxHealth)),
+        Math.max(0, item.health),
+        Math.max(1, item.maxHealth),
         CONFIG.HEX_RADIUS * 0.8,
-        4
+        4,
+        `${keyPrefix}-${item.id}`
       );
     };
 
     if (gameState.tempPowerUpItemSystem) {
       gameState.tempPowerUpItemSystem.getAllItems().forEach((item) => {
         if (!item.isActive || item.health >= item.maxHealth) return;
-        drawOne(item, item.q, item.r);
+        drawOne(item, item.q, item.r, 'hp-temp');
       });
     }
 
     if (gameState.mysteryItemSystem) {
       gameState.mysteryItemSystem.getAllItems().forEach((item) => {
         if (!item.isActive || item.health >= item.maxHealth) return;
-        drawOne(item, item.q, item.r);
+        drawOne(item, item.q, item.r, 'hp-mystery');
       });
     }
 
@@ -8522,14 +9678,14 @@ export class Renderer {
       gameState.artifactSystem.getAllItems().forEach((item) => {
         if (!item.isActive || item.health >= item.maxHealth) return;
         if (!getArtifactById(item.artifactId)) return;
-        drawOne(item, item.q, item.r);
+        drawOne(item, item.q, item.r, 'hp-artifact');
       });
     }
 
     if (gameState.currencyItemSystem) {
       gameState.currencyItemSystem.getAllItems().forEach((item) => {
         if (!item.isActive || item.health >= item.maxHealth) return;
-        drawOne(item, item.q, item.r);
+        drawOne(item, item.q, item.r, 'hp-currency');
       });
     }
   }
@@ -8551,7 +9707,13 @@ export class Renderer {
       const screenY = y + this.offsetY;
       if (!this.isHexInViewport(screenX, screenY)) return;
 
-      const shieldHealthPercent = Math.max(0, Math.min(1, sh.health / sh.maxHealth));
+      const targetPercent = Math.max(0, Math.min(1, sh.health / sh.maxHealth));
+      const shieldKey = `hp-shield-${tower.id}`;
+      const shieldHealthPercent = this.getAnimatedValue(
+        shieldKey,
+        targetPercent,
+        this.deltaTime || 0.016
+      );
       let barWidth = CONFIG.HEX_RADIUS * 0.8 * scale;
       let barHeight = 4 * scale;
       const barX = screenX - barWidth / 2;
@@ -8561,8 +9723,12 @@ export class Renderer {
       this.ctx.fillRect(barX, barY, barWidth, barHeight);
 
       const healthWidth = barWidth * shieldHealthPercent;
-      this.ctx.fillStyle = 'rgba(145, 75, 225, 0.9)';
+      this.ctx.fillStyle = getShieldColorRgba(0.9);
       this.ctx.fillRect(barX, barY, healthWidth, barHeight);
+
+      this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+      this.ctx.lineWidth = 1;
+      this.ctx.strokeRect(barX, barY, barWidth, barHeight);
     });
   }
 
@@ -8852,22 +10018,7 @@ export class Renderer {
         return;
       }
       
-      // Load and draw mystery item sprite
-      const spriteFilename = itemConfig.sprite;
-      let mysterySprite = this.itemSprites.get(spriteFilename);
-      
-      if (!mysterySprite) {
-        // Create and load new image
-        mysterySprite = new Image();
-        mysterySprite.onload = () => {
-          // Image loaded successfully
-        };
-        mysterySprite.onerror = () => {
-          console.warn(`Mystery item sprite not found: ${spriteFilename}`);
-        };
-        mysterySprite.src = `assets/images/items/${spriteFilename}`;
-        this.itemSprites.set(spriteFilename, mysterySprite);
-      }
+      const mysterySprite = this.getItemSprite(itemConfig.sprite);
       
       // Draw mystery item graphic if loaded
       if (mysterySprite.complete && mysterySprite.naturalWidth > 0) {
@@ -8944,18 +10095,11 @@ export class Renderer {
       const artifactLandY = this.getMapSpawnLandDropYOffsetMs(item.mysteryLandDropAtMs);
       this.ctx.translate(screenX, screenY + artifactLandY);
 
-      const spriteFilename = `artifact:${def.sprite}`;
-      let artSprite = this.itemSprites.get(spriteFilename);
-
-      if (!artSprite) {
-        artSprite = new Image();
-        artSprite.onload = () => {};
-        artSprite.onerror = () => {
-          console.warn(`Artifact sprite not found: ${def.sprite}`);
-        };
-        artSprite.src = `assets/images/artifacts/${def.sprite}`;
-        this.itemSprites.set(spriteFilename, artSprite);
-      }
+      const artSprite = this._getCachedImage(
+        this.itemSprites,
+        `artifact:${def.sprite}`,
+        `assets/images/artifacts/${def.sprite}`,
+      );
 
       if (artSprite.complete && artSprite.naturalWidth > 0) {
         if (isBeingHitByWater) {
@@ -8964,8 +10108,7 @@ export class Renderer {
           this.ctx.globalAlpha = 0.5 + flashValue * 0.5;
         }
 
-        const spriteSize = CONFIG.HEX_RADIUS * 1.35 * 0.75;
-        const spriteWidth = spriteSize;
+        const spriteWidth = getArtifactMapSpriteSize();
         const spriteHeight = (artSprite.naturalHeight / artSprite.naturalWidth) * spriteWidth;
 
         this.ctx.imageSmoothingEnabled = true;
@@ -9036,16 +10179,7 @@ export class Renderer {
         itemHex
       );
 
-      let vaultSprite = this.itemSprites.get(spriteKey);
-      if (!vaultSprite) {
-        vaultSprite = new Image();
-        vaultSprite.onload = () => {};
-        vaultSprite.onerror = () => {
-          console.warn(`Burning vault sprite not found: ${spriteKey}`);
-        };
-        vaultSprite.src = `assets/images/items/${spriteKey}`;
-        this.itemSprites.set(spriteKey, vaultSprite);
-      }
+      const vaultSprite = this.getItemSprite(spriteKey);
 
       if (vaultSprite.complete && vaultSprite.naturalWidth > 0) {
         this.ctx.save();
@@ -9136,20 +10270,7 @@ export class Renderer {
       } else if (item.itemType === 'tree_juice') {
         spriteFilename = 'town_defense.png';
       }
-      let currencySprite = this.itemSprites.get(spriteFilename);
-      
-      if (!currencySprite) {
-        // Create and load new image
-        currencySprite = new Image();
-        currencySprite.onload = () => {
-          // Image loaded successfully
-        };
-        currencySprite.onerror = () => {
-          console.warn(`Currency item sprite not found: ${spriteFilename}`);
-        };
-        currencySprite.src = `assets/images/items/${spriteFilename}`;
-        this.itemSprites.set(spriteFilename, currencySprite);
-      }
+      const currencySprite = this.getItemSprite(spriteFilename);
       
       // Draw currency item graphic if loaded
       if (currencySprite.complete && currencySprite.naturalWidth > 0) {
@@ -9276,7 +10397,11 @@ export class Renderer {
         if (img && img.complete) {
           const w = iconSize;
           const h = (img.naturalHeight / img.naturalWidth) * w;
+          this.ctx.imageSmoothingEnabled = true;
+          this.ctx.imageSmoothingQuality = 'high';
           this.ctx.drawImage(img, canvasCenterX - w / 2, iconY - h / 2, w, h);
+          this.ctx.imageSmoothingEnabled = false;
+          this.ctx.imageSmoothingQuality = 'low';
         } else {
           this.ctx.font = `bold ${iconSize}px Exo 2, sans-serif`;
           this.ctx.textAlign = 'center';

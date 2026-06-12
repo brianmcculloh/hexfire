@@ -75,7 +75,7 @@
                         <span id="overlayEndlessModeBadge" class="overlay-endless-mode-badge" hidden aria-hidden="true">Endless<br />mode</span>
                     </div>
                     <div class="overlay-timer" id="overlayWaveTimer">2:00</div>
-                    <div id="overlayLevelXpRow" class="overlay-progress-bar-container overlay-level-xp-row overlay-row-tooltip" data-tooltip="Experience points earned by extinguishing fires. Level up to unlock new towers and upgrades.">
+                    <div id="overlayLevelXpRow" class="overlay-progress-bar-container overlay-level-xp-row overlay-row-tooltip">
                         <div class="overlay-level-hex-wrap">
                             <img id="overlayLevelHexImg" src="assets/images/misc/level1.png" class="overlay-level-hex" alt="" />
                             <span class="overlay-level-value" id="overlayPlayerLevel">1</span>
@@ -112,18 +112,25 @@
                         </span>
                     </div>
                     <div class="overlay-divider"></div>
-                    <div class="overlay-row overlay-row-values-column overlay-row-tooltip" style="padding-right: 30px;" data-tooltip="Number of hexes currently on fire on the map.">
+                    <div class="overlay-map-stats">
+                    <div class="overlay-row overlay-row-values-column overlay-row-tooltip" data-tooltip="Number of hexes currently on fire on the map.">
                         <span class="overlay-label">Map Fires:</span>
                         <span class="overlay-value fire-count" id="overlayFireCount" style="color: #FFFFFF;">0</span>
                     </div>
-                    <div class="overlay-row overlay-row-values-column overlay-row-tooltip" style="padding-right: 30px;" data-tooltip="Number of towers placed on the map.">
+                    <div class="overlay-row overlay-row-values-column overlay-row-tooltip" data-tooltip="Number of towers placed on the map.">
                         <span class="overlay-label">Map Towers:</span>
                         <span class="overlay-value" id="overlayPlacedTowers" style="color: #FFFFFF;">0</span>
                     </div>
-                    <div class="overlay-row overlay-row-values-column overlay-row-tooltip" style="padding-right: 30px;" data-tooltip="Number of items on the map (water tanks, suppression bombs, power-ups).">
+                    <div class="overlay-row overlay-row-values-column overlay-row-tooltip" data-tooltip="Number of items on the map (water tanks, suppression bombs, power-ups).">
                         <span class="overlay-label">Map Items:</span>
                         <span class="overlay-value" id="overlayPlacedItems" style="color: #FFFFFF;">0</span>
                     </div>
+                    <div class="overlay-row overlay-row-values-column overlay-row-tooltip" data-tooltip="Fires extinguished during the current wave. Resets when the next wave starts.">
+                        <span class="overlay-label">Extinguished:</span>
+                        <span class="overlay-value" id="overlayFiresExtinguishedThisWave" style="color: #FFFFFF;">0</span>
+                    </div>
+                    </div>
+
                 </div>
             </div>
             <div id="fpsCounterFloating" class="fps-counter-floating" aria-hidden="true" hidden><span class="fps-counter-label">FPS: </span><span id="fpsCounterValue" class="fps-counter-value">--</span></div>
@@ -131,7 +138,7 @@
                 <div class="overlay-row overlay-row-right tower-status-header-row">
                     <label class="label label-white">
                         <span class="label-middle-bg"></span>
-                        <span class="label-text">Towers</span>
+                        <span class="label-text">Towers On Map</span>
                     </label>
                 </div>
                 <div class="tower-status-scroll-area">
@@ -157,14 +164,21 @@
                     <div class="overlay-row debug-row-inline debug-row-level">
                         <input type="number" id="debugPlayerLevelInput" min="1" max="99" value="1" class="debug-input debug-input-compact">
                         <button id="debugSetPlayerLevelBtn" class="debug-btn debug-btn-yellow">LVL</button>
+                        <button id="debugEndWaveBtn" class="debug-btn debug-btn-red" title="Instantly end the active wave">END</button>
                     </div>
                     <div class="overlay-row debug-row-inline">
                         <button id="debugPlaceAllBtn" class="debug-btn debug-btn-blue debug-btn-wrap">Place All</button>
                         <button id="debugGameOverBtn" class="debug-btn debug-btn-red debug-btn-wrap">Game Over</button>
+                        <button id="debugGroveHealthBtn" class="debug-btn debug-btn-green debug-btn-wrap" title="Add +100 current and max HP to the Ancient Grove">Grove +100</button>
+                        <button id="debugCurrencyBtn" class="debug-btn debug-btn-yellow debug-btn-wrap" title="Add +1000 currency">+<br>$1000</button>
                     </div>
                     <div class="overlay-row debug-row-inline">
-                        <button id="debugPlaceBoxesBtn" class="debug-btn debug-btn-blue debug-btn-wrap" title="Spawns up to 5 mystery boxes and 5 burning vaults">Place Boxes</button>
-                        <button id="debugPlaceItemsBtn" class="debug-btn debug-btn-green debug-btn-wrap" title="Mystery-style drops (5) plus all spawnable map artifacts when unlocked for this wave group">Place Items</button>
+                        <button id="debugPlaceBoxesBtn" class="debug-btn debug-btn-blue debug-btn-wrap" title="Spawns up to 5 Gifts of the Grove and 5 burning vaults">Place Boxes</button>
+                        <button id="debugPlaceItemsBtn" class="debug-btn debug-btn-green debug-btn-wrap" title="Mystery-style drops (5), one of each water bucket/tank/vat, plus all spawnable map artifacts when unlocked">Place Items</button>
+                    </div>
+                    <div class="overlay-row debug-row-inline">
+                        <button id="debugPlacePowerupsBtn" class="debug-btn debug-btn-yellow debug-btn-wrap" title="Spawns up to 5 random temp power-ups available in the current wave group">Place Powerups</button>
+                        <button id="debugPlaceArtifactsBtn" class="debug-btn debug-btn-blue debug-btn-wrap" title="Spawns up to 5 random artifacts available in the current wave group">Place Artifacts</button>
                     </div>
                     <div class="overlay-row debug-row-inline">
                         <button id="debugResetMetaProgressionBtn" class="debug-btn debug-btn-red debug-btn-wrap" title="Reset persistent meta progression unlocks">Reset Meta</button>
@@ -368,7 +382,7 @@
         <div class="modal modal-frame-9patch">
             <div class="modal-frame-content">
                 <h2 id="renameTitle">Rename Save</h2>
-                <p class="modal-subtitle">Enter a new name:</p>
+                <p id="renameSubtitle" class="modal-subtitle">Enter a new name:</p>
                 <input type="text" id="renameInput" class="rename-input" placeholder="Save name" maxlength="50">
                 <div class="modal-choices">
                     <button class="choice-btn cta-button" id="renameCancelBtn">Cancel</button>
@@ -651,6 +665,21 @@
         </div>
     </div>
 
+    <!-- Map progression (minimap review or wave-group gate before placement) -->
+    <div id="mapProgressionModal" class="modal-overlay map-progression-overlay map-progression-mode-review" aria-hidden="true">
+        <div class="map-progression-screen">
+            <h2 class="map-progression-title">The Realms of Hexalon</h2>
+            <p class="map-progression-intro">This shows your overall game progress. Hover over previously conquered groups to see stats. Click the minimap at any time to get back to this screen.</p>
+            <div class="map-progression-grid-wrap">
+                <svg class="map-progression-connectors" aria-hidden="true"></svg>
+                <div class="map-progression-grid" role="list"></div>
+            </div>
+            <div class="modal-choices map-progression-footer">
+                <button type="button" class="choice-btn cta-button cta-blue" id="closeMapProgressionBtn">Done</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Update log modal (opened from Advanced Settings) -->
     <div id="updateLogModal" class="modal-overlay">
         <div class="modal modal-frame-9patch update-log-modal-panel">
@@ -742,7 +771,7 @@
                 </div>
             </div>
             
-            <div class="story-panel" id="storyPanel2" data-panel="2" style="display: none;">
+            <div class="story-panel" id="storyPanel2" data-panel="2">
                 <div class="story-panel-content">
                     <div class="story-image">
                         <img src="assets/images/items/flame_spawner.png" alt="Flame Spawner" class="story-icon">
@@ -764,7 +793,7 @@
                 </div>
             </div>
             
-            <div class="story-panel" id="storyPanel3" data-panel="3" style="display: none;">
+            <div class="story-panel" id="storyPanel3" data-panel="3">
                 <div class="story-panel-content">
                     <div class="story-image story-towers-stagger">
                         <div class="story-towers-stagger-inner">
@@ -797,7 +826,7 @@
                 </div>
             </div>
             
-            <div class="story-panel" id="storyPanel4" data-panel="4" style="display: none;">
+            <div class="story-panel" id="storyPanel4" data-panel="4">
                 <div class="story-panel-content">
                     <div class="story-image">
                         <img src="assets/images/creatures/group22.png" alt="Creature Group" class="story-icon">

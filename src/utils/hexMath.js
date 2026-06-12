@@ -348,171 +348,67 @@ export function getHexLineFromAngle(q, r, angle, range) {
 }
 
 /**
+ * Add the outer ring of hexes when expanding spread tower range by one.
+ * Ring 3 adds ±1 neighbors; ring 4+ adds ±1 and ±2 neighbors on the outer ring.
+ */
+function addSpreadTowerOuterRing(targets, q, r, direction, ring) {
+  const has = (hex) => targets.some((t) => t.q === hex.q && t.r === hex.r);
+  const add = (hex) => {
+    if (!has(hex)) targets.push({ q: hex.q, r: hex.r });
+  };
+
+  const mainHex = getHexInDirection(q, r, direction, ring);
+  add(mainHex);
+
+  const ringHexes = getHexesInRing(q, r, ring);
+  const ringIndex = ringHexes.findIndex((hex) => hex.q === mainHex.q && hex.r === mainHex.r);
+  const offsets = ring >= 4 ? [1, 2] : [1];
+
+  for (const offset of offsets) {
+    add(ringHexes[(ringIndex - offset + ringHexes.length) % ringHexes.length]);
+    add(ringHexes[(ringIndex + offset) % ringHexes.length]);
+  }
+}
+
+/**
  * Get target hexes for spread tower jets (main + 2 flanking at ±30°)
  * @param {number} q - Tower q coordinate
  * @param {number} r - Tower r coordinate
  * @param {number} direction - Main direction (0-5)
- * @param {number} range - Range in hexes
+ * @param {number} range - Range in hexes (base level range + Range Extender bonus)
  * @returns {Array<{q: number, r: number}>} Array of target hex coordinates
  */
 export function getSpreadTowerTargets(q, r, direction, range, jetCount = 3) {
-  const targets = [];
-  
-  
-  // Range values: Level 1 = 2, Level 2 = 3, Level 3 = 4, Level 4 = 5
+  if (range < 2) return [];
+
+  // Range 2 base pattern (level 1): 4 hexes — ring 1 center, ring 2 center, ±1 on ring 2
   if (range === 2) {
-    // Level 1: 4 hexes total
-    // 1) Ring 1 adjacent hex in main direction
+    const targets = [];
     const ring1Hex = getHexInDirection(q, r, direction, 1);
     targets.push({ q: ring1Hex.q, r: ring1Hex.r });
-    
-    // 2) Ring 2 adjacent hex in main direction  
+
     const ring2Hex = getHexInDirection(q, r, direction, 2);
     targets.push({ q: ring2Hex.q, r: ring2Hex.r });
-    
-    // 3) Find the hexes that are immediately adjacent to ring2Hex within ring 2
-    // These should be the hexes that are truly adjacent to ring2Hex in the same ring
-    
-    // Get all hexes in ring 2
+
     const ring2Hexes = getHexesInRing(q, r, 2);
-    
-    // Find the index of ring2Hex in the ring 2 hexes
-    const ring2Index = ring2Hexes.findIndex(hex => hex.q === ring2Hex.q && hex.r === ring2Hex.r);
-    
-    // Get the hexes that are immediately adjacent to ring2Hex in the ring
-    // These are the hexes at index ±1 from ring2Hex in the ring
+    const ring2Index = ring2Hexes.findIndex((hex) => hex.q === ring2Hex.q && hex.r === ring2Hex.r);
     const leftAdjacentIndex = (ring2Index - 1 + ring2Hexes.length) % ring2Hexes.length;
     const rightAdjacentIndex = (ring2Index + 1) % ring2Hexes.length;
-    
     const leftAdjacentHex = ring2Hexes[leftAdjacentIndex];
     const rightAdjacentHex = ring2Hexes[rightAdjacentIndex];
-    
-    
-    // Add the 2 hexes that are immediately adjacent to ring2Hex within ring 2
-    if (!targets.some(t => t.q === leftAdjacentHex.q && t.r === leftAdjacentHex.r)) {
+
+    if (!targets.some((t) => t.q === leftAdjacentHex.q && t.r === leftAdjacentHex.r)) {
       targets.push({ q: leftAdjacentHex.q, r: leftAdjacentHex.r });
     }
-    if (!targets.some(t => t.q === rightAdjacentHex.q && t.r === rightAdjacentHex.r)) {
+    if (!targets.some((t) => t.q === rightAdjacentHex.q && t.r === rightAdjacentHex.r)) {
       targets.push({ q: rightAdjacentHex.q, r: rightAdjacentHex.r });
     }
-    
-    
-  } else if (range === 3) {
-    // Level 2: 7 hexes total
-    // 1) Find all hexes that a level 1 tower would hit (4 hexes)
-    const level1Targets = getSpreadTowerTargets(q, r, direction, 2);
-    level1Targets.forEach(hex => targets.push(hex));
-    
-    // 2) Ring 3 adjacent hex in main direction
-    const ring3Hex = getHexInDirection(q, r, direction, 3);
-    targets.push({ q: ring3Hex.q, r: ring3Hex.r });
-    
-    // 3) Find the hexes that are immediately adjacent to ring3Hex within ring 3
-    const ring3Hexes = getHexesInRing(q, r, 3);
-    const ring3Index = ring3Hexes.findIndex(hex => hex.q === ring3Hex.q && hex.r === ring3Hex.r);
-    
-    const leftAdjacentIndex = (ring3Index - 1 + ring3Hexes.length) % ring3Hexes.length;
-    const rightAdjacentIndex = (ring3Index + 1) % ring3Hexes.length;
-    
-    const leftAdjacentHex = ring3Hexes[leftAdjacentIndex];
-    const rightAdjacentHex = ring3Hexes[rightAdjacentIndex];
-    
-    
-    // Add the 2 hexes that are immediately adjacent to ring3Hex within ring 3
-    if (!targets.some(t => t.q === leftAdjacentHex.q && t.r === leftAdjacentHex.r)) {
-      targets.push({ q: leftAdjacentHex.q, r: leftAdjacentHex.r });
-    }
-    if (!targets.some(t => t.q === rightAdjacentHex.q && t.r === rightAdjacentHex.r)) {
-      targets.push({ q: rightAdjacentHex.q, r: rightAdjacentHex.r });
-    }
-    
-    
-  } else if (range === 4) {
-    // Level 3: 12 hexes total
-    // 1) Find all hexes that a level 2 tower would hit (7 hexes)
-    const level2Targets = getSpreadTowerTargets(q, r, direction, 3);
-    level2Targets.forEach(hex => targets.push(hex));
-    
-    // 2) Ring 4 adjacent hex in main direction
-    const ring4Hex = getHexInDirection(q, r, direction, 4);
-    targets.push({ q: ring4Hex.q, r: ring4Hex.r });
-    
-    // 3) Find the hexes that are immediately adjacent to ring4Hex within ring 4
-    // Level 3 needs 5 adjacent hexes in ring 4 (1 main + 4 adjacent - 2 on each side)
-    const ring4Hexes = getHexesInRing(q, r, 4);
-    const ring4Index = ring4Hexes.findIndex(hex => hex.q === ring4Hex.q && hex.r === ring4Hex.r);
-    
-    // Get 2 hexes on each side of the main hex
-    const leftAdjacentIndex1 = (ring4Index - 1 + ring4Hexes.length) % ring4Hexes.length;
-    const leftAdjacentIndex2 = (ring4Index - 2 + ring4Hexes.length) % ring4Hexes.length;
-    const rightAdjacentIndex1 = (ring4Index + 1) % ring4Hexes.length;
-    const rightAdjacentIndex2 = (ring4Index + 2) % ring4Hexes.length;
-    
-    const leftAdjacentHex1 = ring4Hexes[leftAdjacentIndex1];
-    const leftAdjacentHex2 = ring4Hexes[leftAdjacentIndex2];
-    const rightAdjacentHex1 = ring4Hexes[rightAdjacentIndex1];
-    const rightAdjacentHex2 = ring4Hexes[rightAdjacentIndex2];
-    
-    
-    // Add the 4 hexes that are adjacent to ring4Hex within ring 4 (2 on each side)
-    if (!targets.some(t => t.q === leftAdjacentHex1.q && t.r === leftAdjacentHex1.r)) {
-      targets.push({ q: leftAdjacentHex1.q, r: leftAdjacentHex1.r });
-    }
-    if (!targets.some(t => t.q === leftAdjacentHex2.q && t.r === leftAdjacentHex2.r)) {
-      targets.push({ q: leftAdjacentHex2.q, r: leftAdjacentHex2.r });
-    }
-    if (!targets.some(t => t.q === rightAdjacentHex1.q && t.r === rightAdjacentHex1.r)) {
-      targets.push({ q: rightAdjacentHex1.q, r: rightAdjacentHex1.r });
-    }
-    if (!targets.some(t => t.q === rightAdjacentHex2.q && t.r === rightAdjacentHex2.r)) {
-      targets.push({ q: rightAdjacentHex2.q, r: rightAdjacentHex2.r });
-    }
-    
-    
-  } else if (range === 5) {
-    // Level 4: 17 hexes total
-    // 1) Find all hexes that a level 3 tower would hit (12 hexes)
-    const level3Targets = getSpreadTowerTargets(q, r, direction, 4);
-    level3Targets.forEach(hex => targets.push(hex));
-    
-    // 2) Ring 5 adjacent hex in main direction
-    const ring5Hex = getHexInDirection(q, r, direction, 5);
-    targets.push({ q: ring5Hex.q, r: ring5Hex.r });
-    
-    // 3) Find the hexes that are immediately adjacent to ring5Hex within ring 5
-    // Level 4 needs 5 adjacent hexes in ring 5 (1 main + 4 adjacent - 2 on each side)
-    const ring5Hexes = getHexesInRing(q, r, 5);
-    const ring5Index = ring5Hexes.findIndex(hex => hex.q === ring5Hex.q && hex.r === ring5Hex.r);
-    
-    // Get 2 hexes on each side of the main hex
-    const leftAdjacentIndex1 = (ring5Index - 1 + ring5Hexes.length) % ring5Hexes.length;
-    const leftAdjacentIndex2 = (ring5Index - 2 + ring5Hexes.length) % ring5Hexes.length;
-    const rightAdjacentIndex1 = (ring5Index + 1) % ring5Hexes.length;
-    const rightAdjacentIndex2 = (ring5Index + 2) % ring5Hexes.length;
-    
-    const leftAdjacentHex1 = ring5Hexes[leftAdjacentIndex1];
-    const leftAdjacentHex2 = ring5Hexes[leftAdjacentIndex2];
-    const rightAdjacentHex1 = ring5Hexes[rightAdjacentIndex1];
-    const rightAdjacentHex2 = ring5Hexes[rightAdjacentIndex2];
-    
-    
-    // Add the 4 hexes that are adjacent to ring5Hex within ring 5 (2 on each side)
-    if (!targets.some(t => t.q === leftAdjacentHex1.q && t.r === leftAdjacentHex1.r)) {
-      targets.push({ q: leftAdjacentHex1.q, r: leftAdjacentHex1.r });
-    }
-    if (!targets.some(t => t.q === leftAdjacentHex2.q && t.r === leftAdjacentHex2.r)) {
-      targets.push({ q: leftAdjacentHex2.q, r: leftAdjacentHex2.r });
-    }
-    if (!targets.some(t => t.q === rightAdjacentHex1.q && t.r === rightAdjacentHex1.r)) {
-      targets.push({ q: rightAdjacentHex1.q, r: rightAdjacentHex1.r });
-    }
-    if (!targets.some(t => t.q === rightAdjacentHex2.q && t.r === rightAdjacentHex2.r)) {
-      targets.push({ q: rightAdjacentHex2.q, r: rightAdjacentHex2.r });
-    }
-    
+
+    return targets;
   }
-  
-  
+
+  const targets = getSpreadTowerTargets(q, r, direction, range - 1);
+  addSpreadTowerOuterRing(targets, q, r, direction, range);
   return targets;
 }
 

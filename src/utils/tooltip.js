@@ -1,6 +1,10 @@
 // Tooltip System - Displays hover information for game elements
 
-import { CONFIG, getFireTypeConfig, getFireTypeDisplayColor, getTowerPower, getSpreadTowerPower, getPulsingPower, getPulsingAttackInterval, getRainPower, getBomberPower, getBomberAttackInterval, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, getEffectiveDurationTowerAttackInterval, getPowerUpGraphicFilename, getPermanentPowerUpShopPurchaseCost, getBomberImpactZone, getTowerRangeHexBonusFromTemps, getArtifactById, getSuppressionBombTotalUses, formatWaterDamageRate, formatDisplayHundredths, getTowerMaxHealth, formatEveryInterval, formatDurationSeconds } from '../config.js';
+import { CONFIG, getFireTypeConfig, getFireTypeDisplayColor, getTowerPower, getSpreadTowerPower, getPulsingPower, getPulsingAttackInterval, getRainPower, getBomberPower, getBomberAttackInterval, getSentinelAttackInterval, getSentinelPower, getSentinelImpactZone, getSentinelModeLabel, getSentinelModeIcon, getSentinelModeIconStyle, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, getEffectiveDurationTowerAttackInterval, getPowerUpGraphicFilename, getPermanentPowerUpShopPurchaseCost, getBomberImpactZone, getArtifactById, getSuppressionBombTotalUses, getSuppressionBombRadius, getSuppressionBombHexCount, getEffectiveSuppressionBombPower, formatWaterDamageRate, formatDisplayHundredths, getTowerMaxHealth, formatEveryInterval, formatDurationSeconds, getPermanentPowerUpDescription, getTempPowerUpDescription, getPowerUpPerStackFraction, formatPowerUpEffectPercent, getWaterTankTypeConfig, getHeroPowerJetMultiplier, getHeroPowerSpreadMultiplier, getHeroPowerRainTowerMultiplier, getHeroPowerBomberDamageMultiplier, getHeroPowerPulsingTowerMultiplier } from '../config.js';
+import { getTowerRangeHexBonusForGameState } from './tempPowerUpClock.js';
+import { getArtifactTraderSoughtTooltipLine, getArtifactTradedLabelColor, isArtifactTradedToTrader } from './artifactTrader.js';
+import { getArtifactOnLoanLabelColor, isArtifactLoanedToMuseum } from './artifactMuseum.js';
+import { assetUrl } from './assetUrl.js';
 
 export class TooltipSystem {
   constructor(gameState = null) {
@@ -27,7 +31,7 @@ export class TooltipSystem {
     this.tooltip.style.position = 'fixed'; /* Fixed positioning to appear above sidebar (which is also fixed) */
     this.tooltip.style.pointerEvents = 'none';
     this.tooltip.style.zIndex = '99999'; // Higher z-index to ensure it's above sidebar (z-index: 100) and canvas
-    this.tooltip.style.maxWidth = '300px';
+    this.tooltip.style.maxWidth = '320px';
     this.tooltip.style.padding = '12px';
     this.tooltip.style.borderRadius = '8px';
     // Background and blur are handled in CSS via ::before pseudo-element (like modals)
@@ -82,7 +86,7 @@ export class TooltipSystem {
     this.mouseY = mouseY;
 
     const blackfyreSpawnerTooltip = combinedContent.includes('game-tooltip-blackfyre-spawner');
-    const tooltipMaxWidth = blackfyreSpawnerTooltip ? '310px' : '300px';
+    const tooltipMaxWidth = blackfyreSpawnerTooltip ? '330px' : '320px';
 
     const alreadyVisible = this.tooltip.style.display === 'block';
     if (alreadyVisible && combinedContent === this._lastRenderedHtml) {
@@ -105,7 +109,7 @@ export class TooltipSystem {
     if (!this.tooltip) return;
     
     this.tooltip.style.display = 'none';
-    this.tooltip.style.maxWidth = '300px';
+    this.tooltip.style.maxWidth = '320px';
     this.currentContent = null;
     this._fromCanvas = false;
     this._lastRenderedHtml = null;
@@ -178,7 +182,8 @@ export class TooltipSystem {
       'spread': 'Spread Tower',
       'pulsing': 'Pulsing Tower',
       'rain': 'Rain Tower',
-      'bomber': 'Bomber Tower'
+      'bomber': 'Bomber Tower',
+      'sentinel': 'Sentinel Tower',
     };
     const usageBlurbs = {
       jet: 'Single stream of water with high power and range. Rotateable.',
@@ -186,6 +191,7 @@ export class TooltipSystem {
       rain: 'Constant water targeting a large area on the map with standard power.',
       pulsing: 'Periodic water targeting a small area on the map with high power.',
       bomber: 'Periodic water bombs targeting an area on the map between 5 and 10 hexes away with high power. Rotateable.',
+      sentinel: 'Periodic water bombs targeting map objects by mode. Auto-rotating turret.',
     };
     
     const towerName = typeNames[tower.type] || 'Tower';
@@ -194,7 +200,13 @@ export class TooltipSystem {
     const powerLevel = tower.powerLevel ?? 1;
     let towerIconHtml = '';
     if (typeof window !== 'undefined' && typeof window.createTowerIconHTML === 'function') {
-      towerIconHtml = window.createTowerIconHTML(tower.type, rangeLevel, powerLevel, false);
+      towerIconHtml = window.createTowerIconHTML(
+        tower.type,
+        rangeLevel,
+        powerLevel,
+        false,
+        !!tower.broken
+      );
     }
 
     // Show health (includes Tower Durability and other towerHealth power-ups)
@@ -230,6 +242,7 @@ export class TooltipSystem {
     // Show upgrade levels with correct labels based on tower type
     const isBomber = tower.type === 'bomber';
     const isPulsing = tower.type === 'pulsing';
+    const isSentinel = tower.type === 'sentinel';
     
     // Helper function to create level graphics (filled + silhouettes)
     const createLevelGraphics = (currentLevel, maxLevel, graphicPath, graphicColor) => {
@@ -262,19 +275,50 @@ export class TooltipSystem {
       );
       const basePower = getBomberPower(tower.powerLevel);
       const impactLevel = tower.powerLevel;
-      const rangeHexBonus = getTowerRangeHexBonusFromTemps(tempPowerUps);
+      const rangeHexBonus = getTowerRangeHexBonusForGameState(
+        gameState,
+        typeof window !== 'undefined' ? window.gameLoop : null
+      );
       const impactHexes = getBomberImpactZone(0, 0, impactLevel, rangeHexBonus);
-      const basePowerWithMultiplier = basePower * waterPowerMultiplier;
-      let totalExtinguishingPower = 0;
-      impactHexes.forEach((h) => {
-        totalExtinguishingPower += basePowerWithMultiplier * h.powerMultiplier;
-      });
+      const perHexPower = basePower * waterPowerMultiplier * getHeroPowerBomberDamageMultiplier(gameState);
+      const totalHpPerBomb = impactHexes.reduce((sum, h) => sum + perHexPower * h.powerMultiplier, 0);
       const totalHexes = impactHexes.length;
       
       content += `<div style="color: #FFC41D; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Speed: <span style="display: inline-flex; align-items: center; gap: 2px;">${speedGraphics}</span> <span style="margin-left: 12px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_orange.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatEveryInterval(attackInterval)}</span></div>`;
       content += `<div style="color: #F7375C; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Impact: <span style="display: inline-flex; align-items: center; gap: 2px;">${impactGraphics}</span> <span style="margin-left: 12px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_red.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${totalHexes} hex${totalHexes !== 1 ? 'es' : ''}</span></div>`;
-      // Show total extinguishing power per bomb
-      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;"><span style="display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_blue.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatWaterDamageRate(totalExtinguishingPower)} HP/bomb</span></div>`;
+      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;"><span style="display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_blue.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatWaterDamageRate(perHexPower)} HP/hex (${formatWaterDamageRate(totalHpPerBomb)} total HP/bomb)</span></div>`;
+    } else if (isSentinel) {
+      const speedGraphics = createLevelGraphics(tower.rangeLevel, 4, 'assets/images/misc/speed.png', '#FFC41D');
+      const powerGraphics = createLevelGraphics(tower.powerLevel, 4, 'assets/images/misc/power.png', '#00D9FF');
+      const attackInterval = getEffectiveDurationTowerAttackInterval(
+        getSentinelAttackInterval(tower.rangeLevel),
+        powerUps,
+        tempPowerUps
+      );
+      const basePower = getSentinelPower(tower.powerLevel);
+      const impactHexes = getSentinelImpactZone(0, 0);
+      const basePowerWithMultiplier = basePower * waterPowerMultiplier * getHeroPowerPulsingTowerMultiplier(gameState);
+      const perHexPower = basePowerWithMultiplier;
+      const totalHpPerBomb = impactHexes.reduce((sum, h) => sum + perHexPower * h.powerMultiplier, 0);
+      const totalHexes = impactHexes.length;
+      const modeId = tower.sentinelMode || CONFIG.SENTINEL_MODE_DEFAULT;
+      const modeLabel = getSentinelModeLabel(modeId);
+      const modeIcon = getSentinelModeIcon(modeId);
+      const modeIconStyle = getSentinelModeIconStyle(modeId);
+      const isPlacedOnMap = Number.isFinite(tower.q) && Number.isFinite(tower.r);
+
+      content += `<div style="color: #FFC41D; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Speed: <span style="display: inline-flex; align-items: center; gap: 2px;">${speedGraphics}</span> <span style="margin-left: 12px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_orange.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatEveryInterval(attackInterval)}</span></div>`;
+      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> <span style="margin-left: 12px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_blue.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatWaterDamageRate(perHexPower)} HP/hex</span></div>`;
+      content += `<div style="color: #F7375C; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;"><img src="assets/images/misc/fire_red.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${totalHexes} hex${totalHexes !== 1 ? 'es' : ''} (${formatWaterDamageRate(totalHpPerBomb)} total HP/bomb)</div>`;
+      content += `<div style="display: flex; align-items: center; gap: 10px; margin-top: 8px;">
+        <div style="flex-shrink: 0; width: 52px; min-width: 52px; height: 44px; display: flex; align-items: center; justify-content: center; overflow: visible;">
+          <img src="${modeIcon}" alt="" style="${modeIconStyle}" />
+        </div>
+        <div style="flex: 1; display: flex; flex-direction: column; gap: 2px; line-height: 1.2; min-width: 0;">
+          <div style="font-weight: bold; color: #FFD700; font-size: 13px;">Current Mode: ${modeLabel}</div>
+          <div style="color: #AAAAAA; font-size: 11px;">${isPlacedOnMap ? 'Click tower to change mode' : 'Mode is kept when stored in inventory'}</div>
+        </div>
+      </div>`;
     } else if (isPulsing) {
       // Pulsing towers: Speed and Power
       const speedGraphics = createLevelGraphics(tower.rangeLevel, 4, 'assets/images/misc/speed.png', '#FFC41D');
@@ -287,7 +331,10 @@ export class TooltipSystem {
       const basePower = getPulsingPower(tower.powerLevel);
       // Matches towerSystem: burst = power × interval, so long-run average DPS per hex in the AoE = power × water (not power/interval).
       const extinguishingPowerPerSecond = basePower * waterPowerMultiplier;
-      const pulseRadius = 1 + getTowerRangeHexBonusFromTemps(tempPowerUps);
+      const pulseRadius = 1 + getTowerRangeHexBonusForGameState(
+        gameState,
+        typeof window !== 'undefined' ? window.gameLoop : null
+      );
       const pulseHexCount = 1 + 3 * pulseRadius * (pulseRadius + 1);
       content += `<div style="color: #FFC41D; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Speed: <span style="display: inline-flex; align-items: center; gap: 2px;">${speedGraphics}</span> <span style="margin-left: 12px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_orange.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatEveryInterval(attackInterval)}</span></div>`;
       content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> <span style="margin-left: 12px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_blue.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatWaterDamageRate(extinguishingPowerPerSecond)} HP/second</span></div>`;
@@ -298,9 +345,13 @@ export class TooltipSystem {
       const powerGraphics = createLevelGraphics(tower.powerLevel, 4, 'assets/images/misc/power.png', '#00D9FF');
       let basePower = 0;
       let rangeValue = 0;
-      const rangeHexBonus = getTowerRangeHexBonusFromTemps(tempPowerUps);
+      const rangeHexBonus = getTowerRangeHexBonusForGameState(
+        gameState,
+        typeof window !== 'undefined' ? window.gameLoop : null
+      );
       if (tower.type === 'rain') {
         basePower = getRainPower(tower.powerLevel);
+        basePower *= getHeroPowerRainTowerMultiplier(gameState);
         rangeValue = getRainRange(tower.rangeLevel) + rangeHexBonus;
       } else if (tower.type === 'spread') {
         basePower = getSpreadTowerPower(tower.powerLevel);
@@ -308,6 +359,15 @@ export class TooltipSystem {
       } else {
         basePower = getTowerPower(tower.powerLevel);
         rangeValue = getTowerRange(tower.rangeLevel) + rangeHexBonus;
+      }
+      let heroJetMultiplier = 1;
+      let heroSpreadMultiplier = 1;
+      if (tower.type === 'jet') {
+        heroJetMultiplier = getHeroPowerJetMultiplier(gameState);
+        basePower *= heroJetMultiplier;
+      } else if (tower.type === 'spread') {
+        heroSpreadMultiplier = getHeroPowerSpreadMultiplier(gameState);
+        basePower *= heroSpreadMultiplier;
       }
       const extinguishingPowerPerSecond = basePower * waterPowerMultiplier;
       const rangeForLabel = Math.round(rangeValue * 100) / 100;
@@ -322,7 +382,7 @@ export class TooltipSystem {
     if (tower.shield && tower.shield.health > 0) {
       const shieldHealth = Math.round(tower.shield.health);
       const shieldMaxHealth = Math.round(tower.shield.maxHealth);
-      content += `<div style="color: #B794F6; margin-top: 8px; display: flex; align-items: center; gap: 6px;"><img src="assets/images/items/shield_${tower.shield.level}.png" style="width: 16px; height: 16px; image-rendering: pixelated;" /> Shield: <span style="display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/health.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /><span style="color: #FFFFFF;">${shieldHealth} / ${shieldMaxHealth}</span></span></div>`;
+      content += `<div style="color: ${CONFIG.COLOR_SHIELD}; margin-top: 8px; display: flex; align-items: center; gap: 6px;"><img src="assets/images/items/shield_${tower.shield.level}.png" style="width: 16px; height: 16px; image-rendering: pixelated;" /> Shield: ${shieldHealth} / ${shieldMaxHealth}</div>`;
     }
 
     const usageBlurb = usageBlurbs[tower.type];
@@ -368,19 +428,21 @@ export class TooltipSystem {
    * @returns {string} HTML content
    */
   getWaterTankTooltipContent(tank) {
+    const typeConfig = getWaterTankTypeConfig(tank.typeId);
     const currentHealth = Math.round(tank.health || 0);
-    const maxHealth = Math.round(tank.maxHealth || 0);
-    const healthPercent = Math.round((currentHealth / maxHealth) * 100);
+    const maxHealth = Math.round(tank.maxHealth || typeConfig.health);
+    const healthPercent = maxHealth > 0 ? Math.round((currentHealth / maxHealth) * 100) : 0;
+    const blastHexCount = 1 + 3 * typeConfig.explosionRings * (typeConfig.explosionRings + 1);
     
     return `
       <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
-        <img src="assets/images/items/water_tank.png" style="width: 48px; height: auto; image-rendering: crisp-edges;" />
+        <img src="${assetUrl(`assets/images/items/${typeConfig.sprite}`)}" style="width: 48px; height: auto; image-rendering: crisp-edges;" />
         <div style="flex: 1; display: flex; flex-direction: column; gap: 2px; line-height: 1.2;">
-          <div style="font-weight: bold; font-size: 14px; color: #FFFFFF;">Water Tank</div>
+          <div style="font-weight: bold; font-size: 14px; color: #FFFFFF;">${typeConfig.name}</div>
           <div style="display: flex; align-items: center; gap: 6px; color: #FFFFFF;"><img src="assets/images/misc/health.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${currentHealth} / ${maxHealth} (${healthPercent}%)</div>
         </div>
       </div>
-      <div style="font-size: 14px; color: #FFFFFF; line-height: 1.4;">Hit with water to trigger powerful explosions that extinguish nearby fires (does nothing if destroyed by fire).</div>
+      <div style="font-size: 14px; color: #FFFFFF; line-height: 1.4;">Hit with water to trigger a ${typeConfig.explosionRings}-ring blast (~${blastHexCount} hexes) that extinguishes nearby fires (does nothing if destroyed by fire).</div>
     `;
   }
 
@@ -392,11 +454,13 @@ export class TooltipSystem {
   getSuppressionBombTooltipContent(bomb) {
     const totalUses = Number.isFinite(bomb.totalUses) ? bomb.totalUses : getSuppressionBombTotalUses(bomb.level);
     const usesRemaining = Number.isFinite(bomb.usesRemaining) ? bomb.usesRemaining : totalUses;
-    const ringSize = 37;
+    const radius = getSuppressionBombRadius(bomb.level);
+    const hexCount = getSuppressionBombHexCount(bomb.level);
+    const power = formatDisplayHundredths(getEffectiveSuppressionBombPower(this.gameState, bomb.level));
     
     let content = `<div style="font-weight: bold; color: #FFFFFF; margin-bottom: 8px; font-size: 14px;">Suppression Bomb Level ${bomb.level}</div>`;
     content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Uses: <span style="display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/health.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${usesRemaining}/${totalUses}</span></div>`;
-    content += `<div style="color: #FFFFFF; margin-top: 8px; font-size: 15px; line-height: 1.5;">Triggered when adjacent to a burning hex. Explodes and extinguishes fire in a fixed 3-ring area (${ringSize} hexes).</div>`;
+    content += `<div style="color: #FFFFFF; margin-top: 8px; font-size: 15px; line-height: 1.5;">Triggered when adjacent to a burning hex. Explodes and extinguishes fire in a ${radius}-ring area (${hexCount} hexes) with ${power} HP.</div>`;
     content += `<div style="color: #FFFFFF; margin-top: 12px; font-size: 11px;">During placement phase, drag to move or right-click to store in inventory.</div>`;
     
     return content;
@@ -419,7 +483,9 @@ export class TooltipSystem {
       powerLevel: towerData.powerLevel ?? 1,
       health: maxHealth,
       maxHealth,
-      shield: towerData.shield ?? null
+      shield: towerData.shield ?? null,
+      broken: !!towerData.broken,
+      sentinelMode: towerData.sentinelMode ?? CONFIG.SENTINEL_MODE_DEFAULT,
     };
     let html = this.getTowerTooltipContent(virtualTower, gameState);
     if (options.cost != null) {
@@ -468,14 +534,15 @@ export class TooltipSystem {
     const towerType = unlock.towerType;
     const level = unlock.level;
 
-    const towerIds = ['jet', 'spread', 'rain', 'pulsing', 'bomber'];
+    const towerIds = ['jet', 'spread', 'rain', 'pulsing', 'bomber', 'sentinel'];
     if (towerIds.includes(towerType)) {
       const costMap = {
         jet: CONFIG.TOWER_COST_JET,
         spread: CONFIG.TOWER_COST_SPREAD,
         rain: CONFIG.TOWER_COST_RAIN,
         pulsing: CONFIG.TOWER_COST_PULSING,
-        bomber: CONFIG.TOWER_COST_BOMBER
+        bomber: CONFIG.TOWER_COST_BOMBER,
+        sentinel: CONFIG.TOWER_COST_SENTINEL,
       };
       return this.getTowerTooltipContentForInventory(
         { type: towerType, rangeLevel: 1, powerLevel: 1 },
@@ -511,6 +578,24 @@ export class TooltipSystem {
     `;
     }
 
+    if (towerType === 'shield_bundle') {
+      const name = 'Shield Bundle';
+      const description = 'Buy in bulk and save! A random assortment of 10 Shields.';
+      const bundleCost = CONFIG.SHIELD_BUNDLE_COST;
+      const title = omitCost
+        ? name
+        : `${name} - <span style="color: #00FF88;">$${bundleCost}</span>`;
+      return `
+      <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
+        <img src="assets/images/items/shield_bundle.png" style="width: 32px; height: auto; image-rendering: pixelated;" alt="" />
+        <div style="flex: 1;">
+          <div style="font-weight: bold; margin-bottom: 2px; color: #FFFFFF; font-size: 14px;">${title}</div>
+        </div>
+      </div>
+      <div style="color: #FFFFFF; font-size: 15px; line-height: 1.5;">${description}</div>
+    `;
+    }
+
     if (towerType === 'shield') {
       const lvl = level ?? 1;
       const cost = CONFIG[`SHIELD_COST_LEVEL_${lvl}`];
@@ -522,7 +607,7 @@ export class TooltipSystem {
         : `${name} - <span style="color: #00FF88;">$${cost}</span>`;
       return `
       <div style="font-weight: bold; color: #FFFFFF; margin-bottom: 8px; font-size: 14px;">${title}</div>
-      <div style="color: #FFFFFF; font-size: 15px; line-height: 1.5;">${description}</div>
+      <div style="color: ${CONFIG.COLOR_SHIELD}; font-size: 15px; line-height: 1.5;">${description}</div>
     `;
     }
 
@@ -562,8 +647,7 @@ export class TooltipSystem {
         : `Repair Supplies - <span style="color: #00FF88;">$${CONFIG.TOWER_REPAIR_COST}</span>`;
       return `
       <div style="font-weight: bold; color: #FFFFFF; margin-bottom: 8px; font-size: 14px;">${title}</div>
-      <div style="color: #FFFFFF; font-size: 15px; line-height: 1.5;">Repair one broken tower.</div>
-      <div style="color: #AAAAAA; margin-top: 12px; font-size: 11px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 8px;">Towers can only be repaired between waves</div>
+      <div style="color: #FFFFFF; font-size: 15px; line-height: 1.5;">Repair one broken tower from your inventory.</div>
     `;
     }
 
@@ -583,7 +667,7 @@ export class TooltipSystem {
       if (!powerUp) {
         return `<div style="color: #FFFFFF;">Unknown power-up</div>`;
       }
-      const description = powerUp.description || 'Permanent power-up';
+      const description = getPermanentPowerUpDescription(powerUp) || 'Permanent power-up';
       const graphicFilename = getPowerUpGraphicFilename(towerType);
       const name = powerUp.name;
       const owned = this.gameState?.player?.powerUps?.[towerType] ?? 0;
@@ -679,7 +763,7 @@ export class TooltipSystem {
       const displayName = permanentPowerUpConfig.name || item.powerUpId;
       const badge =
         '<div style="font-size: 11px; font-weight: bold; color: #FFD54F; margin-bottom: 6px; letter-spacing: 0.04em;">PERMANENT PICKUP</div>';
-      const body = `<div style="font-size: 14px; color: #FFFFFF; line-height: 1.45; margin-bottom: 6px;">${permanentPowerUpConfig.description || ''}</div>
+      const body = `<div style="font-size: 14px; color: #FFFFFF; line-height: 1.45; margin-bottom: 6px;">${getPermanentPowerUpDescription(permanentPowerUpConfig)}</div>
         <div style="font-size: 13px; color: #B8E986; line-height: 1.4;">Collecting this adds one permanent stack (same as buying this power-up in the shop). It does not time out.</div>`;
       if (graphicFilename) {
         return `
@@ -713,23 +797,28 @@ export class TooltipSystem {
     const effectType = tempPowerUpConfig?.effect || permanentPowerUpConfig?.effect;
     const effectValue = tempPowerUpConfig?.value ?? permanentPowerUpConfig?.value ?? 0;
     
-    /** Short summary for map pickup tooltip (e.g. "+50% for 20 seconds") */
+    /** Short summary for map pickup tooltip (e.g. "+25% for 20 seconds") */
     let mainSummary = '';
-    if (effectType === 'towerAttackInterval') {
-      const per = tempPowerUpConfig?.intervalScalePerStack ?? permanentPowerUpConfig?.intervalScalePerStack ?? 0.9;
-      const pct = Math.round((1 - per) * 100);
-      mainSummary = `+${pct}% for ${formatDurationSeconds(duration)}`;
+    const effectConfig = tempPowerUpConfig || permanentPowerUpConfig;
+    if (effectType === 'towerAttackInterval' && effectConfig) {
+      const delta = getPowerUpPerStackFraction(effectConfig);
+      mainSummary = `${formatPowerUpEffectPercent(delta)} for ${formatDurationSeconds(duration)}`;
     } else if (effectType === 'towerRangeHexBonus' && Number.isFinite(effectValue) && effectValue !== 0) {
       const n = Math.round(effectValue);
       const hexWord = Math.abs(n) === 1 ? 'hex' : 'hexes';
       mainSummary = `+${n} ${hexWord} range for ${formatDurationSeconds(duration)}`;
-    } else if (effectType && effectValue !== 0) {
-      const effectPercent = Math.abs(effectValue * 100).toFixed(0);
-      const sign = effectValue > 0 ? '+' : '−';
-      mainSummary = `${sign}${effectPercent}% for ${formatDurationSeconds(duration)}`;
+    } else if (effectConfig && effectType) {
+      const delta = getPowerUpPerStackFraction(effectConfig);
+      mainSummary = delta !== 0
+        ? `${formatPowerUpEffectPercent(delta)} for ${formatDurationSeconds(duration)}`
+        : formatDurationSeconds(duration);
     } else {
       mainSummary = formatDurationSeconds(duration);
     }
+
+    const pickupDescription = tempPowerUpConfig
+      ? getTempPowerUpDescription(tempPowerUpConfig)
+      : getPermanentPowerUpDescription(permanentPowerUpConfig);
     
     const healthPercent = Math.round((item.health / item.maxHealth) * 100);
     const displayName = typeof name === 'string' && name === name.toUpperCase()
@@ -747,6 +836,7 @@ export class TooltipSystem {
           </div>
         </div>
         <div style="font-size: 14px; color: #FFFFFF; line-height: 1.4; margin-bottom: 6px;">${mainSummary}</div>
+        ${pickupDescription ? `<div style="font-size: 13px; color: rgba(255,255,255,0.85); line-height: 1.4; margin-bottom: 6px;">${pickupDescription}</div>` : ''}
         <div style="font-size: 12px; color: #AAAAAA; margin-top: 6px;">Collect with water</div>
       `;
     } else {
@@ -760,6 +850,7 @@ export class TooltipSystem {
           </div>
         </div>
         <div style="font-size: 14px; color: #FFFFFF; line-height: 1.4; margin-bottom: 6px;">${mainSummary}</div>
+        ${pickupDescription ? `<div style="font-size: 13px; color: rgba(255,255,255,0.85); line-height: 1.4; margin-bottom: 6px;">${pickupDescription}</div>` : ''}
         <div style="font-size: 12px; color: #AAAAAA; margin-top: 6px;">Collect with water</div>
       `;
     }
@@ -774,17 +865,14 @@ export class TooltipSystem {
     const itemConfig = CONFIG.MYSTERY_ITEMS[item.itemId];
     if (!itemConfig) return '';
     
-    const name = itemConfig.name || 'Mystery Item';
     const healthPercent = Math.round((item.health / item.maxHealth) * 100);
     const rarityColor = {
       common: '#F74700',
       uncommon: '#37AEE5',
       rare: '#C945E3',
     }[itemConfig.rarity] || '#FFFFFF';
-    
-    const displayName = typeof name === 'string' && name === name.toUpperCase()
-      ? name.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ')
-      : name;
+
+    const displayName = 'Gift of the Grove';
     return `
       <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
         <img src="assets/images/items/${itemConfig.sprite}" style="width: 48px; height: auto; image-rendering: pixelated;" />
@@ -819,7 +907,7 @@ export class TooltipSystem {
 
     return `
       <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
-        <img src="assets/images/artifacts/${def.sprite}" style="width: 48px; height: auto; image-rendering: pixelated;" />
+        <img src="assets/images/artifacts/${def.sprite}" class="artifact-sprite-smooth" style="width: 48px; height: auto;" />
         <div style="flex: 1; display: flex; flex-direction: column; gap: 2px; line-height: 1.2;">
           <div style="font-weight: bold; color: #FFFFFF; font-size: 14px;">${displayName}</div>
           <div style="font-size: 14px; color: ${artifactLabelColor};">Artifact</div>
@@ -841,8 +929,9 @@ export class TooltipSystem {
   /**
    * Owned artifact in collection / trader UI: image, name + taxonomy row, white lore, dim footnote with top border (no health / timer).
    * @param {string} artifactId
+   * @param {object} [gameState] - Defaults to tooltip system's gameState (trader sought line).
    */
-  getArtifactTooltipContentForInventory(artifactId) {
+  getArtifactTooltipContentForInventory(artifactId, gameState = this.gameState) {
     const def = getArtifactById(artifactId);
     if (!def) return '';
 
@@ -851,17 +940,36 @@ export class TooltipSystem {
       ? name.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ')
       : name;
     const lore = def.lore || '';
+    const sought = getArtifactTraderSoughtTooltipLine(gameState, artifactId);
+    const onLoan = isArtifactLoanedToMuseum(gameState, artifactId);
+    const traded = isArtifactTradedToTrader(gameState, artifactId);
+    const onLoanColor = getArtifactOnLoanLabelColor();
+    const tradedColor = getArtifactTradedLabelColor();
+    const tradedLine = traded
+      ? `<div style="font-size: 14px; color: ${tradedColor}; font-weight: bold; margin-top: 8px; line-height: 1.4;">TRADED</div>`
+      : '';
+    const onLoanLine =
+      !traded && onLoan
+        ? `<div style="font-size: 14px; color: ${onLoanColor}; font-weight: bold; margin-top: 8px; line-height: 1.4;">ON LOAN</div>`
+        : '';
+    const footnoteBlock =
+      onLoan || traded
+        ? ''
+        : `<div style="color: #AAAAAA; margin-top: 12px; font-size: 11px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 8px;">Claim rewards for artifacts at the merchant. Or, click this artifact to loan it to the museum and receive a finder's fee.</div>`;
 
     return `
       <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
-        <img src="assets/images/artifacts/${def.sprite}" style="width: 48px; height: auto; image-rendering: pixelated;" />
+        <img src="assets/images/artifacts/${def.sprite}" class="artifact-sprite-smooth" style="width: 48px; height: auto;" />
         <div style="flex: 1; display: flex; flex-direction: column; gap: 2px; line-height: 1.2;">
           <div style="font-weight: bold; color: #FFFFFF; font-size: 14px;">${displayName}</div>
           <div style="font-size: 14px; color: #FF4444;">Artifact</div>
         </div>
       </div>
-      <div style="font-size: 14px; color: #FFFFFF; line-height: 1.4;">${lore}</div>
-      <div style="color: #AAAAAA; margin-top: 12px; font-size: 11px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 8px;">Claim rewards for artifacts at the merchant.</div>
+      <div style="font-size: 14px; color: #FFFFFF; line-height: 1.4; margin-bottom: 8px;">${lore}</div>
+      <div style="font-size: 14px; line-height: 1.4;"><span style="color: #FFFFFF;">${sought.label}</span><span style="color: ${sought.color}; font-weight: 600;">${sought.value}</span></div>
+      ${tradedLine}
+      ${onLoanLine}
+      ${footnoteBlock}
     `;
   }
 
@@ -921,7 +1029,7 @@ export class TooltipSystem {
           <img src="assets/images/items/shield_${level}.png" style="width: 48px; height: auto; image-rendering: pixelated;" />
           <div style="flex: 1; display: flex; flex-direction: column; gap: 2px; line-height: 1.2;">
             <div style="font-weight: bold; font-size: 14px; color: #FFFFFF;">Shield Level ${level}</div>
-            <div style="font-size: 14px; color: #B794F6;">Apply to any tower for +${hp} HP of fire protection</div>
+            <div style="font-size: 14px; color: ${CONFIG.COLOR_SHIELD};">Apply to any tower for +${hp} HP of fire protection</div>
             <div style="display: flex; align-items: center; gap: 6px; color: #FFFFFF;"><img src="assets/images/misc/health.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${Math.round(item.health)} / ${item.maxHealth} (${healthPercent}%)</div>
           </div>
         </div>

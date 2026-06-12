@@ -1,9 +1,10 @@
 // Progression System - Manages XP, leveling, and upgrades
 
-import { CONFIG, getFireTypeConfig, getLevelThreshold, getTowerUnlockStatus, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, getTowerPower, getSpreadTowerPower, getPulsingPower, getRainPower, getPulsingAttackInterval, getBomberAttackInterval, getPowerUpGraphicFilename, getBomberImpactZone, formatWaterDamageRate, formatEveryInterval } from '../config.js';
+import { CONFIG, getFireTypeConfig, getLevelThreshold, getPlayerLevel, getTowerUnlockStatus, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, getTowerPower, getSpreadTowerPower, getPulsingPower, getRainPower, getPulsingAttackInterval, getBomberAttackInterval, getSentinelAttackInterval, getSentinelPower, getPowerUpGraphicFilename, getBomberImpactZone, formatWaterDamageRate, formatEveryInterval, getHeroPowerXpGainMultiplier } from '../config.js';
 import { isMetaItemUnlocked } from '../utils/metaProgression.js';
+import { isShopItemSeen } from '../utils/shopSeenItems.js';
 import { pixelToAxial, axialToPixel } from '../utils/hexMath.js';
-import { createModalFloatingText } from '../utils/modal.js';
+import { createModalFloatingText, closeModalOverlay, openModalOverlay } from '../utils/modal.js';
 
 /** Human-readable bomber impact area for upgrade modals (base zone, no temp range bonus). */
 function getBomberImpactHexDisplayLabel(impactLevel) {
@@ -40,7 +41,8 @@ export class ProgressionSystem {
     // Apply XP boost power-up
     const powerUps = this.gameState?.player?.powerUps || {};
     const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
-    const xpMultiplier = getPowerUpMultiplier('xpGain', powerUps, tempPowerUps);
+    const xpMultiplier = getPowerUpMultiplier('xpGain', powerUps, tempPowerUps, this.gameState)
+      * getHeroPowerXpGainMultiplier(this.gameState);
     xp = Math.round(xp * xpMultiplier); // Use Math.round instead of Math.floor for better accuracy
     
     this.gameState.player.xp += xp;
@@ -62,6 +64,30 @@ export class ProgressionSystem {
   }
 
   /**
+   * Award bonus XP from a fire combo (on top of per-hex extinguish XP). Applies XP boost power-ups.
+   * @param {number} baseXp - Raw combo XP from {@link CONFIG.COMBO_TIERS}
+   * @returns {number} Boosted XP actually added
+   */
+  awardComboXP(baseXp) {
+    const n = Math.max(0, Math.round(Number(baseXp)) || 0);
+    if (n <= 0) return 0;
+    const powerUps = this.gameState?.player?.powerUps || {};
+    const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
+    const xpMultiplier = getPowerUpMultiplier('xpGain', powerUps, tempPowerUps, this.gameState)
+      * getHeroPowerXpGainMultiplier(this.gameState);
+    const xp = Math.round(n * xpMultiplier);
+    this.gameState.player.xp += xp;
+    if (window.updateUI) {
+      window.updateUI();
+    }
+    this.checkLevelUp();
+    if (this.callbacks.onXPGained) {
+      this.callbacks.onXPGained(xp, null);
+    }
+    return xp;
+  }
+
+  /**
    * Award XP from a map pickup (mystery box XP orb). Applies XP boost power-ups; no fire-type color hook.
    * @param {number} baseXp - Raw XP before boost
    * @returns {number} Boosted XP actually added
@@ -71,7 +97,8 @@ export class ProgressionSystem {
     if (n <= 0) return 0;
     const powerUps = this.gameState?.player?.powerUps || {};
     const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
-    const xpMultiplier = getPowerUpMultiplier('xpGain', powerUps, tempPowerUps);
+    const xpMultiplier = getPowerUpMultiplier('xpGain', powerUps, tempPowerUps, this.gameState)
+      * getHeroPowerXpGainMultiplier(this.gameState);
     const xp = Math.round(n * xpMultiplier);
     this.gameState.player.xp += xp;
     if (window.updateUI) {
@@ -121,8 +148,7 @@ export class ProgressionSystem {
       }
     }
 
-    modal.classList.add('active');
-    modal.classList.add('upgrade-token-mask');
+    openModalOverlay(modal, { extraAdd: ['upgrade-token-mask'] });
     modal.classList.remove('skip-upgrade-mask');
     
     // Ensure the h2 title exists and is visible
@@ -198,8 +224,7 @@ export class ProgressionSystem {
     selectTowerBtn.textContent = 'Select tower';
     selectTowerBtn.style.marginTop = '10px';
     selectTowerBtn.onclick = () => {
-      modal.classList.remove('active');
-      modal.classList.remove('upgrade-token-mask');
+      closeModalOverlay(modal, { extraRemove: ['upgrade-token-mask'] });
       this.startMapSelection();
     };
     bottomRegion.appendChild(selectTowerBtn);
@@ -209,36 +234,52 @@ export class ProgressionSystem {
   }
 
   /**
+   * If XP qualifies for a higher level than player.level, run {@link checkLevelUp}.
+   * Catches stale dedupe state and missed calls when the player is already past the threshold.
+   */
+  reconcilePlayerLevelFromXP() {
+    if (this._checkingLevelUp || !this.gameState?.player) return;
+    const currentXP = this.gameState.player.xp;
+    if (currentXP == null) return;
+    const currentLevel = Math.max(1, Math.floor(Number(this.gameState.player.level) || 1));
+    if (getPlayerLevel(currentXP) > currentLevel) {
+      this.checkLevelUp();
+    }
+  }
+
+  /**
    * Check if player should level up and calculate all level gains
    */
   checkLevelUp() {
-    const currentLevel = this.gameState.player.level;
+    if (this._checkingLevelUp) return;
+    this._checkingLevelUp = true;
+    try {
+      this._checkLevelUpImpl();
+    } finally {
+      this._checkingLevelUp = false;
+    }
+  }
+
+  /** @private */
+  _checkLevelUpImpl() {
     const currentXP = this.gameState.player.xp;
-    
-    // Calculate how many levels the player should gain
-    let levelsGained = 0;
-    let checkLevel = currentLevel;
-    
-    while (true) {
-      const nextLevelXP = getLevelThreshold(checkLevel + 1);
-      if (nextLevelXP && currentXP >= nextLevelXP) {
-        levelsGained++;
-        checkLevel++;
+    const currentLevel = Math.max(1, Math.floor(Number(this.gameState.player.level) || 1));
+    const xpLevel = getPlayerLevel(currentXP);
+
+    if (xpLevel <= currentLevel) return;
+
+    const newLevel = xpLevel;
+    const levelsGained = newLevel - currentLevel;
+
+    // Dedupe: skip only when the level-up modal was already handled for this target level.
+    // If lastLevelShownInModal got ahead of player.level (debug level set, stale state), recover.
+    if (this.lastLevelShownInModal >= newLevel) {
+      if (currentLevel < newLevel) {
+        this.lastLevelShownInModal = Math.max(0, currentLevel - 1);
       } else {
-        break;
+        return;
       }
     }
-    
-    if (levelsGained <= 0) return;
-
-    const newLevel = currentLevel + levelsGained;
-
-    // Dedupe: if we've already opened the level-up modal for this newLevel (e.g. checkLevelUp ran
-    // twice in the same tick before player.level was updated), bail without re-applying rewards or
-    // re-showing the modal. The original implementation here silently re-added upgrade plans AND
-    // left unlocksCheckedDuringLevelUp=false — which gave the player phantom plans on the dupe and
-    // also let waveSystem.completeWave() re-fire the (legacy emoji) unlock modal at wave-end.
-    if (this.lastLevelShownInModal >= newLevel) return;
 
     // Award upgrade plans equal to levels gained
     if (!this.gameState.player.upgradePlans) {
@@ -286,21 +327,19 @@ export class ProgressionSystem {
     }
   }
 
-
   /**
    * Hide level up modal
    */
   hideLevelUpModal() {
     const modal = document.getElementById('modalOverlay');
     if (modal) {
-      modal.classList.remove('active');
-      this.removeLevelUpPulseGraphic(modal);
-      
-      // Remove skip button if it exists
-      const skipBtn = modal.querySelector('#levelUpSkipBtn');
-      if (skipBtn) {
-        skipBtn.remove();
-      }
+      closeModalOverlay(modal, {
+        onDone: () => {
+          this.removeLevelUpPulseGraphic(modal);
+          const skipBtn = modal.querySelector('#levelUpSkipBtn');
+          if (skipBtn) skipBtn.remove();
+        },
+      });
     }
     
     // Unlocks are now shown in the level up modal itself, so we don't need to check here
@@ -329,7 +368,7 @@ export class ProgressionSystem {
    * @returns {Array} Array of unlock objects with towerType, unlockLevel, and optional level
    */
   getNewlyUnlockedItems(previousLevel, newLevel) {
-    const allUnlockTypes = ['jet', 'rain', 'shield', 'spread', 'suppression_bomb', 'suppression_bundle', 'town_health', 'upgrade_token', 'pulsing', 'bomber'];
+    const allUnlockTypes = ['jet', 'rain', 'shield', 'spread', 'suppression_bomb', 'suppression_bundle', 'shield_bundle', 'town_health', 'upgrade_token', 'pulsing', 'bomber'];
     const newlyUnlocked = [];
     
     // Initialize newlyUnlockedItems if it doesn't exist
@@ -345,24 +384,25 @@ export class ProgressionSystem {
         for (let level = 1; level <= 4; level++) {
           const currentStatus = getTowerUnlockStatus(towerType, newLevel, level, false);
           const previousStatus = getTowerUnlockStatus(towerType, previousLevel, level, false);
-          const wasAlreadySeen = this.gameState.player.seenShopItems.has(towerType);
+          const slotKey = `${towerType}_${level}`;
+          const wasAlreadySeen = isShopItemSeen(this.gameState, slotKey);
           
           const justUnlocked = !previousStatus.unlocked && currentStatus.unlocked;
           const wasMissed = currentStatus.unlocked && !wasAlreadySeen && currentStatus.unlockLevel <= newLevel && previousStatus.unlocked;
           
           if (justUnlocked) {
+            this.gameState.player.seenShopItems.delete(slotKey);
             this.gameState.player.seenShopItems.delete(towerType);
-            const unlockKey = `${towerType}_${level}`;
-            this.gameState.player.newlyUnlockedItems.add(unlockKey);
+            this.gameState.player.newlyUnlockedItems.add(slotKey);
             newlyUnlocked.push({ towerType, unlockLevel: currentStatus.unlockLevel, level });
             const itemName = this.getItemDisplayName(towerType, level);
             if (this.gameState.notificationSystem) {
               this.gameState.notificationSystem.showToast(`${itemName} unlocked in the shop!`, 3000, 'positive');
             }
           } else if (wasMissed) {
+            this.gameState.player.seenShopItems.delete(slotKey);
             this.gameState.player.seenShopItems.delete(towerType);
-            const unlockKey = `${towerType}_${level}`;
-            this.gameState.player.newlyUnlockedItems.add(unlockKey);
+            this.gameState.player.newlyUnlockedItems.add(slotKey);
           }
         }
       } else {
@@ -371,7 +411,7 @@ export class ProgressionSystem {
         
         if (currentStatus.unlocked) {
           const previousStatus = getTowerUnlockStatus(towerType, previousLevel, null, false);
-          const wasAlreadySeen = this.gameState.player.seenShopItems.has(towerType);
+          const wasAlreadySeen = isShopItemSeen(this.gameState, towerType);
           
           const justUnlocked = !previousStatus.unlocked && currentStatus.unlocked;
           const wasMissed = currentStatus.unlocked && !wasAlreadySeen && currentStatus.unlockLevel <= newLevel && previousStatus.unlocked;
@@ -470,6 +510,11 @@ export class ProgressionSystem {
         description = 'Buy in bulk and save! A random assortment of 10 Suppression Bombs.';
         stats = `Shop bundle — $${CONFIG.SUPPRESSION_BUNDLE_COST}`;
         break;
+      case 'shield_bundle':
+        name = 'Shield Bundle';
+        description = 'Buy in bulk and save! A random assortment of 10 Shields.';
+        stats = `Shop bundle — $${CONFIG.SHIELD_BUNDLE_COST}`;
+        break;
       case 'upgrade_plan':
       case 'upgrade_token':
         name = 'Upgrade Plans';
@@ -497,7 +542,7 @@ export class ProgressionSystem {
     const towerIconScale = 75 / 48;
     const safeName = unlockInfo?.name || '?';
 
-    if (['jet', 'spread', 'rain', 'pulsing', 'bomber'].includes(unlock.towerType) && window.createTowerIconHTML) {
+    if (['jet', 'spread', 'rain', 'pulsing', 'bomber', 'sentinel'].includes(unlock.towerType) && window.createTowerIconHTML) {
       // Tower: 48px intrinsic icon scaled to ~75px to match item PNG width so labels align.
       iconDiv.innerHTML = window.createTowerIconHTML(unlock.towerType, 1, 1, false);
       iconDiv.style.cssText = `display: flex; justify-content: center; align-items: center; transform: scale(${towerIconScale}); transform-origin: center center; overflow: visible;`;
@@ -508,7 +553,8 @@ export class ProgressionSystem {
       const shieldLevel = unlock.level || 1;
       const img = document.createElement('img');
       img.src = `assets/images/items/shield_${shieldLevel}.png`;
-      img.style.cssText = 'width: 75px; height: auto; image-rendering: pixelated;';
+      img.className = 'collectible-sprite-smooth';
+      img.style.cssText = 'width: 75px; height: auto;';
       iconDiv.appendChild(img);
       iconDiv.style.cssText = 'display: flex; justify-content: center; align-items: center;';
       return iconDiv;
@@ -518,7 +564,8 @@ export class ProgressionSystem {
       const bombLevel = unlock.level || 1;
       const img = document.createElement('img');
       img.src = `assets/images/items/suppression_${bombLevel}.png`;
-      img.style.cssText = 'width: 75px; height: auto; image-rendering: pixelated;';
+      img.className = 'collectible-sprite-smooth';
+      img.style.cssText = 'width: 75px; height: auto;';
       iconDiv.appendChild(img);
       iconDiv.style.cssText = 'display: flex; justify-content: center; align-items: center;';
       return iconDiv;
@@ -527,7 +574,18 @@ export class ProgressionSystem {
     if (unlock.towerType === 'suppression_bundle') {
       const img = document.createElement('img');
       img.src = 'assets/images/items/suppression_bundle.png';
-      img.style.cssText = 'width: 75px; height: auto; image-rendering: pixelated;';
+      img.className = 'collectible-sprite-smooth';
+      img.style.cssText = 'width: 75px; height: auto;';
+      iconDiv.appendChild(img);
+      iconDiv.style.cssText = 'display: flex; justify-content: center; align-items: center;';
+      return iconDiv;
+    }
+
+    if (unlock.towerType === 'shield_bundle') {
+      const img = document.createElement('img');
+      img.src = 'assets/images/items/shield_bundle.png';
+      img.className = 'collectible-sprite-smooth';
+      img.style.cssText = 'width: 75px; height: auto;';
       iconDiv.appendChild(img);
       iconDiv.style.cssText = 'display: flex; justify-content: center; align-items: center;';
       return iconDiv;
@@ -536,7 +594,8 @@ export class ProgressionSystem {
     if (unlock.towerType === 'town_health') {
       const img = document.createElement('img');
       img.src = 'assets/images/items/town_defense.png';
-      img.style.cssText = 'width: 75px; height: auto; image-rendering: pixelated;';
+      img.className = 'collectible-sprite-smooth';
+      img.style.cssText = 'width: 75px; height: auto;';
       iconDiv.appendChild(img);
       iconDiv.style.cssText = 'display: flex; justify-content: center; align-items: center;';
       return iconDiv;
@@ -545,7 +604,8 @@ export class ProgressionSystem {
     if (unlock.towerType === 'upgrade_plan' || unlock.towerType === 'upgrade_token') {
       const img = document.createElement('img');
       img.src = 'assets/images/items/upgrade_token.png';
-      img.style.cssText = 'width: 75px; height: auto; image-rendering: pixelated;';
+      img.className = 'collectible-sprite-smooth';
+      img.style.cssText = 'width: 75px; height: auto;';
       iconDiv.appendChild(img);
       iconDiv.style.cssText = 'display: flex; justify-content: center; align-items: center;';
       return iconDiv;
@@ -556,7 +616,8 @@ export class ProgressionSystem {
       if (graphicFilename) {
         const img = document.createElement('img');
         img.src = `assets/images/power_ups/${graphicFilename}`;
-        img.style.cssText = 'width: 75px; height: auto; image-rendering: crisp-edges;';
+        img.className = 'collectible-sprite-smooth';
+        img.style.cssText = 'width: 75px; height: auto;';
         iconDiv.appendChild(img);
         iconDiv.style.cssText = 'display: flex; justify-content: center; align-items: center;';
         return iconDiv;
@@ -663,9 +724,7 @@ export class ProgressionSystem {
         }
       }
       
-      modal.classList.add('active');
-      // Add dark background class for level up modal
-      modal.classList.add('upgrade-token-mask');
+      openModalOverlay(modal, { extraAdd: ['upgrade-token-mask'] });
       modal.classList.remove('skip-upgrade-mask');
       modal.style.pointerEvents = 'auto';
       const modalInner = modal.querySelector('.modal');
@@ -910,8 +969,8 @@ export class ProgressionSystem {
   startMapSelection() {
     // Hide the modal but keep game paused
     const modal = document.getElementById('modalOverlay');
-    modal?.classList.remove('active');
-    
+    if (modal) closeModalOverlay(modal);
+
     // Enable tower selection mode
     this.enableTowerSelectionMode();
     
@@ -1138,8 +1197,7 @@ export class ProgressionSystem {
         }
       }
       
-      modal.classList.add('active');
-      modal.classList.add('skip-upgrade-mask');
+      openModalOverlay(modal, { extraAdd: ['skip-upgrade-mask'] });
       modal.classList.remove('upgrade-token-mask');
       
       // Add skip-upgrade-modal class to modal inner for width styling
@@ -1266,6 +1324,7 @@ export class ProgressionSystem {
   getTowerUpgradePreviewValues(upgradeType, currentLevel, upgradedLevel, towerType) {
     const isPulsing = towerType === CONFIG.TOWER_TYPE_PULSING;
     const isBomber = towerType === CONFIG.TOWER_TYPE_BOMBER;
+    const isSentinel = towerType === CONFIG.TOWER_TYPE_SENTINEL;
     const isRain = towerType === CONFIG.TOWER_TYPE_RAIN;
 
     if (upgradeType === 'range') {
@@ -1281,6 +1340,15 @@ export class ProgressionSystem {
       if (isBomber) {
         const currentInterval = getBomberAttackInterval(currentLevel);
         const upgradedInterval = getBomberAttackInterval(upgradedLevel);
+        return {
+          currentValue: formatEveryInterval(currentInterval),
+          upgradedValue: formatEveryInterval(upgradedInterval),
+          suffix: '',
+        };
+      }
+      if (isSentinel) {
+        const currentInterval = getSentinelAttackInterval(currentLevel);
+        const upgradedInterval = getSentinelAttackInterval(upgradedLevel);
         return {
           currentValue: formatEveryInterval(currentInterval),
           upgradedValue: formatEveryInterval(upgradedInterval),
@@ -1314,6 +1382,15 @@ export class ProgressionSystem {
           currentValue: getBomberImpactHexDisplayLabel(currentLevel),
           upgradedValue: getBomberImpactHexDisplayLabel(upgradedLevel),
           suffix: '',
+        };
+      }
+      if (isSentinel) {
+        const currentPower = getSentinelPower(currentLevel);
+        const upgradedPower = getSentinelPower(upgradedLevel);
+        return {
+          currentValue: `${formatWaterDamageRate(currentPower)}`,
+          upgradedValue: `${formatWaterDamageRate(upgradedPower)}`,
+          suffix: ' HP/bomb',
         };
       }
       let currentPower = 0;
@@ -1492,15 +1569,16 @@ export class ProgressionSystem {
     const isPulsing = tower.type === CONFIG.TOWER_TYPE_PULSING;
     const isRain = tower.type === CONFIG.TOWER_TYPE_RAIN;
     const isBomber = tower.type === CONFIG.TOWER_TYPE_BOMBER;
+    const isSentinel = tower.type === CONFIG.TOWER_TYPE_SENTINEL;
     
-    const firstUpgradeLabel = isPulsing || isBomber ? 'Speed' : 'Range';
-    const firstUpgradeType = 'range'; // For pulsing and bomber, rangeLevel tracks speed upgrades
+    const firstUpgradeLabel = isPulsing || isBomber || isSentinel ? 'Speed' : 'Range';
+    const firstUpgradeType = 'range'; // For pulsing, bomber, and sentinel, rangeLevel tracks speed upgrades
     const secondUpgradeLabel = isBomber ? 'Impact' : 'Power';
     const secondUpgradeType = 'power';
     
     // Determine colors and images based on tower type
-    const firstUpgradeColor = isPulsing || isBomber ? '#FFC41D' : '#00FF00';
-    const firstUpgradeImage = isPulsing || isBomber ? 'assets/images/misc/speed.png' : 'assets/images/misc/range.png?v=2';
+    const firstUpgradeColor = isPulsing || isBomber || isSentinel ? '#FFC41D' : '#00FF00';
+    const firstUpgradeImage = isPulsing || isBomber || isSentinel ? 'assets/images/misc/speed.png' : 'assets/images/misc/range.png?v=2';
     const secondUpgradeColor = isBomber ? '#F7375C' : '#00D9FF';
     const secondUpgradeImage = isBomber ? 'assets/images/misc/impact.png' : 'assets/images/misc/power.png';
     
@@ -2056,7 +2134,7 @@ export class ProgressionSystem {
       }
       
       // Add dark overlay background like other modals
-      modal.classList.add('active');
+      openModalOverlay(modal);
       modal.classList.remove('upgrade-token-mask');
       modal.classList.remove('skip-upgrade-mask');
       modal.style.pointerEvents = 'auto';
@@ -2105,14 +2183,15 @@ export class ProgressionSystem {
       
       const isPulsing = towerType === CONFIG.TOWER_TYPE_PULSING;
       const isBomber = towerType === CONFIG.TOWER_TYPE_BOMBER;
+      const isSentinel = towerType === CONFIG.TOWER_TYPE_SENTINEL;
       const upgradeLabel = upgradeType === 'range'
-        ? (isPulsing || isBomber ? 'Speed' : 'Range')
+        ? (isPulsing || isBomber || isSentinel ? 'Speed' : 'Range')
         : (isBomber ? 'Impact' : 'Power');
       const upgradeImage = upgradeType === 'range'
-        ? (isPulsing || isBomber ? 'assets/images/misc/speed.png' : 'assets/images/misc/range.png?v=2')
+        ? (isPulsing || isBomber || isSentinel ? 'assets/images/misc/speed.png' : 'assets/images/misc/range.png?v=2')
         : (isBomber ? 'assets/images/misc/impact.png' : 'assets/images/misc/power.png');
       const upgradeColor = upgradeType === 'range'
-        ? (isPulsing || isBomber ? '#FFC41D' : '#00FF00')
+        ? (isPulsing || isBomber || isSentinel ? '#FFC41D' : '#00FF00')
         : (isBomber ? '#F7375C' : '#00D9FF');
       const currentLevel = upgradeType === 'range' ? rangeLevel : powerLevel;
       const newLevel = currentLevel + 1;
@@ -2356,9 +2435,9 @@ export class ProgressionSystem {
       backBtn.textContent = 'Back';
       backBtn.onclick = () => {
         // Close the confirmation modal
-        modal.classList.remove('active');
-        // Re-show the tower upgrade popup to select upgrade type
-        this.showTowerUpgradePopup(towerId, isInventory);
+        closeModalOverlay(modal, {
+          onDone: () => this.showTowerUpgradePopup(towerId, isInventory),
+        });
       };
       buttonContainer.appendChild(backBtn);
       
@@ -2400,9 +2479,9 @@ export class ProgressionSystem {
         createModalFloatingText(confirmBtn, `-${requiredTokens}`, '#FF3963', 32, 1.5, 50, -20);
         
         // Close the confirmation modal first
-        modal.classList.remove('active');
-        // Execute the upgrade
-        this.executeUpgrade(towerId, upgradeType, isInventory);
+        closeModalOverlay(modal, {
+          onDone: () => this.executeUpgrade(towerId, upgradeType, isInventory),
+        });
       };
       buttonContainer.appendChild(confirmBtn);
       
@@ -2548,10 +2627,11 @@ export class ProgressionSystem {
    */
   closeUpgradeModal() {
     const modal = document.getElementById('modalOverlay');
-    modal?.classList.remove('active');
-    // Always strip the level-up crest graphic so any subsequent modal that reuses #modalOverlay
-    // (e.g. the missed-unlock modal) doesn't render on top of a stale "LEVEL N" badge.
-    if (modal) this.removeLevelUpPulseGraphic(modal);
+    if (modal) {
+      closeModalOverlay(modal, {
+        onDone: () => this.removeLevelUpPulseGraphic(modal),
+      });
+    }
     
     // Hide map selection instructions
     this.hideMapSelectionInstructions();
@@ -2673,6 +2753,8 @@ export class ProgressionSystem {
         return 'Tree Juice';
       case 'suppression_bundle':
         return 'Suppression Bomb Bundle';
+      case 'shield_bundle':
+        return 'Shield Bundle';
       case 'upgrade_plan':
         return 'Upgrade Plans';
       case 'tower_speed':
@@ -2691,7 +2773,7 @@ export class ProgressionSystem {
 
   checkAndShowUnlocks(previousLevel, newLevel) {
     // Check all tower types to see if any unlocked
-    const allUnlockTypes = ['jet', 'rain', 'shield', 'spread', 'suppression_bomb', 'suppression_bundle', 'town_health', 'upgrade_token', 'pulsing', 'bomber'];
+    const allUnlockTypes = ['jet', 'rain', 'shield', 'spread', 'suppression_bomb', 'suppression_bundle', 'shield_bundle', 'town_health', 'upgrade_token', 'pulsing', 'bomber'];
     
     // Initialize newlyUnlockedItems if it doesn't exist
     if (!this.gameState.player.newlyUnlockedItems) {
@@ -2718,8 +2800,8 @@ export class ProgressionSystem {
             // Check if it was unlocked at the previous level
             const previousStatus = getTowerUnlockStatus(towerType, previousLevel, level, false);
             
-            // Check if it was already seen/unlocked before (in seenShopItems)
-            const wasAlreadySeen = this.gameState.player.seenShopItems.has(towerType);
+            const slotKey = `${towerType}_${level}`;
+            const wasAlreadySeen = isShopItemSeen(this.gameState, slotKey);
             
           // Unlock if:
           // 1. It just transitioned from locked to unlocked (normal case)
@@ -2731,28 +2813,18 @@ export class ProgressionSystem {
           const wasMissed = currentStatus.unlocked && !wasAlreadySeen && currentStatus.unlockLevel <= newLevel && previousStatus.unlocked;
           
           if (justUnlocked) {
-              // Mark as unseen in shop (so it shows as "new" when player views shop)
+              this.gameState.player.seenShopItems.delete(slotKey);
               this.gameState.player.seenShopItems.delete(towerType);
-              // Track as newly unlocked for visual highlighting - use level-specific key for suppression_bomb and shield
-              const unlockKey = (towerType === 'suppression_bomb' || towerType === 'shield') 
-                ? `${towerType}_${level}` 
-                : towerType;
-              this.gameState.player.newlyUnlockedItems.add(unlockKey);
-              // Collect for showing modals
+              this.gameState.player.newlyUnlockedItems.add(slotKey);
               newlyUnlocked.push({ towerType, unlockLevel: currentStatus.unlockLevel, level });
-              // Show toast notification
               const itemName = this.getItemDisplayName(towerType, level);
               if (this.gameState.notificationSystem) {
                 this.gameState.notificationSystem.showToast(`${itemName} unlocked in the shop!`, 3000, 'positive');
               }
             } else if (wasMissed) {
-              // Item was missed (e.g., player jumped multiple levels) - mark as unseen for shop highlighting
-              // but don't show unlock modal again (it was already unlocked before)
+              this.gameState.player.seenShopItems.delete(slotKey);
               this.gameState.player.seenShopItems.delete(towerType);
-              const unlockKey = (towerType === 'suppression_bomb' || towerType === 'shield') 
-                ? `${towerType}_${level}` 
-                : towerType;
-              this.gameState.player.newlyUnlockedItems.add(unlockKey);
+              this.gameState.player.newlyUnlockedItems.add(slotKey);
             }
           }
         }
@@ -2767,8 +2839,7 @@ export class ProgressionSystem {
           // Check if it was unlocked at the previous level
           const previousStatus = getTowerUnlockStatus(towerType, previousLevel, null, false);
           
-          // Check if it was already seen/unlocked before (in seenShopItems)
-          const wasAlreadySeen = this.gameState.player.seenShopItems.has(towerType);
+          const wasAlreadySeen = isShopItemSeen(this.gameState, towerType);
           
           // Unlock if:
           // 1. It just transitioned from locked to unlocked (normal case)
@@ -2781,9 +2852,7 @@ export class ProgressionSystem {
           const wasMissed = currentStatus.unlocked && !wasAlreadySeen && currentStatus.unlockLevel <= newLevel && previousStatus.unlocked;
           
           if (justUnlocked) {
-            // Mark as unseen in shop (so it shows as "new" when player views shop)
             this.gameState.player.seenShopItems.delete(towerType);
-            // Track as newly unlocked for visual highlighting
             this.gameState.player.newlyUnlockedItems.add(towerType);
             // Collect for showing modals
             newlyUnlocked.push({ towerType, unlockLevel: currentStatus.unlockLevel });
@@ -2856,8 +2925,7 @@ export class ProgressionSystem {
 
     // Reuse the upgrade-token modal styling (no 9-patch frame, dark mask) so this modal matches
     // the rest of the modern progression UI rather than the legacy emoji popup.
-    modal.classList.add('active');
-    modal.classList.add('upgrade-token-mask');
+    openModalOverlay(modal, { extraAdd: ['upgrade-token-mask'] });
     modal.classList.remove('skip-upgrade-mask');
     modal.style.pointerEvents = 'auto';
     const modalInner = modal.querySelector('.modal');
@@ -2919,31 +2987,32 @@ export class ProgressionSystem {
     continueBtn.style.width = 'auto';
     continueBtn.style.marginTop = '8px';
     continueBtn.onclick = () => {
-      modal.classList.remove('active', 'upgrade-token-mask');
-      if (modalInner) {
-        modalInner.classList.remove('modal-upgrade-token', 'modal-no-frame');
-      }
-      this.removeLevelUpPulseGraphic(modal);
-      if (window.updateInventory) {
-        window.updateInventory();
-      }
+      closeModalOverlay(modal, {
+        extraRemove: ['upgrade-token-mask'],
+        onDone: () => {
+          if (modalInner) {
+            modalInner.classList.remove('modal-upgrade-token', 'modal-no-frame');
+          }
+          this.removeLevelUpPulseGraphic(modal);
+          if (window.updateInventory) {
+            window.updateInventory();
+          }
 
-      // Chain: show next pending unlock if any are queued.
-      const queue = this.gameState.player.pendingUnlocks;
-      if (Array.isArray(queue) && queue.length > 0) {
-        const next = queue.shift();
-        this.showUnlockModal(next.towerType, next.unlockLevel, next.level);
-        return;
-      }
+          const queue = this.gameState.player.pendingUnlocks;
+          if (Array.isArray(queue) && queue.length > 0) {
+            const next = queue.shift();
+            this.showUnlockModal(next.towerType, next.unlockLevel, next.level);
+            return;
+          }
 
-      // No more queued unlocks — resume game. Don't reset unlocksCheckedDuringLevelUp here; that
-      // flag is cleared at the next wave boundary in waveSystem.completeWave().
-      if (window.gameLoop?.isPaused && window.resumeGameWithAudio) {
-        window.resumeGameWithAudio();
-      }
-      if (window.syncPauseButton) {
-        window.syncPauseButton();
-      }
+          if (window.gameLoop?.isPaused && window.resumeGameWithAudio) {
+            window.resumeGameWithAudio();
+          }
+          if (window.syncPauseButton) {
+            window.syncPauseButton();
+          }
+        },
+      });
     };
 
     const buttonWrapper = document.createElement('div');

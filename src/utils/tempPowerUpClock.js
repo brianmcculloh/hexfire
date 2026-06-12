@@ -1,3 +1,5 @@
+import { getTowerRangeHexBonusFromTemps } from '../config.js';
+
 /**
  * Wall-clock reference for temporary booster duration (UI + expiry checks during waves).
  * Time does not advance while the wave is not running, the loop is paused, upgrade selection
@@ -35,4 +37,16 @@ export function getTempPowerUpTimeReference(gameState, gameLoop) {
     gameState._tempPowerUpUiHoldAtMs = now;
   }
   return gameState._tempPowerUpUiHoldAtMs;
+}
+
+/**
+ * Active Range Extender bonus (+1 hex ring per stack) using the same clock as temp expiry UI.
+ * @param {object} [gameState]
+ * @param {{ isPaused?: boolean }|null|undefined} [gameLoop]
+ * @returns {number}
+ */
+export function getTowerRangeHexBonusForGameState(gameState, gameLoop) {
+  const temps = gameState?.player?.tempPowerUps || [];
+  const now = getTempPowerUpTimeReference(gameState, gameLoop);
+  return getTowerRangeHexBonusFromTemps(temps, now);
 }

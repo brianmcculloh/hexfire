@@ -1,7 +1,70 @@
 // Run statistics: detailed per-run metrics for future UI / history (saved with game).
 
+import { CONFIG } from '../config.js';
+import { setLocalStorageItemWithRetry } from '../utils/localStorageQuota.js';
+
 const HISTORY_KEY = 'hexfire_run_stats_history_v1';
-const HISTORY_MAX = 40;
+const HISTORY_MAX = 15;
+/** Cap per-array rows in archived run detail (full logs live in save runStats only). */
+const HISTORY_DETAIL_ARRAY_CAP = 30;
+
+/**
+ * Small stats snapshot for run history UI — not a full {@link RunStatsTracker#toJSON}.
+ * @param {object|null|undefined} data
+ * @returns {object|null}
+ */
+function compactStatsForHistory(data) {
+  if (!data || typeof data !== 'object') return null;
+  const slice = (arr) => (Array.isArray(arr) ? arr.slice(-HISTORY_DETAIL_ARRAY_CAP) : []);
+  return {
+    wavesCompleted: data.wavesCompleted,
+    waveGroupsCompleted: data.waveGroupsCompleted,
+    reachedWaveGroup30: data.reachedWaveGroup30,
+    waveGroup30SurvivalSeconds: data.waveGroup30SurvivalSeconds,
+    campaignVictory: data.campaignVictory,
+    scenariosCompleted: data.scenariosCompleted,
+    currencySpentTotal: data.currencySpentTotal,
+    townHealthUpgradesPurchased: data.townHealthUpgradesPurchased,
+    upgradePlansUsed: data.upgradePlansUsed,
+    upgradePlansFromShop: data.upgradePlansFromShop,
+    upgradePlansFromDigOrGroup: data.upgradePlansFromDigOrGroup,
+    upgradePlansFromMapDrops: data.upgradePlansFromMapDrops,
+    movementTokensUsed: data.movementTokensUsed,
+    movementTokensFromShop: data.movementTokensFromShop,
+    movementTokensFromDig: data.movementTokensFromDig,
+    movementTokensFromMapDrops: data.movementTokensFromMapDrops,
+    towerRotations: data.towerRotations,
+    movementTokenRepositions: data.movementTokenRepositions,
+    suppressionBombsDetonated: data.suppressionBombsDetonated,
+    waterTanksCollected: data.waterTanksCollected,
+    waterTanksLostToFire: data.waterTanksLostToFire,
+    firesExtinguishedByType: data.firesExtinguishedByType,
+    powerUpsPurchased: data.powerUpsPurchased,
+    towersDestroyed: slice(data.towersDestroyed),
+    shopPurchases: slice(data.shopPurchases),
+    towerShopPurchases: slice(data.towerShopPurchases),
+    towerPlacements: slice(data.towerPlacements),
+    towerInventoryUpgrades: slice(data.towerInventoryUpgrades),
+    towerMapUpgrades: slice(data.towerMapUpgrades),
+    groveDamageByWave: slice(data.groveDamageByWave),
+    towerDamageByWave: slice(data.towerDamageByWave),
+    itemsPlacedOnMap: slice(data.itemsPlacedOnMap),
+    mapItemCollections: slice(data.mapItemCollections),
+    digSiteOutcomes: slice(data.digSiteOutcomes),
+    combosByTier: data.combosByTier,
+    comboXpTotal: data.comboXpTotal,
+    comboEvents: slice(data.comboEvents),
+  };
+}
+
+function emptyCombosByTier() {
+  return {
+    giant: 0,
+    monster: 0,
+    ludicrous: 0,
+    god: 0,
+  };
+}
 
 function emptyFireByType() {
   return {
@@ -23,6 +86,10 @@ function emptyData() {
     nextTowerInstanceId: 1,
     /** @type {Record<string, number>} */
     firesExtinguishedByType: emptyFireByType(),
+    /** @type {Record<number, number>} Per wave group (1-based), updated as fires are extinguished */
+    firesExtinguishedByWaveGroup: {},
+    /** Run-wide fire count after last flushed wave (for per-wave deltas) */
+    lastRunTotalFiresExtinguished: 0,
     /** Cumulative tower + shield damage from fire this wave (flushed in completeWave) */
     towerDamageThisWave: 0,
     groveDamageByWave: [],
@@ -58,6 +125,14 @@ function emptyData() {
     waveGroupsCompleted: 0,
     scenariosCompleted: 0,
     campaignVictory: false,
+    reachedWaveGroup30: false,
+    waveGroup30SurvivalSeconds: null,
+    /** @type {Record<string, number>} Count of each combo tier achieved this run */
+    combosByTier: emptyCombosByTier(),
+    /** Total boosted combo XP earned this run */
+    comboXpTotal: 0,
+    /** @type {Array<{ tierId: string, text: string, hexCount: number, xp: number, baseXp: number, wave: number, waveGroup: number, waveInGroup: number, at: number }>} */
+    comboEvents: [],
   };
 }
 
@@ -80,6 +155,7 @@ export class RunStatsTracker {
     this.data = emptyData();
     this.data.runId = `run_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
     this.data.runStartedAt = Date.now();
+    this.data.lastRunTotalFiresExtinguished = 0;
   }
 
   getCtx() {
@@ -99,9 +175,42 @@ export class RunStatsTracker {
   }
 
   recordFireExtinguished(fireType) {
+    const g = Math.max(1, Math.floor(Number(this.getCtx().waveGroup)) || 1);
+    if (!this.data.firesExtinguishedByWaveGroup) this.data.firesExtinguishedByWaveGroup = {};
+    this.data.firesExtinguishedByWaveGroup[g] = (this.data.firesExtinguishedByWaveGroup[g] || 0) + 1;
     const key = normalizeFireType(fireType);
     if (!key) return;
     this.data.firesExtinguishedByType[key] = (this.data.firesExtinguishedByType[key] || 0) + 1;
+  }
+
+  /**
+   * Record a contiguous fire combo achieved during the run.
+   * @param {string} tierId - Combo tier id from {@link CONFIG.COMBO_TIERS}
+   * @param {string} text - Combo phrase
+   * @param {number} hexCount - Contiguous hexes in the combo
+   * @param {number} xpAwarded - Boosted XP granted
+   * @param {number} baseXp - Config base XP before boosts
+   */
+  recordCombo(tierId, text, hexCount, xpAwarded, baseXp) {
+    const id = String(tierId || 'unknown').toLowerCase();
+    if (!this.data.combosByTier) this.data.combosByTier = emptyCombosByTier();
+    if (this.data.combosByTier[id] === undefined) this.data.combosByTier[id] = 0;
+    this.data.combosByTier[id] += 1;
+    const xp = Math.max(0, Math.round(Number(xpAwarded)) || 0);
+    this.data.comboXpTotal = (this.data.comboXpTotal || 0) + xp;
+    const ctx = this.getCtx();
+    if (!Array.isArray(this.data.comboEvents)) this.data.comboEvents = [];
+    this.data.comboEvents.push({
+      tierId: id,
+      text: String(text || ''),
+      hexCount: Math.max(0, Math.floor(Number(hexCount)) || 0),
+      xp,
+      baseXp: Math.max(0, Math.round(Number(baseXp)) || 0),
+      wave: ctx.wave,
+      waveGroup: ctx.waveGroup,
+      waveInGroup: ctx.waveInGroup,
+      at: Date.now(),
+    });
   }
 
   resetTowerDamageForNewWave() {
@@ -119,14 +228,37 @@ export class RunStatsTracker {
    * @param {number} completedWaveGroup
    * @param {number} completedWaveInGroup
    * @param {number} groveDamage
+   * @param {{ firesExtinguished?: number, townBonusCurrency?: number, runTotalFiresExtinguished?: number }} [extras]
    */
-  flushWaveSegment(completedWave, completedWaveGroup, completedWaveInGroup, groveDamage) {
+  flushWaveSegment(completedWave, completedWaveGroup, completedWaveInGroup, groveDamage, extras = {}) {
     const g = Math.max(0, groveDamage || 0);
+    const wavesPerGroup = CONFIG.WAVES_PER_GROUP || 5;
+    const prevRunTotal = Math.max(
+      0,
+      Math.floor(Number(this.data.lastRunTotalFiresExtinguished)) || 0
+    );
+    const runTotal = Math.max(
+      0,
+      Math.floor(Number(extras.runTotalFiresExtinguished)) || 0
+    );
+    const firesFromCounter = Math.max(0, Math.floor(Number(extras.firesExtinguished)) || 0);
+    const firesFromRunTotal = Math.max(0, runTotal - prevRunTotal);
+    const fires = Math.max(firesFromCounter, firesFromRunTotal);
+    this.data.lastRunTotalFiresExtinguished = runTotal;
+    const townBonus = Math.max(0, Math.floor(Number(extras.townBonusCurrency)) || 0);
+    const groupBonus =
+      completedWaveInGroup >= wavesPerGroup
+        ? Math.max(0, Math.floor(Number(CONFIG.WAVE_GROUP_BONUS_REWARD)) || 0)
+        : 0;
     this.data.groveDamageByWave.push({
       wave: completedWave,
       waveGroup: completedWaveGroup,
       waveInGroup: completedWaveInGroup,
       damage: g,
+      firesExtinguished: fires,
+      runTotalFiresAtWaveEnd: runTotal,
+      townBonusCurrency: townBonus,
+      groupBonusCurrency: groupBonus,
     });
     this.data.towerDamageByWave.push({
       wave: completedWave,
@@ -326,6 +458,32 @@ export class RunStatsTracker {
     this.data.waveGroupsCompleted++;
   }
 
+  recordReachedWaveGroup30() {
+    this.data.reachedWaveGroup30 = true;
+    if (this.data.waveGroup30SurvivalSeconds == null) {
+      this.data.waveGroup30SurvivalSeconds = 0;
+    }
+  }
+
+  syncWaveGroup30SurvivalSeconds(seconds) {
+    const targetG = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP)) || 30);
+    const g = Math.max(1, Math.floor(Number(this.getCtx().waveGroup)) || 1);
+    if (g < targetG) return;
+    this.recordReachedWaveGroup30();
+    this.data.waveGroup30SurvivalSeconds = Math.max(0, Number(seconds) || 0);
+  }
+
+  finalizeWaveGroup30Outcome(gameState) {
+    const targetG = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP)) || 30);
+    const g = Math.max(
+      1,
+      Math.floor(Number(gameState?.waveSystem?.currentWaveGroup ?? gameState?.wave?.currentGroup) || 1)
+    );
+    if (g < targetG) return;
+    this.recordReachedWaveGroup30();
+    this.data.waveGroup30SurvivalSeconds = Math.max(0, Number(gameState?.wave?.survivalElapsed) || 0);
+  }
+
   recordScenarioCompleted() {
     this.data.scenariosCompleted++;
   }
@@ -380,6 +538,20 @@ export class RunStatsTracker {
       merged.digSiteOutcomes = Array.isArray(json.digSiteOutcomes) ? json.digSiteOutcomes : [];
       merged.powerUpsPurchased =
         json.powerUpsPurchased && typeof json.powerUpsPurchased === 'object' ? { ...json.powerUpsPurchased } : {};
+      merged.firesExtinguishedByWaveGroup =
+        json.firesExtinguishedByWaveGroup && typeof json.firesExtinguishedByWaveGroup === 'object'
+          ? { ...json.firesExtinguishedByWaveGroup }
+          : {};
+      merged.combosByTier = {
+        ...emptyCombosByTier(),
+        ...(json.combosByTier && typeof json.combosByTier === 'object' ? json.combosByTier : {}),
+      };
+      merged.comboXpTotal = Math.max(0, Math.round(Number(json.comboXpTotal)) || 0);
+      merged.comboEvents = Array.isArray(json.comboEvents) ? json.comboEvents : [];
+      merged.lastRunTotalFiresExtinguished = Math.max(
+        0,
+        Math.floor(Number(json.lastRunTotalFiresExtinguished)) || 0
+      );
       t.data = merged;
     }
     return t;
@@ -405,15 +577,24 @@ export function appendRunToHistory(tracker, meta = {}) {
         towersDestroyed: tracker?.data?.towersDestroyed?.length,
         finalScore: meta.finalScore,
         finalWave: meta.finalWave,
+        reachedWaveGroup30: !!tracker?.data?.reachedWaveGroup30,
+        waveGroup30SurvivalSeconds: tracker?.data?.reachedWaveGroup30
+          ? Math.max(0, Number(tracker?.data?.waveGroup30SurvivalSeconds) || 0)
+          : null,
       },
-      stats: tracker?.toJSON?.() || null,
+      stats: compactStatsForHistory(tracker?.data),
     };
     const raw = localStorage.getItem(HISTORY_KEY);
     const list = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(list)) return;
     list.push(entry);
     while (list.length > HISTORY_MAX) list.shift();
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(list));
+    const payload = JSON.stringify(list);
+    const result = setLocalStorageItemWithRetry(HISTORY_KEY, payload);
+    if (!result.ok) {
+      while (list.length > 5) list.shift();
+      setLocalStorageItemWithRetry(HISTORY_KEY, JSON.stringify(list));
+    }
   } catch (e) {
     // ignore quota / privacy mode
   }
@@ -429,10 +610,206 @@ export function getRunHistoryFromStorage() {
   }
 }
 
+/**
+ * One-time shrink of bloated run history (legacy entries stored full runStats per run).
+ * @returns {number} Bytes freed (approx), or 0
+ */
+export function migrateRunHistoryStorage() {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    if (!raw) return 0;
+    const before = raw.length;
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list) || list.length === 0) return 0;
+
+    const aggressive = before > 500_000;
+    const migrated = (aggressive ? list.slice(-HISTORY_MAX) : list).map((entry) => ({
+      savedAt: entry.savedAt,
+      outcome: entry.outcome,
+      runId: entry.runId,
+      summary: entry.summary || {},
+      stats: aggressive ? null : compactStatsForHistory(entry.stats),
+    }));
+
+    const next = JSON.stringify(migrated);
+    if (next.length >= before * 0.95) return 0;
+
+    const result = setLocalStorageItemWithRetry(HISTORY_KEY, next);
+    return result.ok ? Math.max(0, before - next.length) : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export function clearRunHistoryFromStorage() {
   try {
     localStorage.removeItem(HISTORY_KEY);
   } catch (e) {
     // ignore privacy mode failures
   }
+}
+
+/**
+ * Run-wide fire extinguish count (player + natural burnout). Prefer runStats tallies over
+ * {@link gameState.totalFiresExtinguished}, which is not persisted in saves and misses burnout.
+ * @param {object} [gameState]
+ * @returns {number}
+ */
+export function getTotalRunFiresExtinguished(gameState) {
+  const data = gameState?.runStats?.data;
+  let best = Math.max(0, Math.floor(Number(gameState?.totalFiresExtinguished)) || 0);
+  if (data?.firesExtinguishedByType && typeof data.firesExtinguishedByType === 'object') {
+    const byType = Object.values(data.firesExtinguishedByType).reduce(
+      (sum, v) => sum + (Math.max(0, Math.floor(Number(v)) || 0)),
+      0
+    );
+    best = Math.max(best, byType);
+  }
+  const lastRun = Math.max(0, Math.floor(Number(data?.lastRunTotalFiresExtinguished)) || 0);
+  return Math.max(best, lastRun);
+}
+
+/**
+ * Per-map stats for the current run (aggregated from {@link RunStatsTracker} event logs).
+ * @param {object|null|undefined} statsData - runStats.data or hydrated stats object
+ * @param {number} waveGroup - 1-based wave group
+ * @param {object|null|undefined} [gameState] - live run (adds in-progress wave fires for current group)
+ * @returns {{
+ *   wavesCleared: number,
+ *   firesExtinguished: number,
+ *   groveDamage: number,
+ *   towerDamage: number,
+ *   currencyEarned: number,
+ *   towersDestroyed: number,
+ *   mapItemsCollected: number,
+ *   currencySpent: number,
+ *   hasData: boolean,
+ * }}
+ */
+/**
+ * Backfill per-wave fire counts on flushed rows when older saves lack them but the run has extinguishments.
+ * @param {object} data - runStats.data
+ * @param {number} runTotalFires - gameState.totalFiresExtinguished
+ */
+export function backfillWaveFiresFromRunTotal(data, runTotalFires) {
+  if (!data || !Array.isArray(data.groveDamageByWave)) return;
+  const total = Math.max(0, Math.floor(Number(runTotalFires)) || 0);
+  if (total <= 0) return;
+
+  const sorted = [...data.groveDamageByWave].sort((a, b) => (a.wave || 0) - (b.wave || 0));
+  const hasRunTotalMarkers = sorted.some(
+    row => row && typeof row.runTotalFiresAtWaveEnd === 'number'
+  );
+
+  if (hasRunTotalMarkers) {
+    let prev = 0;
+    for (const row of sorted) {
+      if (!row) continue;
+      const end = Math.max(0, Math.floor(Number(row.runTotalFiresAtWaveEnd)) || 0);
+      const delta = Math.max(0, end - prev);
+      if ((row.firesExtinguished || 0) < delta) row.firesExtinguished = delta;
+      prev = end;
+    }
+    data.lastRunTotalFiresExtinguished = Math.max(
+      prev,
+      Math.floor(Number(data.lastRunTotalFiresExtinguished)) || 0
+    );
+    return;
+  }
+
+  const needsBackfill = sorted.some(row => row && !(row.firesExtinguished > 0));
+  if (!needsBackfill) return;
+
+  const n = sorted.length;
+  if (n <= 0) return;
+  const base = Math.floor(total / n);
+  let remainder = total - base * n;
+  sorted.forEach((row, i) => {
+    if (!row || row.firesExtinguished > 0) return;
+    row.firesExtinguished = base + (i < remainder ? 1 : 0);
+  });
+  data.lastRunTotalFiresExtinguished = total;
+}
+
+export function aggregateRunStatsForWaveGroup(statsData, waveGroup, gameState = null) {
+  const g = Math.max(1, Math.floor(Number(waveGroup)) || 1);
+  const data = statsData && typeof statsData === 'object' ? statsData : {};
+
+  if (gameState) {
+    backfillWaveFiresFromRunTotal(data, gameState.totalFiresExtinguished);
+  }
+
+  const waveRows = (Array.isArray(data.groveDamageByWave) ? data.groveDamageByWave : []).filter(
+    row => row && Number(row.waveGroup) === g
+  );
+
+  const wavesCleared = waveRows.length;
+  const firesFromWaveRows = waveRows.reduce(
+    (sum, row) => sum + (Math.max(0, Math.floor(Number(row.firesExtinguished)) || 0)),
+    0
+  );
+  const firesFromGroupMap = Math.max(
+    0,
+    Math.floor(Number(data.firesExtinguishedByWaveGroup?.[g] ?? data.firesExtinguishedByWaveGroup?.[String(g)])) || 0
+  );
+  let firesExtinguished = Math.max(firesFromWaveRows, firesFromGroupMap);
+
+  const ws = gameState?.waveSystem;
+  const currentGroup = Math.max(
+    1,
+    Math.floor(Number(ws?.currentWaveGroup ?? gameState?.wave?.currentGroup)) || 1
+  );
+  if (currentGroup === g && gameState?.wave?.isActive && gameState?.fireSystem) {
+    const liveFires = gameState.fireSystem.getTotalFiresExtinguishedThisWave?.() || 0;
+    firesExtinguished = Math.max(firesExtinguished, firesFromWaveRows + liveFires);
+  }
+  const groveDamage = waveRows.reduce((sum, row) => sum + (Math.max(0, Number(row.damage)) || 0), 0);
+  const townBonus = waveRows.reduce(
+    (sum, row) => sum + (Math.max(0, Math.floor(Number(row.townBonusCurrency)) || 0)),
+    0
+  );
+  const groupBonus = waveRows.reduce(
+    (sum, row) => sum + (Math.max(0, Math.floor(Number(row.groupBonusCurrency)) || 0)),
+    0
+  );
+
+  const towerDamage = (Array.isArray(data.towerDamageByWave) ? data.towerDamageByWave : [])
+    .filter(row => row && row.waveGroup === g)
+    .reduce((sum, row) => sum + (Math.max(0, Number(row.damage)) || 0), 0);
+
+  let currencyFromMap = 0;
+  for (const row of Array.isArray(data.mapItemCollections) ? data.mapItemCollections : []) {
+    if (!row || row.waveGroup !== g) continue;
+    const type = row.itemType || row.kind || '';
+    if (type === 'currency' || type === 'currency_item' || type === 'money') {
+      currencyFromMap += Math.max(0, Math.floor(Number(row.value)) || 0);
+    }
+  }
+
+  let currencySpent = 0;
+  for (const row of Array.isArray(data.shopPurchases) ? data.shopPurchases : []) {
+    if (!row || row.waveGroup !== g) continue;
+    currencySpent += Math.max(0, Math.floor(Number(row.currency)) || 0);
+  }
+
+  const towersDestroyed = (Array.isArray(data.towersDestroyed) ? data.towersDestroyed : []).filter(
+    row => row && row.waveGroup === g
+  ).length;
+
+  const mapItemsCollected = (Array.isArray(data.mapItemCollections) ? data.mapItemCollections : [])
+    .filter(row => row && row.waveGroup === g).length;
+
+  const currencyEarned = townBonus + groupBonus + currencyFromMap;
+
+  return {
+    wavesCleared,
+    firesExtinguished,
+    groveDamage,
+    towerDamage,
+    currencyEarned,
+    towersDestroyed,
+    mapItemsCollected,
+    currencySpent,
+    hasData: wavesCleared > 0 || mapItemsCollected > 0 || currencySpent > 0,
+  };
 }

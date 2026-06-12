@@ -1,4 +1,4 @@
-import { CONFIG, getTowerUnlockStatus } from '../config.js';
+import { CONFIG, getTowerUnlockStatus, isWaterTankDropPoolType, isWaterTankTypeAvailableAtWaveGroup } from '../config.js';
 import { isMetaItemUnlocked } from './metaProgression.js';
 
 /** Permanent power-up IDs whose shop progression key differs from POWER_UPS id */
@@ -63,7 +63,10 @@ export function isWeightedRewardUnlockedInRun(gameState, row) {
   const t = row.type;
 
   if (t === 'currency' || t === 'money' || t === 'xp') return true;
-  if (t === 'water_tank') return true;
+  if (isWaterTankDropPoolType(t)) {
+    const wg = gameState?.waveSystem?.currentWaveGroup ?? gameState?.wave?.currentGroup ?? 1;
+    return isWaterTankTypeAvailableAtWaveGroup(t, wg);
+  }
 
   if (t === 'shield') {
     const lv = row.level != null ? Number(row.level) : null;

@@ -7,6 +7,8 @@ export function showConfirmModal({
   confirmButtonClass = 'cta-lime',
   itemIcon = null,
   cost = null,
+  /** Prefix for cost row when `cost` is set (e.g. "Finder's Fee"). */
+  costLabel = null,
   confirmButtonIcon = null,
   aboveTutorial = false,
   muteCancelClickSfx = false,
@@ -16,6 +18,8 @@ export function showConfirmModal({
   hideCancel = false,
   /** Pin dialog toward the right (same layout as shop purchase confirms). */
   pinDialogRight = false,
+  /** When `cost` is set: `'spend'` (default) shows red −$ on confirm; `'gain'` shows green +$ like wave rewards. */
+  currencyFloatDirection = 'spend',
 } = {}) {
   return new Promise((resolve) => {
     const overlay = document.getElementById('confirmModal');
@@ -76,23 +80,29 @@ export function showConfirmModal({
     const isCostedAction = cost !== null;
     
     if (isCostedAction) {
-      // Create cost display element with currency icon
       const costContainer = document.createElement('div');
       costContainer.className = 'modal-cost-display';
-      costContainer.style.cssText = 'display: flex; justify-content: center; align-items: center; gap: 8px; margin-top: 12px; margin-bottom: 8px;';
-      
+      costContainer.style.cssText =
+        'display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; margin-bottom: 8px;';
+
+      if (costLabel && String(costLabel).trim()) {
+        const labelSpan = document.createElement('span');
+        labelSpan.textContent = `${String(costLabel).trim()}:`;
+        labelSpan.style.cssText = 'color: #00FF88; font-size: 36px; font-weight: bold;';
+        costContainer.appendChild(labelSpan);
+      }
+
       const currencyIcon = document.createElement('img');
       currencyIcon.src = 'assets/images/misc/total_earned.png';
-      currencyIcon.style.cssText = 'width: 32px; height: auto;';
-      
-      const costText = document.createElement('span');
-      costText.textContent = `$${cost}`;
-      costText.style.cssText = 'color: #00FF88; font-size: 32px; font-weight: bold;';
-      
+      currencyIcon.style.cssText = 'width: 40px; height: auto; image-rendering: crisp-edges;';
+
+      const amountSpan = document.createElement('span');
+      amountSpan.textContent = `$${cost}`;
+      amountSpan.style.cssText = 'color: #00FF88; font-size: 36px; font-weight: bold;';
+
       costContainer.appendChild(currencyIcon);
-      costContainer.appendChild(costText);
-      
-      // Insert cost display after message
+      costContainer.appendChild(amountSpan);
+
       msgEl.parentNode.insertBefore(costContainer, msgEl.nextSibling);
     }
     
@@ -157,25 +167,33 @@ export function showConfirmModal({
     }
 
     // Show modal (CSS centers via flex when 'active')
-    overlay.classList.add('active');
-    if (aboveTutorial) overlay.classList.add('confirm-modal-above-tutorial');
+    openModalOverlay(overlay, {
+      extraAdd: aboveTutorial ? ['confirm-modal-above-tutorial'] : [],
+    });
 
-    // Handlers
-    const cleanup = () => {
-      overlay.classList.remove('active');
-      overlay.classList.remove('confirm-modal-above-tutorial');
-      overlay.classList.remove('confirm-modal-purchase');
-      delete overlay.dataset.confirmModalKind;
-      cancelBtn.removeAttribute('data-no-click-sfx');
-      cancelBtn.style.display = '';
-      if (choicesRow) choicesRow.classList.remove('modal-choices-single');
-      if (messageIsHtml) {
-        msgEl.innerHTML = '';
-      }
+    let settled = false;
+
+    const detachHandlers = () => {
       okBtn.removeEventListener('click', onOk);
       cancelBtn.removeEventListener('click', onCancel);
       overlay.removeEventListener('click', onBackdrop);
       document.removeEventListener('keydown', onKeyDown);
+    };
+
+    /** Await close animation so a follow-up showConfirmModal on the same overlay is not dismissed by this close. */
+    const cleanup = async () => {
+      await closeModalOverlay(overlay, {
+        extraRemove: ['confirm-modal-above-tutorial', 'confirm-modal-purchase'],
+        onDone: () => {
+          delete overlay.dataset.confirmModalKind;
+          cancelBtn.removeAttribute('data-no-click-sfx');
+          cancelBtn.style.display = '';
+          if (choicesRow) choicesRow.classList.remove('modal-choices-single');
+          if (messageIsHtml) {
+            msgEl.innerHTML = '';
+          }
+        },
+      });
     };
 
     const onKeyDown = (e) => {
@@ -192,28 +210,41 @@ export function showConfirmModal({
       }
     };
 
-    const onOk = () => {
+    const onOk = async () => {
+      if (settled) return;
+      settled = true;
+      detachHandlers();
+
       if (typeof window !== 'undefined' && window.AudioManager) {
-        if (isPurchase || isCostedAction) {
+        const isCurrencyGain = isCostedAction && currencyFloatDirection === 'gain';
+        if (isPurchase || (isCostedAction && !isCurrencyGain)) {
           window.AudioManager.playSFX('purchase');
         } else {
           window.AudioManager.playSFX('confirm');
         }
       }
       
-      // Show red floating text for currency spent if cost is provided
       if (isCostedAction) {
-        // Create floating text showing currency spent (red, negative)
         const costContainer = msgEl.parentNode.querySelector('.modal-cost-display');
         if (costContainer) {
-          createModalFloatingText(costContainer, `-$${cost}`, '#FF3963', 32, 1.5, 50, -20);
+          if (currencyFloatDirection === 'gain') {
+            createModalFloatingText(costContainer, `+$${cost}`, '#00FF88', 48, 1.6875, 40, -45);
+          } else {
+            createModalFloatingText(costContainer, `-$${cost}`, '#FF3963', 32, 1.5, 50, -20);
+          }
         }
       }
       
-      cleanup();
+      await cleanup();
       resolve(true);
     };
-    const onCancel = () => { cleanup(); resolve(false); };
+    const onCancel = async () => {
+      if (settled) return;
+      settled = true;
+      detachHandlers();
+      await cleanup();
+      resolve(false);
+    };
     const onBackdrop = (e) => {
       if (e.target === overlay) {
         if (hideCancel) {
@@ -231,16 +262,24 @@ export function showConfirmModal({
   });
 }
 
+const RENAME_MODAL_DEFAULTS = {
+  title: 'Rename Save',
+  subtitle: 'Enter a new name:',
+  confirmText: 'Rename',
+};
+
 /**
  * Show a custom rename modal prompt
  * @param {string} currentName - Current name to display
  * @param {string} title - Modal title (optional)
+ * @param {{ subtitle?: string, confirmText?: string }} [options]
  * @returns {Promise<string|null>} The new name or null if cancelled
  */
-export function showRenameModal(currentName = '', title = 'Rename Save') {
+export function showRenameModal(currentName = '', title = RENAME_MODAL_DEFAULTS.title, options = {}) {
   return new Promise((resolve) => {
     const overlay = document.getElementById('renameModal');
     const titleEl = document.getElementById('renameTitle');
+    const subtitleEl = document.getElementById('renameSubtitle');
     const inputEl = document.getElementById('renameInput');
     const okBtn = document.getElementById('renameOkBtn');
     const cancelBtn = document.getElementById('renameCancelBtn');
@@ -252,8 +291,21 @@ export function showRenameModal(currentName = '', title = 'Rename Save') {
       return;
     }
 
+    const subtitleProvided = Object.prototype.hasOwnProperty.call(options, 'subtitle');
+    const subtitle = subtitleProvided ? options.subtitle : RENAME_MODAL_DEFAULTS.subtitle;
+    const confirmText = options.confirmText ?? RENAME_MODAL_DEFAULTS.confirmText;
+
     // Set content
     titleEl.textContent = title;
+    if (subtitleEl) {
+      if (subtitle) {
+        subtitleEl.textContent = subtitle;
+        subtitleEl.style.display = '';
+      } else {
+        subtitleEl.style.display = 'none';
+      }
+    }
+    okBtn.textContent = confirmText;
     inputEl.value = currentName;
     inputEl.focus();
     inputEl.select(); // Select all text for easy editing
@@ -267,15 +319,24 @@ export function showRenameModal(currentName = '', title = 'Rename Save') {
     }
 
     // Show modal
-    overlay.classList.add('active');
+    openModalOverlay(overlay);
 
     // Handlers
     const cleanup = () => {
-      overlay.classList.remove('active');
-      okBtn.removeEventListener('click', onOk);
-      cancelBtn.removeEventListener('click', onCancel);
-      overlay.removeEventListener('click', onBackdrop);
-      inputEl.removeEventListener('keydown', onKeyDown);
+      closeModalOverlay(overlay, {
+        onDone: () => {
+          titleEl.textContent = RENAME_MODAL_DEFAULTS.title;
+          if (subtitleEl) {
+            subtitleEl.textContent = RENAME_MODAL_DEFAULTS.subtitle;
+            subtitleEl.style.display = '';
+          }
+          okBtn.textContent = RENAME_MODAL_DEFAULTS.confirmText;
+          okBtn.removeEventListener('click', onOk);
+          cancelBtn.removeEventListener('click', onCancel);
+          overlay.removeEventListener('click', onBackdrop);
+          inputEl.removeEventListener('keydown', onKeyDown);
+        },
+      });
     };
 
     const onOk = () => {
@@ -407,6 +468,11 @@ export function createModalFloatingImage(
   const fadeStartDelay = duration / 2;
   const fadeDuration = duration / 2;
 
+  const smoothCollectible = /\/items\/|\/power_ups\/|\/artifacts\//.test(imageSrc);
+  if (smoothCollectible) {
+    img.classList.add('collectible-sprite-smooth');
+  }
+
   img.style.cssText = `
     position: fixed;
     left: ${startX}px;
@@ -415,7 +481,7 @@ export function createModalFloatingImage(
     width: auto;
     max-width: 90vw;
     object-fit: contain;
-    image-rendering: pixelated;
+    ${smoothCollectible ? '' : 'image-rendering: pixelated;'}
     pointer-events: none;
     z-index: 100500;
     opacity: 1;
@@ -437,4 +503,228 @@ export function createModalFloatingImage(
   }, duration * 1000 + 100);
 }
 
+/** Backdrop fade duration (ms) — keep in sync with style.css game-modal-* rules */
+export const MODAL_TRANSITION_MS = 285;
+
+/** Content fade durations (ms) — keep in sync with gameModalContentFade* in style.css */
+export const MODAL_CONTENT_FADE_IN_MS = 338;
+export const MODAL_CONTENT_FADE_OUT_MS = 263;
+
+/** Story panel crossfade uses the same content fade timings as modal crossfades */
+export const STORY_PANEL_FADE_IN_MS = MODAL_CONTENT_FADE_IN_MS;
+export const STORY_PANEL_FADE_OUT_MS = MODAL_CONTENT_FADE_OUT_MS;
+
+/**
+ * @returns {boolean}
+ */
+export function prefersReducedModalMotion() {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
+}
+
+/**
+ * @param {HTMLElement | null | undefined} overlayEl
+ */
+export function playModalEnterAnimation(overlayEl) {
+  if (!overlayEl?.classList?.contains('modal-overlay')) return;
+  overlayEl.classList.remove('game-modal-exit');
+  overlayEl.classList.remove('game-modal-enter');
+  void overlayEl.offsetWidth;
+  overlayEl.classList.add('game-modal-enter');
+}
+
+/** @deprecated Use playModalEnterAnimation */
+export const playGameModalEnterAnimation = playModalEnterAnimation;
+
+/**
+ * @param {HTMLElement | null | undefined} overlayEl
+ * @param {{ extraAdd?: string[], pointerEvents?: string | false }} [options]
+ */
+export function openModalOverlay(overlayEl, options = {}) {
+  if (!overlayEl) return;
+  const { extraAdd = [], pointerEvents = 'auto' } = options;
+  overlayEl.classList.add('active', ...extraAdd);
+  if (pointerEvents !== false) {
+    overlayEl.style.pointerEvents = pointerEvents === true ? 'auto' : pointerEvents;
+  }
+  playModalEnterAnimation(overlayEl);
+}
+
+/**
+ * Fade out then hide a full-screen modal overlay.
+ * @param {HTMLElement | null | undefined} overlayEl
+ * @param {{ extraRemove?: string[], onDone?: (() => void) | null, skipAnimation?: boolean, clearPointerEvents?: boolean }} [options]
+ * @returns {Promise<void>}
+ */
+export function closeModalOverlay(overlayEl, options = {}) {
+  const {
+    extraRemove = [],
+    onDone = null,
+    skipAnimation = false,
+    clearPointerEvents = true,
+  } = options;
+
+  const finish = () => {
+    if (!overlayEl) {
+      onDone?.();
+      return;
+    }
+    overlayEl.classList.remove('active', 'game-modal-enter', 'game-modal-exit', ...extraRemove);
+    if (clearPointerEvents) overlayEl.style.pointerEvents = '';
+    onDone?.();
+  };
+
+  if (!overlayEl) {
+    finish();
+    return Promise.resolve();
+  }
+
+  const shouldAnimate =
+    !skipAnimation &&
+    !prefersReducedModalMotion() &&
+    overlayEl.classList.contains('active') &&
+    !overlayEl.classList.contains('game-modal-exit');
+
+  if (!shouldAnimate) {
+    finish();
+    return Promise.resolve();
+  }
+
+  overlayEl.classList.remove('game-modal-enter');
+  overlayEl.classList.add('game-modal-exit');
+  overlayEl.style.pointerEvents = 'none';
+
+  return new Promise((resolve) => {
+    window.setTimeout(() => {
+      finish();
+      resolve();
+    }, MODAL_TRANSITION_MS);
+  });
+}
+
+/**
+ * Open the next full-screen modal while fading out the current one (no gap showing the map).
+ * `openNext` must synchronously show the incoming overlay (active + enter animation).
+ * @param {HTMLElement | null | undefined} fromEl
+ * @param {() => void} openNext
+ * @param {{ toEl?: HTMLElement | null, extraRemoveFrom?: string[], onDone?: (() => void) | null }} [options]
+ */
+export function crossfadeModalOverlays(fromEl, openNext, options = {}) {
+  const { toEl = null, extraRemoveFrom = [], onDone = null } = options;
+  const finishFrom = () => {
+    if (fromEl) {
+      fromEl.classList.remove('active', 'game-modal-enter', 'game-modal-exit', ...extraRemoveFrom);
+      fromEl.style.pointerEvents = '';
+      fromEl.style.zIndex = '';
+    }
+    if (toEl) toEl.style.zIndex = '';
+    onDone?.();
+  };
+
+  openNext?.();
+
+  if (!fromEl?.classList.contains('active')) {
+    finishFrom();
+    return Promise.resolve();
+  }
+
+  if (prefersReducedModalMotion()) {
+    finishFrom();
+    return Promise.resolve();
+  }
+
+  if (toEl) toEl.style.zIndex = '1001';
+
+  fromEl.classList.remove('game-modal-enter');
+  fromEl.classList.add('game-modal-exit');
+  fromEl.style.pointerEvents = 'none';
+
+  return new Promise((resolve) => {
+    window.setTimeout(() => {
+      finishFrom();
+      resolve();
+    }, MODAL_TRANSITION_MS);
+  });
+}
+
+/** Direct children that participate in same-overlay content crossfades */
+function getModalShellSwapTargets(overlayEl) {
+  if (!overlayEl) return [];
+  return Array.from(
+    overlayEl.querySelectorAll(
+      ':scope > .modal, :scope > .wave-complete-hero-graphic, :scope > .character-speech-bubble'
+    )
+  );
+}
+
+/** Clear animation classes and inline styles left by shell swap fades. */
+export function clearModalShellSwapAnimationState(overlayEl) {
+  if (!overlayEl) return;
+  overlayEl.classList.remove('game-modal-shell-swap-out', 'game-modal-shell-swap-in');
+  getModalShellSwapTargets(overlayEl).forEach((el) => {
+    // swap-in prep may set inline opacity: 0; removing it alone leaves the shell invisible
+    // once the animation class is torn down, so always restore a visible baseline.
+    el.style.opacity = '1';
+    el.style.removeProperty('transform');
+  });
+}
+
+/**
+ * Crossfade modal content inside an already-open overlay (backdrop stays opaque).
+ * @param {HTMLElement | null | undefined} overlayEl
+ * @param {() => void} swapContent
+ * @param {{ onDone?: (() => void) | null }} [options]
+ * @returns {Promise<void>}
+ */
+export function crossfadeModalShellContent(overlayEl, swapContent, options = {}) {
+  const { onDone = null } = options;
+
+  if (!overlayEl?.classList.contains('active')) {
+    swapContent?.();
+    clearModalShellSwapAnimationState(overlayEl);
+    onDone?.();
+    return Promise.resolve();
+  }
+
+  if (prefersReducedModalMotion()) {
+    swapContent?.();
+    clearModalShellSwapAnimationState(overlayEl);
+    onDone?.();
+    return Promise.resolve();
+  }
+
+  overlayEl.classList.remove('game-modal-enter', 'game-modal-exit', 'game-modal-shell-swap-in');
+  overlayEl.classList.add('game-modal-shell-swap-out');
+  overlayEl.style.pointerEvents = 'none';
+
+  return new Promise((resolve) => {
+    window.setTimeout(() => {
+      overlayEl.classList.remove('game-modal-shell-swap-out');
+
+      // swap-out ends at opacity: 0 (forwards); clear residue before rebuilding DOM.
+      getModalShellSwapTargets(overlayEl).forEach((el) => {
+        el.style.animation = 'none';
+        el.style.opacity = '1';
+        el.style.transform = 'none';
+      });
+      void overlayEl.offsetWidth;
+      getModalShellSwapTargets(overlayEl).forEach((el) => {
+        el.style.removeProperty('animation');
+        el.style.removeProperty('opacity');
+        el.style.removeProperty('transform');
+      });
+
+      swapContent?.();
+
+      void overlayEl.offsetWidth;
+      overlayEl.classList.add('game-modal-shell-swap-in');
+      overlayEl.style.pointerEvents = 'auto';
+
+      window.setTimeout(() => {
+        clearModalShellSwapAnimationState(overlayEl);
+        onDone?.();
+        resolve();
+      }, MODAL_CONTENT_FADE_IN_MS);
+    }, MODAL_CONTENT_FADE_OUT_MS);
+  });
+}
 

@@ -2,6 +2,74 @@
 
 import { CONFIG } from '../config.js';
 
+/** @param {unknown} raw */
+export function normalizeMaxFiresExtinguishedByWave(raw) {
+  if (!raw || typeof raw !== 'object') return {};
+  const out = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const n = Math.round(Number(value));
+    if (Number.isFinite(n) && n >= 0) out[String(key)] = n;
+  }
+  return out;
+}
+
+const FIRES_PB_GOLD_BASE =
+  'position: absolute; top: 16px; right: 4px; z-index: 2; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1.08; color: #FFD700; text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5); text-transform: none; pointer-events: none; letter-spacing: 0; text-align: center;';
+
+const FIRES_PB_GREY_BASE =
+  'font-size: 12px; font-weight: normal; font-family: "Exo 2", sans-serif; line-height: 1.2; color: rgba(148, 163, 184, 0.92); margin-top: 4px; text-transform: none;';
+
+/**
+ * Wave-complete fires stat: PB ribbon / compare line (shared by single-wave and group modals).
+ * @param {HTMLElement} firesTextContainer
+ * @param {object|undefined} fireSub
+ * @param {boolean} showFiresHighScore
+ */
+export function appendFiresExtinguishedPersonalBestLine(firesTextContainer, fireSub, showFiresHighScore) {
+  if (!fireSub || typeof fireSub.personalBestAfter !== 'number' || Number.isNaN(fireSub.personalBestAfter)) {
+    return;
+  }
+  // "new high score!" already shows the new total — list the score they beat underneath.
+  if (showFiresHighScore && fireSub.isNewHigh) {
+    const prev = fireSub.previousBest;
+    if (typeof prev === 'number' && !Number.isNaN(prev)) {
+      const prevLine = document.createElement('div');
+      prevLine.textContent = `Previous best: ${prev}`;
+      prevLine.style.cssText = FIRES_PB_GREY_BASE;
+      firesTextContainer.appendChild(prevLine);
+    }
+    return;
+  }
+  const skipPersonalBestRibbon = showFiresHighScore && fireSub.isNewHigh;
+  if (fireSub.isNewHigh && !skipPersonalBestRibbon) {
+    const firesGold = document.createElement('div');
+    firesGold.className = 'wave-complete-stat-celebrate';
+    firesGold.innerHTML = 'new personal<br>best!';
+    firesGold.style.cssText = `${FIRES_PB_GOLD_BASE} font-size: 12px;`;
+    firesTextContainer.appendChild(firesGold);
+    return;
+  }
+  if (fireSub.equaledBest) {
+    const firesGold = document.createElement('div');
+    firesGold.className = 'wave-complete-stat-celebrate';
+    firesGold.innerHTML = 'Matched personal<br>best!';
+    firesGold.style.cssText = `${FIRES_PB_GOLD_BASE} font-size: 11px;`;
+    firesTextContainer.appendChild(firesGold);
+    return;
+  }
+  if (fireSub.firstRecord) {
+    const firesSet = document.createElement('div');
+    firesSet.textContent = 'Personal best set!';
+    firesSet.style.cssText = FIRES_PB_GREY_BASE;
+    firesTextContainer.appendChild(firesSet);
+    return;
+  }
+  const firesCompare = document.createElement('div');
+  firesCompare.textContent = `Personal best: ${fireSub.personalBestAfter}`;
+  firesCompare.style.cssText = FIRES_PB_GREY_BASE;
+  firesTextContainer.appendChild(firesCompare);
+}
+
 /**
  * @param {{ gameState: object }} ws - WaveSystem instance
  * @param {Array} digSiteRewards
@@ -72,32 +140,12 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
   firesLabel.style.cssText = 'color: #FFFFFF; font-size: 14px; font-weight: normal; font-family: "Exo 2", sans-serif; text-transform: uppercase; line-height: 1.2;';
   firesTextContainer.appendChild(firesLabel);
 
-  const fireSub = wave && wave.firesExtinguishedSubtext;
-  if (fireSub && typeof fireSub.personalBestAfter === 'number' && !Number.isNaN(fireSub.personalBestAfter)) {
-    const goldPbBase =
-      'position: absolute; top: 16px; right: 4px; z-index: 2; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1.08; color: #FFD700; text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5); text-transform: none; pointer-events: none; letter-spacing: 0; text-align: center;';
-    // Strict new wave high already shows "new high score!" on the number — skip duplicate gold ribbon.
-    const skipPersonalBestRibbon = showFiresHighScore && fireSub.isNewHigh;
-    if ((fireSub.isNewHigh || fireSub.firstRecord) && !skipPersonalBestRibbon) {
-      const firesGold = document.createElement('div');
-      firesGold.className = 'wave-complete-stat-celebrate';
-      firesGold.innerHTML = 'new personal<br>best!';
-      firesGold.style.cssText = `${goldPbBase} font-size: 12px;`;
-      firesTextContainer.appendChild(firesGold);
-    } else if (fireSub.equaledBest) {
-      const firesGold = document.createElement('div');
-      firesGold.className = 'wave-complete-stat-celebrate';
-      firesGold.innerHTML = 'Matched personal<br>best!';
-      firesGold.style.cssText = `${goldPbBase} font-size: 11px;`;
-      firesTextContainer.appendChild(firesGold);
-    } else {
-      const firesCompare = document.createElement('div');
-      firesCompare.textContent = `Personal best: ${fireSub.personalBestAfter}`;
-      firesCompare.style.cssText =
-        'font-size: 12px; font-weight: normal; font-family: "Exo 2", sans-serif; line-height: 1.2; color: rgba(148, 163, 184, 0.92); margin-top: 4px; text-transform: none;';
-      firesTextContainer.appendChild(firesCompare);
-    }
-  }
+  appendFiresExtinguishedPersonalBestLine(
+    firesTextContainer,
+    wave && wave.firesExtinguishedSubtext,
+    showFiresHighScore
+  );
+
 
   firesStatItem.appendChild(firesTextContainer);
   leftColumn.appendChild(firesStatItem);
@@ -236,7 +284,8 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
       }
       valueRow.appendChild(imgWrap);
       const valueSpan = document.createElement('span');
-      valueSpan.style.cssText = 'font-size: 14px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1; color: #B794F6;';
+      const valueColor = reward.type === 'shield' ? CONFIG.COLOR_SHIELD : '#00D9FF';
+      valueSpan.style.cssText = `font-size: 14px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1; color: ${valueColor};`;
       valueSpan.textContent = reward.type === 'shield' ? `Shield Level ${reward.level}` : `Suppression Bomb Level ${reward.level}`;
       valueRow.appendChild(valueSpan);
       textContainer.appendChild(valueRow);

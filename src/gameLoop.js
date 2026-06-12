@@ -1,6 +1,6 @@
 // Game Loop - Manages rendering and game ticks
 
-import { CONFIG } from './config.js';
+import { CONFIG, formatActiveWaveTimerText } from './config.js';
 import { AudioManager } from './utils/audioManager.js';
 import { updateTowerStatusPanel } from './utils/towerStatusPanel.js';
 
@@ -78,37 +78,6 @@ export class GameLoop {
     // Track countdown sound (plays once when 10 seconds left)
     this.countdownPlayed = false;
 
-    this._wavePerfLastLog = 0;
-    /**
-     * Per-frame timing buckets accumulated while DEBUG_WAVE_PERF is on.
-     * Logged + reset every ~2s so the console shows averaged ms per phase.
-     */
-    this._wavePerfBuckets = {
-      frames: 0,
-      systemUpdate: 0,
-      towerUpdate: 0,
-      townHealth: 0,
-      fireRegrowth: 0,
-      bossUpdate: 0,
-      mapScroll: 0,
-      rendererUpdate: 0,
-      drawGrid: 0,
-      drawFires: 0,
-      drawTowers: 0,
-      drawSpawners: 0,
-      drawCollectibles: 0,
-      drawWaterParticles: 0,
-      drawFireParticles: 0,
-      drawWorldHealthBars: 0,
-      drawNotifications: 0,
-      drawLightning: 0,
-      drawHexFlashes: 0,
-      drawBoss: 0,
-      drawMinimap: 0,
-      drawTowerBordersExtras: 0,
-      total: 0,
-    };
-
     /** Previous-frame burning state for one-shot "X is burning!" toasts (aligned with alarm SFX). */
     this._burnToastPrevGroveBurning = false;
     this._burnToastPrevTowerIds = new Set();
@@ -126,27 +95,26 @@ export class GameLoop {
     this._burnToastPrevDigSiteIdsScratch = new Set();
   }
 
-  /** @private Time `fn` and add ms to the named bucket. Falls back to direct call if perf disabled. */
-  _time(bucket, fn) {
-    if (!CONFIG.DEBUG_WAVE_PERF) {
-      return fn();
-    }
-    const t0 = performance.now();
-    const result = fn();
-    this._wavePerfBuckets[bucket] += performance.now() - t0;
-    return result;
-  }
-
   /**
-   * Start the game loop
+   * Start the game loop.
+   *
+   * Idempotent: if a render loop or tick interval is already alive, this becomes a
+   * "reset state but don't spawn a second chain" call. Without this guard, calling
+   * start() twice would stack two `requestAnimationFrame(render)` chains and two
+   * `setInterval` ticks — the same compounding-loops failure mode that the
+   * `_updateUIRafScheduled` flag in main.js prevents for `updateUI`. Today only one
+   * caller invokes start(), but the guard prevents the bug from ever resurfacing if
+   * the boot/restart flow grows.
    */
   start() {
+    const alreadyRunning = this.animationFrameId != null || this.tickInterval != null;
     this.isPaused = false;
     this._burnToastPrevGroveBurning = false;
     this._burnToastPrevTowerIds.clear();
     this._burnToastPrevDigSiteIds.clear();
     this._burnToastPrevTowerIdsScratch.clear();
     this._burnToastPrevDigSiteIdsScratch.clear();
+    if (alreadyRunning) return;
     this.startRenderLoop();
     this.startTickLoop();
   }
@@ -186,14 +154,18 @@ export class GameLoop {
   }
 
   /**
-   * Stop the game loop completely
+   * Stop the game loop completely. Null the handles so a subsequent start() will
+   * actually restart the chains rather than being treated as already-running by
+   * the start() idempotency guard.
    */
   stop() {
     if (this.animationFrameId) {
       cancelAnimationFrame(this.animationFrameId);
+      this.animationFrameId = null;
     }
     if (this.tickInterval) {
       clearInterval(this.tickInterval);
+      this.tickInterval = null;
     }
   }
 
@@ -278,6 +250,9 @@ export class GameLoop {
       if (this.gameState.notificationSystem) {
         this.gameState.notificationSystem.updateFrame(frameDelta);
       }
+      if (this.gameState.comboSystem) {
+        this.gameState.comboSystem.updateFrame(frameDelta);
+      }
       
       // Update wave timer for smooth countdown (only when not paused and not in upgrade mode)
       const isEffectivelyPaused = this.isPaused || this.gameState.isUpgradeSelectionMode || this.gameState.isRepairSelectionMode || this.gameState.isPartsRecycleMode;
@@ -317,25 +292,21 @@ export class GameLoop {
       const isAnyDigSiteBurning = burningDigSitesNow.size > 0;
       
       if (this.gameState.waveSystem && this.gameState.wave.isActive && !isEffectivelyPaused) {
-        this._time('systemUpdate', () => this.gameState.waveSystem.update(frameDelta));
+        this.gameState.waveSystem.update(frameDelta);
+      }
+
+      // Survival hero rotation — transitions always tick; 30s slot only during active wave
+      if (this.gameState.survivalHeroSystem?.started) {
+        const waveRunning = !!this.gameState.wave?.isActive && !this.gameState.wave?.isPlacementPhase;
+        const advanceSlot = waveRunning && !isEffectivelyPaused;
+        this.gameState.survivalHeroSystem.update(frameDelta, advanceSlot);
       }
       
       // Update timer display (always show current remaining time when wave is active, even if paused)
       if (this.gameState.waveSystem) {
         let timerText;
         
-        if (this.gameState.wave.isActive) {
-          // Wave is active - show current remaining time (even if paused)
-          const minutes = Math.floor(this.gameState.wave.timeRemaining / 60);
-          const seconds = Math.floor(this.gameState.wave.timeRemaining % 60);
-          timerText = `${minutes}:${seconds.toString().padStart(2, '0')}`;
-        } else {
-          // Wave not active - show full timer duration (placement phase)
-          const waveDuration = gameState.wave.isScenario
-            ? (gameState.wave.scenarioWaveDuration ?? CONFIG.SCENARIO_WAVE_DURATION)
-            : CONFIG.WAVE_DURATION;
-          timerText = `${Math.floor(waveDuration / 60)}:${(waveDuration % 60).toString().padStart(2, '0')}`;
-        }
+        timerText = formatActiveWaveTimerText(this.gameState);
         
         const waveTimer = document.getElementById('waveTimer');
         if (waveTimer) {
@@ -347,8 +318,14 @@ export class GameLoop {
         if (overlayWaveTimer) {
           overlayWaveTimer.textContent = timerText;
           
-          // Change color to #ff0065 when 10 seconds or less remain, white otherwise
-          if (this.gameState.wave.isActive && this.gameState.wave.timeRemaining <= 10) {
+          // Change color to #ff0065 when 10 seconds or less remain (countdown waves only)
+          const tr = this.gameState.wave.timeRemaining;
+          const low =
+            this.gameState.wave.isActive &&
+            !this.gameState.wave.untimedSurvival &&
+            Number.isFinite(tr) &&
+            tr <= 10;
+          if (low) {
             overlayWaveTimer.style.color = '#ff0065';
             
             // Play countdown sound once when timer hits 10 seconds (volume doubled for visibility)
@@ -452,34 +429,49 @@ export class GameLoop {
           if (this.idleTowerUpdateAccumulator >= this.idleTowerUpdateInterval) {
             const dt = this.idleTowerUpdateAccumulator;
             this.idleTowerUpdateAccumulator = 0;
-            this._time('towerUpdate', () => this.gameState.towerSystem.update(dt));
+            this.gameState.towerSystem.update(dt);
           }
         } else {
           this.idleTowerUpdateAccumulator = 0;
-          this._time('towerUpdate', () => this.gameState.towerSystem.update(frameDelta));
+          this.gameState.towerSystem.update(frameDelta);
         }
       }
       
       // Update town health every frame for smooth animation (only when not paused and not in upgrade mode)
       if (this.gameState.gridSystem && !isEffectivelyPaused) {
-        this._time('townHealth', () => this.gameState.gridSystem.updateTownHealth(frameDelta, this.gameState));
+        this.gameState.gridSystem.updateTownHealth(frameDelta, this.gameState);
+        if (
+          this.gameState.wave?.isActive &&
+          !this.gameState.gameOver &&
+          this.gameState.gridSystem.isTownDestroyed?.()
+        ) {
+          if (typeof window !== 'undefined' && typeof window.handleGameOver === 'function') {
+            window.handleGameOver();
+          }
+        } else if (
+          !this.gameState.wave?.isActive &&
+          !this.gameState.gameOver &&
+          this.gameState.gridSystem.isTownDestroyed?.()
+        ) {
+          this.gameState.gridSystem.restoreTownHealth?.(this.gameState.townLevel);
+        }
       }
       
       // Update fire regrowth every frame for smooth animation (only when wave is active and not paused and not in upgrade mode)
       if (this.gameState.fireSystem && this.gameState.wave.isActive && !isEffectivelyPaused) {
-        this._time('fireRegrowth', () => this.gameState.fireSystem.updateRegrowth(frameDelta));
+        this.gameState.fireSystem.updateRegrowth(frameDelta);
       }
       
       // Update boss system every frame (only when wave is active and not paused and not in upgrade mode)
       if (this.gameState.bossSystem && this.gameState.wave.isActive && !isEffectivelyPaused) {
-        this._time('bossUpdate', () => this.gameState.bossSystem.update(frameDelta));
+        this.gameState.bossSystem.update(frameDelta);
       }
       
       // Update map scroll system every frame for smooth scrolling
       if (this.gameState.inputHandler) {
         const mapScrollSystem = this.gameState.inputHandler.getMapScrollSystem();
         if (mapScrollSystem) {
-          this._time('mapScroll', () => mapScrollSystem.update(frameDelta));
+          mapScrollSystem.update(frameDelta);
         }
       }
       // Update tutorial arrows when map scrolls so they stay fixed to hex targets
@@ -491,168 +483,151 @@ export class GameLoop {
     // Update lastFrameTime for next frame
     this.lastFrameTime = now;
 
-    const renderStart = CONFIG.DEBUG_WAVE_PERF ? performance.now() : 0;
-
     // Clear canvas
     this.renderer.clear();
     
     // Update renderer with deltaTime for smooth animations
-    this._time('rendererUpdate', () => this.renderer.render(frameDelta));
+    this.renderer.render(frameDelta);
     
     // Draw grid
     if (this.gameState.gridSystem) {
-      this._time('drawGrid', () => this.renderer.drawGrid(this.gameState.gridSystem));
+      this.renderer.drawGrid(this.gameState.gridSystem);
     }
     
     // Draw fires
     if (this.gameState.gridSystem) {
-      this._time('drawFires', () => this.renderer.drawFires(this.gameState.gridSystem));
+      this.renderer.drawFires(this.gameState.gridSystem);
     }
     
     // Draw towers
     if (this.gameState.towerSystem) {
-      this._time('drawTowers', () => {
-        const towers = this.gameState.towerSystem.getAllTowers();
-        towers.forEach(tower => {
-          const isSelected = tower.id === this.gameState.selectedTowerId;
-          this.renderer.drawTower(tower, isSelected);
-          
-          // Draw water spray if tower is active
-          if (tower.affectedHexes && tower.affectedHexes.length > 0) {
-            const isDragging = this.gameState.inputHandler?.isDragging && 
-                              this.gameState.inputHandler?.dragData?.towerId === tower.id;
-            this.renderer.drawTowerSpray(tower, tower.affectedHexes, isSelected, isDragging);
-          }
-        });
+      const towers = this.gameState.towerSystem.getAllTowers();
+      towers.forEach(tower => {
+        const isSelected = tower.id === this.gameState.selectedTowerId;
+        this.renderer.drawTower(tower, isSelected);
         
-        // Draw water bombs and explosion particles (always call to allow explosion-only frames)
-        const waterBombs = this.gameState.towerSystem.getAllWaterBombs();
-        this.renderer.drawWaterBombs(waterBombs);
+        // Draw water spray if tower is active
+        if (tower.affectedHexes && tower.affectedHexes.length > 0) {
+          const isDragging = this.gameState.inputHandler?.isDragging && 
+                            this.gameState.inputHandler?.dragData?.towerId === tower.id;
+          this.renderer.drawTowerSpray(tower, tower.affectedHexes, isSelected, isDragging);
+        }
       });
+      
+      // Draw water bombs and explosion particles (always call to allow explosion-only frames)
+      const waterBombs = this.gameState.towerSystem.getAllWaterBombs();
+      this.renderer.drawWaterBombs(waterBombs);
     }
     
-    this._time('drawCollectibles', () => {
-      // Draw suppression bombs
-      if (this.gameState.suppressionBombSystem) {
-        this.renderer.drawSuppressionBombs(this.gameState.suppressionBombSystem);
-      }
-      
-      // Draw water tanks
-      if (this.gameState.waterTankSystem) {
-        this.renderer.drawWaterTanks(this.gameState.waterTankSystem);
-      }
-      
-      // Draw dig sites
-      if (this.gameState.digSiteSystem) {
-        this.renderer.drawDigSites(this.gameState.digSiteSystem);
-      }
-    });
+    // Draw suppression bombs
+    if (this.gameState.suppressionBombSystem) {
+      this.renderer.drawSuppressionBombs(this.gameState.suppressionBombSystem);
+    }
+    
+    // Draw water tanks
+    if (this.gameState.waterTankSystem) {
+      this.renderer.drawWaterTanks(this.gameState.waterTankSystem);
+    }
+    
+    // Draw dig sites
+    if (this.gameState.digSiteSystem) {
+      this.renderer.drawDigSites(this.gameState.digSiteSystem);
+    }
     
     // Draw fire spawners BEFORE items so items on the same hex render on top
     if (this.gameState.gridSystem) {
-      this._time('drawSpawners', () => {
-        this.renderer.redrawAllSpawners(this.gameState.gridSystem);
-        this.renderer.drawAllSpawnerRings(this.gameState.gridSystem);
-      });
+      this.renderer.redrawAllSpawners(this.gameState.gridSystem);
+      this.renderer.drawAllSpawnerRings(this.gameState.gridSystem);
     }
     
-    this._time('drawCollectibles', () => {
-      // Draw temporary power-up items (after spawners so they appear on top when on same hex)
-      if (this.gameState.tempPowerUpItemSystem) {
-        this.renderer.drawTempPowerUpItems(this.gameState.tempPowerUpItemSystem);
-      }
-      
-      // Draw mystery items
-      if (this.gameState.mysteryItemSystem) {
-        this.renderer.drawMysteryItems(this.gameState.mysteryItemSystem);
-      }
+    // Draw temporary power-up items (after spawners so they appear on top when on same hex)
+    if (this.gameState.tempPowerUpItemSystem) {
+      this.renderer.drawTempPowerUpItems(this.gameState.tempPowerUpItemSystem);
+    }
+    
+    // Draw mystery items
+    if (this.gameState.mysteryItemSystem) {
+      this.renderer.drawMysteryItems(this.gameState.mysteryItemSystem);
+    }
 
-      if (this.gameState.artifactSystem) {
-        this.renderer.drawArtifacts(this.gameState.artifactSystem);
-      }
+    if (this.gameState.artifactSystem) {
+      this.renderer.drawArtifacts(this.gameState.artifactSystem);
+    }
 
-      if (this.gameState.burningVaultSystem) {
-        this.renderer.drawBurningVaults(this.gameState.burningVaultSystem);
-      }
-      
-      // Draw currency items
-      if (this.gameState.currencyItemSystem) {
-        this.renderer.drawCurrencyItems(this.gameState.currencyItemSystem);
-      }
-    });
+    if (this.gameState.burningVaultSystem) {
+      this.renderer.drawBurningVaults(this.gameState.burningVaultSystem);
+    }
+    
+    // Draw currency items
+    if (this.gameState.currencyItemSystem) {
+      this.renderer.drawCurrencyItems(this.gameState.currencyItemSystem);
+    }
     
     // Path hex borders are drawn in drawGrid() before towers to ensure path borders are above regular hex borders,
     // but towers (bases and turrets) are drawn after the grid to ensure they appear above path borders
     
-    this._time('drawTowerBordersExtras', () => {
-      // Redraw shield borders after towers to ensure shield borders take precedence
-      // Shield borders should always be visible, even on path hexes
-      if (this.gameState.gridSystem) {
-        this.renderer.redrawShieldBorders(this.gameState.gridSystem);
-      }
-      
-      // Draw upgrade/sellback rings for towers AFTER path borders so they appear on top
-      // This ensures the pulsing hex rings are not covered by hex borders
-      if (this.gameState.towerSystem && (this.gameState.isUpgradeSelectionMode || this.gameState.isTowerSellbackMode)) {
-        this.renderer.drawAllUpgradeRings(this.gameState.towerSystem);
-      }
-      if (this.renderer.towerFocusPulseRings?.size) {
-        this.renderer.drawAllTowerFocusPulseRings();
-      }
-      
-      // Draw placement preview if dragging
-      if (this.gameState.placementPreview) {
-        const { q, r, isValid } = this.gameState.placementPreview;
-        this.renderer.drawPlacementPreview(q, r, isValid);
-      }
-    });
+    // Draw upgrade/sellback/movement-token rings for towers AFTER path borders so they appear on top
+    // This ensures the pulsing hex rings are not covered by hex borders
+    if (
+      this.gameState.towerSystem &&
+      (this.gameState.isUpgradeSelectionMode ||
+        this.gameState.isTowerSellbackMode ||
+        (this.gameState.isMovementTokenMode && this.gameState.movementTokenTargetTowerId))
+    ) {
+      this.renderer.drawAllUpgradeRings(this.gameState.towerSystem);
+    }
+    if (this.renderer.towerFocusPulseRings?.size) {
+      this.renderer.drawAllTowerFocusPulseRings();
+    }
+    
+    // Draw placement preview if dragging
+    if (this.gameState.placementPreview) {
+      const { q, r, isValid } = this.gameState.placementPreview;
+      this.renderer.drawPlacementPreview(q, r, isValid);
+    }
     
     // Draw all water particles (after spawners, before notifications so XP text appears on top)
-    this._time('drawWaterParticles', () => this.renderer.drawAllWaterParticles());
-
-    // Optional particle performance metrics (logs once per second when enabled)
-    if (this.renderer?.logParticleMetrics) {
-      this.renderer.logParticleMetrics();
-    }
+    this.renderer.drawAllWaterParticles();
     
     // Draw all tower turrets (after water particles for proper z-index)
     if (this.gameState.towerSystem) {
-      this._time('drawTowerBordersExtras', () => {
-        this.renderer.drawAllTowerTurrets(this.gameState.towerSystem);
-      });
+      this.renderer.drawAllTowerTurrets(this.gameState.towerSystem);
+      // Shield hex tint on top of base + turret (opacity scales with shield HP / level)
+      this.renderer.drawAllTowerShieldOverlays(this.gameState.towerSystem);
     }
 
     // Draw all fire particles (after water particles, before notifications)
-    this._time('drawFireParticles', () => this.renderer.drawAllFireParticles());
+    this.renderer.drawAllFireParticles();
 
     // Bomber aim trajectory — draw after sprays, water particles, turrets, and fire particles (canvas z = paint order)
     if (this.gameState.towerSystem) {
-      this._time('drawBomberTrajectories', () =>
-        this.renderer.drawAllBomberTrajectoryOverlays(this.gameState.towerSystem)
-      );
+      this.renderer.drawAllBomberTrajectoryOverlays(this.gameState.towerSystem);
     }
 
-    // Map HP bars after water + fire FX so sprays/particles never obscure them
-    this._time('drawWorldHealthBars', () => this.renderer.drawAllWorldHealthBarsAfterParticles(this.gameState));
+    // Final survival wave: rotating hero allies (group 30)
+    this.renderer.drawSurvivalRotatingHero();
 
-    // Burning tower borders are intentionally drawn late so the warning outline
-    // stays above shield overlays/borders, turret art, upgrade rings, and tower FX.
-    if (this.gameState.towerSystem) {
-      this._time('drawTowerBordersExtras', () => {
-        this.renderer.drawBurningTowerBorders(this.gameState.towerSystem);
-      });
+    // Boss-wave hero power portrait (bottom-left, under HP bars and DOM UI)
+    this.renderer.drawHeroPowerPortrait();
+
+    // Map HP bars after water + fire FX so sprays/particles never obscure them
+    this.renderer.drawAllWorldHealthBarsAfterParticles(this.gameState);
+
+    // Burning occupied-hex borders drain with fire intensity (late pass, above shields/turrets).
+    if (this.gameState.gridSystem) {
+      this.renderer.drawBurningOccupiedHexBorders(this.gameState.gridSystem);
     }
 
     // Draw notifications (XP popups, etc) - after water particles so they appear on top
     if (this.gameState.notificationSystem) {
-      this._time('drawNotifications', () => this.renderer.drawNotifications(this.gameState.notificationSystem));
+      this.renderer.drawNotifications(this.gameState.notificationSystem);
     }
     
     // Draw lightning strikes (before hex flashes)
-    this._time('drawLightning', () => this.renderer.drawLightningStrikes());
+    this.renderer.drawLightningStrikes();
     
     // Draw hex flash effects (high z-index)
-    this._time('drawHexFlashes', () => this.renderer.updateAndDrawHexFlashes());
+    this.renderer.updateAndDrawHexFlashes();
     
     // Draw power-up border glow effect (on top of everything, but subtle)
     if (this.renderer) {
@@ -677,70 +652,27 @@ export class GameLoop {
         );
       }
     }
+
+    if (this.renderer?.towerPierceHint) {
+      this.renderer.drawTowerPierceHint();
+    }
     
     // Draw boss image (high z-index, after everything else)
     // Boss ability text is drawn inside drawBossImage() so it appears above the creature
     if (this.renderer) {
-      this._time('drawBoss', () => this.renderer.drawBossImage());
+      this.renderer.drawBossImage();
     }
     
     // Draw minimap (separate canvas, always on top)
     if (this.renderer) {
-      this._time('drawMinimap', () => this.renderer.drawMinimap());
+      this.renderer.drawMinimap();
     }
 
     // Keep canvas tooltips in sync with live values (HP, timers) without requiring mouse movement
     this.gameState?.inputHandler?.refreshGameTooltipIfVisible?.();
+    this.gameState?.inputHandler?.tickTowerPierceDwell?.();
 
     updateTowerStatusPanel(this.gameState);
-
-    // Aggregate per-frame timing buckets every ~2s and dump to console (DEBUG_WAVE_PERF only).
-    // Counts/avg ms per phase make it easy to spot which system slows down as the wave progresses.
-    if (CONFIG.DEBUG_WAVE_PERF && this.gameState.wave?.isActive) {
-      const buckets = this._wavePerfBuckets;
-      buckets.frames += 1;
-      buckets.total += performance.now() - renderStart;
-
-      const t = performance.now();
-      if (t - this._wavePerfLastLog >= 2000) {
-        this._wavePerfLastLog = t;
-        const burning = this.gameState.gridSystem?.getBurningHexes?.()?.length ?? 0;
-        const wp = this.renderer?.waterParticles?.size ?? 0;
-        const fp = this.renderer?.fireParticles?.size ?? 0;
-        const towers = this.gameState.towerSystem?.getAllTowers?.()?.length ?? 0;
-        const items =
-          (this.gameState.tempPowerUpItemSystem?.getAllItems?.()?.length ?? 0) +
-          (this.gameState.mysteryItemSystem?.getAllItems?.()?.length ?? 0) +
-          (this.gameState.currencyItemSystem?.getAllItems?.()?.length ?? 0) +
-          (this.gameState.artifactSystem?.getAllItems?.()?.length ?? 0) +
-          (this.gameState.burningVaultSystem?.getAllItems?.()?.length ?? 0);
-        const f = Math.max(1, buckets.frames);
-        const avg = (key) => (buckets[key] / f).toFixed(2);
-
-        console.log(
-          `[Wave perf @${(this.gameState.wave?.timeRemaining ?? 0).toFixed(0)}s] ` +
-          `fps=${this.currentFps} frames=${buckets.frames} avgFrame=${avg('total')}ms ` +
-          `| burningHexes=${burning} towers=${towers} items=${items} ` +
-          `waterPGroups=${wp} firePGroups=${fp}`
-        );
-        console.log(
-          `  systems: waveSys=${avg('systemUpdate')} towerSys=${avg('towerUpdate')} ` +
-          `townHP=${avg('townHealth')} fireRegrow=${avg('fireRegrowth')} ` +
-          `boss=${avg('bossUpdate')} mapScroll=${avg('mapScroll')}`
-        );
-        console.log(
-          `  draw: rendererUpd=${avg('rendererUpdate')} grid=${avg('drawGrid')} fires=${avg('drawFires')} ` +
-          `towers=${avg('drawTowers')} spawners=${avg('drawSpawners')} collect=${avg('drawCollectibles')} ` +
-          `waterPart=${avg('drawWaterParticles')} firePart=${avg('drawFireParticles')} ` +
-          `worldHp=${avg('drawWorldHealthBars')} notif=${avg('drawNotifications')} lightning=${avg('drawLightning')} ` +
-          `hexFlash=${avg('drawHexFlashes')} bordersExtras=${avg('drawTowerBordersExtras')} ` +
-          `boss=${avg('drawBoss')} minimap=${avg('drawMinimap')}`
-        );
-
-        // Reset buckets for next window
-        Object.keys(buckets).forEach((k) => { buckets[k] = 0; });
-      }
-    }
   }
 
   /**

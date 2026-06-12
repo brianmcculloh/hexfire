@@ -1,8 +1,8 @@
 // Run history modal: list + detailed stats (localStorage archive).
 
-import { CONFIG } from '../config.js';
+import { CONFIG, formatClockMinutesSeconds } from '../config.js';
 import { getRunHistoryFromStorage, clearRunHistoryFromStorage } from '../systems/runStatsSystem.js';
-import { showConfirmModal } from './modal.js';
+import { showConfirmModal, closeModalOverlay, openModalOverlay } from './modal.js';
 
 const FIRE_LABELS = {
   cinder: 'Cinder',
@@ -76,6 +76,7 @@ function shopPurchaseLabel(p) {
   if (c === 'tower' && p.towerType) return `Tower (${escapeHtml(p.towerType)})`;
   if (c === 'suppression_bomb' && p.level != null) return `Suppression bomb L${escapeHtml(String(p.level))}`;
   if (c === 'suppression_bundle') return 'Suppression bomb bundle';
+  if (c === 'shield_bundle') return 'Shield bundle';
   if (c === 'shield' && p.level != null) return `Shield L${escapeHtml(String(p.level))}`;
   if (c === 'power_up' && p.powerUpId) return `Power-up (${escapeHtml(p.powerUpId)})`;
   if (c === 'town_health') return 'Town health';
@@ -130,7 +131,8 @@ function renderDetail(entry) {
 
   const sum = entry.summary || {};
   const s = entry.stats && typeof entry.stats === 'object' ? entry.stats : {};
-  const fires = s.firesExtinguishedByType || {};
+  const statsArchived = Object.keys(s).length > 0;
+  const fires = s.firesExtinguishedByType || sum.fires || {};
   const fireTotal = Object.values(fires).reduce((a, v) => a + (Number(v) || 0), 0);
 
   const outcomeClass = String(entry.outcome || 'unknown').replace(/[^a-z0-9_-]/gi, '');
@@ -144,6 +146,13 @@ function renderDetail(entry) {
     statCard('Fires out', String(fireTotal)),
     statCard('Towers lost', String(Array.isArray(s.towersDestroyed) ? s.towersDestroyed.length : sum.towersDestroyed ?? 0)),
   ];
+  if (sum.reachedWaveGroup30 || s.reachedWaveGroup30) {
+    const survivalSeconds = Math.max(
+      0,
+      Number(sum.waveGroup30SurvivalSeconds ?? s.waveGroup30SurvivalSeconds) || 0
+    );
+    overviewCards.splice(3, 0, statCard('Wave 30-1 survived', formatClockMinutesSeconds(survivalSeconds)));
+  }
 
   const flags = [];
   if (s.campaignVictory) flags.push('<span class="run-history-pill run-history-pill--gold">Campaign complete</span>');
@@ -248,6 +257,11 @@ function renderDetail(entry) {
 
   el.innerHTML = `
     <div class="run-history-detail-inner">
+      ${
+        statsArchived
+          ? ''
+          : '<p class="run-history-muted" style="margin-bottom:12px;">Summary only — detailed event log is not kept in browser storage (see active save for full run stats).</p>'
+      }
       <header class="run-history-detail-header">
         <div class="run-history-detail-headline">
           <span class="run-history-detail-date">${escapeHtml(formatDate(entry.savedAt))}</span>
@@ -357,10 +371,14 @@ function populateList() {
       const score = entry.summary?.finalScore != null ? Number(entry.summary.finalScore).toLocaleString() : '—';
       const wave = entry.summary?.finalWave != null ? entry.summary.finalWave : '—';
       const date = formatDate(entry.savedAt);
+      const wave30Survival = entry.summary?.reachedWaveGroup30
+        ? formatClockMinutesSeconds(entry.summary.waveGroup30SurvivalSeconds)
+        : null;
+      const wave30Meta = wave30Survival != null ? ` · 30-1 ${wave30Survival}` : '';
       return `
       <button type="button" class="run-history-list-item" data-entry-index="${idx}">
         <span class="run-history-list-date">${escapeHtml(date)}</span>
-        <span class="run-history-list-meta">${outcomeLabel(entry.outcome)} · Wave ${escapeHtml(String(wave))} · ${escapeHtml(score)} pts</span>
+        <span class="run-history-list-meta">${outcomeLabel(entry.outcome)} · Wave ${escapeHtml(String(wave))}${escapeHtml(wave30Meta)} · ${escapeHtml(score)} pts</span>
       </button>`;
     })
     .join('');
@@ -391,16 +409,14 @@ function populateList() {
 export function openRunHistoryModal() {
   const modal = document.getElementById('runHistoryModal');
   if (modal) {
-    modal.classList.add('active');
+    openModalOverlay(modal);
     populateList();
   }
 }
 
 export function closeRunHistoryModal() {
   const modal = document.getElementById('runHistoryModal');
-  if (modal) {
-    modal.classList.remove('active');
-  }
+  if (modal) closeModalOverlay(modal);
 }
 
 export function wireRunHistoryModal() {

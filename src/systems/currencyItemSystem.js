@@ -1,10 +1,34 @@
 // Currency Item System - Manages currency items that spawn from mystery boxes
 
-import { CONFIG, getFireTypeConfig, addPlayerScore, getPowerUpMultiplier } from '../config.js';
+import { CONFIG, getFireTypeConfig, addPlayerScore, getPowerUpMultiplier, resolveWaterTankTypeIdFromPoolRow, getHeroPowerMapCurrencyMultiplier, getHeroPowerFireDamageResistanceMultiplier } from '../config.js';
 import { getNeighbors } from '../utils/hexMath.js';
 import { filterWeightedRewardPool, isWeightedRewardUnlockedInRun } from '../utils/rewardPoolUnlocks.js';
 
 let currencyItemIdCounter = 0;
+
+/**
+ * Hex eligible for items dropped when a mystery box opens.
+ * Paths and burning hexes are allowed; blocked by towers, spawners, and existing map items.
+ * @param {object|null|undefined} hex
+ * @returns {boolean}
+ */
+export function isValidMysteryDropHex(hex) {
+  if (!hex) return false;
+  if (hex.isTown || hex.hasTower || hex.hasFireSpawner) return false;
+  if (
+    hex.hasWaterTank ||
+    hex.hasTempPowerUpItem ||
+    hex.hasMysteryItem ||
+    hex.hasCurrencyItem ||
+    hex.hasBurningVault ||
+    hex.hasArtifactItem ||
+    hex.hasDigSite ||
+    hex.hasSuppressionBomb
+  ) {
+    return false;
+  }
+  return true;
+}
 
 /** Sprite shown when a map currency pickup is collected (floating fade, not mystery-box open). */
 function getCurrencyItemCollectSpriteSpec(item) {
@@ -59,10 +83,22 @@ export class CurrencyItemSystem {
   spawnCurrencyItem(q, r, itemType = 'currency', value = 1, fromMystery = false, spawnOptions = {}) {
     const hex = this.gridSystem.getHex(q, r);
     if (!hex) return null;
-    
-    // Can't spawn on town, path, fire spawners, or if hex already has something
-    if (hex.isTown || hex.isPath || hex.hasTower || hex.hasWaterTank || hex.isBurning || hex.hasFireSpawner ||
-        hex.hasTempPowerUpItem || hex.hasMysteryItem || hex.hasCurrencyItem || hex.hasBurningVault || hex.hasArtifactItem) {
+
+    if (fromMystery) {
+      if (!isValidMysteryDropHex(hex)) return null;
+    } else if (
+      hex.isTown ||
+      hex.isPath ||
+      hex.hasTower ||
+      hex.hasWaterTank ||
+      hex.isBurning ||
+      hex.hasFireSpawner ||
+      hex.hasTempPowerUpItem ||
+      hex.hasMysteryItem ||
+      hex.hasCurrencyItem ||
+      hex.hasBurningVault ||
+      hex.hasArtifactItem
+    ) {
       return null;
     }
     
@@ -115,18 +151,7 @@ export class CurrencyItemSystem {
     const hexes = [{ q: centerQ, r: centerR }, ...getNeighbors(centerQ, centerR)];
     
     // Filter to only available hexes
-    const availableHexes = hexes.filter(({ q, r }) => {
-      const hex = this.gridSystem.getHex(q, r);
-      if (!hex) return false;
-      
-      // Can't spawn on town, path, fire spawners, or if hex already has something
-      if (hex.isTown || hex.isPath || hex.hasTower || hex.hasWaterTank || hex.hasFireSpawner ||
-          hex.hasTempPowerUpItem || hex.hasMysteryItem || hex.hasCurrencyItem || hex.hasBurningVault || hex.hasArtifactItem) {
-        return false;
-      }
-      
-      return true;
-    });
+    const availableHexes = hexes.filter(({ q, r }) => isValidMysteryDropHex(this.gridSystem.getHex(q, r)));
     
     // Limit count to available hexes
     const actualCount = Math.min(count, availableHexes.length);
@@ -159,8 +184,12 @@ export class CurrencyItemSystem {
       }
       
       let didSpawn = false;
-      if (selectedItem.type === 'water_tank') {
-        const tankId = this.gameState.waterTankSystem?.spawnWaterTank(q, r);
+      const waterTypeId = resolveWaterTankTypeIdFromPoolRow(selectedItem);
+      if (waterTypeId) {
+        const tankId = this.gameState.waterTankSystem?.spawnWaterTank(q, r, {
+          typeId: waterTypeId,
+          fromMystery: true,
+        });
         didSpawn = !!tankId;
       } else if (selectedItem.type === 'temp_power_up') {
         const powerUpId = this.gameState.tempPowerUpItemSystem?.getRandomPowerUpId();
@@ -186,6 +215,7 @@ export class CurrencyItemSystem {
           const def = defs[Math.floor(Math.random() * defs.length)];
           didSpawn = !!ast?.spawnArtifact?.(q, r, def.id, {
             timeLeftSeconds: CONFIG.ARTIFACT_LIFETIME_SECONDS ?? 10,
+            fromMystery: true,
           });
         }
       } else if (selectedItem.type === 'shield') {
@@ -257,6 +287,7 @@ export class CurrencyItemSystem {
     if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('collect');
     
     let mapBonusXpGranted = 0;
+    let currencyValue = item.value ?? 1;
     if (item.itemType === 'xp') {
       mapBonusXpGranted = this.gameState.progressionSystem?.awardBonusMapXP(item.value) ?? 0;
     }
@@ -264,7 +295,8 @@ export class CurrencyItemSystem {
     const collectSpriteSpec = getCurrencyItemCollectSpriteSpec(item);
     let floatSpec = collectSpriteSpec ? { ...collectSpriteSpec } : null;
     if (floatSpec && (item.itemType === 'currency' || item.itemType === 'money')) {
-      floatSpec.valueText = `+$${item.value ?? 1}`;
+      currencyValue = Math.round(currencyValue * getHeroPowerMapCurrencyMultiplier(this.gameState));
+      floatSpec.valueText = `+$${currencyValue}`;
       floatSpec.valueColor = '#00FF88';
     } else if (floatSpec && item.itemType === 'xp') {
       floatSpec.valueText = `+${mapBonusXpGranted} XP`;
@@ -276,8 +308,7 @@ export class CurrencyItemSystem {
 
     // Award based on item type
     if (item.itemType === 'currency' || item.itemType === 'money') {
-      // Award currency
-      this.gameState.player.currency = (this.gameState.player.currency || 0) + item.value;
+      this.gameState.player.currency = (this.gameState.player.currency || 0) + currencyValue;
     } else if (item.itemType === 'movement_token') {
       // Award movement token
       if (!this.gameState.player.movementTokens) {
@@ -298,7 +329,10 @@ export class CurrencyItemSystem {
       this.gameState.runStats?.recordUpgradePlanFromMapDrop?.();
     } else if (item.itemType === 'tree_juice') {
       this.gameState.townLevel = (this.gameState.townLevel || 1) + 1;
-      this.gameState.gridSystem?.applyTownUpgrade(CONFIG.TOWN_HEALTH_PER_UPGRADE);
+      this.gameState.gridSystem?.applyTownUpgrade(
+        CONFIG.TOWN_HEALTH_PER_UPGRADE,
+        this.gameState.townLevel,
+      );
       this.gameState.runStats?.recordTownHealthUpgrade?.();
 
       if (typeof window !== 'undefined' && window.AudioManager) {
@@ -416,7 +450,8 @@ export class CurrencyItemSystem {
         const fireConfig = getFireTypeConfig(itemHex.fireType);
         const powerUps = this.gameState?.player?.powerUps || {};
         const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
-        const fireDamageMult = getPowerUpMultiplier('fireDamage', powerUps, tempPowerUps);
+        const fireDamageMult = getPowerUpMultiplier('fireDamage', powerUps, tempPowerUps, this.gameState)
+          * getHeroPowerFireDamageResistanceMultiplier(this.gameState);
         const damagePerSecond = (fireConfig ? fireConfig.damagePerSecond : 1) * fireDamageMult;
         const damageThisTick = deltaTime * damagePerSecond;
         

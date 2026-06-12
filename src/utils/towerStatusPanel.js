@@ -1,5 +1,7 @@
 // Tower Status HUD — compact list of placed towers under the top-left overlay (see updateTowerStatusPanel).
 
+import { CONFIG } from '../config.js';
+
 let lastTowerSignature = '';
 let hoveredTowerId = null;
 let hoverPointer = { x: 0, y: 0 };
@@ -37,7 +39,7 @@ function buildTowerCardInnerHtml(tower) {
   const shieldIconLevel = hasShield ? Math.min(4, Math.max(1, sh.level || 1)) : 1;
 
   const iconSlotClass =
-    tower.type === 'rain' || tower.type === 'pulsing'
+    tower.type === 'rain' || tower.type === 'pulsing' || tower.type === 'sentinel'
       ? 'tower-status-icon-slot tower-status-icon--centered'
       : 'tower-status-icon-slot';
 
@@ -53,7 +55,7 @@ function buildTowerCardInnerHtml(tower) {
       <span class="tower-status-bar-row tower-status-shield-row" style="display:${shieldRowDisplay}">
         <img class="tower-status-row-icon" src="assets/images/items/shield_${shieldIconLevel}.png" width="16" height="16" alt="" />
         <span class="tower-status-bar-track">
-          <span class="tower-status-bar-fill tower-status-bar-fill--shield" style="width:${shPct.toFixed(2)}%;"></span>
+          <span class="tower-status-bar-fill tower-status-bar-fill--shield" style="width:${shPct.toFixed(2)}%; background:${CONFIG.COLOR_SHIELD};"></span>
         </span>
       </span>
     </span>

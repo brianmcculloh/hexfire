@@ -1,6 +1,7 @@
 // Temporary Power-up Item System - Manages temporary power-up items that spawn on the map
 
-import { CONFIG, getFireTypeConfig, addPlayerScore, getPowerUpMultiplier, getPowerUpGraphicFilename, getTowerUnlockStatus } from '../config.js';
+import { CONFIG, getFireTypeConfig, addPlayerScore, getPowerUpMultiplier, getPowerUpGraphicFilename, getTowerUnlockStatus, getHeroPowerRareSpawnMultiplier, getHeroPowerTempPowerUpSpawnMultiplier, getHeroPowerTempPowerUpBonusDurationSec, getHeroPowerFireDamageResistanceMultiplier } from '../config.js';
+import { isValidMysteryDropHex } from './currencyItemSystem.js';
 import { getNeighbors } from '../utils/hexMath.js';
 import { isMetaItemUnlocked } from '../utils/metaProgression.js';
 
@@ -29,11 +30,23 @@ export class TempPowerUpItemSystem {
 
     const hex = this.gridSystem.getHex(q, r);
     if (!hex) return null;
-    
-    // Can't spawn on town, path, fire spawners, or if hex already has something
-    if (hex.isTown || hex.isPath || hex.hasTower || hex.hasWaterTank || hex.isBurning || hex.hasFireSpawner ||
-        hex.hasTempPowerUpItem || hex.hasMysteryItem || hex.hasCurrencyItem || hex.hasDigSite || hex.hasBurningVault ||
-        hex.hasArtifactItem) {
+
+    if (options.fromMystery) {
+      if (!isValidMysteryDropHex(hex)) return null;
+    } else if (
+      hex.isTown ||
+      hex.isPath ||
+      hex.hasTower ||
+      hex.hasWaterTank ||
+      hex.isBurning ||
+      hex.hasFireSpawner ||
+      hex.hasTempPowerUpItem ||
+      hex.hasMysteryItem ||
+      hex.hasCurrencyItem ||
+      hex.hasDigSite ||
+      hex.hasBurningVault ||
+      hex.hasArtifactItem
+    ) {
       return null;
     }
     
@@ -95,7 +108,8 @@ export class TempPowerUpItemSystem {
     const weights = CONFIG.TEMP_POWER_UP_RARITY_WEIGHTS;
     const powerUps = this.gameState?.player?.powerUps || {};
     const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
-    const rareChanceMult = getPowerUpMultiplier('rareChanceBonus', powerUps, tempPowerUps);
+    const rareChanceMult = getPowerUpMultiplier('rareChanceBonus', powerUps, tempPowerUps, this.gameState)
+      * getHeroPowerRareSpawnMultiplier(this.gameState);
     
     const weightForItem = (item) => {
       const base = weights[item.rarity] || 1;
@@ -162,7 +176,8 @@ export class TempPowerUpItemSystem {
     
     // Power-Up Magnet: same additive rule as Water Pressure on this multiplier (see getPowerUpMultiplier)
     const powerUps = this.gameState?.player?.powerUps || {};
-    scaledChance *= getPowerUpMultiplier('tempPowerUpSpawnChance', powerUps, []);
+    scaledChance *= getPowerUpMultiplier('tempPowerUpSpawnChance', powerUps, [], this.gameState)
+      * getHeroPowerTempPowerUpSpawnMultiplier(this.gameState);
     
     // Get all valid spawn locations
     const validLocations = this.getValidSpawnLocations();
@@ -359,7 +374,7 @@ export class TempPowerUpItemSystem {
       });
     }
 
-    const duration = itemConfig.duration;
+    const duration = itemConfig.duration + getHeroPowerTempPowerUpBonusDurationSec(this.gameState);
     const expiresAt = Date.now() + (duration * 1000);
     
     // Add to temporary power-ups list
@@ -485,7 +500,8 @@ export class TempPowerUpItemSystem {
         const fireConfig = getFireTypeConfig(itemHex.fireType);
         const powerUps = this.gameState?.player?.powerUps || {};
         const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
-        const fireDamageMult = getPowerUpMultiplier('fireDamage', powerUps, tempPowerUps);
+        const fireDamageMult = getPowerUpMultiplier('fireDamage', powerUps, tempPowerUps, this.gameState)
+          * getHeroPowerFireDamageResistanceMultiplier(this.gameState);
         const damagePerSecond = (fireConfig ? fireConfig.damagePerSecond : 1) * fireDamageMult;
         const damageThisTick = deltaTime * damagePerSecond;
         

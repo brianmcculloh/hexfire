@@ -6,10 +6,22 @@ import {
   getFireTypeStrengthRank,
   pickFireTypeFromSpawnProbabilities,
   getBossPatternForWaveGroup,
+  getBossPatternByName,
   applyBossFireTypeProbabilityCap,
   applyBossWeakSpawnProbZeroAfterFinalGroup,
 } from '../config.js';
 import { getHexesInRing, getHexInDirection, isInBounds, getNeighbors, hexKey } from '../utils/hexMath.js';
+
+/** Per-boss ability counters swapped when a summoned boss casts (keeps main + summoned state isolated). */
+const BOSS_ACTIVATION_COUNTER_KEYS = [
+  'serpentineCharActivationCount',
+  'collapsingFireActivationCount',
+  'barrageOfFlamesActivationCount',
+  'arrayOfFlamesActivationCount',
+  'firelashActivationCount',
+  'fireBreatheHexIndex',
+  'purifyActivationCount',
+];
 
 export class BossSystem {
   constructor(gridSystem, fireSystem, gameState = null) {
@@ -37,6 +49,12 @@ export class BossSystem {
     this.castingAnimationStart = 0; // When current animation phase started
     this.castingDuration = 0; // Total casting duration (spell effect time)
     this.currentCastingAbility = null; // The ability currently being cast (for animation/text)
+    /** Summoned boss fighting alongside the main boss (e.g. King of Flame summon). */
+    this.summonedBoss = null;
+    this.firedSummonTriggers = new Set();
+    this.summonAnimationTriggered = {};
+    this._activeCaster = 'main';
+    this._savedMainActivationCounters = null;
     /** Provoked burn: delay offset so multiple map pickups in one tick chain separate grove strikes */
     this.provokedBurnChainOffsetMs = 0;
   }
@@ -65,15 +83,12 @@ export class BossSystem {
       this.isBossWave = true;
       this.currentWaveGroup = currentWaveGroup;
       this.bossPattern = getBossPatternForWaveGroup(currentWaveGroup);
-      this.serpentineCharActivationCount = 0;
-      this.collapsingFireActivationCount = 0;
-    this.barrageOfFlamesActivationCount = 0;
-    this.arrayOfFlamesActivationCount = 0;
-    this.firelashActivationCount = 0;
-    this.fireBreatheHexIndex = 0;
-    this.purifyActivationCount = 0;
-    this.resetBossCastingVisualState();
-    this.initAbilityTimers();
+      this.resetActivationCounters();
+      this.resetBossCastingVisualState();
+      this.clearSummonedBoss();
+      this.firedSummonTriggers = new Set();
+      this.summonAnimationTriggered = {};
+      this.initAbilityTimers();
       this.pendingIgnitions = [];
       this.pendingStokes = [];
       this.provokedBurnChainOffsetMs = 0;
@@ -81,45 +96,36 @@ export class BossSystem {
       // No longer a boss wave - reset
       this.isBossWave = false;
       this.bossPattern = null;
-      this.serpentineCharActivationCount = 0;
-      this.collapsingFireActivationCount = 0;
-    this.barrageOfFlamesActivationCount = 0;
-    this.arrayOfFlamesActivationCount = 0;
-    this.firelashActivationCount = 0;
-    this.fireBreatheHexIndex = 0;
-    this.purifyActivationCount = 0;
-    this.abilityTimers = [];
+      this.resetActivationCounters();
+      this.abilityTimers = [];
       this.pendingIgnitions = [];
       this.pendingStokes = [];
       this.provokedBurnChainOffsetMs = 0;
       this.resetBossCastingVisualState();
+      this.clearSummonedBoss();
+      this.firedSummonTriggers = new Set();
+      this.summonAnimationTriggered = {};
     } else if (isBoss && this.currentWaveGroup !== currentWaveGroup) {
       // Wave group changed while still in boss wave
       this.currentWaveGroup = currentWaveGroup;
       this.bossPattern = getBossPatternForWaveGroup(currentWaveGroup);
-      this.serpentineCharActivationCount = 0;
-      this.collapsingFireActivationCount = 0;
-    this.barrageOfFlamesActivationCount = 0;
-    this.arrayOfFlamesActivationCount = 0;
-    this.firelashActivationCount = 0;
-    this.fireBreatheHexIndex = 0;
-    this.purifyActivationCount = 0;
-    this.resetBossCastingVisualState();
-    this.initAbilityTimers();
+      this.resetActivationCounters();
+      this.resetBossCastingVisualState();
+      this.clearSummonedBoss();
+      this.firedSummonTriggers = new Set();
+      this.summonAnimationTriggered = {};
+      this.initAbilityTimers();
       this.pendingIgnitions = [];
       this.pendingStokes = [];
       this.provokedBurnChainOffsetMs = 0;
     } else if (isBoss && waveChanged) {
       // Same boss wave but wave number changed (wave restarted or new wave started)
-      this.serpentineCharActivationCount = 0;
-      this.collapsingFireActivationCount = 0;
-    this.barrageOfFlamesActivationCount = 0;
-    this.arrayOfFlamesActivationCount = 0;
-    this.firelashActivationCount = 0;
-    this.fireBreatheHexIndex = 0;
-    this.purifyActivationCount = 0;
-    this.resetBossCastingVisualState();
-    this.initAbilityTimers();
+      this.resetActivationCounters();
+      this.resetBossCastingVisualState();
+      this.clearSummonedBoss();
+      this.firedSummonTriggers = new Set();
+      this.summonAnimationTriggered = {};
+      this.initAbilityTimers();
       this.pendingIgnitions = [];
       this.pendingStokes = [];
       this.provokedBurnChainOffsetMs = 0;
@@ -145,6 +151,7 @@ export class BossSystem {
     this.abilityTimers = [];
     if (!this.bossPattern?.abilities) return;
     this.bossPattern.abilities.forEach(ability => {
+      if (ability.type === 'summon-boss') return;
       if (ability.interval != null && ability.interval > 0) {
         // Firelash: use intervals[0] for the first wait (ignore top-level interval)
         if (ability.type === 'firelash') {
@@ -178,13 +185,18 @@ export class BossSystem {
       // Boss wave placement / between-waves: update() used to return here without advancing
       // casting animation, so the boss could stay visually "mid-cast" from the prior wave or session.
       this.resetBossCastingVisualState();
+      this.resetSummonedCastingVisualState();
       return;
     }
 
+    this.updateSummonTriggers();
+
     // Update casting animation state
     this.updateCastingAnimation(deltaTime);
+    this.updateSummonedCastingAnimation(deltaTime);
 
     // Update each ability timer independently
+    const waveElapsed = this.getWaveElapsedSeconds();
     for (const at of this.abilityTimers) {
       // Barrage-of-flames: timer doesn't reset until barrage duration ends
       if (at.ability.type === 'barrage-of-flames' && at.barrageEndTime != null) {
@@ -195,12 +207,19 @@ export class BossSystem {
         continue;
       }
 
+      const intervalTriggerAt = this._getAbilityIntervalTriggerAt(at.ability);
+      if (waveElapsed < intervalTriggerAt) {
+        continue;
+      }
+
       at.timer += deltaTime;
 
       // Start animation 1 second before the ability fires (only if not already casting)
       // Skip animation if wave timer will hit 0 before the ability activates
       const timeUntilAbilityFires = at.ability.interval - at.timer;
-      const waveTimeRemaining = this.gameState?.wave?.timeRemaining ?? Infinity;
+      const waveTimeRemaining = this.gameState?.wave?.untimedSurvival
+        ? Infinity
+        : (this.gameState?.wave?.timeRemaining ?? Infinity);
       const waveEndsBeforeAbility = waveTimeRemaining <= timeUntilAbilityFires;
       if (at.timer >= at.ability.interval - 1.0 && !at.animationTriggered && this.castingState === 'idle' && !waveEndsBeforeAbility) {
         at.animationTriggered = true;
@@ -230,6 +249,10 @@ export class BossSystem {
         at.animationTriggered = false;
       }
     }
+
+    if (this.summonedBoss?.abilityTimers) {
+      this.updateSummonedAbilityTimers(deltaTime);
+    }
   }
 
   /**
@@ -258,6 +281,313 @@ export class BossSystem {
     this.castingAnimationStart = 0;
     this.castingDuration = 0;
     this.currentCastingAbility = null;
+  }
+
+  resetSummonedCastingVisualState() {
+    if (!this.summonedBoss) return;
+    this.summonedBoss.castingState = 'idle';
+    this.summonedBoss.castingAnimationStart = 0;
+    this.summonedBoss.castingDuration = 0;
+    this.summonedBoss.currentCastingAbility = null;
+  }
+
+  clearSummonedBoss() {
+    this.summonedBoss = null;
+    if (this.gameState?.renderer?.clearSummonedBossVisualRelics) {
+      this.gameState.renderer.clearSummonedBossVisualRelics();
+    }
+  }
+
+  createEmptyActivationCounters() {
+    const counters = {};
+    for (const key of BOSS_ACTIVATION_COUNTER_KEYS) {
+      counters[key] = 0;
+    }
+    return counters;
+  }
+
+  /** Reset per-boss ability progression counters (e.g. collapsing-fire ring index). */
+  resetActivationCounters() {
+    for (const key of BOSS_ACTIVATION_COUNTER_KEYS) {
+      this[key] = 0;
+    }
+  }
+
+  /**
+   * Force boss wave re-init on next checkBossWave (load / retry / jump).
+   * Counters always restart when the player begins the wave via startActiveWave.
+   */
+  resetBossWaveForLoadOrRetry() {
+    this.resetActivationCounters();
+    this.isBossWave = false;
+    this.lastWaveNumber = 0;
+    this.pendingIgnitions = [];
+    this.pendingStokes = [];
+    this.provokedBurnChainOffsetMs = 0;
+    this.resetBossCastingVisualState();
+    this.clearSummonedBoss();
+    this.firedSummonTriggers = new Set();
+    this.summonAnimationTriggered = {};
+    this.abilityTimers = [];
+  }
+
+  _swapToSummonedActivationCounters() {
+    const summoned = this.summonedBoss?.activationCounters;
+    if (!summoned) return;
+    this._savedMainActivationCounters = {};
+    for (const key of BOSS_ACTIVATION_COUNTER_KEYS) {
+      this._savedMainActivationCounters[key] = this[key];
+      this[key] = summoned[key] ?? 0;
+    }
+  }
+
+  _swapFromSummonedActivationCounters() {
+    const summoned = this.summonedBoss?.activationCounters;
+    if (!summoned || !this._savedMainActivationCounters) return;
+    for (const key of BOSS_ACTIVATION_COUNTER_KEYS) {
+      summoned[key] = this[key];
+      this[key] = this._savedMainActivationCounters[key];
+    }
+    this._savedMainActivationCounters = null;
+  }
+
+  initSummonedAbilityTimers() {
+    if (!this.summonedBoss?.bossPattern?.abilities) return;
+    const timers = [];
+    this.summonedBoss.bossPattern.abilities.forEach(ability => {
+      if (ability.type === 'summon-boss') return;
+      if (ability.interval != null && ability.interval > 0) {
+        if (ability.type === 'firelash') {
+          const intervals = ability.params?.intervals ?? [25, 20, 15, 10, 8, 6, 5, 4, 3, 2, 1];
+          ability.interval = intervals[0];
+        }
+        timers.push({ timer: 0, ability, animationTriggered: false });
+      }
+    });
+    this.summonedBoss.abilityTimers = timers;
+  }
+
+  getWaveDurationSeconds() {
+    const w = this.gameState?.wave;
+    if (!w) return CONFIG.WAVE_DURATION ?? 120;
+    if (w.untimedSurvival) return Infinity;
+    if (w.isScenario) return w.scenarioWaveDuration ?? CONFIG.SCENARIO_WAVE_DURATION ?? 300;
+    return CONFIG.WAVE_DURATION ?? 120;
+  }
+
+  getWaveElapsedSeconds() {
+    const w = this.gameState?.wave;
+    if (!w) return 0;
+    if (w.untimedSurvival) return Math.max(0, w.survivalElapsed || 0);
+    const duration = w.isScenario
+      ? (w.scenarioWaveDuration ?? CONFIG.SCENARIO_WAVE_DURATION ?? 300)
+      : (CONFIG.WAVE_DURATION ?? 120);
+    const remaining = Number.isFinite(w.timeRemaining) ? w.timeRemaining : duration;
+    return Math.max(0, duration - remaining);
+  }
+
+  _getSummonTriggerKey(ability) {
+    return String(ability.params?.bossName || ability.name || 'summon');
+  }
+
+  _getSummonTriggerAt(ability) {
+    const triggerAt = ability.triggerAt ?? ability.params?.triggerAt;
+    return triggerAt != null && triggerAt >= 0 ? Number(triggerAt) : null;
+  }
+
+  /**
+   * Optional delay (seconds into wave) before an interval ability's timer starts.
+   * First cast fires at triggerAt + interval; later casts every interval.
+   * @param {Object} ability
+   * @returns {number}
+   */
+  _getAbilityIntervalTriggerAt(ability) {
+    const triggerAt = ability.triggerAt ?? ability.params?.triggerAt;
+    if (triggerAt == null || triggerAt < 0) return 0;
+    return Number(triggerAt);
+  }
+
+  /**
+   * Fire summon-boss abilities once when wave elapsed time reaches triggerAt.
+   * Starts the main boss cast animation 1s before the summon (same as interval abilities).
+   */
+  updateSummonTriggers() {
+    if (!this.bossPattern?.abilities) return;
+
+    const elapsed = this.getWaveElapsedSeconds();
+
+    for (const ability of this.bossPattern.abilities) {
+      if (ability.type !== 'summon-boss') continue;
+
+      const triggerAt = this._getSummonTriggerAt(ability);
+      if (triggerAt == null) {
+        console.warn('summon-boss ability missing triggerAt (seconds into wave)');
+        continue;
+      }
+
+      const key = this._getSummonTriggerKey(ability);
+      if (this.firedSummonTriggers.has(key)) continue;
+
+      const timeUntilTrigger = triggerAt - elapsed;
+      const waveTimeRemaining = this.gameState?.wave?.untimedSurvival
+        ? Infinity
+        : (this.gameState?.wave?.timeRemaining ?? Infinity);
+      const waveEndsBeforeTrigger = timeUntilTrigger > 0 && waveTimeRemaining <= timeUntilTrigger;
+
+      if (
+        timeUntilTrigger <= 1.0 &&
+        timeUntilTrigger > 0 &&
+        !this.summonAnimationTriggered[key] &&
+        this.castingState === 'idle' &&
+        !waveEndsBeforeTrigger
+      ) {
+        this.summonAnimationTriggered[key] = true;
+        this.currentCastingAbility = ability;
+        this.castingState = 'entering';
+        this.castingAnimationStart = Date.now();
+      }
+
+      if (elapsed >= triggerAt) {
+        this.firedSummonTriggers.add(key);
+        if (this.castingState === 'idle') {
+          this.currentCastingAbility = ability;
+          this.castingState = 'entering';
+          this.castingAnimationStart = Date.now();
+        }
+        this.castSummonBoss(ability);
+        if (this.gameState?.renderer) {
+          this.gameState.renderer.triggerBossAbilityText(ability.name || ability.type);
+        }
+        this.castingDuration = Math.max(this.castingDuration, 0.8);
+      }
+    }
+  }
+
+  /**
+   * Summon a past boss by name to fight alongside the main boss for the rest of the wave.
+   * @param {Object} ability - summon-boss ability with params.bossName
+   */
+  castSummonBoss(ability) {
+    const bossName = ability.params?.bossName;
+    if (!bossName) {
+      console.warn('summon-boss ability missing params.bossName');
+      return;
+    }
+
+    const resolved = getBossPatternByName(bossName);
+    if (!resolved?.pattern) {
+      console.warn(`summon-boss: unknown boss name "${bossName}"`);
+      return;
+    }
+
+    if (this.summonedBoss?.bossPattern?.name === resolved.pattern.name) {
+      return;
+    }
+
+    this.summonedBoss = {
+      bossPattern: {
+        ...resolved.pattern,
+        abilities: (resolved.pattern.abilities || []).map((a) => ({
+          ...a,
+          params: a.params ? { ...a.params } : undefined,
+        })),
+      },
+      waveGroup: resolved.waveGroup,
+      abilityTimers: [],
+      activationCounters: this.createEmptyActivationCounters(),
+      castingState: 'idle',
+      castingAnimationStart: 0,
+      castingDuration: 0,
+      currentCastingAbility: null,
+    };
+    this.initSummonedAbilityTimers();
+
+  }
+
+  updateSummonedAbilityTimers(deltaTime) {
+    const sb = this.summonedBoss;
+    if (!sb?.abilityTimers) return;
+
+    const waveElapsed = this.getWaveElapsedSeconds();
+    for (const at of sb.abilityTimers) {
+      if (at.ability.type === 'barrage-of-flames' && at.barrageEndTime != null) {
+        if (Date.now() >= at.barrageEndTime) {
+          at.timer = 0;
+          at.barrageEndTime = null;
+        }
+        continue;
+      }
+
+      const intervalTriggerAt = this._getAbilityIntervalTriggerAt(at.ability);
+      if (waveElapsed < intervalTriggerAt) {
+        continue;
+      }
+
+      at.timer += deltaTime;
+
+      const timeUntilAbilityFires = at.ability.interval - at.timer;
+      const waveTimeRemaining = this.gameState?.wave?.untimedSurvival
+        ? Infinity
+        : (this.gameState?.wave?.timeRemaining ?? Infinity);
+      const waveEndsBeforeAbility = waveTimeRemaining <= timeUntilAbilityFires;
+      if (at.timer >= at.ability.interval - 1.0 && !at.animationTriggered && sb.castingState === 'idle' && !waveEndsBeforeAbility) {
+        at.animationTriggered = true;
+        sb.currentCastingAbility = at.ability;
+        sb.castingState = 'entering';
+        sb.castingAnimationStart = Date.now();
+      }
+
+      if (at.timer >= at.ability.interval) {
+        this.castBossAbility(at.ability, { caster: 'summoned' });
+        this._swapToSummonedActivationCounters();
+        if (at.ability.type === 'barrage-of-flames') {
+          const params = at.ability.params || {};
+          const duration = (params.startingDuration ?? 3) + this.barrageOfFlamesActivationCount * (params.durationIncrement ?? 1);
+          at.barrageEndTime = Date.now() + duration * 1000;
+          this.barrageOfFlamesActivationCount++;
+        } else if (at.ability.type === 'firelash') {
+          this.firelashActivationCount++;
+          const params = at.ability.params || {};
+          const intervals = params.intervals ?? [25, 20, 15, 10, 8, 6, 5, 4, 3, 2, 1];
+          const nextIndex = Math.min(this.firelashActivationCount, intervals.length - 1);
+          at.ability.interval = intervals[nextIndex];
+          at.timer = 0;
+        } else {
+          at.timer = 0;
+        }
+        this._swapFromSummonedActivationCounters();
+        at.animationTriggered = false;
+      }
+    }
+  }
+
+  updateSummonedCastingAnimation() {
+    const sb = this.summonedBoss;
+    if (!sb || sb.castingState === 'idle') return;
+
+    const now = Date.now();
+    const elapsed = (now - sb.castingAnimationStart) / 1000;
+    const entryDuration = 0.4;
+    const exitDuration = 0.2;
+    const baseActiveDuration = 0.8;
+    const activeDuration = sb.castingDuration > 0 ? (0.6 + sb.castingDuration) : baseActiveDuration;
+
+    if (sb.castingState === 'entering') {
+      if (elapsed >= entryDuration) {
+        sb.castingState = 'active';
+        sb.castingAnimationStart = now;
+      }
+    } else if (sb.castingState === 'active') {
+      if (elapsed >= activeDuration) {
+        sb.castingState = 'exiting';
+        sb.castingAnimationStart = now;
+      }
+    } else if (sb.castingState === 'exiting') {
+      if (elapsed >= exitDuration) {
+        sb.castingState = 'idle';
+        sb.castingDuration = 0;
+      }
+    }
   }
 
   /**
@@ -361,61 +691,72 @@ export class BossSystem {
   /**
    * Cast a boss ability
    * @param {Object} ability - The ability to cast { type, name, interval, params }
+   * @param {{ caster?: 'main'|'summoned' }} [options]
    */
-  castBossAbility(ability) {
+  castBossAbility(ability, options = {}) {
     if (!ability) return;
+    const caster = options.caster ?? 'main';
+    const isSummoned = caster === 'summoned';
 
-    // Legion delegates to two random sub-abilities (no Legion-level SFX/text)
-    if (ability.type === 'legion') {
-      this.castLegion(ability.params, ability);
+    if (ability.type === 'summon-boss') {
+      if (isSummoned) return;
+      this.castSummonBoss(ability);
       return;
     }
 
-    // Play boss ability SFX: use ability.type as sound key (e.g. scatter-strike.wav). soundMode: 'once' | 'loop' | 'multiple'
-    // Abilities with custom timing (distraction, provoked-burn, heat-seek, piercing-flame, surround) handle SFX in their cast methods
-    const soundMode = ability.soundMode ?? 'once';
-    const soundKey = (ability.type === 'stoke') ? 'hell-stoke' : ability.type;
-    if (soundMode === 'once' && !['distraction', 'heat-seek', 'piercing-flame', 'surround', 'collapsing-fire', 'barrage-of-flames', 'purify'].includes(ability.type)) {
-      if (ability.type === 'provoked-burn') {
-        const delayMs = ability.params?.delayMs ?? 1000;
+    // Legion delegates to two random sub-abilities (no Legion-level SFX/text)
+    if (ability.type === 'legion') {
+      this.castLegion(ability.params, ability, options);
+      return;
+    }
+
+    if (isSummoned) this._swapToSummonedActivationCounters();
+    const savedCastingDuration = this.castingDuration;
+    if (isSummoned && this.summonedBoss) {
+      this.castingDuration = this.summonedBoss.castingDuration ?? 0;
+    }
+
+    try {
+      // Play boss ability SFX: use ability.type as sound key (e.g. scatter-strike.wav). soundMode: 'once' | 'loop' | 'multiple'
+      // Abilities with custom timing (distraction, provoked-burn, heat-seek, piercing-flame, surround) handle SFX in their cast methods
+      const soundMode = ability.soundMode ?? 'once';
+      const soundKey = (ability.type === 'stoke') ? 'hell-stoke' : ability.type;
+      if (soundMode === 'once' && !['distraction', 'heat-seek', 'piercing-flame', 'surround', 'collapsing-fire', 'barrage-of-flames', 'purify', 'provoked-burn'].includes(ability.type)) {
         if (typeof window !== 'undefined' && window.AudioManager) {
-          setTimeout(() => {
-            if (window.AudioManager) window.AudioManager.playSFX(soundKey);
-          }, delayMs);
+          window.AudioManager.playSFX(soundKey);
         }
-      } else if (typeof window !== 'undefined' && window.AudioManager) {
-        window.AudioManager.playSFX(soundKey);
       }
-    }
 
-    // Animation should already be in progress (started 1 second earlier)
-    // Trigger ability text animation using ability name
-    if (this.gameState?.renderer) {
-      this.gameState.renderer.triggerBossAbilityText(ability.name || ability.type);
-    }
-
-    // Screen shake effect (heat-seek: per-path shakes; surround/hell-stoke: sustained shake for full duration)
-    // Purify: single shake here; triple-strike casts do three shakes inside castPurify.
-    if (
-      CONFIG.SCREEN_SHAKE_ENABLED !== false &&
-      ability.type !== 'heat-seek' &&
-      ability.type !== 'surround' &&
-      ability.type !== 'hell-stoke' &&
-      ability.type !== 'stoke' &&
-      ability.type !== 'barrage-of-flames' &&
-      ability.type !== 'purify' &&
-      typeof document !== 'undefined'
-    ) {
-      const canvas = document.getElementById('gameCanvas');
-      if (canvas) {
-        canvas.classList.remove('screen-shake');
-        void canvas.offsetWidth;
-        canvas.classList.add('screen-shake');
+      // Animation should already be in progress (started 1 second earlier)
+      // Trigger ability text animation using ability name
+      if (this.gameState?.renderer) {
+        this.gameState.renderer.triggerBossAbilityText(ability.name || ability.type, {
+          layer: isSummoned ? 'summoned' : 'main',
+        });
       }
-    }
 
-    // Cast the ability
-    switch (ability.type) {
+      // Screen shake effect (heat-seek: per-path shakes; surround/hell-stoke: sustained shake for full duration)
+      // Purify: single shake here; triple-strike casts do three shakes inside castPurify.
+      if (
+        CONFIG.SCREEN_SHAKE_ENABLED !== false &&
+        ability.type !== 'heat-seek' &&
+        ability.type !== 'surround' &&
+        ability.type !== 'hell-stoke' &&
+        ability.type !== 'stoke' &&
+        ability.type !== 'barrage-of-flames' &&
+        ability.type !== 'purify' &&
+        typeof document !== 'undefined'
+      ) {
+        const canvas = document.getElementById('gameCanvas');
+        if (canvas) {
+          canvas.classList.remove('screen-shake');
+          void canvas.offsetWidth;
+          canvas.classList.add('screen-shake');
+        }
+      }
+
+      // Cast the ability
+      switch (ability.type) {
       case 'scatter-strike':
         this.castScatterStrike(ability.params);
         break;
@@ -482,6 +823,13 @@ export class BossSystem {
         break;
       default:
         console.warn(`Unknown boss ability: ${ability.type}`);
+      }
+    } finally {
+      if (isSummoned && this.summonedBoss) {
+        this.summonedBoss.castingDuration = this.castingDuration;
+        this.castingDuration = savedCastingDuration;
+      }
+      if (isSummoned) this._swapFromSummonedActivationCounters();
     }
   }
 
@@ -1005,9 +1353,9 @@ export class BossSystem {
   /**
    * Cast provoked burn ability - random direction through the grove (5 hexes when valid).
    * Uses strongest wave fire type. Multiple pickups in one frame chain separate lines (strikeGapMs).
-   * SFX played in castBossAbility with delay. Triggered by map item / water tank collection.
+   * SFX is scheduled per strike using chainBase + delayMs (matches first hex ignition).
    * @param {Object} params - { delayMs, staggerPerHex, strikeGapMs }
-   * @param {Object} ability - Full ability object (unused, SFX in castBossAbility)
+   * @param {Object} ability - Full ability object (soundMode, type for SFX key)
    */
   castProvokedBurn(params, ability = {}) {
     const delayMs = params.delayMs ?? 1000;
@@ -1016,6 +1364,14 @@ export class BossSystem {
     const strongestFire = this.getAvailableFireTypesRanked()[0];
 
     const chainBase = this.provokedBurnChainOffsetMs;
+
+    const soundMode = ability.soundMode ?? 'once';
+    if (soundMode === 'once' && typeof window !== 'undefined' && window.AudioManager) {
+      const sfxDelayMs = chainBase + delayMs;
+      setTimeout(() => {
+        window.AudioManager?.playSFX('provoked-burn');
+      }, sfxDelayMs);
+    }
 
     // Pick a random direction (0-5); each direction gives a unique line through center
     const direction = Math.floor(Math.random() * 6);
@@ -1055,9 +1411,9 @@ export class BossSystem {
   }
 
   /**
-   * Cast mark of flame ability - ignites hexes in an X pattern centered on the grave,
-   * extending to the edges of the map. Both diagonals ignite simultaneously with the
-   * same stagger delay between each hex in each line.
+   * Cast mark of flame ability - ignites hexes in an X pattern through the Ancient Grove,
+   * extending to the map edges. Both diagonals ignite simultaneously with the same
+   * stagger delay between each hex in each line (center grove hex ignites last).
    * @param {Object} params - Ability parameters {staggerPerHex}
    */
   castMarkOfFlame(params) {
@@ -1069,13 +1425,17 @@ export class BossSystem {
     const directions = [1, 4, 2, 5]; // NE, SW, NW, SE
 
     // Trace each ray from edges inward; all rays advance together (edges first, center last)
-    for (let dist = 1; dist <= halfSize; dist++) {
+    const ignitedKeys = new Set();
+    for (let dist = 0; dist <= halfSize; dist++) {
       const delay = (halfSize - dist) * staggerPerHex;
       for (const dir of directions) {
         const hex = getHexInDirection(0, 0, dir, dist);
         if (!isInBounds(hex.q, hex.r)) continue;
+        const key = `${hex.q},${hex.r}`;
+        if (ignitedKeys.has(key)) continue;
         const gridHex = this.gridSystem.getHex(hex.q, hex.r);
-        if (!gridHex || gridHex.isTown || gridHex.hasFireSpawner) continue;
+        if (!gridHex || gridHex.hasFireSpawner) continue;
+        ignitedKeys.add(key);
         this.pendingIgnitions.push({
           q: hex.q,
           r: hex.r,
@@ -1085,8 +1445,7 @@ export class BossSystem {
       }
     }
 
-    const maxDist = halfSize;
-    const totalDuration = (maxDist * staggerPerHex) / 1000;
+    const totalDuration = (halfSize * staggerPerHex) / 1000;
     this.castingDuration = totalDuration + 0.3;
   }
 
@@ -1317,15 +1676,17 @@ export class BossSystem {
 
   /**
    * Cast collapsing fire ability - ignites 3 rings (outer, then next inward, then next inward)
-   * with staggerPerRing ms between each ring. Each activation starts one ring inward from the previous.
-   * 1st: rings 10,9,8; 2nd: 9,8,7; 3rd: 8,7,6; etc.
+   * with staggerPerRing ms between each ring. Each activation steps one ring inward; after the
+   * center, the sequence wraps back to the outermost ring.
    * @param {Object} params - Ability parameters {staggerPerRing}
    */
   castCollapsingFire(params) {
     const staggerPerRing = params.staggerPerRing || 100;
     const halfSize = Math.floor(CONFIG.MAP_SIZE / 2);
+    const ringCount = halfSize + 1;
 
-    const startRing = halfSize - this.collapsingFireActivationCount;
+    const cycleIndex = this.collapsingFireActivationCount % ringCount;
+    const startRing = halfSize - cycleIndex;
     this.collapsingFireActivationCount++;
 
     // Hit 3 rings: startRing (outer), startRing-1 (middle), startRing-2 (inner)
@@ -1443,14 +1804,15 @@ export class BossSystem {
   }
 
   /**
-   * Cast meteor strike - strikes 3 random clusters at 150ms offset.
-   * Cluster 1: 2 rings (7 hexes), Cluster 2: 3 rings (19 hexes), Cluster 3: 4 rings (37 hexes).
-   * All hexes within each cluster hit at the same time.
+   * Cast meteor strike - strikes random clusters at clusterOffsetMs stagger.
+   * Each entry in clusterRingCounts is one cluster (ring 0 through ringCount-1 at a random center).
    * @param {Object} params - Ability parameters {clusterOffsetMs, clusterRingCounts}
    */
-  castMeteorStrike(params) {
+  castMeteorStrike(params = {}) {
     const clusterOffsetMs = params.clusterOffsetMs ?? 150;
-    const clusterRingCounts = params.clusterRingCounts ?? [2, 3, 4];
+    const clusterRingCounts = Array.isArray(params.clusterRingCounts) && params.clusterRingCounts.length > 0
+      ? params.clusterRingCounts
+      : [2, 3, 4, 5];
 
     const allHexes = this.gridSystem.getAllHexes();
     const validCenters = allHexes.filter(hex => {
@@ -1584,11 +1946,13 @@ export class BossSystem {
    * Subset entries: string (type only, uses original definition) or { type, params? } (override params).
    * @param {Object} params - Ability parameters {abilitySubset, staggerMs}
    * @param {Object} ability - Full ability object
+   * @param {{ caster?: 'main'|'summoned' }} [options]
    */
-  castLegion(params, ability = {}) {
+  castLegion(params, ability = {}, options = {}) {
     const staggerMs = params.staggerMs ?? 200;
     const subset = params.abilitySubset ?? [];
     if (subset.length < 2) return;
+    const caster = options.caster ?? 'main';
 
     const resolveEntry = (entry) => {
       const type = typeof entry === 'string' ? entry : entry?.type;
@@ -1610,13 +1974,17 @@ export class BossSystem {
     const idx2 = Math.floor(Math.random() * available.length);
     const ability2 = available.splice(idx2, 1)[0];
 
-    this.castBossAbility(ability1);
+    this.castBossAbility(ability1, { caster });
     if (typeof window !== 'undefined') {
-      setTimeout(() => this.castBossAbility(ability2), staggerMs);
+      setTimeout(() => this.castBossAbility(ability2, { caster }), staggerMs);
     } else {
-      this.castBossAbility(ability2);
+      this.castBossAbility(ability2, { caster });
     }
-    this.castingDuration = staggerMs / 1000 + 0.5; // Cover both abilities in casting animation
+    if (caster === 'summoned' && this.summonedBoss) {
+      this.summonedBoss.castingDuration = staggerMs / 1000 + 0.5;
+    } else {
+      this.castingDuration = staggerMs / 1000 + 0.5; // Cover both abilities in casting animation
+    }
   }
 
   /**
@@ -1667,6 +2035,7 @@ export class BossSystem {
   /**
    * Cast array of flames - starts at top-left, progresses row by row left to right, hits every Nth hex.
    * Pattern rotates each activation: 1st hits 0,3,6,... 2nd hits 1,4,7,... 3rd hits 2,5,8,... then repeats.
+   * Each struck hex rolls fire type independently from wave spawn weights.
    * @param {Object} params - Ability parameters {staggerPerHex, hexStep}
    */
   castArrayOfFlames(params) {
@@ -1686,7 +2055,6 @@ export class BossSystem {
     }
 
     const startOffset = this.arrayOfFlamesActivationCount % hexStep;
-    const fireType = this.getRandomFireTypeForWaveGroup();
 
     let strikeIndex = 0;
     hexesInOrder.forEach((hex, index) => {
@@ -1699,7 +2067,7 @@ export class BossSystem {
         q: hex.q,
         r: hex.r,
         delay: strikeIndex * staggerPerHex,
-        fireType,
+        fireType: this.getRandomFireTypeForWaveGroup(),
       });
       strikeIndex++;
     });
@@ -1811,6 +2179,7 @@ export class BossSystem {
    * Cast serpentine char ability - picks a random start hex and ignites a meandering path
    * that wanders randomly across the map (any hex with equal chance, can carve through paths, items, grove).
    * Path length grows each activation: startingLength + (activationCount * incrementBy).
+   * Revisiting hexes is allowed so length is never truncated by map occupancy or existing fire.
    * @param {Object} params - Ability parameters {staggerPerHex, startingLength, incrementBy}
    */
   castSerpentineChar(params) {
@@ -1821,32 +2190,52 @@ export class BossSystem {
     const targetLength = startingLength + (this.serpentineCharActivationCount * incrementBy);
     this.serpentineCharActivationCount++;
 
-    // Get all hexes that can be ignited (exclude fire spawners only - can ignite town, paths, items)
     const allHexes = this.gridSystem.getAllHexes();
     const ignitableHexes = allHexes.filter(hex =>
       hex && !hex.hasFireSpawner && isInBounds(hex.q, hex.r)
     );
     if (ignitableHexes.length === 0) return;
 
-    // Pick random start hex
+    const isIgnitableStep = (q, r) => {
+      if (!isInBounds(q, r)) return false;
+      const gridHex = this.gridSystem.getHex(q, r);
+      return !!(gridHex && !gridHex.hasFireSpawner);
+    };
+
     const startHex = ignitableHexes[Math.floor(Math.random() * ignitableHexes.length)];
     const path = [{ q: startHex.q, r: startHex.r }];
     const visited = new Set([hexKey(startHex.q, startHex.r)]);
     let currentHex = { q: startHex.q, r: startHex.r };
 
-    // Build serpentine path: at each step, pick a random unvisited neighbor (equal chance)
     while (path.length < targetLength) {
+      const prevHex = path.length >= 2 ? path[path.length - 2] : null;
+      const prevKey = prevHex ? hexKey(prevHex.q, prevHex.r) : null;
       const neighbors = getNeighbors(currentHex.q, currentHex.r);
-      const validNext = neighbors.filter(n => {
-        if (!isInBounds(n.q, n.r)) return false;
-        const gridHex = this.gridSystem.getHex(n.q, n.r);
-        if (!gridHex || gridHex.hasFireSpawner) return false;
+
+      let candidates = neighbors.filter((n) => {
+        if (!isIgnitableStep(n.q, n.r)) return false;
         if (visited.has(hexKey(n.q, n.r))) return false;
         return true;
       });
-      if (validNext.length === 0) break;
 
-      const next = validNext[Math.floor(Math.random() * validNext.length)];
+      if (candidates.length === 0) {
+        // Prefer spreading, but cross burning/occupied/revisited hexes rather than shorten the path.
+        candidates = neighbors.filter((n) => {
+          if (!isIgnitableStep(n.q, n.r)) return false;
+          if (prevKey && hexKey(n.q, n.r) === prevKey) return false;
+          return true;
+        });
+      }
+
+      if (candidates.length === 0) {
+        const bridge = ignitableHexes[Math.floor(Math.random() * ignitableHexes.length)];
+        path.push({ q: bridge.q, r: bridge.r });
+        visited.add(hexKey(bridge.q, bridge.r));
+        currentHex = { q: bridge.q, r: bridge.r };
+        continue;
+      }
+
+      const next = candidates[Math.floor(Math.random() * candidates.length)];
       path.push({ q: next.q, r: next.r });
       visited.add(hexKey(next.q, next.r));
       currentHex = { q: next.q, r: next.r };
@@ -1863,10 +2252,8 @@ export class BossSystem {
       });
     });
 
-    if (path.length > 0) {
-      const totalDuration = ((path.length - 1) * staggerPerHex) / 1000;
-      this.castingDuration = totalDuration + 0.3;
-    }
+    const totalDuration = ((targetLength - 1) * staggerPerHex) / 1000;
+    this.castingDuration = totalDuration + 0.3;
   }
 
   /**

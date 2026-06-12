@@ -1,6 +1,7 @@
 // Artifact map pickups — config-driven; unique per run once collected (stored on player inventory).
 
-import { CONFIG, getFireTypeConfig, getPowerUpMultiplier } from '../config.js';
+import { CONFIG, getFireTypeConfig, getPowerUpMultiplier, getHeroPowerFireDamageResistanceMultiplier } from '../config.js';
+import { isValidMysteryDropHex } from './currencyItemSystem.js';
 import { isMetaItemUnlocked } from '../utils/metaProgression.js';
 
 let artifactInstanceIdCounter = 0;
@@ -63,9 +64,22 @@ export class ArtifactSystem {
     if (this.getOwnedArtifactIds().includes(artifactId)) return null;
     if (this.getArtifactIdsOnMap().has(artifactId)) return null;
 
-    if (hex.isTown || hex.isPath || hex.hasTower || hex.hasWaterTank || hex.isBurning || hex.hasFireSpawner ||
-        hex.hasTempPowerUpItem || hex.hasMysteryItem || hex.hasCurrencyItem || hex.hasDigSite || hex.hasBurningVault ||
-        hex.hasArtifact) {
+    if (options.fromMystery) {
+      if (!isValidMysteryDropHex(hex)) return null;
+    } else if (
+      hex.isTown ||
+      hex.isPath ||
+      hex.hasTower ||
+      hex.hasWaterTank ||
+      hex.isBurning ||
+      hex.hasFireSpawner ||
+      hex.hasTempPowerUpItem ||
+      hex.hasMysteryItem ||
+      hex.hasCurrencyItem ||
+      hex.hasDigSite ||
+      hex.hasBurningVault ||
+      hex.hasArtifactItem
+    ) {
       return null;
     }
 
@@ -286,7 +300,8 @@ export class ArtifactSystem {
         const fireConfig = getFireTypeConfig(itemHex.fireType);
         const powerUps = this.gameState?.player?.powerUps || {};
         const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
-        const fireDamageMult = getPowerUpMultiplier('fireDamage', powerUps, tempPowerUps);
+        const fireDamageMult = getPowerUpMultiplier('fireDamage', powerUps, tempPowerUps, this.gameState)
+          * getHeroPowerFireDamageResistanceMultiplier(this.gameState);
         const damagePerSecond = (fireConfig ? fireConfig.damagePerSecond : 1) * fireDamageMult;
         const damageThisTick = deltaTime * damagePerSecond;
 

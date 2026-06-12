@@ -1,6 +1,6 @@
 // Dig Site System - Manages dig site spawning, health, and water vs fire damage
 
-import { CONFIG, getFireTypeConfig, getPowerUpMultiplier } from '../config.js';
+import { CONFIG, getFireTypeConfig, getPowerUpMultiplier, getHeroPowerRareSpawnMultiplier, getHeroPowerFireDamageResistanceMultiplier } from '../config.js';
 import { isMetaItemUnlocked } from '../utils/metaProgression.js';
 import { hexDistance } from '../utils/hexMath.js';
 
@@ -101,7 +101,8 @@ export class DigSiteSystem {
     
     const powerUps = this.gameState?.player?.powerUps || {};
     const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
-    const rareChanceMult = getPowerUpMultiplier('rareChanceBonus', powerUps, tempPowerUps);
+    const rareChanceMult = getPowerUpMultiplier('rareChanceBonus', powerUps, tempPowerUps, this.gameState)
+      * getHeroPowerRareSpawnMultiplier(this.gameState);
     
     // Process each dig site type
     Object.keys(CONFIG.DIG_SITE_TYPES).forEach(siteTypeKey => {
@@ -219,7 +220,8 @@ export class DigSiteSystem {
         const fireConfig = getFireTypeConfig(hex.fireType);
         const powerUps = this.gameState?.player?.powerUps || {};
         const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
-        const fireDamageMult = getPowerUpMultiplier('fireDamage', powerUps, tempPowerUps);
+        const fireDamageMult = getPowerUpMultiplier('fireDamage', powerUps, tempPowerUps, this.gameState)
+          * getHeroPowerFireDamageResistanceMultiplier(this.gameState);
         const baseDps = fireConfig ? fireConfig.damagePerSecond : 0;
         fireDamagePerSecond = baseDps * fireDamageMult;
       }

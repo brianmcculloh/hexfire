@@ -43,8 +43,6 @@ const VITAL_CONFIG_KEYS = [
   'SHOW_FIRE_HEALTH_ON_HEX',
   'USE_WATER_PARTICLES',
   'USE_PARTICLE_GRAVITY',
-  'DEBUG_PARTICLE_METRICS',
-  'DEBUG_WAVE_PERF',
   'MAP_SIZE',
   'HEX_RADIUS',
   'GAME_TICK_RATE',
@@ -107,7 +105,7 @@ function collectRuntimeGameState(gameState) {
           introducedBoostersCount: ws.introducedBoosters?.size ?? 0,
           introducedDigSitesCount: ws.introducedDigSites?.size ?? 0,
           introducedMysteryItemsCount: ws.introducedMysteryItems?.size ?? 0,
-          waterTankMessageShown: ws.waterTankMessageShown,
+          introducedWaterTankTypes: ws.introducedWaterTankTypes ? [...ws.introducedWaterTankTypes] : [],
         }
       : null,
   };

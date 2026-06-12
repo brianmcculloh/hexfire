@@ -100,12 +100,12 @@ let ambientGainNode = null;
 /** Max effective music volume (0.5 = slider at 100% gives 50% volume) */
 const MUSIC_VOLUME_SCALE = 0.5;
 
-/** Last wave group with its own loop track (1–28). */
-const LAST_UNIQUE_WAVE_GROUP_MUSIC = 28;
+/** Last wave group with its own loop track (1–30). */
+const LAST_UNIQUE_WAVE_GROUP_MUSIC = 30;
 /** Loop for wave groups beyond {@link LAST_UNIQUE_WAVE_GROUP_MUSIC} (endless). */
-const ENDLESS_WAVE_GROUP_MUSIC = 28;
-/** Extra gain on group28-loop (wave group 28+ endless track): 2× base, +20% = 2.4×. */
-const GROUP_28_LOOP_VOLUME_MULTIPLIER = 2.4;
+const ENDLESS_WAVE_GROUP_MUSIC = 30;
+/** Extra gain on group30-loop (final survival track): 2× base, +20% = 2.4×. */
+const GROUP_30_LOOP_VOLUME_MULTIPLIER = 2.4;
 
 /**
  * Map gameplay wave group → music file index (groupN-loop.wav).
@@ -124,14 +124,14 @@ function getBaseMusicEffectiveGain() {
   return (config.musicVolume ?? 0.2) * MUSIC_VOLUME_SCALE;
 }
 
-/** Effective music gain for a track key (group28-loop is 2× louder). */
+/** Effective music gain for a track key (group30-loop is boosted for the finale). */
 function getMusicGainForKey(musicKey) {
   const base = getBaseMusicEffectiveGain();
-  const mult = musicKey === 'group28' ? GROUP_28_LOOP_VOLUME_MULTIPLIER : 1;
+  const mult = musicKey === 'group30' ? GROUP_30_LOOP_VOLUME_MULTIPLIER : 1;
   return Math.min(1, base * mult);
 }
 
-/** Apply music gain from slider + current track (wave group 28 boost). */
+/** Apply music gain from slider + current track (group 30 finale boost). */
 function syncMusicGain() {
   const config = window.__audioConfig || {};
   const gain = getMusicGainForKey(currentMusicKey);

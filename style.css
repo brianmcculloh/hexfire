@@ -137,6 +137,7 @@ body {
     background: #1a1a2e;
     color: #eee;
     overflow: hidden;
+    overscroll-behavior: none;
 }
 html {
     cursor: var(--cursor-default);
@@ -150,13 +151,15 @@ body {
     height: 100vh;
     width: 100vw;
     overflow: hidden;
+    overscroll-behavior: none;
     cursor: inherit; /* Use body's custom cursor */
 }
 
 /* Canvas Area */
 .canvas-container {
   cursor: inherit; /* Use body's custom cursor */
-  touch-action: pan-x pan-y; /* Allow panning but prevent browser swipe navigation */
+  touch-action: none; /* Map pan is handled in JS; blocks browser swipe navigation */
+  overscroll-behavior: none;
     position: absolute;
     top: 0;
     left: 0;
@@ -177,7 +180,8 @@ body {
     border-radius: 8px;
     background: #101620; /* Matches CONFIG.COLOR_BACKGROUND */
     box-shadow: 0 0 40px rgba(0, 0, 0, 0.5);
-    touch-action: pan-x pan-y; /* Allow panning but prevent browser swipe navigation */
+    touch-action: none;
+    overscroll-behavior: none;
     cursor: inherit; /* Use body's custom cursor */
 }
 
@@ -793,8 +797,14 @@ body {
 body.repair-selection-mode .tab-button[data-tab="shop"],
 body.repair-selection-mode #inventoryTab .shop-sub-tab-button[data-inventory-sub-tab="artifacts"],
 body.repair-selection-mode #startWaveBtn,
+body.movement-token-mode .tab-button,
+body.movement-token-mode #inventoryTab .shop-sub-tab-button[data-inventory-sub-tab],
+body.movement-token-mode #shopTab .shop-sub-tab-button[data-shop-sub-tab],
+body.movement-token-mode #startWaveBtn,
+body.movement-token-mode #settingsBtn,
 body.tower-sellback-selection-mode .tab-button[data-tab="shop"],
 body.tower-sellback-selection-mode #inventoryTab .shop-sub-tab-button[data-inventory-sub-tab="artifacts"],
+body.tower-sellback-selection-mode #settingsBtn,
 body.upgrade-selection-mode .tab-button[data-tab="shop"],
 body.upgrade-selection-mode #inventoryTab .shop-sub-tab-button[data-inventory-sub-tab="artifacts"] {
     cursor: var(--cursor-x) !important;
@@ -815,6 +825,18 @@ body.tower-sellback-selection-mode #inventoryGrid .inventory-item.sellback-mode-
 
 body.tower-sellback-selection-mode #inventoryGrid .inventory-item.sellback-mode-blocked {
   cursor: var(--cursor-x) !important;
+}
+
+body.movement-token-mode #inventoryGrid .inventory-item,
+body.movement-token-mode #inventoryGridArtifacts .inventory-item,
+body.movement-token-mode #shopGridTowers .inventory-item,
+body.movement-token-mode #shopGridItems .inventory-item,
+body.movement-token-mode #shopGridPowerups .inventory-item {
+  cursor: var(--cursor-x) !important;
+}
+
+body.movement-token-mode #inventoryGrid .inventory-item.movement-mode-stored-target {
+  cursor: var(--cursor-default) !important;
 }
 
 /* Shield apply mode (click shield then target): plus on tower cards, X on other inventory items */
@@ -1287,6 +1309,10 @@ body.placing-item #inventoryGrid .inventory-item.shield-mode-blocked {
     filter: grayscale(75%);
 }
 
+.inventory-item.tower.inventory-tower-broken .icon .icon-inner img {
+    animation: none !important;
+}
+
 /* Pink repair-target rings sit behind hammer so the tool stays readable */
 .inventory-item.tower.inventory-tower-broken.upgradeable-pulse .inventory-tower-broken-hammer {
     z-index: 40;
@@ -1337,7 +1363,6 @@ body.placing-item #inventoryGrid .inventory-item.shield-mode-blocked {
     width: auto;
     height: auto;
     object-fit: contain;
-    image-rendering: pixelated;
 }
 
 .inventory-item.locked.artifact:hover {
@@ -1346,6 +1371,12 @@ body.placing-item #inventoryGrid .inventory-item.shield-mode-blocked {
 
 .inventory-item.artifact:hover:not(.locked) {
     background-image: url('assets/images/ui/frame-green.png');
+}
+
+/* Loanable collection artifacts: clickable but keep game default cursor (not browser pointer) */
+.inventory-item.artifact.artifact-loanable,
+.inventory-item.artifact.artifact-loanable:hover:not(.locked) {
+    cursor: var(--cursor-default) !important;
 }
 
 .inventory-item:hover:not(.locked) {
@@ -1390,6 +1421,17 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 
 .inventory-item.locked.powerup:hover {
     background-image: url('assets/images/ui/frame-red.png');
+}
+
+/* Shop bundle cards: discount badge in top-left (~half of 56px item art) */
+.inventory-item.shop-bundle-discount .shop-discount-badge {
+    position: absolute;
+    top: 1px;
+    left: 4px;
+    width: 40px;
+    height: auto;
+    z-index: 30;
+    pointer-events: none;
 }
 
 .inventory-item .icon {
@@ -1508,7 +1550,7 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     bottom: 0;
     left: 0;
     display: flex;
-    gap: 10px;
+    gap: 0;
     z-index: 1000;
 }
 
@@ -1529,6 +1571,12 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     font-weight: bold;
 }
 
+/* Size to content — never shrink/wrap when siblings (Clear All, Back) appear. */
+.controls .control-btn {
+    flex: none;
+    white-space: nowrap;
+}
+
 .control-btn:disabled {
     background: #333;
     color: #666;
@@ -1536,20 +1584,9 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     transform: none;
 }
 
-/* "Back" button rendered during placement mode in the same flex row as Clear All Items.
-   Lives inside .wave-countdown-container alongside the Clear All Items button so the three
-   placement-mode buttons (Start Wave, Clear All Items, Back) sit together in one row.
-   The `top` and `left` offsets match `.clear-all-items-btn` so the relative shift applied
-   to CAI is mirrored here — without that, Back would overlap CAI (because relative offsets
-   are visual only and don't affect flex flow). `margin-left` provides the 15px gap. */
+/* "Back" button during placement mode — flex sibling in `.controls`. */
 .control-btn.placement-back-btn {
-    position: relative;
-    top: 41px; /* matches .clear-all-items-btn so both align with the Start Wave row */
-    left: 122px; /* matches .clear-all-items-btn's relative shift so Back ends up to its right */
-    width: auto;
-    flex: none;
-    min-width: 0;
-    z-index: 1000;
+    margin-left: -10px;
 }
 
 /* Generic arrow.png is drawn as a flat colored sprite. Force it to pure white at full
@@ -1616,6 +1653,8 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 
 #waveCompleteModal.artifact-trader-modal .modal {
     z-index: 3;
+    max-width: min(960px, calc(100vw - 40px));
+    width: 100%;
 }
 
 /* Trader portrait sits bottom-left; without a higher z-index the modal frame (z-index 3) paints over the hero (default z-index 1). Bubble stays above the portrait. */
@@ -1887,16 +1926,19 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     left: -40px;
 }
 
-/* Hero name/title pill - black pill with white text, like boss overlay */
+/* Hero name/title pill - frame-nameplate.png background, like boss overlay */
 /* Positioned to stay fully visible (container has 80px off left edge) */
 .wave-complete-hero-pill {
     position: absolute;
     bottom: 12px;
     left: 100px;
     right: auto;
-    padding: 8px 20px;
-    background: rgba(0, 0, 0, 0.7);
-    border-radius: 999px;
+    box-sizing: border-box;
+    width: max-content;
+    aspect-ratio: 398 / 186;
+    padding: 13px 35px;
+    background: transparent url('assets/images/ui/frame-nameplate.png') center / 100% 100% no-repeat;
+    border-radius: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1908,7 +1950,7 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 
 .wave-complete-hero-pill-name {
     color: #FFFFFF;
-    font-size: 19px;
+    font-size: 15px;
     font-weight: bold;
     font-family: "Exo 2", sans-serif;
     line-height: 1.2;
@@ -1917,7 +1959,7 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 
 .wave-complete-hero-pill-title {
     color: #FFFFFF;
-    font-size: 12px;
+    font-size: 10px;
     font-family: "Exo 2", sans-serif;
     line-height: 1.2;
 }
@@ -1961,7 +2003,7 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 /* Boss speech bubble: shrinks to fit content, black text (story classes can override for effects) */
 .character-speech-bubble-boss {
     width: fit-content;
-    min-width: 0;
+    min-width: 280px;
     max-width: 340px;
     color: #FFFFFF;
     box-shadow: 0 0 10px rgba(255, 83, 83, 0.8), 0 0 60px rgb(255, 11, 11);
@@ -1971,6 +2013,105 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 .character-speech-bubble-boss::after {
     left: 50%;
     margin-left: -10px;
+}
+
+/* Speech bubbles: desaturate story color classes by 15% (brightness unchanged) */
+.character-speech-bubble :is(
+    .text-grove,
+    .text-water,
+    .text-fire,
+    .text-upgrade,
+    .text-hexalon,
+    .text-rainbow,
+    .text-fire-cinder,
+    .text-fire-flame,
+    .text-fire-blaze,
+    .text-fire-firestorm,
+    .text-fire-inferno,
+    .text-fire-cataclysm,
+    .text-fire-blackfyre
+) {
+    filter: saturate(85%);
+}
+
+/*
+ * Gradient / cycle text: filter does not reliably affect background-clip gradients.
+ * Override color tokens only (never the background shorthand) so clipping stays intact.
+ */
+.character-speech-bubble .text-gradient-fire {
+    --text-grad-fire-a: #f28a60;
+    --text-grad-fire-b: #ee2828;
+    --text-grad-fire-c: #ecaf14;
+    --text-grad-fire-d: #e81313;
+}
+.character-speech-bubble .text-gradient-grove {
+    --text-grad-grove-a: #27eabd;
+    --text-grad-grove-b: #52ef33;
+    --text-grad-grove-c: #baf36b;
+    --text-grad-grove-d: #33ef8a;
+}
+.character-speech-bubble .text-gradient-water {
+    --text-grad-water-a: #3362ef;
+    --text-grad-water-b: #3b99ef;
+    --text-grad-water-c: #528ff1;
+    --text-grad-water-d: #4b88f1;
+    --text-grad-water-e: #4051f0;
+}
+.character-speech-bubble .text-gradient-upgrade {
+    --text-grad-upgrade-a: #c946ea;
+    --text-grad-upgrade-b: #f473df;
+    --text-grad-upgrade-c: #ee2593;
+    --text-grad-upgrade-d: #d633ef;
+}
+.character-speech-bubble .text-gradient-hexalon {
+    --text-grad-hexalon-a: #a75f26;
+    --text-grad-hexalon-b: #ec9913;
+    --text-grad-hexalon-c: #b6681e;
+    --text-grad-hexalon-d: #ed5a23;
+}
+/* Rainbow spans many hues — ~65% saturation in bubbles (solids use filter 85% on one color) */
+.character-speech-bubble .text-gradient-rainbow {
+    --text-grad-rainbow-a: #df2020;
+    --text-grad-rainbow-b: #df8620;
+    --text-grad-rainbow-c: #dfdf20;
+    --text-grad-rainbow-d: #20df20;
+    --text-grad-rainbow-e: #20dfdf;
+    --text-grad-rainbow-f: #2086df;
+    --text-grad-rainbow-g: #df20df;
+}
+.character-speech-bubble .text-cycle-fire {
+    --text-cycle-fire-a: #ec1313;
+    --text-cycle-fire-b: #ecba13;
+    --text-cycle-fire-c: #ec6d13;
+}
+.character-speech-bubble .text-cycle-grove {
+    --text-cycle-grove-a: #27ea72;
+    --text-cycle-grove-b: #b0ef33;
+    --text-cycle-grove-c: #33ef68;
+}
+.character-speech-bubble .text-cycle-water {
+    --text-cycle-water-a: #337bef;
+    --text-cycle-water-b: #17d7ec;
+    --text-cycle-water-c: #39acef;
+}
+.character-speech-bubble .text-cycle-upgrade {
+    --text-cycle-upgrade-a: #c946ea;
+    --text-cycle-upgrade-b: #f473df;
+    --text-cycle-upgrade-c: #d633ef;
+}
+.character-speech-bubble .text-cycle-hexalon {
+    --text-cycle-hexalon-a: #a75f26;
+    --text-cycle-hexalon-b: #ec9913;
+    --text-cycle-hexalon-c: #ed5a23;
+}
+.character-speech-bubble .text-cycle-rainbow {
+    --text-cycle-rainbow-a: #df2020;
+    --text-cycle-rainbow-b: #df8620;
+    --text-cycle-rainbow-c: #dfdf20;
+    --text-cycle-rainbow-d: #20df20;
+    --text-cycle-rainbow-e: #20dfdf;
+    --text-cycle-rainbow-f: #2086df;
+    --text-cycle-rainbow-g: #df20df;
 }
 
 /* Boss power activation speech bubble - positioned above boss during casting */
@@ -1989,6 +2130,58 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     transform-origin: bottom center;
     word-break: normal;
     overflow-wrap: normal;
+}
+
+/* Large floating boss ability name (e.g. PURIFY) — black halo + orange glow for legibility */
+.boss-ability-float-text {
+    display: inline-block;
+    font-weight: 700;
+    animation: bossAbilityFloatText 0.15s ease-in-out infinite alternate;
+}
+
+@keyframes bossAbilityFloatText {
+    0% {
+        transform: scale(1) translateY(0);
+        text-shadow:
+            0 2px 4px rgba(0, 0, 0, 1),
+            0 0 10px rgba(0, 0, 0, 0.95),
+            0 0 22px rgba(0, 0, 0, 0.85),
+            -2px -2px 0 rgba(0, 0, 0, 0.9),
+            2px -2px 0 rgba(0, 0, 0, 0.9),
+            -2px 2px 0 rgba(0, 0, 0, 0.9),
+            2px 2px 0 rgba(0, 0, 0, 0.9),
+            0 0 8px currentColor,
+            0 0 18px currentColor,
+            0 0 36px currentColor;
+    }
+    50% {
+        transform: scale(1.015) translateY(-0.75px);
+        text-shadow:
+            0 2px 5px rgba(0, 0, 0, 1),
+            0 0 12px rgba(0, 0, 0, 0.95),
+            0 0 26px rgba(0, 0, 0, 0.85),
+            -2px -2px 0 rgba(0, 0, 0, 0.95),
+            2px -2px 0 rgba(0, 0, 0, 0.95),
+            -2px 2px 0 rgba(0, 0, 0, 0.95),
+            2px 2px 0 rgba(0, 0, 0, 0.95),
+            0 0 10px currentColor,
+            0 0 24px currentColor,
+            0 0 48px currentColor;
+    }
+    100% {
+        transform: scale(1.0075) translateY(-0.4px);
+        text-shadow:
+            0 2px 4px rgba(0, 0, 0, 1),
+            0 0 10px rgba(0, 0, 0, 0.95),
+            0 0 22px rgba(0, 0, 0, 0.85),
+            -2px -2px 0 rgba(0, 0, 0, 0.9),
+            2px -2px 0 rgba(0, 0, 0, 0.9),
+            -2px 2px 0 rgba(0, 0, 0, 0.9),
+            2px 2px 0 rgba(0, 0, 0, 0.9),
+            0 0 8px currentColor,
+            0 0 18px currentColor,
+            0 0 36px currentColor;
+    }
 }
 
 /* ========== Text effects - colors and effects are separate and combinable ========== */
@@ -2022,12 +2215,16 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 
 /* Gradient: fire colors across text - animated */
 .text-gradient-fire {
+    --text-grad-fire-a: #ff8453;
+    --text-grad-fire-b: #ff1616;
+    --text-grad-fire-c: #ffb701;
+    --text-grad-fire-d: #fb0000;
     background: repeating-linear-gradient(90deg,
-        #ff8453 0%,
-        #ff1616 25%,
-        #ffb701 50%,
-        #fb0000 75%,
-        #ff8453 100%
+        var(--text-grad-fire-a) 0%,
+        var(--text-grad-fire-b) 25%,
+        var(--text-grad-fire-c) 50%,
+        var(--text-grad-fire-d) 75%,
+        var(--text-grad-fire-a) 100%
     );
     background-size: 50% 100%;
     -webkit-background-clip: text;
@@ -2044,12 +2241,16 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 
 /* Gradient: grove (green) - animated */
 .text-gradient-grove {
+    --text-grad-grove-a: #16fbc6;
+    --text-grad-grove-b: #47ff22;
+    --text-grad-grove-c: #bcff5f;
+    --text-grad-grove-d: #22ff89;
     background: repeating-linear-gradient(90deg,
-        #16fbc6 0%,
-        #47ff22 25%,
-        #bcff5f 50%,
-        #22ff89 75%,
-        #16fbc6 100%
+        var(--text-grad-grove-a) 0%,
+        var(--text-grad-grove-b) 25%,
+        var(--text-grad-grove-c) 50%,
+        var(--text-grad-grove-d) 75%,
+        var(--text-grad-grove-a) 100%
     );
     background-size: 50% 100%;
     -webkit-background-clip: text;
@@ -2066,12 +2267,17 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 
 /* Gradient: water (blue) - animated */
 .text-gradient-water {
+    --text-grad-water-a: #2259ff;
+    --text-grad-water-b: #2b99ff;
+    --text-grad-water-c: #448cff;
+    --text-grad-water-d: #3c84ff;
+    --text-grad-water-e: #3044ff;
     background: repeating-linear-gradient(90deg,
-        #2259ff 0%,
-        #2b99ff 25%,
-        #448cff 50%,
-        #3c84ff 75%,
-        #3044ff 100%
+        var(--text-grad-water-a) 0%,
+        var(--text-grad-water-b) 25%,
+        var(--text-grad-water-c) 50%,
+        var(--text-grad-water-d) 75%,
+        var(--text-grad-water-e) 100%
     );
     background-size: 50% 100%;
     -webkit-background-clip: text;
@@ -2088,12 +2294,16 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 
 /* Gradient: upgrade (purple) - animated */
 .text-gradient-upgrade {
+    --text-grad-upgrade-a: #d137f8;
+    --text-grad-upgrade-b: #ff67e7;
+    --text-grad-upgrade-c: #ff1395;
+    --text-grad-upgrade-d: #e222ff;
     background: repeating-linear-gradient(90deg,
-        #d137f8 0%,
-        #ff67e7 25%,
-        #ff1395 50%,
-        #e222ff 75%,
-        #d137f8 100%
+        var(--text-grad-upgrade-a) 0%,
+        var(--text-grad-upgrade-b) 25%,
+        var(--text-grad-upgrade-c) 50%,
+        var(--text-grad-upgrade-d) 75%,
+        var(--text-grad-upgrade-a) 100%
     );
     background-size: 50% 100%;
     -webkit-background-clip: text;
@@ -2110,12 +2320,16 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 
 /* Gradient: hexalon (orange) - animated */
 .text-gradient-hexalon {
+    --text-grad-hexalon-a: #b25e1a;
+    --text-grad-hexalon-b: #ff9d00;
+    --text-grad-hexalon-c: #c36710;
+    --text-grad-hexalon-d: #ff5111;
     background: repeating-linear-gradient(90deg,
-        #b25e1a 0%,
-        #ff9d00 25%,
-        #c36710 50%,
-        #ff5111 75%,
-        #b25e1a 100%
+        var(--text-grad-hexalon-a) 0%,
+        var(--text-grad-hexalon-b) 25%,
+        var(--text-grad-hexalon-c) 50%,
+        var(--text-grad-hexalon-d) 75%,
+        var(--text-grad-hexalon-a) 100%
     );
     background-size: 50% 100%;
     -webkit-background-clip: text;
@@ -2132,15 +2346,22 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 
 /* Rainbow gradient - seamless loop (repeating pattern, scroll by one tile) */
 .text-gradient-rainbow {
+    --text-grad-rainbow-a: #ff0000;
+    --text-grad-rainbow-b: #ff8800;
+    --text-grad-rainbow-c: #ffff00;
+    --text-grad-rainbow-d: #00ff00;
+    --text-grad-rainbow-e: #00ffff;
+    --text-grad-rainbow-f: #0088ff;
+    --text-grad-rainbow-g: #ff00ff;
     background: repeating-linear-gradient(90deg,
-        #ff0000 0%,
-        #ff8800 12.5%,
-        #ffff00 25%,
-        #00ff00 37.5%,
-        #00ffff 50%,
-        #0088ff 62.5%,
-        #ff00ff 75%,
-        #ff0000 87.5%
+        var(--text-grad-rainbow-a) 0%,
+        var(--text-grad-rainbow-b) 12.5%,
+        var(--text-grad-rainbow-c) 25%,
+        var(--text-grad-rainbow-d) 37.5%,
+        var(--text-grad-rainbow-e) 50%,
+        var(--text-grad-rainbow-f) 62.5%,
+        var(--text-grad-rainbow-g) 75%,
+        var(--text-grad-rainbow-a) 87.5%
     );
     background-size: 50% 100%;
     font-weight:bold;
@@ -2157,63 +2378,85 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 
 /* ---- COLORS: cycle (text-cycle-[color]) - animated color transition ---- */
 .text-cycle-fire {
+    --text-cycle-fire-a: #ff0000;
+    --text-cycle-fire-b: #ffc400;
+    --text-cycle-fire-c: #ff6a00;
     display: inline-block;
     animation: textCycleFire 2s ease-in-out infinite;
 }
 @keyframes textCycleFire {
-    0%, 100% { color: #ff0000; }
-    33% { color: #ffc400; }
-    66% { color: #ff6a00; }
+    0%, 100% { color: var(--text-cycle-fire-a); }
+    33% { color: var(--text-cycle-fire-b); }
+    66% { color: var(--text-cycle-fire-c); }
 }
 .text-cycle-grove {
+    --text-cycle-grove-a: #16fb6e;
+    --text-cycle-grove-b: #b5ff22;
+    --text-cycle-grove-c: #22ff61;
     display: inline-block;
     animation: textCycleGrove 2s ease-in-out infinite;
 }
 @keyframes textCycleGrove {
-    0%, 100% { color: #16fb6e; }
-    33% { color: #b5ff22; }
-    66% { color: #22ff61; }
+    0%, 100% { color: var(--text-cycle-grove-a); }
+    33% { color: var(--text-cycle-grove-b); }
+    66% { color: var(--text-cycle-grove-c); }
 }
 .text-cycle-water {
+    --text-cycle-water-a: #2277ff;
+    --text-cycle-water-b: #04e6ff;
+    --text-cycle-water-c: #29b0ff;
     display: inline-block;
     animation: textCycleWater 2s ease-in-out infinite;
 }
 @keyframes textCycleWater {
-    0%, 100% { color: #2277ff; }
-    33% { color: #04e6ff; }
-    66% { color: #29b0ff; }
+    0%, 100% { color: var(--text-cycle-water-a); }
+    33% { color: var(--text-cycle-water-b); }
+    66% { color: var(--text-cycle-water-c); }
 }
 .text-cycle-upgrade {
+    --text-cycle-upgrade-a: #d137f8;
+    --text-cycle-upgrade-b: #ff67e7;
+    --text-cycle-upgrade-c: #e222ff;
     display: inline-block;
     animation: textCycleUpgrade 2s ease-in-out infinite;
 }
 @keyframes textCycleUpgrade {
-    0%, 100% { color: #d137f8; }
-    33% { color: #ff67e7; }
-    66% { color: #e222ff; }
+    0%, 100% { color: var(--text-cycle-upgrade-a); }
+    33% { color: var(--text-cycle-upgrade-b); }
+    66% { color: var(--text-cycle-upgrade-c); }
 }
 .text-cycle-hexalon {
+    --text-cycle-hexalon-a: #b25e1a;
+    --text-cycle-hexalon-b: #ff9d00;
+    --text-cycle-hexalon-c: #ff5111;
     display: inline-block;
     animation: textCycleHexalon 2s ease-in-out infinite;
 }
 @keyframes textCycleHexalon {
-    0%, 100% { color: #b25e1a; }
-    33% { color: #ff9d00; }
-    66% { color: #ff5111; }
+    0%, 100% { color: var(--text-cycle-hexalon-a); }
+    33% { color: var(--text-cycle-hexalon-b); }
+    66% { color: var(--text-cycle-hexalon-c); }
 }
 .text-cycle-rainbow {
+    --text-cycle-rainbow-a: #ff0000;
+    --text-cycle-rainbow-b: #ff8800;
+    --text-cycle-rainbow-c: #ffff00;
+    --text-cycle-rainbow-d: #00ff00;
+    --text-cycle-rainbow-e: #00ffff;
+    --text-cycle-rainbow-f: #0088ff;
+    --text-cycle-rainbow-g: #ff00ff;
     display: inline-block;
     animation: textCycleRainbow 4s ease-in-out infinite;
 }
 @keyframes textCycleRainbow {
-    0% { color: #ff0000; }
-    14% { color: #ff8800; }
-    28% { color: #ffff00; }
-    42% { color: #00ff00; }
-    57% { color: #00ffff; }
-    71% { color: #0088ff; }
-    85% { color: #ff00ff; }
-    100% { color: #ff0000; }
+    0% { color: var(--text-cycle-rainbow-a); }
+    14% { color: var(--text-cycle-rainbow-b); }
+    28% { color: var(--text-cycle-rainbow-c); }
+    42% { color: var(--text-cycle-rainbow-d); }
+    57% { color: var(--text-cycle-rainbow-e); }
+    71% { color: var(--text-cycle-rainbow-f); }
+    85% { color: var(--text-cycle-rainbow-g); }
+    100% { color: var(--text-cycle-rainbow-a); }
 }
 
 /* ---- Fire type colors (game-specific, use CSS vars from config) ---- */
@@ -2312,7 +2555,7 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     background-clip: text;
     -webkit-text-fill-color: transparent;
     display: inline-block;
-    animation: textShimmer 2.5s ease-in-out infinite;
+    animation: textShimmer 2.5s linear infinite;
 }
 @keyframes textShimmer {
     0% { background-position: 100% 50%; }
@@ -3165,7 +3408,6 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     transform: translateX(-50%);
     width: 64px; /* 75.264px * 0.85 = 63.9744px, rounded to 64px */
     height: auto;
-    image-rendering: crisp-edges;
     display: block;
     pointer-events: none; /* Don't block hover events on parent */
     animation: powerUpFloat 3s ease-in-out infinite; /* Slow, gentle pulse - image moves within container */
@@ -3249,6 +3491,107 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 
 .modal-overlay.active {
     display: flex;
+}
+
+/* Full-screen modal overlay enter / exit transitions */
+@keyframes gameModalBackdropFadeIn {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes gameModalBackdropFadeOut {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0;
+    }
+}
+
+@keyframes gameModalContentFadeIn {
+    from {
+        opacity: 0;
+        transform: translateY(14px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes gameModalContentFadeOut {
+    from {
+        opacity: 1;
+        transform: translateY(0);
+    }
+    to {
+        opacity: 0;
+        transform: translateY(14px);
+    }
+}
+
+.modal-overlay.game-modal-enter {
+    animation: gameModalBackdropFadeIn 0.3s ease-out forwards;
+}
+
+.modal-overlay.game-modal-enter > .modal,
+.modal-overlay.game-modal-enter > .splash-modal,
+.modal-overlay.game-modal-enter > .story-screen-container,
+.modal-overlay.game-modal-enter .map-progression-screen {
+    animation: gameModalContentFadeIn 0.338s ease-out forwards;
+}
+
+.modal-overlay.game-modal-exit {
+    animation: gameModalBackdropFadeOut 0.263s ease-in forwards;
+    pointer-events: none;
+}
+
+.modal-overlay.game-modal-exit > .modal,
+.modal-overlay.game-modal-exit > .splash-modal,
+.modal-overlay.game-modal-exit > .story-screen-container,
+.modal-overlay.game-modal-exit .map-progression-screen {
+    animation: gameModalContentFadeOut 0.263s ease-in forwards;
+}
+
+/* Same overlay, new content — backdrop stays opaque (e.g. artifact trader → placement) */
+.modal-overlay.game-modal-shell-swap-out > .modal,
+.modal-overlay.game-modal-shell-swap-out > .wave-complete-hero-graphic,
+.modal-overlay.game-modal-shell-swap-out > .character-speech-bubble {
+    animation: gameModalContentFadeOut 0.263s ease-in forwards;
+    pointer-events: none;
+}
+
+.modal-overlay.game-modal-shell-swap-in > .modal,
+.modal-overlay.game-modal-shell-swap-in > .wave-complete-hero-graphic,
+.modal-overlay.game-modal-shell-swap-in > .character-speech-bubble {
+    animation: gameModalContentFadeIn 0.338s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .modal-overlay.game-modal-enter,
+    .modal-overlay.game-modal-exit,
+    .modal-overlay.game-modal-shell-swap-out,
+    .modal-overlay.game-modal-shell-swap-in,
+    .modal-overlay.game-modal-enter > .modal,
+    .modal-overlay.game-modal-enter > .splash-modal,
+    .modal-overlay.game-modal-enter > .story-screen-container,
+    .modal-overlay.game-modal-enter .map-progression-screen,
+    .modal-overlay.game-modal-exit > .modal,
+    .modal-overlay.game-modal-exit > .splash-modal,
+    .modal-overlay.game-modal-exit > .story-screen-container,
+    .modal-overlay.game-modal-exit .map-progression-screen,
+    .modal-overlay.game-modal-shell-swap-out > .modal,
+    .modal-overlay.game-modal-shell-swap-out > .wave-complete-hero-graphic,
+    .modal-overlay.game-modal-shell-swap-out > .character-speech-bubble,
+    .modal-overlay.game-modal-shell-swap-in > .modal,
+    .modal-overlay.game-modal-shell-swap-in > .wave-complete-hero-graphic,
+    .modal-overlay.game-modal-shell-swap-in > .character-speech-bubble {
+        animation: none;
+    }
 }
 
 /* Special styling for wave group completion */
@@ -3455,6 +3798,73 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     height: auto !important; /* Let content determine height */
 }
 
+/* Artifact trader: vertical scroll only; invisible scrollbars on the overlay */
+#waveCompleteModal.artifact-trader-modal.modal-overlay {
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+#waveCompleteModal.artifact-trader-modal.modal-overlay::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
+#waveCompleteModal.artifact-trader-modal .modal-frame-content,
+#waveCompleteModal.artifact-trader-modal .wave-stats {
+    max-width: 100%;
+    overflow-x: visible;
+    box-sizing: border-box;
+}
+
+#waveCompleteModal.artifact-trader-modal .artifact-trader-body {
+    width: 100%;
+    max-width: min(960px, 100%);
+    margin: 0 auto;
+    text-align: center;
+    box-sizing: border-box;
+    overflow-x: visible;
+}
+
+/* Horizontal scroll only when columns exceed viewport; hidden scrollbar (same as overlay vertical) */
+#waveCompleteModal.artifact-trader-modal .artifact-trader-columns-scroll {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: visible;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+#waveCompleteModal.artifact-trader-modal .artifact-trader-columns-scroll::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
+#waveCompleteModal.artifact-trader-modal .artifact-trader-columns {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 22px 82px;
+    width: max-content;
+    max-width: none;
+    margin: 0 auto;
+}
+
+#waveCompleteModal.artifact-trader-modal .artifact-trader-continue-wrap {
+    position: relative;
+    width: 100%;
+    margin: 16px 0 4px;
+    display: flex;
+    justify-content: center;
+    z-index: 4;
+}
+
 /* Artifact trader: match in-game default (white) cursor; set pluses read as white */
 #waveCompleteModal.artifact-trader-modal,
 #waveCompleteModal.artifact-trader-modal * {
@@ -3559,6 +3969,78 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 
 .tower-upgrade-panel .tower-upgrade-top {
     margin-bottom: 50px;
+}
+
+.sentinel-mode-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 12000;
+    pointer-events: none;
+}
+
+.sentinel-mode-panel {
+    position: fixed;
+    pointer-events: auto;
+    min-width: 140px;
+    padding: 10px 12px 12px;
+    border-radius: 10px;
+    background: rgba(12, 18, 36, 0.94);
+    border: 2px solid rgba(255, 215, 0, 0.55);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+}
+
+.sentinel-mode-title {
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    margin-bottom: 8px;
+    text-align: center;
+}
+
+.sentinel-mode-buttons {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+}
+
+.sentinel-mode-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid transparent;
+    border-radius: 6px;
+    padding: 6px 8px;
+    min-height: 48px;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.sentinel-mode-btn-icon {
+    display: block;
+    width: auto;
+    height: 34px;
+    max-width: 43px;
+    object-fit: contain;
+    image-rendering: pixelated;
+    pointer-events: none;
+}
+
+.sentinel-mode-btn--active {
+    background: rgba(255, 215, 0, 0.28);
+    border-color: #FFD700;
+    color: #fff;
+}
+
+.sentinel-mode-btn--inactive {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.18);
+    color: rgba(255, 255, 255, 0.72);
+}
+
+.sentinel-mode-btn--inactive:hover {
+    background: rgba(255, 196, 29, 0.2);
+    border-color: rgba(255, 215, 0, 0.5);
+    color: #fff;
 }
 
 /* Custom scrollbar styling for modals */
@@ -4442,7 +4924,7 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     border-color: #2196F3;
     background: rgba(255, 255, 255, 0.15);
 }
-
+#gameOverModal .game-over-stats-frame
 .rename-input::placeholder {
     color: rgba(255, 255, 255, 0.5);
 }
@@ -4457,6 +4939,10 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 .game-over-stats p,
 .wave-stats p {
     padding: 8px 0;
+}
+
+.game-over-stats {
+    min-width:475px;
 }
 
 /* Game Over Modal specific styling */
@@ -4509,8 +4995,14 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     background-position: center;
     background-repeat: no-repeat;
     box-sizing: border-box;
-    padding: 44px 36px 40px 36px;
+    padding: 54px 46px 70px 46px;
+    font-size:20px;
     min-width: 0;
+}
+
+#gameOverModal .game-over-stat-value {
+    color: #00FF88;
+    font-weight: bold;
 }
 
 #gameOverModal .game-over-stats-actions {
@@ -4967,6 +5459,40 @@ body.game-over-map-locked #sidePanelToggle {
     white-space: nowrap;
 }
 
+/* Museum loan — same diagonal tag styling as UNLOCKED, no card pulse */
+.inventory-item.artifact.museum-on-loan::after {
+    content: 'ON LOAN';
+    position: absolute;
+    top: 12px;
+    right: -8px;
+    font-size: 13px;
+    font-weight: bold;
+    color: #FFD700;
+    text-shadow: 2px 2px 4px rgba(0, 0, 0, 1);
+    transform: rotate(45deg);
+    z-index: 2;
+    pointer-events: none;
+    letter-spacing: 0px;
+    white-space: nowrap;
+}
+
+/* Museum traded to Artifact Trader — same tag styling, red text */
+.inventory-item.artifact.museum-traded::after {
+    content: 'TRADED';
+    position: absolute;
+    top: 12px;
+    right: -8px;
+    font-size: 13px;
+    font-weight: bold;
+    color: #FF3333;
+    text-shadow: 2px 2px 4px rgba(0, 0, 0, 1);
+    transform: rotate(45deg);
+    z-index: 2;
+    pointer-events: none;
+    letter-spacing: 0px;
+    white-space: nowrap;
+}
+
 /* Overlay Panels */
 .overlay-panel {
     position: absolute;
@@ -5280,7 +5806,7 @@ body.game-not-started .controls {
 }
 
 .tower-status-bar-fill--shield {
-    background: rgba(145, 75, 225, 0.95);
+    background: #ff30cf;
 }
 
 .overlay-debug-selector {
@@ -5429,9 +5955,16 @@ body.game-not-started .controls {
 .debug-btn-wrap {
     white-space: normal;
     word-break: break-word;
-    max-width: 4.2em;
-    line-height: 1.15;
-    padding: 4px 6px;
+    max-width: 5.5em;
+    line-height: 1;
+    padding: 3px 3px;
+    min-width:5.5em;
+    font-size:10px;
+}
+
+.debug-btn#debugEndWaveBtn {
+    padding-left:5px;
+    padding-right:5px;
 }
 
 .debug-row-level {
@@ -5450,7 +5983,22 @@ body.game-not-started .controls {
     color: #fff !important;
 }
 
-/* Map Fires / Map Towers / Map Items: align values in a column, left-aligned */
+/* Map Fires / Map Towers / Map Items / Extinguished: compact column in top-left HUD */
+.overlay-map-stats {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-right: 30px;
+}
+.overlay-map-stats .overlay-label {
+    font-size: 11px;
+    min-width: 95px; /* Fixed width so values align in a column */
+}
+.overlay-map-stats .overlay-value {
+    font-size: 11px;
+    min-width: 28px;
+    text-align: left;
+}
 .overlay-row-values-column {
     justify-content: flex-start;
 }
@@ -5481,7 +6029,7 @@ body.game-not-started .controls {
 .overlay-row {
     display: flex;
     justify-content: flex-start;
-    align-items: center;
+    align-items: stretch;
     padding: 0px 0px;
 }
 
@@ -5907,8 +6455,7 @@ body.game-not-started .controls {
     gap: 5px;
     z-index: 50;
     transition: transform 0.2s ease-in-out;
-    /* Let clicks reach the game canvas under the minimap area (wrapper was still hit-testing). */
-    pointer-events: none;
+    cursor: var(--cursor-default);
 }
 
 /* Wave Group Name Pill - above minimap, white text on black (like boss/hero pills) */
@@ -5932,7 +6479,8 @@ body.game-not-started .controls {
     width: 200px;
     height: 200px;
     transform:translateY(-25px);
-    pointer-events: none;
+    pointer-events: auto;
+    cursor: var(--cursor-default);
 }
 
 /* Minimap Styles */
@@ -5973,6 +6521,8 @@ body.game-not-started .controls {
     overflow: hidden; /* Ensure blur layer doesn't overflow */
     background: transparent; /* Transparent - blur is in ::before */
     border: none; /* Border is in ::after */
+    max-width: 320px;
+    text-wrap: pretty;
     /* Ensure tooltip is above canvas and sidebar (sidebar z-index: 100) */
     z-index: 99999 !important;
 }
@@ -6014,6 +6564,20 @@ body.game-not-started .controls {
     position: relative;
     z-index: 2; /* Above border */
     opacity: 1; /* 85% opacity for content */
+    text-wrap: pretty;
+}
+
+#game-tooltip,
+#game-tooltip div:not(.game-tooltip-blackfyre-stats-row) {
+    text-wrap: pretty;
+    orphans: 2;
+    widows: 2;
+}
+
+#game-tooltip .game-tooltip-body,
+#game-tooltip .game-tooltip-header-line,
+#game-tooltip .game-tooltip-power-line {
+    hyphens: auto;
 }
 
 /* Blackfyre spawner: stats row stays on one line (tooltip widened in JS) */
@@ -6039,15 +6603,8 @@ body.game-not-started .controls {
 }
 
 .clear-all-items-btn {
-    /* padding-left and padding-right come from .cta-button (28px each) */
-    /* font-size, font-weight, letter-spacing, and text-transform come from .cta-button */
-    /* Don't override - let .cta-button handle it */
     color: #fff;
-    z-index: 1000;
-    position: relative;
-    top: 41px;
-    left: 125px;
-    width: auto; /* Auto width based on content, respecting .cta-button padding */
+    margin-left: -10px;
 }
 
 .clear-all-items-btn .clear-all-items-icon {
@@ -6374,14 +6931,71 @@ body.game-not-started .controls {
     cursor: var(--cursor-default);
 }
 
+/* Same motion as gameModalContentFadeIn/Out, composed with panel centering transform */
+@keyframes storyPanelFadeIn {
+    from {
+        opacity: 0;
+        transform: translate(-50%, calc(-50% + 14px));
+    }
+    to {
+        opacity: 1;
+        transform: translate(-50%, -50%);
+    }
+}
+
+@keyframes storyPanelFadeOut {
+    from {
+        opacity: 1;
+        transform: translate(-50%, -50%);
+    }
+    to {
+        opacity: 0;
+        transform: translate(-50%, calc(-50% + 14px));
+    }
+}
+
 .story-panel {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
     width: 90%;
     max-width: 1200px;
     min-height: 600px;
     max-height: calc(100vh - 40px);
-    display: flex;
+    display: none;
     align-items: center;
     justify-content: center;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.story-panel.story-panel-visible {
+    display: flex;
+    opacity: 1;
+    pointer-events: auto;
+    z-index: 1;
+}
+
+.story-panel.story-panel-fade-in {
+    display: flex;
+    z-index: 2;
+    animation: storyPanelFadeIn 0.338s ease-out forwards;
+    pointer-events: auto;
+}
+
+.story-panel.story-panel-fade-out {
+    display: flex;
+    z-index: 1;
+    animation: storyPanelFadeOut 0.263s ease-in forwards;
+    pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .story-panel.story-panel-fade-in,
+    .story-panel.story-panel-fade-out {
+        animation: none;
+    }
 }
 
 .story-panel-content {
@@ -7055,15 +7669,18 @@ body.game-not-started .controls {
     transform: translateY(-100px);
 }
 
-/* Boss name/title pill - matches wave map boss label (black pill, white text) */
+/* Boss name/title pill - matches in-game map boss label (frame-nameplate-boss.png) */
 .boss-defeat-pill {
     position: absolute;
     bottom: 12px;
     right: 12px;
     left: auto;
-    padding: 8px 20px;
-    background: rgba(0, 0, 0, 0.7);
-    border-radius: 999px;
+    box-sizing: border-box;
+    width: max-content;
+    aspect-ratio: 398 / 186;
+    padding: 16px 44px;
+    background: transparent url('assets/images/ui/frame-nameplate-boss.png') center / 100% 100% no-repeat;
+    border-radius: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -7406,10 +8023,44 @@ body.game-not-started .controls {
     box-sizing: border-box;
 }
 
+/* Placement / unlock modals: smooth downscale for high-res item & power-up art (matches map canvas). */
 .placement-new-item-icon {
     width: 60px;
     height: auto;
-    image-rendering: crisp-edges;
+    flex-shrink: 0;
+    object-fit: contain;
+}
+
+/*
+ * Collectible sprites (shop items, power-ups, artifacts): smooth downscale in UI.
+ * Matches map canvas (imageSmoothingEnabled). !important overrides inline pixelated/crisp-edges.
+ */
+.collectible-sprite-smooth,
+.artifact-sprite-smooth,
+.placement-new-item-icon,
+.inventory-item.item .icon .icon-inner img,
+.inventory-item.powerup .icon .icon-inner img,
+.inventory-item.artifact .icon .icon-inner img,
+.inventory-item.shop-bundle-discount .shop-discount-badge,
+.bottom-edge-power-ups .power-up-indicator img,
+#game-tooltip img[src*="assets/images/items/"],
+#game-tooltip img[src*="assets/images/power_ups/"],
+#confirmModal img[src*="assets/images/items/"],
+#confirmModal img[src*="assets/images/power_ups/"],
+#modalOverlay img[src*="assets/images/items/"],
+#modalOverlay img[src*="assets/images/power_ups/"],
+#waveCompleteModal img[src*="assets/images/items/"],
+#waveCompleteModal img[src*="assets/images/power_ups/"],
+#waveCompleteModal.artifact-trader-modal img[data-artifact-id],
+.placement-scenario-modal img[src*="assets/images/items/"],
+.placement-scenario-modal img[src*="assets/images/power_ups/"],
+#overlayLevelXpRow img[src*="assets/images/items/"] {
+    image-rendering: -webkit-optimize-contrast !important;
+    image-rendering: auto !important;
+}
+
+/* Water bucket / tank / vat — width set inline from CONFIG.WATER_TANK_DISPLAY_SCALE */
+.placement-new-item-icon-water {
     flex-shrink: 0;
 }
 
@@ -7628,15 +8279,16 @@ body.game-not-started .controls {
     display: grid;
     grid-template-columns:
         22px
-        minmax(min-content, 1fr)
+        max-content
         4.5rem
         5.25rem
         4.25rem;
-    column-gap: 4px;
+    column-gap: 8px;
     row-gap: 10px;
     align-items: center;
-    width: 100%;
-    max-width: min(100%, 460px);
+    width: max-content;
+    max-width: 100%;
+    margin-inline: auto;
     box-sizing: border-box;
 }
 
@@ -7665,7 +8317,7 @@ body.game-not-started .controls {
     min-width: min-content;
     white-space: nowrap;
     overflow: visible;
-    padding-right: 32px; /* space before HP / DPS stats */
+    padding-right: 8px;
 }
 
 .placement-fire-type-stats-group {
@@ -7891,4 +8543,413 @@ body.game-not-started .controls {
     width: auto !important;
     min-width: auto !important;
     max-width: none !important;
+}
+
+/* Map progression overlay (minimap click) */
+#mapProgressionModal.map-progression-overlay {
+    background: rgba(0, 0, 0, 0.85);
+    padding: 24px 20px 32px;
+    align-items: stretch;
+    justify-content: center;
+    overflow: hidden;
+}
+
+#mapProgressionModal.map-progression-overlay.active {
+    display: flex; /* backdrop fade: .modal-overlay.active rules above */
+}
+
+.map-progression-screen {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    width: 100%;
+    max-width: 1400px;
+    height: 100%;
+    min-height: 0;
+    margin: 0 auto;
+    pointer-events: auto;
+}
+
+.map-progression-title {
+    flex-shrink: 0;
+    margin: 0 0 6px;
+    padding: 0 16px;
+    color: #ff6b35;
+    font-family: "Exo 2", sans-serif;
+    font-size: 32px;
+    font-weight: 700;
+    text-align: center;
+    letter-spacing: 0.5px;
+    text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
+    transform: translateY(-4px);
+}
+
+.map-progression-intro {
+    flex-shrink: 0;
+    margin: 0 0 12px;
+    padding: 0 24px;
+    max-width: 640px;
+    align-self: center;
+    color: rgba(203, 213, 225, 0.92);
+    font-family: "Exo 2", sans-serif;
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.45;
+    text-align: center;
+}
+
+.map-progression-mode-gate .map-progression-footer {
+    display: none;
+}
+
+.map-progression-mode-review .map-progression-go {
+    display: none;
+}
+
+.map-progression-grid-wrap {
+    position: relative;
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 12px 8px 20px;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.map-progression-grid-wrap::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
+.map-progression-connectors {
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: none;
+    z-index: 0;
+    overflow: visible;
+}
+
+.map-progression-connectors line {
+    stroke: rgba(255, 255, 255, 0.22);
+    stroke-width: 2;
+    stroke-linecap: round;
+}
+
+.map-progression-grid {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+    gap: 40px 40px;
+    justify-content: center;
+    align-content: flex-start;
+    width: 100%;
+    max-width: 1200px;
+    padding: 8px 24px;
+    overflow: visible;
+}
+
+.map-progression-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    overflow: visible;
+    cursor: var(--cursor-default);
+    opacity: 1;
+}
+
+.map-progression-cell .map-progression-hex-wrap {
+    transition: transform 0.28s ease, filter 0.28s ease;
+}
+
+.map-progression-cell.is-hovered .map-progression-hex-wrap,
+.map-progression-cell:hover .map-progression-hex-wrap {
+    transform: translateY(-5px);
+}
+
+.map-progression-cell--beaten .map-progression-hex-wrap {
+    filter: saturate(0.5) brightness(0.5);
+}
+
+.map-progression-cell--beaten.is-hovered .map-progression-hex-wrap,
+.map-progression-cell--beaten:hover .map-progression-hex-wrap {
+    filter: saturate(1) brightness(1);
+}
+
+.map-progression-cell--current {
+    opacity: 1;
+}
+
+.map-progression-cell--gate-target,
+.map-progression-cell--gate-target .map-progression-hex-wrap,
+.map-progression-cell--gate-target .map-progression-hex,
+.map-progression-cell--gate-target img {
+    cursor: var(--cursor-default);
+}
+
+.map-progression-go {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    z-index: 6;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    margin: 0;
+    flex-shrink: 0;
+    transition: transform 0.1s ease, filter 0.1s ease;
+}
+
+/* Next wave group: press feedback (clicks hit the cell; go arrow is pointer-events: none) */
+.map-progression-cell--gate-target:active .map-progression-go,
+.map-progression-cell--gate-target.map-progression-cell--pressing .map-progression-go {
+    transform: translate(-50%, calc(-50% + 2px));
+    filter: brightness(0.88);
+}
+
+.map-progression-cell--gate-target:hover:active .map-progression-hex-wrap,
+.map-progression-cell--gate-target.map-progression-cell--pressing:hover .map-progression-hex-wrap {
+    transform: translateY(-3px);
+}
+
+.map-progression-cell--gate-target:active:not(:hover) .map-progression-hex-wrap,
+.map-progression-cell--gate-target.map-progression-cell--pressing:not(:hover) .map-progression-hex-wrap {
+    transform: translateY(2px);
+}
+
+.map-progression-cell--next,
+.map-progression-cell--locked {
+    opacity: 1;
+}
+
+.map-progression-name {
+    padding: 6px 14px;
+    background: rgba(0, 0, 0, 0.85);
+    border-radius: 999px;
+    color: #ffffff;
+    font-size: 13.2px;
+    font-weight: 600;
+    font-family: "Exo 2", sans-serif;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: center;
+}
+
+.map-progression-hex-wrap {
+    position: relative;
+    width: 185px;
+    height: 160px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: visible;
+}
+
+.map-progression-hex {
+    position: relative;
+    width: 185px;
+    height: 160px;
+    clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
+    -webkit-clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
+    overflow: hidden;
+    background: rgba(20, 24, 32, 0.95);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+    z-index: 1;
+}
+
+.map-progression-bg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+    display: block;
+}
+
+.map-progression-mystery {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: "Exo 2", sans-serif;
+    font-size: 52px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.5);
+    background: rgb(33 40 60);
+    user-select: none;
+}
+
+.map-progression-characters {
+    position: absolute;
+    bottom: -17px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 2px;
+    z-index: 3;
+    pointer-events: none;
+}
+
+.map-progression-hero,
+.map-progression-boss {
+    position: relative;
+    flex-shrink: 0;
+    width: auto;
+    height: 110px;
+    max-height: none;
+    object-fit: contain;
+    image-rendering: pixelated;
+    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.7));
+    /* Match in-game map / modal orientation (see wave-complete-hero-graphic img + drawBossImage flip) */
+    transform: scaleX(-1);
+    transform-origin: bottom center;
+}
+
+.map-progression-hero {
+    margin-left: 30px;
+}
+
+/* Shards of Hexalon: no visible boss, but reserve right slot so hero stays left-aligned */
+.map-progression-boss--layout-spacer {
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.map-progression-footer {
+    flex-shrink: 0;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    padding-top: 8px;
+    z-index: 2;
+}
+
+.map-progression-footer .choice-btn.cta-button {
+    width: auto;
+    min-width: 140px;
+    display: inline-flex;
+    flex: 0 0 auto;
+}
+
+.map-progression-tooltip-title {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    margin-bottom: 8px;
+    line-height: 1.35;
+}
+
+.map-progression-tooltip-name {
+    font-weight: 700;
+    font-size: 14px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: #fff;
+}
+
+.map-progression-tooltip-group-num {
+    font-weight: 400;
+    font-size: 11px;
+    color: rgba(148, 163, 184, 0.92);
+    text-transform: none;
+    letter-spacing: 0;
+    font-style: normal;
+}
+
+.map-progression-tooltip-status {
+    margin: 0 0 8px;
+    font-weight: 700;
+    font-size: 11px;
+    letter-spacing: 0.6px;
+    line-height: 1.3;
+}
+
+.map-progression-tooltip-status--conquered {
+    color: #ff9a2e;
+}
+
+.map-progression-tooltip-status--current {
+    color: #00ff88;
+}
+
+.map-progression-tooltip-characters {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.map-progression-tooltip-row--power span:last-child {
+    max-width: 160px;
+    white-space: normal;
+    text-align: right;
+    line-height: 1.25;
+}
+
+.map-progression-tooltip-stats {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.map-progression-tooltip-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 16px;
+    font-size: 12px;
+    line-height: 1.35;
+}
+
+.map-progression-tooltip-row span:first-child {
+    color: rgba(203, 213, 225, 0.95);
+}
+
+.map-progression-tooltip-row span:last-child {
+    font-weight: 600;
+    color: #fff;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.map-progression-tooltip-row span.map-progression-tooltip-stat--fires {
+    color: #6ecfff;
+}
+
+.map-progression-tooltip-row span.map-progression-tooltip-stat--damage {
+    color: #ff9999;
+}
+
+.map-progression-tooltip-muted,
+.map-progression-tooltip-foot {
+    margin: 0;
+    font-size: 11px;
+    color: rgba(148, 163, 184, 0.92);
+    line-height: 1.4;
+}
+
+.map-progression-tooltip-foot {
+    margin-top: 8px;
+    font-style: italic;
 }

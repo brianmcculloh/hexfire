@@ -1,6 +1,6 @@
 // Grid System - Manages the hexagonal grid state
 
-import { CONFIG, getFireTypeConfig, getPowerUpMultiplier } from '../config.js';
+import { CONFIG, getExpectedTownMaxHealth, getFireTypeConfig, getPowerUpMultiplier, getHeroPowerTownFireDamageMultiplier, getHeroPowerFireDamageResistanceMultiplier } from '../config.js';
 import { hexKey, isInBounds, getNeighbors, getHexesInRing } from '../utils/hexMath.js';
 
 /**
@@ -384,12 +384,20 @@ export class GridSystem {
     const hex = this.getHex(q, r);
     if (!hex) return false;
     
-    // Can't place on center town hex (0, 0) or fire spawners
-    if (q === 0 && r === 0) return false;
     if (hex.hasFireSpawner) return false;
     
-    // Can place on any hex except dig sites, hexes with existing towers or water tanks, or collectible hexes
-    return !hex.hasDigSite && !hex.hasTower && !hex.hasWaterTank && !hex.hasTempPowerUpItem && !hex.hasMysteryItem && !hex.hasCurrencyItem && !hex.hasBurningVault && !hex.hasArtifactItem;
+    // Same footprint rules as suppression bombs (mutually exclusive occupancy)
+    return (
+      !hex.hasDigSite &&
+      !hex.hasTower &&
+      !hex.hasSuppressionBomb &&
+      !hex.hasWaterTank &&
+      !hex.hasTempPowerUpItem &&
+      !hex.hasMysteryItem &&
+      !hex.hasCurrencyItem &&
+      !hex.hasBurningVault &&
+      !hex.hasArtifactItem
+    );
   }
 
   /**
@@ -420,8 +428,7 @@ export class GridSystem {
   canPlaceSuppressionBomb(q, r) {
     const hex = this.getHex(q, r);
     if (!hex) return false;
-    // Same footprint as towers: allow the six hexes around the grove center, but not the center hex or spawners
-    if (q === 0 && r === 0) return false;
+    // Same footprint as towers (including center grove hex); not on fire spawners
     if (hex.hasFireSpawner) return false;
     return (
       !hex.hasDigSite &&
@@ -660,16 +667,56 @@ export class GridSystem {
   }
 
   /**
+   * Canonical grove max HP — highest max across town hexes, or derived from town level if corrupt.
+   * @param {number} [townLevel]
+   * @returns {number}
+   */
+  getCanonicalTownMaxHealth(townLevel) {
+    const townHexes = this.getAllTownHexes();
+    let max = 0;
+    for (let i = 0; i < townHexes.length; i++) {
+      const hexMax = townHexes[i].maxTownHealth;
+      if (typeof hexMax === 'number' && hexMax > max) max = hexMax;
+    }
+    if (max > 0) return max;
+    return getExpectedTownMaxHealth(townLevel);
+  }
+
+  /**
+   * Keep current/max grove HP consistent on every town hex (center drives gameplay/UI).
+   * @param {number} currentHealth
+   * @param {number} maxHealth
+   */
+  syncTownHealthFields(currentHealth, maxHealth) {
+    const max = Math.max(CONFIG.TOWN_HEALTH_BASE, Math.round(Number(maxHealth) || 0));
+    // Keep fractional HP during per-frame damage ticks; rounding here would discard
+    // sub-1 damage each frame (e.g. 6 DPS at 60fps) and leave the grove stuck at full.
+    const current = Math.max(0, Math.min(max, Number(currentHealth) || 0));
+    const townHexes = this.getAllTownHexes();
+    for (let i = 0; i < townHexes.length; i++) {
+      const hex = townHexes[i];
+      this.setHex(hex.q, hex.r, { maxTownHealth: max, townHealth: current });
+    }
+  }
+
+  /**
    * Update town health (takes damage from fires burning on town hexes)
    * @param {number} deltaTime - Time elapsed in seconds
    */
   updateTownHealth(deltaTime, gameState = null) {
     const townCenter = this.getTownCenter();
     if (!townCenter) return;
+
+    const maxHealth = this.getCanonicalTownMaxHealth(gameState?.townLevel);
+    if ((townCenter.maxTownHealth || 0) !== maxHealth) {
+      this.syncTownHealthFields(townCenter.townHealth ?? maxHealth, maxHealth);
+    }
     
     const powerUps = gameState?.player?.powerUps || {};
     const tempPowerUps = gameState?.player?.tempPowerUps || [];
-    const fireDamageMultiplier = getPowerUpMultiplier('fireDamage', powerUps, tempPowerUps);
+    const fireDamageMultiplier = getPowerUpMultiplier('fireDamage', powerUps, tempPowerUps, gameState)
+      * getHeroPowerTownFireDamageMultiplier(gameState)
+      * getHeroPowerFireDamageResistanceMultiplier(gameState);
     
     // Get all town hexes
     const townHexes = this.getAllTownHexes();
@@ -678,10 +725,11 @@ export class GridSystem {
     const burningTownHexes = new Map(); // Map<hexKey, fireType>
     
     townHexes.forEach(townHex => {
-      if (townHex.isBurning) {
+      const liveHex = this.getHex(townHex.q, townHex.r);
+      if (liveHex?.isBurning) {
         const key = hexKey(townHex.q, townHex.r);
         if (!burningTownHexes.has(key)) {
-          burningTownHexes.set(key, townHex.fireType);
+          burningTownHexes.set(key, liveHex.fireType);
         }
       }
     });
@@ -694,30 +742,32 @@ export class GridSystem {
       totalDamagePerSecond += dps * fireDamageMultiplier;
     });
     
+    const center = this.getTownCenter();
+    if (!center) return;
+
     if (totalDamagePerSecond > 0) {
       // Take damage based on total DPS from all burning town hexes
-      const newHealth = Math.max(0, townCenter.townHealth - (deltaTime * totalDamagePerSecond));
-      const damageThisTick = (townCenter.townHealth - newHealth);
+      const newHealth = Math.max(0, (center.townHealth ?? maxHealth) - deltaTime * totalDamagePerSecond);
+      const damageThisTick = (center.townHealth ?? maxHealth) - newHealth;
       if (damageThisTick > 0) {
         // Cumulative HP lost while burning (regen does not reduce this); used for grove protection bonus + wave score
         this.townDamageThisWave += damageThisTick;
       }
-      // Update health on the center town hex (for UI display)
-      this.setHex(townCenter.q, townCenter.r, { townHealth: newHealth });
-    } else {
-      // Regenerate when no town hexes are burning
-      const newHealth = Math.min(townCenter.maxTownHealth, townCenter.townHealth + deltaTime * 0.5);
-      this.setHex(townCenter.q, townCenter.r, { townHealth: newHealth });
+      this.syncTownHealthFields(newHealth, maxHealth);
+    } else if (!this.isAnyTownHexBurning()) {
+      // Regenerate only when no town hexes are burning
+      const newHealth = Math.min(maxHealth, (center.townHealth ?? 0) + deltaTime * 0.5);
+      this.syncTownHealthFields(newHealth, maxHealth);
     }
   }
 
   /**
    * Restore town health to full
+   * @param {number} [townLevel] - Used when max HP on hexes is missing/corrupt
    */
-  restoreTownHealth() {
-    const townCenter = this.getTownCenter();
-    if (!townCenter) return;
-    this.setHex(townCenter.q, townCenter.r, { townHealth: townCenter.maxTownHealth });
+  restoreTownHealth(townLevel) {
+    const maxHealth = this.getCanonicalTownMaxHealth(townLevel);
+    this.syncTownHealthFields(maxHealth, maxHealth);
   }
 
   /**
@@ -740,24 +790,25 @@ export class GridSystem {
    * across all town hexes
    * @param {number} increment - Amount to increase max health by
    */
-  applyTownUpgrade(increment) {
-    const townHexes = this.getAllTownHexes();
-    townHexes.forEach(hex => {
-      const newMax = (hex.maxTownHealth || 0) + increment;
-      const newCurrent = (hex.townHealth || 0) + increment;
-      this.setHex(hex.q, hex.r, { maxTownHealth: newMax, townHealth: newCurrent });
-    });
+  applyTownUpgrade(increment, townLevel) {
+    const townCenter = this.getTownCenter();
+    const maxHealth = this.getCanonicalTownMaxHealth(townLevel) + increment;
+    const currentHealth = (townCenter?.townHealth ?? maxHealth - increment) + increment;
+    this.syncTownHealthFields(currentHealth, maxHealth);
   }
 
   /**
-   * Set town health to a specific value across all town hexes
-   * @param {number} health - Health value to set (both current and max)
+   * Set town health across all town hexes.
+   * @param {number} currentHealth
+   * @param {number} [maxHealth] - Defaults to currentHealth when omitted
    */
-  setTownHealth(health) {
-    const townHexes = this.getAllTownHexes();
-    townHexes.forEach(hex => {
-      this.setHex(hex.q, hex.r, { maxTownHealth: health, townHealth: health });
-    });
+  setTownHealth(currentHealth, maxHealth = currentHealth) {
+    const max = Math.max(
+      CONFIG.TOWN_HEALTH_BASE,
+      Math.round(Number(maxHealth ?? currentHealth) || 0),
+    );
+    const current = Math.max(0, Math.min(max, Math.round(Number(currentHealth) || 0)));
+    this.syncTownHealthFields(current, max);
   }
 
   /**

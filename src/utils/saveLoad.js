@@ -1,9 +1,14 @@
 // Save/Load System - Serializes game state to localStorage
 
 import { getScenarioByName } from '../scenarios.js';
-import { CONFIG } from '../config.js';
-import { RunStatsTracker } from '../systems/runStatsSystem.js';
+import { CONFIG, getExpectedTownMaxHealth, getPlayerLevel, normalizeWaveGroupIndex } from '../config.js';
+import { RunStatsTracker, getTotalRunFiresExtinguished } from '../systems/runStatsSystem.js';
 import { normalizeMetaProgression } from './metaProgression.js';
+import { migrateSeenShopItems, syncNewlyUnlockedFromSeen } from './shopSeenItems.js';
+import { normalizeMaxFiresExtinguishedByWave } from '../systems/waveGroupStatsBuilder.js';
+import { setLocalStorageItemWithRetry } from './localStorageQuota.js';
+import { artifactTraderWantsAreRevealed } from './artifactTrader.js';
+import { getTempPowerUpTimeReference } from './tempPowerUpClock.js';
 
 const SAVE_KEY_PREFIX = 'hexfire_save_';
 const AUTOSAVE_KEY = 'hexfire_autosave';
@@ -74,7 +79,7 @@ async function parseSaveFromStorageString(storageStr) {
  * @param {number} timestamp - Unix timestamp
  * @returns {string} Formatted date string
  */
-function formatTimestamp(timestamp) {
+export function formatTimestamp(timestamp) {
   const date = new Date(timestamp);
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
@@ -140,25 +145,44 @@ export async function saveGame(gameState, slot = null, customName = null) {
       }
     }
 
+    const writeOptions = {
+      keepManualSlot: isAutosave ? null : slot,
+      protectKeys: isAutosave ? [AUTOSAVE_KEY] : [`${SAVE_KEY_PREFIX}${slot}`],
+    };
+
     if (isAutosave) {
-      // Autosave always overwrites
-      localStorage.setItem(AUTOSAVE_KEY, toStore);
+      const result = setLocalStorageItemWithRetry(AUTOSAVE_KEY, toStore, writeOptions);
+      if (!result.ok) {
+        console.error('Failed to save game (autosave): storage quota exceeded after cleanup', result.actions);
+        gameState._lastSaveFailed = { kind: 'autosave', actions: result.actions };
+        return false;
+      }
+      if (result.recovered) {
+        gameState._lastSaveRecovered = { kind: 'autosave', actions: result.actions };
+      }
       return true;
     }
-    // Manual save slot
+
     if (slot < 0 || slot >= MAX_SAVE_SLOTS) {
       console.error('Invalid save slot:', slot);
       return false;
     }
 
     const saveKey = `${SAVE_KEY_PREFIX}${slot}`;
-    localStorage.setItem(saveKey, toStore);
+    const saveResult = setLocalStorageItemWithRetry(saveKey, toStore, writeOptions);
+    if (!saveResult.ok) {
+      console.error('Failed to save game (manual slot): storage quota exceeded after cleanup', saveResult.actions);
+      gameState._lastSaveFailed = { kind: 'manual', slot, actions: saveResult.actions };
+      return false;
+    }
+    if (saveResult.recovered) {
+      gameState._lastSaveRecovered = { kind: 'manual', slot, actions: saveResult.actions };
+    }
 
-    // Set save name (use custom name, preserve existing name, or generate from timestamp)
     const saveNameKey = `${SAVE_NAME_KEY_PREFIX}${slot}`;
     const existingName = localStorage.getItem(saveNameKey);
     const saveName = customName || existingName || formatTimestamp(timestamp);
-    localStorage.setItem(saveNameKey, saveName);
+    setLocalStorageItemWithRetry(saveNameKey, saveName, writeOptions);
 
     return true;
   } catch (error) {
@@ -375,16 +399,28 @@ export function getSerializedGameStateSnapshot(gameState) {
 
 /** Serialize game state to a saveable format (internal). */
 function serializeGameState(gameState) {
-  const playerTempPowerUps = (gameState.player?.tempPowerUps || []).map((temp) => ({
-    powerUpId: temp.powerUpId,
-    expiresAt:
-      typeof temp.expiresAt === 'number' && Number.isFinite(temp.expiresAt)
-        ? temp.expiresAt
-        : Number(temp.expiresAt),
-  })).filter((t) => t.powerUpId && Number.isFinite(t.expiresAt) && t.expiresAt > 0);
+  const tempPowerUpClockMs = getTempPowerUpTimeReference(
+    gameState,
+    typeof window !== 'undefined' ? window.gameLoop : null
+  );
+  const playerTempPowerUps = (gameState.player?.tempPowerUps || [])
+    .map((temp) => {
+      const rawExp = temp?.expiresAt;
+      const expiresAt =
+        typeof rawExp === 'number' && Number.isFinite(rawExp) ? rawExp : Number(rawExp);
+      if (!temp?.powerUpId || !Number.isFinite(expiresAt)) return null;
+      const remainingMs = Math.max(0, expiresAt - tempPowerUpClockMs);
+      if (remainingMs <= 0) return null;
+      return {
+        powerUpId: temp.powerUpId,
+        remainingMs,
+      };
+    })
+    .filter(Boolean);
   return {
     version: '2.0',
     timestamp: Date.now(),
+    tempPowerUpClockMs,
     
     // Grid state (fires)
     grid: serializeGrid(gameState.gridSystem),
@@ -447,7 +483,11 @@ function serializeGameState(gameState) {
       number: gameState.wave.number,
       currentGroup: gameState.wave.currentGroup || (gameState.waveSystem?.currentWaveGroup || 1),
       waveInGroup: gameState.wave.waveInGroup || (gameState.waveSystem?.waveInGroup || 1),
-      timeRemaining: gameState.wave.timeRemaining,
+      timeRemaining: Number.isFinite(gameState.wave.timeRemaining)
+        ? gameState.wave.timeRemaining
+        : null,
+      untimedSurvival: !!gameState.wave.untimedSurvival,
+      survivalElapsed: Math.max(0, Number(gameState.wave.survivalElapsed) || 0),
       isActive: gameState.wave.isActive,
       isPlacementPhase: gameState.wave.isPlacementPhase || false,
       isScenario: gameState.wave.isScenario || false,
@@ -483,13 +523,13 @@ function serializeGameState(gameState) {
         : null,
       useRunStartMetaProgression: gameState.meta?.useRunStartMetaProgression === true,
       showFpsCounter: CONFIG.SHOW_FPS_COUNTER === true,
-      maxFiresExtinguishedByWave:
-        gameState.meta?.maxFiresExtinguishedByWave && typeof gameState.meta.maxFiresExtinguishedByWave === 'object'
-          ? { ...gameState.meta.maxFiresExtinguishedByWave }
-          : {},
+      maxFiresExtinguishedByWave: normalizeMaxFiresExtinguishedByWave(
+        gameState.meta?.maxFiresExtinguishedByWave
+      ),
     },
 
     runStats: gameState.runStats?.toJSON?.() ?? null,
+    totalFiresExtinguished: getTotalRunFiresExtinguished(gameState),
   };
 }
 
@@ -537,9 +577,125 @@ function serializeTown(gridSystem) {
   return {
     q: townCenter.q,
     r: townCenter.r,
-    townHealth: townCenter.townHealth || 0,
-    maxTownHealth: townCenter.maxTownHealth || 0,
+    townHealth: townCenter.townHealth ?? 0,
+    maxTownHealth: townCenter.maxTownHealth ?? 0,
   };
+}
+
+/**
+ * Fix corrupt grove HP in serialized save data (0 current/max from the old bug).
+ * @param {Object} saveData
+ * @returns {{ saveData: Object, repaired: boolean }}
+ */
+export function repairSaveDataTownHealth(saveData) {
+  if (!saveData) return { saveData, repaired: false };
+
+  const townLevel = Math.max(1, Math.floor(Number(saveData.townLevel) || 1));
+  saveData.townLevel = townLevel;
+
+  const savedMax = saveData.town?.maxTownHealth;
+  const savedCurrent = saveData.town?.townHealth;
+  let maxHealth =
+    typeof savedMax === 'number' && savedMax > 0
+      ? savedMax
+      : getExpectedTownMaxHealth(townLevel);
+
+  let currentHealth = typeof savedCurrent === 'number' ? savedCurrent : maxHealth;
+  const betweenWaves = !saveData.wave?.isActive;
+  const wasCorrupt = (savedCurrent ?? 0) <= 0 || (savedMax ?? 0) <= 0;
+
+  if (betweenWaves && currentHealth <= 0) {
+    currentHealth = maxHealth;
+  } else {
+    currentHealth = Math.min(maxHealth, Math.max(0, currentHealth));
+  }
+
+  const repaired =
+    wasCorrupt &&
+    betweenWaves &&
+    ((savedCurrent ?? 0) !== currentHealth || (savedMax ?? 0) !== maxHealth);
+
+  saveData.town = {
+    ...(saveData.town || {}),
+    townHealth: currentHealth,
+    maxTownHealth: maxHealth,
+  };
+
+  return { saveData, repaired };
+}
+
+/**
+ * Patch grove HP in a localStorage save (autosave or manual slot) and write it back.
+ * @param {number|null} slot - null = autosave, 0-9 = manual slot
+ * @returns {Promise<{ ok: boolean, repaired: boolean, message: string }>}
+ */
+export async function repairStoredSave(slot = null) {
+  const isAutosave = slot === null;
+  const storageKey = isAutosave ? AUTOSAVE_KEY : `${SAVE_KEY_PREFIX}${slot}`;
+
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) {
+      return { ok: false, repaired: false, message: 'No save data found for that slot.' };
+    }
+
+    const saveData = await parseSaveFromStorageString(raw);
+    const { saveData: repairedData, repaired } = repairSaveDataTownHealth(saveData);
+
+    if (!repaired) {
+      return {
+        ok: true,
+        repaired: false,
+        message: 'Save grove HP looks OK; no changes written.',
+      };
+    }
+
+    const jsonPlain = JSON.stringify(repairedData);
+    let toStore = jsonPlain;
+    if (supportsSaveGzip()) {
+      try {
+        toStore = await gzipEncodeJsonString(jsonPlain);
+      } catch {
+        toStore = jsonPlain;
+      }
+    }
+    const writeResult = setLocalStorageItemWithRetry(storageKey, toStore, {
+      keepManualSlot: isAutosave ? null : slot,
+    });
+    if (!writeResult.ok) {
+      return { ok: false, repaired: false, message: 'Storage quota exceeded; could not write repaired save.' };
+    }
+
+    return {
+      ok: true,
+      repaired: true,
+      message: `Repaired grove HP (${repairedData.town.townHealth} / ${repairedData.town.maxTownHealth}). Reload or load the save.`,
+    };
+  } catch (e) {
+    console.error('repairStoredSave failed:', e);
+    return { ok: false, repaired: false, message: String(e?.message || e) };
+  }
+}
+
+/**
+ * Apply grove HP from save data onto a live grid (with corrupt-save repair).
+ * @returns {boolean} True if save data was repaired (0 HP between waves)
+ */
+function applyTownHealthFromSave(gameState, loadedData) {
+  if (!gameState.gridSystem?.setTownHealth) return false;
+
+  const townLevel = Math.max(1, Math.floor(Number(loadedData.townLevel) || gameState.townLevel || 1));
+  gameState.townLevel = townLevel;
+
+  const { saveData: patched, repaired } = repairSaveDataTownHealth({
+    townLevel,
+    town: loadedData.town,
+    wave: loadedData.wave,
+  });
+
+  gameState.gridSystem.setTownHealth(patched.town.townHealth, patched.town.maxTownHealth);
+  loadedData.town = patched.town;
+  return repaired;
 }
 
 /**
@@ -566,6 +722,7 @@ function serializeTowers(towerSystem) {
       health: tower.shield.health,
       maxHealth: tower.shield.maxHealth,
     } : null,
+    sentinelMode: tower.sentinelMode || CONFIG.SENTINEL_MODE_DEFAULT,
   }));
 }
 
@@ -599,6 +756,7 @@ function serializeWaterTanks(waterTankSystem) {
   return tanks.map(tank => ({
     q: tank.q,
     r: tank.r,
+    typeId: tank.typeId,
     health: tank.health,
     maxHealth: tank.maxHealth,
   }));
@@ -741,6 +899,59 @@ function serializeInventory(inventory) {
 }
 
 /**
+ * Restore active temporary power-ups using remaining duration (matches frozen UI clock between waves).
+ * @param {Object} gameState
+ * @param {Object} loadedData
+ */
+function restoreLoadedTempPowerUps(gameState, loadedData) {
+  gameState._tempPowerUpUiHoldAtMs = null;
+  const raw =
+    loadedData.player && (loadedData.player.tempPowerUps !== undefined && loadedData.player.tempPowerUps !== null)
+      ? loadedData.player.tempPowerUps
+      : loadedData.tempPowerUps;
+  const arr = Array.isArray(raw) ? raw : [];
+  const clockRef = getTempPowerUpTimeReference(
+    gameState,
+    typeof window !== 'undefined' ? window.gameLoop : null
+  );
+  const saveClock =
+    typeof loadedData.tempPowerUpClockMs === 'number' && Number.isFinite(loadedData.tempPowerUpClockMs)
+      ? loadedData.tempPowerUpClockMs
+      : typeof loadedData.timestamp === 'number' && Number.isFinite(loadedData.timestamp)
+        ? loadedData.timestamp
+        : null;
+  gameState.player.tempPowerUps = arr
+    .map((t) => {
+      let powerUpId = t && t.powerUpId != null ? String(t.powerUpId) : '';
+      if (powerUpId === 'damage_resistance') powerUpId = 'fire_resistance';
+      if (!powerUpId) return null;
+
+      let remainingMs = NaN;
+      if (typeof t.remainingMs === 'number' && Number.isFinite(t.remainingMs)) {
+        remainingMs = Math.max(0, t.remainingMs);
+      } else {
+        const rawExp = t && t.expiresAt;
+        const expiresAt =
+          typeof rawExp === 'number' && !Number.isNaN(rawExp)
+            ? rawExp
+            : typeof rawExp === 'string' && rawExp.trim() !== ''
+              ? Number(rawExp)
+              : NaN;
+        if (Number.isFinite(expiresAt) && saveClock != null) {
+          remainingMs = Math.max(0, expiresAt - saveClock);
+        }
+      }
+
+      if (!Number.isFinite(remainingMs) || remainingMs <= 0) return null;
+      return {
+        powerUpId,
+        expiresAt: clockRef + remainingMs,
+      };
+    })
+    .filter(Boolean);
+}
+
+/**
  * Apply loaded state to game systems (called after load)
  * @param {Object} gameState - Current game state
  * @param {Object} loadedData - Loaded save data
@@ -750,8 +961,11 @@ export function applyLoadedState(gameState, loadedData) {
   gameState.pauseStartTime = null;
 
   // Restore player data
-  gameState.player.level = loadedData.player.level;
   gameState.player.xp = loadedData.player.xp;
+  gameState.player.level = loadedData.player.level;
+  if (getPlayerLevel(loadedData.player.xp) > gameState.player.level) {
+    gameState.progressionSystem?.reconcilePlayerLevelFromXP?.();
+  }
   gameState.player.score = loadedData.player.score ?? 0;
   gameState.player.currency = loadedData.player.currency || 0;
   gameState.player.upgradePlans = loadedData.player.upgradePlans || 0;
@@ -762,6 +976,9 @@ export function applyLoadedState(gameState, loadedData) {
   gameState.player.inventory = loadedData.player.inventory || {};
   if (!Array.isArray(gameState.player.inventory.collectedArtifactIds)) {
     gameState.player.inventory.collectedArtifactIds = [];
+  }
+  if (!Array.isArray(gameState.player.inventory.loanedArtifactIds)) {
+    gameState.player.inventory.loanedArtifactIds = [];
   }
   if (!Array.isArray(gameState.player.inventory.seenCollectedArtifactIds)) {
     // Saves from before this field: treat existing artifacts as already viewed (no false "new" badges).
@@ -777,32 +994,23 @@ export function applyLoadedState(gameState, loadedData) {
   if (rawWants != null && typeof rawWants !== 'object') {
     gameState.player.inventory.artifactTraderWants = null;
   }
+  if (!artifactTraderWantsAreRevealed(gameState)) {
+    const w = gameState.player.inventory.artifactTraderWants;
+    const hasLockedWants =
+      w &&
+      typeof w === 'object' &&
+      Array.isArray(w.individuals) &&
+      w.individuals.length === 5 &&
+      Array.isArray(w.pairs) &&
+      w.pairs.length === 3;
+    if (hasLockedWants) {
+      gameState.player.inventory.artifactTraderWantsRevealed = true;
+    }
+  }
   gameState.player.powerUps = loadedData.player.powerUps || {};
   migrateLegacyResistancePowerUpIds(gameState.player.powerUps);
-  {
-    const raw =
-      loadedData.player && (loadedData.player.tempPowerUps !== undefined && loadedData.player.tempPowerUps !== null)
-        ? loadedData.player.tempPowerUps
-        : loadedData.tempPowerUps;
-    const arr = Array.isArray(raw) ? raw : [];
-    gameState.player.tempPowerUps = arr
-      .map((t) => {
-        const rawExp = t && t.expiresAt;
-        const expiresAt =
-          typeof rawExp === 'number' && !Number.isNaN(rawExp)
-            ? rawExp
-            : typeof rawExp === 'string' && rawExp.trim() !== ''
-              ? Number(rawExp)
-              : NaN;
-        let powerUpId = t && t.powerUpId != null ? String(t.powerUpId) : '';
-        if (powerUpId === 'damage_resistance') powerUpId = 'fire_resistance';
-        return {
-          powerUpId,
-          expiresAt: Number.isFinite(expiresAt) ? expiresAt : 0,
-        };
-      })
-      .filter((t) => t.powerUpId && t.expiresAt > 0);
-  }
+  gameState._tempPowerUpUiHoldAtMs = null;
+  gameState.player.tempPowerUps = [];
   gameState.player.seenShopItems = new Set(
     (loadedData.player.seenShopItems || []).map(mapLegacyResistanceShopItemId)
   );
@@ -810,14 +1018,35 @@ export function applyLoadedState(gameState, loadedData) {
   if (!gameState.player.newlyUnlockedItems) {
     gameState.player.newlyUnlockedItems = new Set();
   }
+  migrateSeenShopItems(gameState);
+  syncNewlyUnlockedFromSeen(gameState);
   gameState.isMovementTokenMode = false;
+  gameState.movementTokenTargetTowerId = null;
+  gameState.movementTokenRepositioned = false;
+  gameState.movementTokenCommitted = false;
+  if (typeof document !== 'undefined') {
+    document.body.classList.remove('movement-token-mode');
+  }
   gameState.isRepairSelectionMode = false;
   gameState.isPartsRecycleMode = false;
   if (window.hideMovementInstructions) window.hideMovementInstructions();
 
   // Restore wave data
   gameState.wave.number = loadedData.wave.number;
-  gameState.wave.timeRemaining = loadedData.wave.timeRemaining;
+  gameState.wave.untimedSurvival = !!loadedData.wave.untimedSurvival;
+  gameState.wave.survivalElapsed =
+    gameState.wave.untimedSurvival && loadedData.wave.isActive
+      ? Math.max(0, Number(loadedData.wave.survivalElapsed) || 0)
+      : 0;
+  const tr = loadedData.wave.timeRemaining;
+  if (gameState.wave.untimedSurvival && loadedData.wave.isActive) {
+    gameState.wave.timeRemaining = Number.POSITIVE_INFINITY;
+  } else {
+    gameState.wave.untimedSurvival = false;
+    gameState.wave.survivalElapsed = 0;
+    gameState.wave.timeRemaining =
+      typeof tr === 'number' && Number.isFinite(tr) ? tr : CONFIG.WAVE_DURATION;
+  }
   gameState.wave.isActive = loadedData.wave.isActive;
   gameState.wave.isScenario = loadedData.wave.isScenario || false;
   
@@ -840,6 +1069,7 @@ export function applyLoadedState(gameState, loadedData) {
     }
   }
   gameState.wave.scenarioNumber = loadedData.wave.scenarioNumber || null;
+  restoreLoadedTempPowerUps(gameState, loadedData);
   gameState.wave.scenarioName = loadedData.wave.scenarioName || null;
   gameState.wave.townBonusAward = loadedData.wave.townBonusAward ?? 0;
   gameState.wave.pendingGroupRewards = loadedData.wave.pendingGroupRewards ?? null;
@@ -876,14 +1106,40 @@ export function applyLoadedState(gameState, loadedData) {
   
   // Restore wave group data
     if (loadedData.wave.currentGroup && gameState.waveSystem) {
-      gameState.waveSystem.currentWaveGroup = loadedData.wave.currentGroup;
-      gameState.waveSystem.waveInGroup = loadedData.wave.waveInGroup || 1;
+      const loadedWig = Math.max(1, Math.floor(Number(loadedData.wave.waveInGroup)) || 1);
+      const loadedGroup = normalizeWaveGroupIndex(loadedData.wave.currentGroup, loadedWig);
+      gameState.waveSystem.currentWaveGroup = loadedGroup;
+      gameState.waveSystem.waveInGroup = loadedWig;
       // Restore temporary power-up message shown flag
       if (loadedData.wave.tempPowerUpMessageShown !== undefined) {
         gameState.waveSystem.tempPowerUpMessageShown = loadedData.wave.tempPowerUpMessageShown;
       }
-    gameState.wave.currentGroup = loadedData.wave.currentGroup;
-    gameState.wave.waveInGroup = loadedData.wave.waveInGroup || 1;
+    gameState.wave.currentGroup = loadedGroup;
+    gameState.wave.waveInGroup = loadedWig;
+  }
+
+  // Migrate legacy final survival save positions → current survival slot (30-1)
+  const survivalGroup = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP)) || 30);
+  const survivalWaveInGroup = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_IN_GROUP)) || 1);
+  const wavesPerGroup = CONFIG.WAVES_PER_GROUP || 5;
+  const cg = gameState.wave.currentGroup;
+  const wg = gameState.wave.waveInGroup;
+  const onPreviousSurvivalSlot = cg === 31 && wg === survivalWaveInGroup;
+  const onIntermediateSurvival =
+    cg === 30 && wg === wavesPerGroup && gameState.wave.untimedSurvival;
+  const onLegacySurvival =
+    cg === survivalGroup - 1 &&
+    wg === wavesPerGroup &&
+    gameState.wave.untimedSurvival;
+  if (onPreviousSurvivalSlot || onIntermediateSurvival || onLegacySurvival) {
+    const absoluteWave = (survivalGroup - 1) * wavesPerGroup + survivalWaveInGroup;
+    gameState.wave.currentGroup = survivalGroup;
+    gameState.wave.waveInGroup = survivalWaveInGroup;
+    gameState.wave.number = absoluteWave;
+    if (gameState.waveSystem) {
+      gameState.waveSystem.currentWaveGroup = survivalGroup;
+      gameState.waveSystem.waveInGroup = survivalWaveInGroup;
+    }
   }
   
   // Restore town level
@@ -914,8 +1170,10 @@ export function applyLoadedState(gameState, loadedData) {
     if (typeof loadedData.meta.showFpsCounter === 'boolean') {
       CONFIG.SHOW_FPS_COUNTER = loadedData.meta.showFpsCounter;
     }
-    if (loadedData.meta.maxFiresExtinguishedByWave && typeof loadedData.meta.maxFiresExtinguishedByWave === 'object') {
-      gameState.meta.maxFiresExtinguishedByWave = { ...loadedData.meta.maxFiresExtinguishedByWave };
+    if (loadedData.meta.maxFiresExtinguishedByWave) {
+      gameState.meta.maxFiresExtinguishedByWave = normalizeMaxFiresExtinguishedByWave(
+        loadedData.meta.maxFiresExtinguishedByWave
+      );
     }
   }
 
@@ -924,10 +1182,21 @@ export function applyLoadedState(gameState, loadedData) {
   }
 
   gameState.runStats = RunStatsTracker.hydrate(gameState, loadedData.runStats || null);
-  
-  // Restore town health
-  if (loadedData.town && gameState.gridSystem && gameState.gridSystem.setTownHealth) {
-    gameState.gridSystem.setTownHealth(loadedData.town.townHealth);
+  if (gameState.wave.currentGroup >= survivalGroup) {
+    gameState.runStats?.recordReachedWaveGroup30?.();
+    gameState.runStats?.syncWaveGroup30SurvivalSeconds?.(gameState.wave.survivalElapsed);
+  }
+  if (typeof loadedData.totalFiresExtinguished === 'number') {
+    gameState.totalFiresExtinguished = Math.max(0, Math.floor(loadedData.totalFiresExtinguished));
+  } else {
+    gameState.totalFiresExtinguished = getTotalRunFiresExtinguished(gameState);
+  }
+
+  gameState.gameOver = false;
+
+  const townSaveRepaired = applyTownHealthFromSave(gameState, loadedData);
+  if (townSaveRepaired) {
+    gameState._townSaveRepairedOnLoad = true;
   }
   
   // Restore grid (fires) - clear first
@@ -1012,6 +1281,7 @@ export function applyLoadedState(gameState, loadedData) {
           rangeLevel: towerData.rangeLevel || 1,
           powerLevel: towerData.powerLevel || 1,
           shield: towerData.shield || null,
+          sentinelMode: towerData.sentinelMode || CONFIG.SENTINEL_MODE_DEFAULT,
           runStatsInstanceId: towerData.runStatsInstanceId ?? null,
         }
       );
@@ -1066,6 +1336,7 @@ export function applyLoadedState(gameState, loadedData) {
     loadedData.waterTanks.forEach(tankData => {
       const tankId = gameState.waterTankSystem.spawnWaterTank(tankData.q, tankData.r, {
         skipSpawnBounce: true,
+        typeId: tankData.typeId,
       });
       if (tankId && tankData.health !== undefined) {
         const tank = gameState.waterTankSystem.getWaterTank(tankId);
@@ -1240,6 +1511,30 @@ export function applyLoadedState(gameState, loadedData) {
   if (window.updateBottomEdgePowerUps) {
     window.updateBottomEdgePowerUps();
   }
-  
+  if (window.updateInventoryBadge) {
+    window.updateInventoryBadge();
+  }
+
+  gameState.towerSystem?.refreshAllTowerAffectedHexes?.();
+  gameState.towerSystem?.refreshAllTowerMaxHealth?.();
+
+  gameState.bossSystem?.resetBossWaveForLoadOrRetry?.();
+
+  if (gameState._townSaveRepairedOnLoad) {
+    void saveGame(gameState, null);
+    delete gameState._townSaveRepairedOnLoad;
+  }
+
+  // Mid-wave saves: always enter paused so the player must hit Resume (never unpause via splash close).
+  gameState.loadedWithActiveWave = !!loadedData.wave?.isActive;
+  if (gameState.loadedWithActiveWave) {
+    gameState.isPaused = true;
+    gameState.pauseStartTime = Date.now();
+    if (typeof window !== 'undefined' && window.gameLoop?.pause) {
+      window.gameLoop.pause();
+    }
+  } else {
+    gameState.loadedWithActiveWave = false;
+  }
 }
 

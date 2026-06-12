@@ -1,5 +1,7 @@
 // Score Leaderboard - Stores top 100 scores in localStorage
 
+import { setLocalStorageItemWithRetry } from './localStorageQuota.js';
+
 const STORAGE_KEY = 'hexfire_leaderboard';
 const MAX_ENTRIES = 100;
 
@@ -14,10 +16,16 @@ export function addScoreToLeaderboard(score) {
   entries.push({ score, timestamp });
   entries.sort((a, b) => b.score - a.score);
   const trimmed = entries.slice(0, MAX_ENTRIES);
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
-  } catch (e) {
-    console.warn('Leaderboard save failed:', e);
+  const payload = JSON.stringify(trimmed);
+  let result = setLocalStorageItemWithRetry(STORAGE_KEY, payload);
+  if (!result.ok && trimmed.length > 25) {
+    result = setLocalStorageItemWithRetry(STORAGE_KEY, JSON.stringify(trimmed.slice(0, 25)));
+    if (result.ok) {
+      console.warn('Leaderboard trimmed to 25 entries (storage quota exceeded).');
+    }
+  }
+  if (!result.ok) {
+    console.warn('Leaderboard save failed: storage quota exceeded after cleanup');
   }
 }
 

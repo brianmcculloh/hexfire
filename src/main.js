@@ -1,7 +1,19 @@
 // Main Entry Point - Initializes and starts the game
 
-import { CONFIG, getFireTypeConfig, getSuppressionBombCost, getSuppressionBombTotalUses, getShieldCost, getShieldHealth, getLevelThreshold, getLevelTierSpritePath, getTowerUnlockStatus, getPlayerLevel, getTowerPower, getPulsingPower, getPulsingAttackInterval, getRainPower, getBomberPower, getBomberAttackInterval, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, addPlayerScore, getPowerUpGraphicFilename, getPermanentPowerUpShopPurchaseCost, getArtifactById, isTowerRepairShopUnlocked } from './config.js';
-import { showConfirmModal, showRenameModal, createModalFloatingText } from './utils/modal.js';
+import { CONFIG, getFireTypeConfig, getSuppressionBombCost, getSuppressionBombTotalUses, getShieldCost, getShieldHealth, getLevelThreshold, getLevelTierSpritePath, getTowerUnlockStatus, getPlayerLevel, getTowerPower, getPulsingPower, getPulsingAttackInterval, getRainPower, getBomberPower, getBomberAttackInterval, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, addPlayerScore, getPowerUpGraphicFilename, getPermanentPowerUpShopPurchaseCost, getArtifactById, isTowerRepairShopUnlocked, getWaveGroupName, formatActiveWaveTimerText, formatClockMinutesSeconds, formatWaveGroupSlotDisplay, formatPowerUpStackEffectSummary, getPermanentPowerUpDescription, getTempPowerUpDescription, resolveWaterTankTypeIdFromPoolRow, isWaterTankTypeAvailableAtWaveGroup, getSentinelTurretSizeMultiplier } from './config.js';
+import { filterWeightedRewardPool } from './utils/rewardPoolUnlocks.js';
+import {
+  showConfirmModal,
+  showRenameModal,
+  createModalFloatingText,
+  closeModalOverlay,
+  crossfadeModalOverlays,
+  openModalOverlay,
+  playModalEnterAnimation,
+  STORY_PANEL_FADE_IN_MS,
+  STORY_PANEL_FADE_OUT_MS,
+  prefersReducedModalMotion,
+} from './utils/modal.js';
 import { SCENARIOS, getAllScenarioNames, getScenarioByName } from './scenarios.js';
 import { TUTORIAL_CONFIG, TUTORIAL_STEPS, TUTORIAL_LIGHTNING_HEX, TUTORIAL_TOWER_PLACEMENT_HEX, TUTORIAL_STEP9_INITIAL_PLACEMENT_HEX, TUTORIAL_STEP9_MOVE_TO_HEX, TUTORIAL_STEP9_PLACEMENT_HEX, TUTORIAL_FIRE_SPAWNER_HEX, TUTORIAL_STEP9_DIRECTION_TOWARD_SPAWNER, TUTORIAL_STEP13_PATH_HEX, TUTORIAL_STEP13_DIRECTION_ALONG_PATH, TUTORIAL_STEP13_SPAWNER_ADJACENT_HEXES, TUTORIAL_STEP13_RIGHT_EDGE_HEXES, TUTORIAL_WATER_TANK_HEX, TUTORIAL_STEP26_DIRECTION_TOWARD_WATER_TANK, getTutorialStep } from './tutorial.js';
 import { GridSystem } from './systems/gridSystem.js';
@@ -9,6 +21,7 @@ import { FireSystem } from './systems/fireSystem.js';
 import { PathSystem } from './systems/pathSystem.js';
 import { TowerSystem } from './systems/towerSystem.js';
 import { WaveSystem } from './systems/waveSystem.js';
+import { normalizeMaxFiresExtinguishedByWave } from './systems/waveGroupStatsBuilder.js';
 import { ProgressionSystem } from './systems/progressionSystem.js';
 import { SuppressionBombSystem } from './systems/suppressionBombSystem.js';
 import { ShieldSystem } from './systems/shieldSystem.js';
@@ -21,20 +34,42 @@ import { DigSiteSystem } from './systems/digSiteSystem.js';
 import { BurningVaultSystem } from './systems/burningVaultSystem.js';
 import { ArtifactSystem } from './systems/artifactSystem.js';
 import { BossSystem } from './systems/bossSystem.js';
+import { SurvivalHeroSystem } from './systems/survivalHeroSystem.js';
+import { ComboSystem } from './systems/comboSystem.js';
 import { Renderer } from './utils/renderer.js';
 import { InputHandler, CURSOR_DEFAULT, CURSOR_DRAG, CURSOR_PLUS, CURSOR_X } from './utils/inputHandler.js';
 import { NotificationSystem } from './utils/notifications.js';
-import { saveGame, loadGame, renameSave, deleteSave, hasSaveData, getSaveInfo, applyLoadedState, saveTutorialState, loadTutorialState, clearTutorialState } from './utils/saveLoad.js';
+import { saveGame, loadGame, renameSave, deleteSave, hasSaveData, getSaveInfo, applyLoadedState, repairStoredSave, saveTutorialState, loadTutorialState, clearTutorialState, formatTimestamp } from './utils/saveLoad.js';
+import { setLocalStorageItemWithRetry, trimLeaderboard, trimRunHistory } from './utils/localStorageQuota.js';
 import { submitFeedbackReport } from './utils/feedbackReport.js';
 import { initTowerStatusPanel } from './utils/towerStatusPanel.js';
+import { initSentinelModeUI } from './utils/sentinelModeUI.js';
 import { addScoreToLeaderboard, getLeaderboard, formatLeaderboardDate, clearLeaderboard } from './utils/leaderboard.js';
 import { GameLoop } from './gameLoop.js';
-import { RunStatsTracker, appendRunToHistory, getRunHistoryFromStorage } from './systems/runStatsSystem.js';
-import { wireRunHistoryModal } from './utils/runHistoryUI.js';
+import {
+  RunStatsTracker,
+  appendRunToHistory,
+  getRunHistoryFromStorage,
+  getTotalRunFiresExtinguished,
+  migrateRunHistoryStorage,
+} from './systems/runStatsSystem.js';
+import { wireRunHistoryModal, openRunHistoryModal } from './utils/runHistoryUI.js';
+import { wireMapProgressionModal, shouldShowMapProgressionGate } from './utils/mapProgressionUI.js';
 import { AudioManager } from './utils/audioManager.js';
 import { initTextEffects, processTextWaveElements } from './utils/textEffects.js';
 import { axialToPixel } from './utils/hexMath.js';
 import { getTempPowerUpTimeReference } from './utils/tempPowerUpClock.js';
+import {
+  getArtifactMuseumLoanBlockReason,
+  isArtifactLoanedToMuseum,
+  loanArtifactToMuseum,
+  rollArtifactMuseumFindersFee,
+} from './utils/artifactMuseum.js';
+import {
+  artifactTraderWantsAreRevealed,
+  isArtifactSoughtByTrader,
+  isArtifactTradedToTrader,
+} from './utils/artifactTrader.js';
 import {
   buildMetaProgressionGalleryHtml,
   buildMetaProgressionUnlocksHtml,
@@ -47,6 +82,16 @@ import {
   unlockAllMetaProgression,
   unlockMetaProgressionForCompletedWaveGroup,
 } from './utils/metaProgression.js';
+import {
+  countUnseenVisibleShopItemsCategory,
+  countUnseenVisibleShopPowerups,
+  countUnseenVisibleShopTowers,
+  isShopItemHighlightedAsNew,
+  markAllVisibleUnlockedShopItemsAsSeen,
+  markShopItemSeen,
+  migrateSeenShopItems,
+  syncNewlyUnlockedFromSeen,
+} from './utils/shopSeenItems.js';
 
 // Align :root --cursor-* and html/body with inputHandler's absolute cursor URLs (CSS-only :root uses stylesheet-relative urls and often falls back to the OS cursor).
 (function applyCursorCssVarsFromInputHandler() {
@@ -66,6 +111,7 @@ const UPDATE_LOG_URL = new URL('../update-log.md', import.meta.url).href;
 
 // Story screen state
 let currentStoryPanel = 1;
+let storyPanelAnimating = false;
 
 // Step 7: track if user has rotated the tower (advance when rotated and facing east)
 let tutorialStep7HasRotated = false;
@@ -107,6 +153,9 @@ const gameState = {
   isUpgradeSelectionMode: false, // Flag for upgrade selection mode
   isTowerSellbackMode: false, // Flag for Tower Sellback target selection mode
   isMovementTokenMode: false, // Flag for movement token mode (reposition one tower during wave)
+  movementTokenTargetTowerId: null, // Tower designated for repositioning until player clicks Resume
+  movementTokenRepositioned: false, // True after the player has moved the designated tower at least once
+  movementTokenCommitted: false, // True after token is spent (tower picked or stored to inventory); blocks cancel panel
   isRepairSelectionMode: false, // Flag for Repair Supplies: click broken stored tower to consume one stack unit
   isPartsRecycleMode: false, // Flag for Parts Voucher: click broken stored tower to recycle for currency
   totalFiresExtinguished: 0, // Track total fires extinguished across entire run
@@ -123,7 +172,7 @@ const gameState = {
     upgradePlans: CONFIG.STARTING_UPGRADE_PLANS, // Upgrade plans for multiple level gains
     movementTokens: 0, // Movement tokens: reposition one tower during wave (dig site / shop only)
     towerSellbacks: 0, // Tower Sellback tokens: remove a placed tower and refund spent upgrade plans
-    towerRepairs: 0, // Repair Supplies (stack); apply between waves to clear broken on a stored tower
+    towerRepairs: 0, // Repair Supplies (stack); apply from inventory to clear broken on a stored tower
     partsVouchers: 0, // Parts Vouchers (stack); recycle broken stored towers between waves
     inventory: {
       towers: 0, // Start with 0, buy with currency
@@ -140,6 +189,8 @@ const gameState = {
   wave: {
     number: 1,
     timeRemaining: CONFIG.WAVE_DURATION,
+    untimedSurvival: false,
+    survivalElapsed: 0,
     isActive: false, // Start in placement phase
     isPlacementPhase: true, // New: placement phase before wave starts
     isScenario: false, // Whether this is a scenario (single wave, 5 minutes)
@@ -171,20 +222,44 @@ const gameState = {
  */
 function syncGlobalInventoryTargetModeLocks() {
   if (typeof document === 'undefined') return;
-  const lock = !!(gameState.isRepairSelectionMode || gameState.isPartsRecycleMode);
+  const repairPartsLock = !!(gameState.isRepairSelectionMode || gameState.isPartsRecycleMode);
+  const movementLock = !!gameState.isMovementTokenMode;
   const shopTabBtn = document.querySelector('.tab-button[data-tab="shop"]');
   if (shopTabBtn) {
-    shopTabBtn.style.cursor = lock ? 'var(--cursor-x)' : '';
-    shopTabBtn.setAttribute('aria-disabled', lock ? 'true' : 'false');
+    shopTabBtn.style.cursor = (repairPartsLock || movementLock) ? 'var(--cursor-x)' : '';
+    shopTabBtn.setAttribute('aria-disabled', (repairPartsLock || movementLock) ? 'true' : 'false');
+  }
+  const inventoryTabBtn = document.querySelector('.tab-button[data-tab="inventory"]');
+  if (inventoryTabBtn) {
+    inventoryTabBtn.style.cursor = movementLock ? 'var(--cursor-x)' : '';
+    inventoryTabBtn.setAttribute('aria-disabled', movementLock ? 'true' : 'false');
   }
   const artifactsBtn = document.querySelector('#inventoryTab .shop-sub-tab-button[data-inventory-sub-tab="artifacts"]');
   if (artifactsBtn) {
-    artifactsBtn.style.cursor = lock ? 'var(--cursor-x)' : '';
-    artifactsBtn.setAttribute('aria-disabled', lock ? 'true' : 'false');
+    artifactsBtn.style.cursor = repairPartsLock ? 'var(--cursor-x)' : '';
+    artifactsBtn.setAttribute('aria-disabled', repairPartsLock ? 'true' : 'false');
   }
+  document.querySelectorAll('#inventoryTab .shop-sub-tab-button[data-inventory-sub-tab]').forEach((btn) => {
+    if (movementLock) {
+      btn.style.cursor = 'var(--cursor-x)';
+      btn.setAttribute('aria-disabled', 'true');
+    } else if (btn.dataset.inventorySubTab !== 'artifacts') {
+      btn.style.cursor = '';
+      btn.setAttribute('aria-disabled', 'false');
+    }
+  });
+  document.querySelectorAll('#shopTab .shop-sub-tab-button[data-shop-sub-tab]').forEach((btn) => {
+    if (movementLock) {
+      btn.style.cursor = 'var(--cursor-x)';
+      btn.setAttribute('aria-disabled', 'true');
+    } else {
+      btn.style.cursor = '';
+      btn.setAttribute('aria-disabled', 'false');
+    }
+  });
   const startWaveBtn = document.getElementById('startWaveBtn');
   if (startWaveBtn) {
-    if (lock) {
+    if (repairPartsLock || movementLock) {
       startWaveBtn.dataset.repairLocked = '1';
       startWaveBtn.disabled = true;
       startWaveBtn.style.cursor = 'var(--cursor-x)';
@@ -262,6 +337,9 @@ function initializeDebugStartingTowers() {
   }
   if (!Array.isArray(gameState.player.inventory.seenCollectedArtifactIds)) {
     gameState.player.inventory.seenCollectedArtifactIds = [];
+  }
+  if (!Array.isArray(gameState.player.inventory.loanedArtifactIds)) {
+    gameState.player.inventory.loanedArtifactIds = [];
   }
   
   // Add debug towers if configured
@@ -350,6 +428,14 @@ function init() {
 
   // Load user settings and apply to CONFIG
   loadUserSettings();
+  const historyBytesFreed = migrateRunHistoryStorage();
+  if (historyBytesFreed > 0) {
+    console.info(
+      `Hexfire: compacted run history (~${Math.round(historyBytesFreed / 1024)} KB freed for autosave).`,
+    );
+  }
+  trimLeaderboard(50);
+  trimRunHistory(12);
   ensureMetaProgression(gameState);
 
   // Initialize text effects - processes .text-wave and .text-wave-fast, watches for new content
@@ -397,7 +483,9 @@ function init() {
   gameState.populateScenarioInventoryPlaceholder = populateScenarioInventoryPlaceholder;
   gameState.progressionSystem = new ProgressionSystem(gameState);
   gameState.bossSystem = new BossSystem(gameState.gridSystem, gameState.fireSystem, gameState);
+  gameState.survivalHeroSystem = new SurvivalHeroSystem(gameState);
   gameState.notificationSystem = new NotificationSystem();
+  gameState.comboSystem = new ComboSystem(gameState);
 
   gameState.renderer = new Renderer(canvas, gameState);
   const gameLoop = new GameLoop(gameState, gameState.renderer);
@@ -471,7 +559,7 @@ function init() {
   }
   
   // Setup tower system to award XP and score on fire extinguished
-  gameState.towerSystem.setOnFireExtinguished((fireType, q, r) => {
+  const handleFireExtinguished = (fireType, q, r) => {
     // Tutorial step 12 -> 13: advance when first fire is extinguished, point at pause (no auto-pause)
     if (gameState.tutorialMode && getTutorialProgress() === 11 && gameState.totalFiresExtinguished === 0) {
       setTutorialProgress(12);
@@ -490,49 +578,17 @@ function init() {
     
     // Add XP notification at the hex (show the boosted XP amount)
     gameState.notificationSystem.addXPNotification(q, r, boostedXP, fireType);
-  });
+
+    gameState.comboSystem?.recordExtinguished?.(q, r);
+  };
+
+  gameState.towerSystem.setOnFireExtinguished(handleFireExtinguished);
   
   // Setup suppression bomb system to award XP and score on fire extinguished
-  gameState.suppressionBombSystem.setOnFireExtinguished((fireType, q, r) => {
-    if (gameState.tutorialMode && getTutorialProgress() === 11 && gameState.totalFiresExtinguished === 0) {
-      setTutorialProgress(12);
-      saveTutorialState(gameState);
-      requestAnimationFrame(() => updateTutorialArrow());
-    }
-    if (window.AudioManager) { const i = Math.floor(Math.random() * 5) + 1; window.AudioManager.playSFX(`extinguish${i}`, { volume: 0.3, maxConcurrent: 1 }); }
-    // Award XP and get the boosted XP amount
-    const boostedXP = gameState.progressionSystem.awardXP(fireType) || 0;
-    
-    // Track total fires extinguished
-    gameState.totalFiresExtinguished++;
-    
-    // Award score: 10 points per fire extinguished
-    addPlayerScore(gameState, 10);
-    
-    // Add XP notification at the hex (show the boosted XP amount)
-    gameState.notificationSystem.addXPNotification(q, r, boostedXP, fireType);
-  });
+  gameState.suppressionBombSystem.setOnFireExtinguished(handleFireExtinguished);
   
   // Setup water tank system to award XP and score on fire extinguished
-  gameState.waterTankSystem.setOnFireExtinguished((fireType, q, r) => {
-    if (gameState.tutorialMode && getTutorialProgress() === 11 && gameState.totalFiresExtinguished === 0) {
-      setTutorialProgress(12);
-      saveTutorialState(gameState);
-      requestAnimationFrame(() => updateTutorialArrow());
-    }
-    if (window.AudioManager) { const i = Math.floor(Math.random() * 5) + 1; window.AudioManager.playSFX(`extinguish${i}`, { volume: 0.3, maxConcurrent: 1 }); }
-    // Award XP and get the boosted XP amount
-    const boostedXP = gameState.progressionSystem.awardXP(fireType) || 0;
-    
-    // Track total fires extinguished
-    gameState.totalFiresExtinguished++;
-    
-    // Award score: 10 points per fire extinguished
-    addPlayerScore(gameState, 10);
-    
-    // Add XP notification at the hex (show the boosted XP amount)
-    gameState.notificationSystem.addXPNotification(q, r, boostedXP, fireType);
-  });
+  gameState.waterTankSystem.setOnFireExtinguished(handleFireExtinguished);
 
   // Tutorial step 28 -> 29: advance when water tank explodes (final step) - 1s delay before showing last step, then auto-pause
   gameState.waterTankSystem.onWaterTankExploded = () => {
@@ -601,10 +657,12 @@ function init() {
         window.AudioManager.playAmbientDelayed({ delayMs: 6000, fadeInSec: 2, volumeMultiplier: 0.8 });
       }
     }
+    // Persist per-wave fire PBs to settings (survives new game / refresh without a save slot)
+    saveUserSettings();
     // Auto-save after each wave completion
     void (async () => {
       const saved = await saveGame(gameState, null); // null = autosave
-      if (saved) showAutoSavingIndicator();
+      notifyAutosaveResult(saved);
     })();
   };
   
@@ -618,7 +676,7 @@ function init() {
     // Auto-save after wave group completion
     void (async () => {
       const saved = await saveGame(gameState, null); // null = autosave
-      if (saved) showAutoSavingIndicator();
+      notifyAutosaveResult(saved);
     })();
   };
   
@@ -629,6 +687,11 @@ function init() {
     
     // Check game over condition (town destroyed)
     if (gameState.gridSystem && gameState.gridSystem.isTownDestroyed() && !gameState.gameOver) {
+      // Between waves / placement: 0 HP is corrupt save state, not a loss
+      if (!gameState.wave?.isActive) {
+        gameState.gridSystem.restoreTownHealth?.(gameState.townLevel);
+        return;
+      }
       // Spawn fire explosion particles at town center
       try {
         const townCenter = gameState.gridSystem.getTownCenter();
@@ -760,8 +823,8 @@ function init() {
   }
 
   function syncCancelMovementButton() {
-    // Show/hide movement instruction modal
-    if (gameState.isMovementTokenMode) {
+    // Show reposition panel only until the player commits (picks a tower or stores one to inventory)
+    if (gameState.isMovementTokenMode && !gameState.movementTokenCommitted) {
       showMovementInstructions();
     } else {
       hideMovementInstructions();
@@ -777,6 +840,25 @@ function init() {
       hidePartsRecycleInstructions();
     }
     syncInventoryTargetModeTabLocks();
+    syncMenuButton();
+  }
+
+  function syncMenuButton() {
+    const settingsBtn = document.getElementById('settingsBtn');
+    if (!settingsBtn) return;
+    const blocked = !!(gameState.isMovementTokenMode || gameState.isTowerSellbackMode);
+    settingsBtn.disabled = blocked;
+    settingsBtn.setAttribute('aria-disabled', blocked ? 'true' : 'false');
+    settingsBtn.classList.toggle('menu-btn-blocked', blocked);
+    if (blocked) {
+      settingsBtn.style.cursor = 'var(--cursor-x)';
+      settingsBtn.style.pointerEvents = 'none';
+      settingsBtn.style.opacity = '0.55';
+    } else {
+      settingsBtn.style.removeProperty('cursor');
+      settingsBtn.style.removeProperty('pointer-events');
+      settingsBtn.style.removeProperty('opacity');
+    }
   }
 
   function showMovementInstructions() {
@@ -801,13 +883,13 @@ function init() {
       box-shadow: none;
     `;
     instructionDiv.innerHTML = `
-      <div style="margin-bottom: 8px;"><strong>Drag and drop a tower to reposition it</strong></div>
-      <div style="font-size: 14px; color: #ccc; margin-bottom: 10px;">Game is paused - move when ready</div>
+      <div style="margin-bottom: 8px;"><strong>Click or drag a tower to reposition it</strong></div>
+      <div style="font-size: 14px; color: #ccc; margin-bottom: 10px;">Game is paused. Click resume when done repositioning.</div>
       <div style="display: flex; justify-content: center; margin-top: 5px;">
         <button id="cancelMovementModalBtn" class="cta-button" style="
           color: white;
           cursor: var(--cursor-default);
-        ">Cancel</button>
+        ">Cancel repositioning</button>
       </div>
     `;
     
@@ -968,20 +1050,44 @@ function init() {
   }
 
   function syncInventoryTargetModeTabLocks() {
-    const lock = gameState.isRepairSelectionMode || gameState.isPartsRecycleMode;
+    const repairPartsLock = !!(gameState.isRepairSelectionMode || gameState.isPartsRecycleMode);
+    const movementLock = !!gameState.isMovementTokenMode;
     const shopTabBtn = document.querySelector('.tab-button[data-tab="shop"]');
     if (shopTabBtn) {
-      shopTabBtn.style.cursor = lock ? 'var(--cursor-x)' : '';
-      shopTabBtn.setAttribute('aria-disabled', lock ? 'true' : 'false');
+      shopTabBtn.style.cursor = (repairPartsLock || movementLock) ? 'var(--cursor-x)' : '';
+      shopTabBtn.setAttribute('aria-disabled', (repairPartsLock || movementLock) ? 'true' : 'false');
+    }
+    const inventoryTabBtn = document.querySelector('.tab-button[data-tab="inventory"]');
+    if (inventoryTabBtn) {
+      inventoryTabBtn.style.cursor = movementLock ? 'var(--cursor-x)' : '';
+      inventoryTabBtn.setAttribute('aria-disabled', movementLock ? 'true' : 'false');
     }
     const artifactsBtn = document.querySelector('#inventoryTab .shop-sub-tab-button[data-inventory-sub-tab="artifacts"]');
     if (artifactsBtn) {
-      artifactsBtn.style.cursor = lock ? 'var(--cursor-x)' : '';
-      artifactsBtn.setAttribute('aria-disabled', lock ? 'true' : 'false');
+      artifactsBtn.style.cursor = repairPartsLock ? 'var(--cursor-x)' : '';
+      artifactsBtn.setAttribute('aria-disabled', repairPartsLock ? 'true' : 'false');
     }
+    document.querySelectorAll('#inventoryTab .shop-sub-tab-button[data-inventory-sub-tab]').forEach((btn) => {
+      if (movementLock) {
+        btn.style.cursor = 'var(--cursor-x)';
+        btn.setAttribute('aria-disabled', 'true');
+      } else if (btn.dataset.inventorySubTab !== 'artifacts') {
+        btn.style.cursor = '';
+        btn.setAttribute('aria-disabled', 'false');
+      }
+    });
+    document.querySelectorAll('#shopTab .shop-sub-tab-button[data-shop-sub-tab]').forEach((btn) => {
+      if (movementLock) {
+        btn.style.cursor = 'var(--cursor-x)';
+        btn.setAttribute('aria-disabled', 'true');
+      } else {
+        btn.style.cursor = '';
+        btn.setAttribute('aria-disabled', 'false');
+      }
+    });
     const startWaveBtn = document.getElementById('startWaveBtn');
     if (startWaveBtn) {
-      if (lock) {
+      if (repairPartsLock || movementLock) {
         startWaveBtn.dataset.repairLocked = '1';
         startWaveBtn.disabled = true;
         startWaveBtn.style.cursor = 'var(--cursor-x)';
@@ -991,6 +1097,21 @@ function init() {
         startWaveBtn.style.cursor = 'var(--cursor-default)';
       }
     }
+  }
+
+  function setMovementTokenMode(active) {
+    const on = !!active;
+    gameState.isMovementTokenMode = on;
+    if (!on) {
+      gameState.movementTokenTargetTowerId = null;
+      gameState.movementTokenRepositioned = false;
+      gameState.movementTokenCommitted = false;
+    }
+    if (typeof document !== 'undefined') {
+      document.body.classList.toggle('movement-token-mode', on);
+      syncInventoryTargetModeTabLocks();
+    }
+    syncCancelMovementButton();
   }
 
   function setRepairSelectionMode(active) {
@@ -1016,8 +1137,8 @@ function init() {
   }
 
   function handleCancelMovement() {
-    if (gameState.isMovementTokenMode) {
-      gameState.isMovementTokenMode = false;
+    if (gameState.isMovementTokenMode && !gameState.movementTokenCommitted) {
+      setMovementTokenMode(false);
       hideMovementInstructions();
       if (window.updateInventory) window.updateInventory();
       if (window.updateUI) window.updateUI();
@@ -1030,12 +1151,81 @@ function init() {
     }
   }
 
-  /** After a successful reposition (drag) or confirmed store-to-inventory (right-click) in movement token mode */
-  function finalizeMovementTokenUseAfterReposition() {
-    if (!gameState.isMovementTokenMode) return;
+  /** Toast reminder while repositioning the designated tower */
+  const MOVEMENT_TOKEN_RESUME_TOAST_MSG = 'Click resume to lock tower in place and continue';
+  let movementTokenResumeToastAt = 0;
+
+  function showMovementTokenResumeToast() {
+    const now = Date.now();
+    if (now - movementTokenResumeToastAt < 800) return;
+    movementTokenResumeToastAt = now;
+    gameState.notificationSystem?.showToast?.(MOVEMENT_TOKEN_RESUME_TOAST_MSG, 4000, 'warning');
+  }
+
+  function isMovementTokenRepositionLocked() {
+    return !!(gameState.isMovementTokenMode && gameState.movementTokenTargetTowerId);
+  }
+
+  function isMovementTokenAllowedInteraction(target) {
+    if (!target?.closest) return false;
+    if (target.closest('#pauseBtn')) return true;
+    if (target.closest('#gameCanvas')) return true;
+    return false;
+  }
+
+  function handleMovementTokenBlockedInteraction(e) {
+    if (!isMovementTokenRepositionLocked()) return;
+    if (isMovementTokenAllowedInteraction(e.target)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    showMovementTokenResumeToast();
+  }
+
+  document.addEventListener('click', handleMovementTokenBlockedInteraction, true);
+  document.addEventListener('mousedown', handleMovementTokenBlockedInteraction, true);
+
+  /** First tower pick in movement mode: spend token, hide panel, designate target */
+  function designateMovementTokenTarget(towerId) {
+    if (!gameState.isMovementTokenMode || !towerId) return;
+    const isFirstDesignation = !gameState.movementTokenTargetTowerId;
+    gameState.movementTokenTargetTowerId = towerId;
+    if (isFirstDesignation) {
+      gameState.movementTokenCommitted = true;
+      gameState.player.movementTokens = Math.max(0, (gameState.player.movementTokens || 0) - 1);
+      gameState.runStats?.recordMovementTokenUse?.();
+      hideMovementInstructions();
+      if (window.updateInventory) window.updateInventory();
+      if (window.updateUI) window.updateUI();
+      if (gameState.waveSystem) gameState.waveSystem.updateClearAllButtonVisibility();
+      showMovementTokenResumeToast();
+    }
+  }
+
+  /** Store tower to inventory during movement mode before picking one: spend token, hide panel, block cancel */
+  function commitMovementTokenViaInventoryStore() {
+    if (!gameState.isMovementTokenMode || gameState.movementTokenCommitted) return;
+    gameState.movementTokenCommitted = true;
     gameState.player.movementTokens = Math.max(0, (gameState.player.movementTokens || 0) - 1);
     gameState.runStats?.recordMovementTokenUse?.();
-    gameState.isMovementTokenMode = false;
+    hideMovementInstructions();
+    if (window.syncCancelMovementButton) window.syncCancelMovementButton();
+    if (window.updateInventory) window.updateInventory();
+    if (window.updateUI) window.updateUI();
+    if (gameState.waveSystem) gameState.waveSystem.updateClearAllButtonVisibility();
+    showMovementTokenResumeToast();
+  }
+
+  /** After the player repositions the designated tower; stay in movement mode until Resume */
+  function onMovementTokenReposition() {
+    if (!gameState.isMovementTokenMode) return;
+    gameState.movementTokenRepositioned = true;
+    showMovementTokenResumeToast();
+  }
+
+  /** Resume from movement token mode and continue the wave */
+  function finalizeMovementTokenOnResume() {
+    if (!gameState.isMovementTokenMode) return;
+    setMovementTokenMode(false);
     hideMovementInstructions();
     if (window.updateInventory) window.updateInventory();
     if (window.updateUI) window.updateUI();
@@ -1045,11 +1235,16 @@ function init() {
       if (window.syncPauseButton) window.syncPauseButton();
     }
   }
-  gameState.finalizeMovementTokenUseAfterReposition = finalizeMovementTokenUseAfterReposition;
+  gameState.designateMovementTokenTarget = designateMovementTokenTarget;
+  gameState.showMovementTokenResumeToast = showMovementTokenResumeToast;
+  gameState.onMovementTokenReposition = onMovementTokenReposition;
+  gameState.finalizeMovementTokenOnResume = finalizeMovementTokenOnResume;
+  gameState.commitMovementTokenViaInventoryStore = commitMovementTokenViaInventoryStore;
 
   // Store globally for debugging
   window.gameState = gameState;
   initTowerStatusPanel();
+  initSentinelModeUI(gameState);
   window.renderer = gameState.renderer;
   window.gameLoop = gameLoop;
   window.applyWaveJumpAfterVictory = applyWaveJumpAfterVictory;
@@ -1066,7 +1261,12 @@ function init() {
   window.buyMovementToken = buyMovementToken;
   window.applyTowerRepairFromInventory = applyTowerRepairFromInventory;
   window.applyPartsVoucherFromInventory = applyPartsVoucherFromInventory;
+  window.promptDestroyBrokenInventoryTower = promptDestroyBrokenInventoryTower;
+  window.destroyBrokenTowerFromInventory = destroyBrokenTowerFromInventory;
   window.updateUI = updateUI;
+  window.handleGameOver = handleGameOver;
+  window.repairHexfireAutosave = () => repairStoredSave(null);
+  window.repairHexfireSaveSlot = (slot) => repairStoredSave(slot);
   // High-frequency callers (e.g. fire ignite/extinguish loops) should call this instead of
   // updateUI() directly: it coalesces N calls per frame down to a single updateUI() pass.
   // Avoids DOM thrash when many fires change state in rapid succession during a wave.
@@ -1086,6 +1286,8 @@ function init() {
   window.updateTempPowerUpCountdowns = updateTempPowerUpCountdowns;
   window.syncPauseButton = syncPauseButton;
   window.syncCancelMovementButton = syncCancelMovementButton;
+  window.syncMenuButton = syncMenuButton;
+  window.setMovementTokenMode = setMovementTokenMode;
   window.pauseGameWithAudio = pauseGameWithAudio;
   window.resumeGameWithAudio = resumeGameWithAudio;
   window.resumeGameSilently = resumeGameSilently;
@@ -1107,6 +1309,8 @@ function init() {
     CONFIG.DEBUG_MODE = enabled;
     console.log(`Debug mode: ${CONFIG.DEBUG_MODE ? 'ON' : 'OFF'}`);
   };
+  window.grantTempPowerUp = grantTempPowerUp;
+  window.listTempPowerUps = listTempPowerUps;
   
   // Tower movement flag functions
   window.toggleTowerMovement = () => {
@@ -1571,12 +1775,17 @@ function init() {
       
       // Consider the game "paused" if it's actually paused OR in upgrade mode
       // But if we're not actually paused and not in upgrade mode, ensure upgrade mode is cleared
-      const isEffectivelyPaused = gameLoop.isPaused || gameState.isUpgradeSelectionMode || gameState.isRepairSelectionMode || gameState.isPartsRecycleMode;
+      const isEffectivelyPaused = gameLoop.isPaused || gameState.isUpgradeSelectionMode || gameState.isRepairSelectionMode || gameState.isPartsRecycleMode || gameState.isMovementTokenMode;
       
       if (isEffectivelyPaused) {
         // Resume - hide upgrade notification popup if it exists
         if (gameState.progressionSystem) {
           gameState.progressionSystem.hideMapSelectionInstructions();
+        }
+
+        if (gameState.isMovementTokenMode) {
+          finalizeMovementTokenOnResume();
+          return;
         }
 
         if (gameState.isRepairSelectionMode) {
@@ -1617,7 +1826,7 @@ function init() {
           gameState.isUpgradeSelectionMode = false;
           document.body.classList.remove('upgrade-selection-mode');
         }
-        // Don't clear movement token mode when resuming - let player cancel explicitly
+        // Don't clear movement token mode when resuming normally — handled above via finalizeMovementTokenOnResume
         resumeGameWithAudio();
         syncPauseButton();
       } else {
@@ -1819,9 +2028,41 @@ function bindDataTooltipsIn(root, options = {}) {
   });
 }
 
+/** @returns {string} */
+function buildExperienceOverlayTooltipText() {
+  const level = Math.max(1, Math.floor(Number(gameState?.player?.level) || 1));
+  const currentXP = Math.max(0, Math.floor(Number(gameState?.player?.xp) || 0));
+  const nextLevelXP = getLevelThreshold(level + 1);
+  const base =
+    'Experience points earned by extinguishing fires. Level up to unlock new towers and upgrades.';
+  if (!Number.isFinite(nextLevelXP)) return base;
+  const remaining = Math.max(0, nextLevelXP - currentXP);
+  const xpLevel = getPlayerLevel(currentXP);
+  const pendingSuffix =
+    remaining === 0 && xpLevel > level ? ' (threshold reached)' : ` (${remaining} to go)`;
+  return `${base} Next level (${level + 1}): ${nextLevelXP} XP${pendingSuffix}.`;
+}
+
 // Setup tooltips for overlay panel rows (XP, town health, score, currency, etc.)
 function setupOverlayTooltips() {
   document.querySelectorAll('.overlay-row-tooltip').forEach((row) => {
+    if (row.id === 'overlayLevelXpRow') {
+      row.addEventListener('mouseenter', (e) => {
+        const tooltipSystem = gameState?.inputHandler?.tooltipSystem;
+        if (!tooltipSystem) return;
+        const text = buildExperienceOverlayTooltipText();
+        const tooltipContent = `<div style="color: #FFFFFF; font-size: 13px; line-height: 1.5;">${escapeTooltipText(text)}</div>`;
+        tooltipSystem.show(tooltipContent, e.clientX, e.clientY);
+      });
+      row.addEventListener('mouseleave', () => {
+        gameState?.inputHandler?.tooltipSystem?.hide();
+      });
+      row.addEventListener('mousemove', (e) => {
+        const ts = gameState?.inputHandler?.tooltipSystem;
+        if (ts?.currentContent) ts.updateMousePosition(e.clientX, e.clientY);
+      });
+      return;
+    }
     const tooltipText = row.getAttribute('data-tooltip');
     if (!tooltipText) return;
     bindTooltipPlainText(row, tooltipText);
@@ -1844,7 +2085,10 @@ function setupUI() {
     button.addEventListener('click', () => {
       // Disable shop tab when in upgrade mode
       const tabName = button.dataset.tab;
-      if ((gameState.isUpgradeSelectionMode || gameState.isRepairSelectionMode || gameState.isPartsRecycleMode || gameState.isTowerSellbackMode) && tabName === 'shop') {
+      if ((gameState.isUpgradeSelectionMode || gameState.isRepairSelectionMode || gameState.isPartsRecycleMode || gameState.isTowerSellbackMode || gameState.isMovementTokenMode) && tabName === 'shop') {
+        return;
+      }
+      if (gameState.isMovementTokenMode) {
         return;
       }
       switchTab(tabName);
@@ -1856,6 +2100,9 @@ function setupUI() {
   shopSubTabButtons.forEach(button => {
     button.addEventListener('click', () => {
       const subTabName = button.dataset.shopSubTab;
+      if (gameState.isMovementTokenMode) {
+        return;
+      }
       switchShopSubTab(subTabName);
     });
   });
@@ -1866,6 +2113,9 @@ function setupUI() {
       button.addEventListener('click', () => {
         const subTabName = button.dataset.inventorySubTab;
         if ((gameState.isUpgradeSelectionMode || gameState.isRepairSelectionMode || gameState.isPartsRecycleMode || gameState.isTowerSellbackMode) && subTabName === 'artifacts') {
+          return;
+        }
+        if (gameState.isMovementTokenMode) {
           return;
         }
         if (subTabName) switchInventorySubTab(subTabName);
@@ -1885,9 +2135,11 @@ function setupUI() {
   const settingsBtn = document.getElementById('settingsBtn');
   if (settingsBtn) {
     settingsBtn.addEventListener('click', () => {
+      if (gameState.isMovementTokenMode || gameState.isTowerSellbackMode) return;
       openSplashScreen(true); // true = from menu button (show save/close)
     });
   }
+  window.syncMenuButton?.();
   
   // Setup scenario modals
   setupScenarioModals();
@@ -2262,6 +2514,7 @@ function setupScenarioModals() {
   }
 
   wireRunHistoryModal();
+  wireMapProgressionModal(gameState, bindTooltipPlainText);
 
   const splashFeedbackBtn = document.getElementById('splashFeedbackBtn');
   const cancelFeedbackModalBtn = document.getElementById('cancelFeedbackModalBtn');
@@ -2675,7 +2928,7 @@ function openSplashScreen(fromMenu = false) {
   const splashShowTutorialBtn = document.getElementById('splashShowTutorialBtn');
   
   if (settingsModal) {
-    settingsModal.classList.add('active');
+    openModalOverlay(settingsModal);
     
     // Show or hide save/close buttons and Show tutorial based on context
     if (fromMenu) {
@@ -2715,28 +2968,32 @@ function closeSplashScreen() {
   if (window.AudioManager) {
     window.AudioManager.unlockAudio();
   }
+  const finishCloseSplash = () => {
+    closeSaveGameModal(true);
+    closeLoadGameModal();
+    closeLoadScenarioModal();
+    closeFeedbackModal();
+    const skipResumeForLoadedMidWave = !!gameState.loadedWithActiveWave;
+    if (skipResumeForLoadedMidWave) {
+      gameState.loadedWithActiveWave = false;
+    }
+    if (!skipResumeForLoadedMidWave && !wasGamePausedBeforeSplash && window.gameLoop?.isPaused) {
+      if (gameState.wave?.isActive) {
+        resumeGameWithAudio();
+      } else {
+        resumeGameSilently();
+      }
+      if (window.syncPauseButton) {
+        window.syncPauseButton();
+      }
+    }
+  };
+
   const settingsModal = document.getElementById('settingsModal');
-  if (settingsModal) {
-    settingsModal.classList.remove('active');
-  }
-  // Also close save/load modals if open (pass flag to prevent auto-resume)
-  closeSaveGameModal(true);
-  closeLoadGameModal();
-  closeLoadScenarioModal();
-  closeFeedbackModal();
-  
-  // Only resume game if it wasn't paused before opening the splash screen
-  if (!wasGamePausedBeforeSplash && window.gameLoop?.isPaused) {
-    // Between waves (placement / not in combat): no resume.wav — Close is a normal button (button1 via global listener).
-    // During an active wave: keep resume SFX when returning to the fight.
-    if (gameState.wave?.isActive) {
-      resumeGameWithAudio();
-    } else {
-      resumeGameSilently();
-    }
-    if (window.syncPauseButton) {
-      window.syncPauseButton();
-    }
+  if (settingsModal?.classList.contains('active')) {
+    closeModalOverlay(settingsModal, { onDone: finishCloseSplash });
+  } else {
+    finishCloseSplash();
   }
 }
 
@@ -2753,7 +3010,7 @@ function openSettingsModalInner() {
   
   const settingsModalInner = document.getElementById('settingsModalInner');
   if (settingsModalInner) {
-    settingsModalInner.classList.add('active');
+    openModalOverlay(settingsModalInner);
   }
 }
 
@@ -2763,7 +3020,7 @@ function openSettingsModalInner() {
 function closeSettingsModalInner() {
   const settingsModalInner = document.getElementById('settingsModalInner');
   if (settingsModalInner) {
-    settingsModalInner.classList.remove('active');
+    closeModalOverlay(settingsModalInner);
   }
 }
 
@@ -2771,15 +3028,15 @@ function closeSettingsModalInner() {
  * Open advanced settings modal
  */
 function openAdvancedSettingsModal() {
-  // Close primary settings modal first
   const settingsModalInner = document.getElementById('settingsModalInner');
-  if (settingsModalInner) {
-    settingsModalInner.classList.remove('active');
-  }
-  // Open advanced settings modal
   const advancedSettingsModal = document.getElementById('advancedSettingsModal');
-  if (advancedSettingsModal) {
-    advancedSettingsModal.classList.add('active');
+  const openAdvanced = () => {
+    if (advancedSettingsModal) openModalOverlay(advancedSettingsModal);
+  };
+  if (settingsModalInner?.classList.contains('active')) {
+    crossfadeModalOverlays(settingsModalInner, openAdvanced, { toEl: advancedSettingsModal });
+  } else {
+    openAdvanced();
   }
 }
 
@@ -2790,13 +3047,14 @@ function closeAdvancedSettingsModal() {
   closeMetaProgressionModal();
   closeUpdateLogModal();
   const advancedSettingsModal = document.getElementById('advancedSettingsModal');
-  if (advancedSettingsModal) {
-    advancedSettingsModal.classList.remove('active');
-  }
-  // Return to primary settings modal
   const settingsModalInner = document.getElementById('settingsModalInner');
-  if (settingsModalInner) {
-    settingsModalInner.classList.add('active');
+  const returnToSettings = () => {
+    if (settingsModalInner) openModalOverlay(settingsModalInner);
+  };
+  if (advancedSettingsModal?.classList.contains('active')) {
+    crossfadeModalOverlays(advancedSettingsModal, returnToSettings, { toEl: settingsModalInner });
+  } else {
+    returnToSettings();
   }
 }
 
@@ -2809,16 +3067,12 @@ function renderMetaProgressionGallery() {
 function openMetaProgressionModal() {
   renderMetaProgressionGallery();
   const modal = document.getElementById('metaProgressionModal');
-  if (modal) {
-    modal.classList.add('active');
-  }
+  if (modal) openModalOverlay(modal);
 }
 
 function closeMetaProgressionModal() {
   const modal = document.getElementById('metaProgressionModal');
-  if (modal) {
-    modal.classList.remove('active');
-  }
+  if (modal) closeModalOverlay(modal);
 }
 
 function syncSplashGameVersion() {
@@ -2847,31 +3101,23 @@ async function loadUpdateLogIntoPanel() {
 
 function openUpdateLogModal() {
   const modal = document.getElementById('updateLogModal');
-  if (modal) {
-    modal.classList.add('active');
-  }
+  if (modal) openModalOverlay(modal);
   loadUpdateLogIntoPanel();
 }
 
 function closeUpdateLogModal() {
   const modal = document.getElementById('updateLogModal');
-  if (modal) {
-    modal.classList.remove('active');
-  }
+  if (modal) closeModalOverlay(modal);
 }
 
 function openFeedbackModal() {
   const modal = document.getElementById('feedbackModal');
-  if (modal) {
-    modal.classList.add('active');
-  }
+  if (modal) openModalOverlay(modal);
 }
 
 function closeFeedbackModal() {
   const modal = document.getElementById('feedbackModal');
-  if (modal) {
-    modal.classList.remove('active');
-  }
+  if (modal) closeModalOverlay(modal);
 }
 
 // Legacy function names for backward compatibility
@@ -2941,6 +3187,14 @@ function loadUserSettings() {
       gameState.meta.endlessUnlocked = !!savedSettings.ENDLESS_UNLOCKED;
     }
     gameState.meta.progression = normalizeMetaProgression(savedSettings.META_PROGRESSION);
+    if (
+      savedSettings.MAX_FIRES_EXTINGUISHED_BY_WAVE &&
+      typeof savedSettings.MAX_FIRES_EXTINGUISHED_BY_WAVE === 'object'
+    ) {
+      gameState.meta.maxFiresExtinguishedByWave = normalizeMaxFiresExtinguishedByWave(
+        savedSettings.MAX_FIRES_EXTINGUISHED_BY_WAVE
+      );
+    }
   } catch (error) {
     console.error('Failed to load user settings:', error);
   } finally {
@@ -2960,6 +3214,9 @@ function saveUserSettings() {
       ENDLESS_MODE: gameState.meta?.endlessMode ?? false,
       ENDLESS_UNLOCKED: gameState.meta?.endlessUnlocked ?? false,
       META_PROGRESSION: normalizeMetaProgression(gameState.meta?.progression),
+      MAX_FIRES_EXTINGUISHED_BY_WAVE: normalizeMaxFiresExtinguishedByWave(
+        gameState.meta?.maxFiresExtinguishedByWave
+      ),
       GAME_DIFFICULTY: CONFIG.GAME_DIFFICULTY,
       ENABLE_EDGE_SCROLLING: CONFIG.ENABLE_EDGE_SCROLLING,
       SCROLL_ZONE_SIZE: CONFIG.SCROLL_ZONE_SIZE,
@@ -2978,7 +3235,11 @@ function saveUserSettings() {
       AUDIO_MUSIC_VOLUME: CONFIG.AUDIO_MUSIC_VOLUME,
     };
     
-    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    const payload = JSON.stringify(settings);
+    const result = setLocalStorageItemWithRetry(SETTINGS_STORAGE_KEY, payload);
+    if (!result.ok) {
+      console.error('Failed to save user settings: storage quota exceeded after cleanup', result.actions);
+    }
   } catch (error) {
     console.error('Failed to save user settings:', error);
   }
@@ -3247,14 +3508,8 @@ function applyWaveJumpAfterVictory(targetWaveGroup, targetWaveNumber) {
   
   // Clear boss state
   if (gameState.bossSystem) {
-    gameState.bossSystem.pendingIgnitions = [];
-    gameState.bossSystem.pendingTriggerQueue = [];
-    gameState.bossSystem.isBossWave = false;
+    gameState.bossSystem.resetBossWaveForLoadOrRetry?.();
     gameState.bossSystem.bossPattern = null;
-    gameState.bossSystem.abilityTimers = [];
-    gameState.bossSystem.castingState = 'idle';
-    gameState.bossSystem.castingDuration = 0;
-    gameState.bossSystem.currentCastingAbility = null;
   }
   
   // Restore all tower health (bombs are cleared by startPlacementPhase)
@@ -3267,7 +3522,7 @@ function applyWaveJumpAfterVictory(targetWaveGroup, targetWaveNumber) {
   
   // Restore town health
   if (gameState.gridSystem) {
-    gameState.gridSystem.restoreTownHealth();
+    gameState.gridSystem.restoreTownHealth(gameState.townLevel);
   }
   
   // Set wave timer (use scenario duration if in scenario mode, otherwise use normal duration)
@@ -3276,20 +3531,26 @@ function applyWaveJumpAfterVictory(targetWaveGroup, targetWaveNumber) {
     : CONFIG.WAVE_DURATION;
   if (gameState.wave) {
     gameState.wave.timeRemaining = waveDuration;
+    gameState.wave.untimedSurvival = false;
+    gameState.wave.survivalElapsed = 0;
   }
   
   // Close any open modals first (wave complete modal, etc.)
   const waveCompleteModal = document.getElementById('waveCompleteModal');
   if (waveCompleteModal) {
-    waveCompleteModal.classList.remove(
-      'active',
-      'upgrade-token-mask',
-      'wave-group-complete',
-      'victory-modal',
-      'placement-phase',
-      'artifact-trader-modal',
-    );
-    delete waveCompleteModal.dataset.artifactTraderActive;
+    closeModalOverlay(waveCompleteModal, {
+      skipAnimation: true,
+      extraRemove: [
+        'upgrade-token-mask',
+        'wave-group-complete',
+        'victory-modal',
+        'placement-phase',
+        'artifact-trader-modal',
+      ],
+      onDone: () => {
+        delete waveCompleteModal.dataset.artifactTraderActive;
+      },
+    });
   }
   
   // Start placement phase (this will show the placement phase modal and generate dig sites)
@@ -3318,6 +3579,76 @@ function jumpToWave(targetWaveGroup, targetWaveNumber) {
     return;
   }
   applyWaveJumpAfterVictory(targetWaveGroup, targetWaveNumber);
+}
+
+/**
+ * Resolve a temp power-up id from console input (id, display name, or spaced name).
+ * @param {string} nameOrId
+ * @returns {string|null}
+ */
+function resolveTempPowerUpId(nameOrId) {
+  if (nameOrId == null || String(nameOrId).trim() === '') return null;
+  const raw = String(nameOrId).trim();
+  const lower = raw.toLowerCase();
+  if (CONFIG.TEMP_POWER_UP_ITEMS[lower]) return lower;
+  if (CONFIG.TEMP_POWER_UP_ITEMS[raw]) return raw;
+  const normalized = lower.replace(/\s+/g, '_');
+  if (CONFIG.TEMP_POWER_UP_ITEMS[normalized]) return normalized;
+  for (const [id, cfg] of Object.entries(CONFIG.TEMP_POWER_UP_ITEMS)) {
+    if (cfg.name?.toLowerCase() === lower) return id;
+  }
+  return null;
+}
+
+/**
+ * Grant an active temporary power-up (debug console). Uses the same duration clock as in-game pickups.
+ * @param {string} nameOrId - e.g. "range_extender", "Range Extender", "range extender"
+ * @param {number} [durationSeconds] - optional override; defaults to config duration
+ * @returns {boolean}
+ */
+function grantTempPowerUp(nameOrId, durationSeconds) {
+  if (!CONFIG.DEBUG_MODE) {
+    console.warn('Debug mode must be enabled. Run setDebugMode(true) first.');
+    return false;
+  }
+  const powerUpId = resolveTempPowerUpId(nameOrId);
+  if (!powerUpId) {
+    console.warn(
+      'Unknown temp power-up:',
+      nameOrId,
+      '\nValid ids:',
+      Object.keys(CONFIG.TEMP_POWER_UP_ITEMS).join(', ')
+    );
+    return false;
+  }
+  const cfg = CONFIG.TEMP_POWER_UP_ITEMS[powerUpId];
+  const duration =
+    durationSeconds != null && Number.isFinite(Number(durationSeconds))
+      ? Math.max(1, Number(durationSeconds))
+      : cfg.duration ?? 20;
+  const clockRef = getTempPowerUpTimeReference(gameState, gameLoop);
+  if (!gameState.player.tempPowerUps) gameState.player.tempPowerUps = [];
+  gameState.player.tempPowerUps.push({
+    powerUpId,
+    expiresAt: clockRef + duration * 1000,
+  });
+  gameState.towerSystem?.refreshAllTowerAffectedHexes?.();
+  gameState.towerSystem?.refreshAllTowerMaxHealth?.();
+  updateTempPowerUpPanel?.();
+  updateBottomEdgePowerUps?.(true);
+  console.log(`Granted ${cfg.name} (${powerUpId}) for ${duration}s`);
+  return true;
+}
+
+/** List temp power-up ids and display names for console debugging. */
+function listTempPowerUps() {
+  const rows = Object.entries(CONFIG.TEMP_POWER_UP_ITEMS).map(([id, cfg]) => ({
+    id,
+    name: cfg.name,
+    duration: cfg.duration,
+  }));
+  console.table(rows);
+  return rows;
 }
 
 /**
@@ -3621,6 +3952,42 @@ function setupSettingsControls() {
       handleGameOver();
     });
   }
+
+  const debugGroveHealthBtn = document.getElementById('debugGroveHealthBtn');
+  if (debugGroveHealthBtn) {
+    debugGroveHealthBtn.addEventListener('click', () => {
+      if (!CONFIG.DEBUG_MODE || !gameState?.gridSystem) return;
+      const townCenter = gameState.gridSystem.getTownCenter();
+      if (!townCenter) return;
+      const maxHealth = Math.max(
+        1,
+        townCenter.maxTownHealth ||
+          gameState.gridSystem.getCanonicalTownMaxHealth(gameState.townLevel)
+      );
+      const currentHealth = Math.max(0, townCenter.townHealth ?? 0);
+      const newMax = maxHealth + 100;
+      const newCurrent = currentHealth + 100;
+      gameState.gridSystem.setTownHealth(newCurrent, newMax);
+      if (window.updateUI) window.updateUI();
+      gameState.notificationSystem?.showToast?.(
+        `Ancient Grove +100 HP (${Math.round(newCurrent)} / ${Math.round(newMax)})`,
+        2000,
+        'positive'
+      );
+    });
+  }
+
+  const debugCurrencyBtn = document.getElementById('debugCurrencyBtn');
+  if (debugCurrencyBtn) {
+    debugCurrencyBtn.addEventListener('click', () => {
+      if (!CONFIG.DEBUG_MODE || !gameState?.player) return;
+      const prev = Math.max(0, Math.floor(Number(gameState.player.currency)) || 0);
+      const next = prev + 1000;
+      gameState.player.currency = next;
+      if (window.updateUI) window.updateUI();
+      gameState.notificationSystem?.showToast?.(`+$1000 (${next.toLocaleString()})`, 2000, 'positive');
+    });
+  }
   
   if (debugPlaceAllBtn) {
     debugPlaceAllBtn.addEventListener('click', () => {
@@ -3630,6 +3997,8 @@ function setupSettingsControls() {
 
   const debugPlaceBoxesBtn = document.getElementById('debugPlaceBoxesBtn');
   const debugPlaceItemsBtn = document.getElementById('debugPlaceItemsBtn');
+  const debugPlacePowerupsBtn = document.getElementById('debugPlacePowerupsBtn');
+  const debugPlaceArtifactsBtn = document.getElementById('debugPlaceArtifactsBtn');
   const debugResetMetaProgressionBtn = document.getElementById('debugResetMetaProgressionBtn');
   const debugMaxMetaProgressionBtn = document.getElementById('debugMaxMetaProgressionBtn');
   if (debugPlaceBoxesBtn) {
@@ -3640,6 +4009,16 @@ function setupSettingsControls() {
   if (debugPlaceItemsBtn) {
     debugPlaceItemsBtn.addEventListener('click', () => {
       placeDebugDropItems();
+    });
+  }
+  if (debugPlacePowerupsBtn) {
+    debugPlacePowerupsBtn.addEventListener('click', () => {
+      placeDebugTempPowerUps();
+    });
+  }
+  if (debugPlaceArtifactsBtn) {
+    debugPlaceArtifactsBtn.addEventListener('click', () => {
+      placeDebugArtifacts();
     });
   }
   if (debugResetMetaProgressionBtn) {
@@ -3679,6 +4058,7 @@ function setupSettingsControls() {
 
   const debugPlayerLevelInput = document.getElementById('debugPlayerLevelInput');
   const debugSetPlayerLevelBtn = document.getElementById('debugSetPlayerLevelBtn');
+  const debugEndWaveBtn = document.getElementById('debugEndWaveBtn');
   if (debugSetPlayerLevelBtn && debugPlayerLevelInput) {
     debugSetPlayerLevelBtn.addEventListener('click', () => {
       if (!CONFIG.DEBUG_MODE) return;
@@ -3693,8 +4073,23 @@ function setupSettingsControls() {
         gameState.progressionSystem.checkLevelUp();
       } else {
         gameState.player.level = targetLevel;
+        if (gameState.progressionSystem) {
+          gameState.progressionSystem.lastLevelShownInModal = Math.min(
+            gameState.progressionSystem.lastLevelShownInModal,
+            targetLevel
+          );
+        }
         if (window.updateUI) window.updateUI();
       }
+    });
+  }
+
+  if (debugEndWaveBtn) {
+    debugEndWaveBtn.addEventListener('click', () => {
+      if (!CONFIG.DEBUG_MODE) return;
+      if (!gameState.wave?.isActive) return;
+      if (gameState.gridSystem?.isTownDestroyed?.()) return;
+      gameState.waveSystem?.completeWave();
     });
   }
 
@@ -3812,7 +4207,55 @@ function placeDebugMysteryBoxes() {
 }
 
 /**
- * Debug: place 5 items from mystery box drop pools (weights/rarities) on the map. Callable multiple times.
+ * Debug: place up to 5 random temp power-ups available in the current wave group.
+ */
+function placeDebugTempPowerUps() {
+  const sys = gameState?.tempPowerUpItemSystem;
+  if (!sys || !sys.getRandomPowerUpId()) return;
+
+  const locs = [...sys.getValidSpawnLocations()].sort(() => Math.random() - 0.5);
+  if (locs.length === 0) return;
+
+  const toPlace = Math.min(5, locs.length);
+  let anySpawned = false;
+  for (let i = 0; i < toPlace; i++) {
+    const powerUpId = sys.getRandomPowerUpId();
+    if (!powerUpId) break;
+    const { q, r } = locs[i];
+    if (sys.spawnTempPowerUpItem(q, r, powerUpId)) anySpawned = true;
+  }
+
+  if (anySpawned && window.AudioManager) {
+    window.AudioManager.playSFX('water_tank_spawns');
+  }
+}
+
+/**
+ * Debug: place up to 5 random artifacts spawnable in the current wave group.
+ */
+function placeDebugArtifacts() {
+  const artSys = gameState?.artifactSystem;
+  if (!artSys) return;
+
+  const waveGroup = gameState.waveSystem?.currentWaveGroup || 1;
+  const minArtifactGroup = CONFIG.ARTIFACT_SPAWN?.availableAtWaveGroup ?? 5;
+  if (waveGroup < minArtifactGroup || !isMetaItemUnlocked(gameState, 'artifacts')) return;
+
+  const locs = [...artSys.getValidSpawnLocations()].sort(() => Math.random() - 0.5);
+  if (locs.length === 0) return;
+
+  const toPlace = Math.min(5, locs.length);
+  for (let i = 0; i < toPlace; i++) {
+    const spawnable = artSys.getSpawnableDefinitions();
+    if (spawnable.length === 0) break;
+    const def = spawnable[Math.floor(Math.random() * spawnable.length)];
+    const { q, r } = locs[i];
+    artSys.spawnArtifact(q, r, def.id);
+  }
+}
+
+/**
+ * Debug: place 5 items from mystery box drop pools, one of each water item type, and spawnable artifacts. Callable multiple times.
  */
 function placeDebugDropItems() {
   const mysterySys = gameState?.mysteryItemSystem;
@@ -3844,7 +4287,7 @@ function placeDebugDropItems() {
           }
         }
         if (!config) config = CONFIG.MYSTERY_ITEMS.mystery_common;
-        const pool = config.dropPool || [];
+        const pool = filterWeightedRewardPool(gameState, config.dropPool || []);
         if (pool.length === 0) continue;
         const poolWeight = pool.reduce((s, e) => s + (e.weight || 1), 0);
         let pr = Math.random() * poolWeight;
@@ -3858,8 +4301,9 @@ function placeDebugDropItems() {
         }
         if (!entry) entry = pool[0];
         let didSpawn = false;
-        if (entry.type === 'water_tank' && waterSys) {
-          didSpawn = !!waterSys.spawnWaterTank(q, r);
+        const waterTypeId = resolveWaterTankTypeIdFromPoolRow(entry);
+        if (waterTypeId && waterSys) {
+          didSpawn = !!waterSys.spawnWaterTank(q, r, { typeId: waterTypeId });
         } else if (entry.type === 'temp_power_up' && tempSys) {
           const powerUpId = tempSys.getRandomPowerUpId();
           if (powerUpId) didSpawn = !!tempSys.spawnTempPowerUpItem(q, r, powerUpId);
@@ -3907,6 +4351,23 @@ function placeDebugDropItems() {
     }
   }
 
+  if (waterSys) {
+    const waveGroup = gameState.waveSystem?.currentWaveGroup ?? gameState.wave?.currentGroup ?? 1;
+    const waterLocs = [...waterSys.getValidSpawnLocations()].sort(() => Math.random() - 0.5);
+    const waterTypeIds = Object.keys(CONFIG.WATER_TANK_TYPES || {}).filter((typeId) =>
+      isWaterTankTypeAvailableAtWaveGroup(typeId, waveGroup),
+    );
+    let locIndex = 0;
+    for (const typeId of waterTypeIds) {
+      let spawned = false;
+      while (locIndex < waterLocs.length && !spawned) {
+        const { q, r } = waterLocs[locIndex++];
+        spawned = !!waterSys.spawnWaterTank(q, r, { typeId });
+      }
+      if (spawned) placedCount++;
+    }
+  }
+
   if (placedCount > 0 && window.updateUI) window.updateUI();
   if (placedCount > 0 && window.updateInventory) window.updateInventory();
 }
@@ -3914,6 +4375,29 @@ function placeDebugDropItems() {
 /**
  * Show auto-saving indicator
  */
+function notifyAutosaveResult(saved) {
+  if (saved) {
+    if (gameState._lastSaveRecovered?.actions?.length) {
+      gameState.notificationSystem?.showToast?.(
+        'Autosaved (freed browser storage by clearing old saves/history)',
+        4500,
+        'warning'
+      );
+      delete gameState._lastSaveRecovered;
+    }
+    showAutoSavingIndicator();
+    return;
+  }
+  if (gameState._lastSaveFailed) {
+    gameState.notificationSystem?.showToast?.(
+      'Autosave failed — browser storage is full. Delete old manual saves from the Load menu.',
+      6500,
+      'negative'
+    );
+    delete gameState._lastSaveFailed;
+  }
+}
+
 function showAutoSavingIndicator() {
   const indicator = document.getElementById('autoSavingIndicator');
   if (indicator) {
@@ -3936,7 +4420,7 @@ async function openSaveGameModal() {
   
   const saveGameModal = document.getElementById('saveGameModal');
   if (saveGameModal) {
-    saveGameModal.classList.add('active');
+    openModalOverlay(saveGameModal);
     await updateSaveGameModal();
   } else {
     console.error('Save game modal element not found!');
@@ -3949,16 +4433,18 @@ async function openSaveGameModal() {
  */
 function closeSaveGameModal(skipResume = false) {
   const saveGameModal = document.getElementById('saveGameModal');
-  if (saveGameModal) {
-    saveGameModal.classList.remove('active');
-  }
-  
-  // Resume the game when closing save modal (if it was paused and not skipping resume)
-  if (!skipResume && !wasGamePausedBeforeSplash && window.gameLoop?.isPaused) {
-    resumeGameWithAudio();
-    if (window.syncPauseButton) {
-      window.syncPauseButton();
+  const resumeIfNeeded = () => {
+    if (!skipResume && !wasGamePausedBeforeSplash && window.gameLoop?.isPaused) {
+      resumeGameWithAudio();
+      if (window.syncPauseButton) {
+        window.syncPauseButton();
+      }
     }
+  };
+  if (saveGameModal?.classList.contains('active')) {
+    closeModalOverlay(saveGameModal, { onDone: resumeIfNeeded, skipAnimation: skipResume });
+  } else {
+    resumeIfNeeded();
   }
 }
 
@@ -3984,6 +4470,9 @@ async function updateSaveGameModal() {
           <div class="save-slot-details">Wave ${saveInfo.waveGroup}-${saveInfo.waveInGroup || 1} | <span class="save-slot-level">Level ${saveInfo.level}</span> | <span class="save-slot-currency">$${saveInfo.currency}</span></div>
         </div>
         <div class="save-slot-actions">
+          <button class="save-slot-btn cta-button cta-red delete-btn" data-slot="${i}" data-tooltip="Delete">
+            <img src="assets/images/ui/icon-delete.png" alt="Delete" class="save-slot-icon">
+          </button>
           <button class="save-slot-btn cta-button edit-btn" data-slot="${i}" data-tooltip="Edit">
             <img src="assets/images/ui/icon-edit.png" alt="Edit" class="save-slot-icon">
           </button>
@@ -4014,8 +4503,24 @@ async function updateSaveGameModal() {
     btn.addEventListener('click', async (e) => {
       const slot = parseInt(e.currentTarget.dataset.slot);
       const existingSave = await getSaveInfo(slot);
-      
-      // If saving over an existing save, show confirm modal
+
+      const showSaveSuccess = () => {
+        const notification = document.createElement('div');
+        notification.className = 'save-success-notification';
+        notification.textContent = 'Game saved!';
+        saveSlotsContainer.appendChild(notification);
+        setTimeout(() => notification.remove(), 2000);
+      };
+
+      const persistSave = async (customName = null) => {
+        const saved = await saveGame(gameState, slot, customName);
+        if (saved) {
+          await updateSaveGameModal();
+          updateLoadGameButtonState();
+          showSaveSuccess();
+        }
+      };
+
       if (existingSave) {
         const confirmed = await showConfirmModal({
           title: 'Overwrite Save?',
@@ -4023,26 +4528,18 @@ async function updateSaveGameModal() {
           confirmText: 'Yes, Overwrite',
           cancelText: 'Cancel',
         });
-        
-        if (!confirmed) {
-          return; // User cancelled
-        }
-      } else {
-        // New/empty slot: save directly without confirm modal; play confirm sound
-        if (window.AudioManager) window.AudioManager.playSFX('confirm');
+        if (!confirmed) return;
+        await persistSave();
+        return;
       }
-      
-      const saved = await saveGame(gameState, slot);
-      if (saved) {
-        await updateSaveGameModal(); // Refresh the list
-        updateLoadGameButtonState(); // Update Load Game button in main menu
-        // Show brief success message
-        const notification = document.createElement('div');
-        notification.className = 'save-success-notification';
-        notification.textContent = 'Game saved!';
-        saveSlotsContainer.appendChild(notification);
-        setTimeout(() => notification.remove(), 2000);
-      }
+
+      const defaultName = formatTimestamp(Date.now());
+      const newName = await showRenameModal(defaultName, 'Confirm Save Name', {
+        subtitle: '',
+        confirmText: 'Save',
+      });
+      if (!newName || !newName.trim()) return;
+      await persistSave(newName.trim());
     });
   });
   
@@ -4059,6 +4556,25 @@ async function updateSaveGameModal() {
     });
   });
 
+  saveSlotsContainer.querySelectorAll('.delete-btn').forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      const slot = parseInt(e.currentTarget.dataset.slot);
+      const confirmed = await showConfirmModal({
+        title: 'Delete Save?',
+        message: 'This will permanently delete this save. Are you sure?',
+        confirmText: 'Yes, Delete',
+        cancelText: 'Cancel',
+        confirmButtonClass: 'cta-red',
+      });
+
+      if (confirmed) {
+        deleteSave(slot);
+        await updateSaveGameModal();
+        updateLoadGameButtonState();
+      }
+    });
+  });
+
   bindDataTooltipsIn(saveSlotsContainer);
 }
 
@@ -4069,7 +4585,7 @@ async function openLoadGameModal() {
   pauseGameWithAudio();
   const loadGameModal = document.getElementById('loadGameModal');
   if (loadGameModal) {
-    loadGameModal.classList.add('active');
+    openModalOverlay(loadGameModal);
     await updateLoadGameModal();
   } else {
     console.error('Load game modal element not found!');
@@ -4081,9 +4597,7 @@ async function openLoadGameModal() {
  */
 function closeLoadGameModal() {
   const loadGameModal = document.getElementById('loadGameModal');
-  if (loadGameModal) {
-    loadGameModal.classList.remove('active');
-  }
+  if (loadGameModal) closeModalOverlay(loadGameModal);
 }
 
 /**
@@ -4206,8 +4720,12 @@ async function updateLoadGameModal() {
               window.updateInventory();
             }
             
-            // Pause the game after loading so player can review the loaded state
+            // Pause after load; mid-wave saves stay paused until the player clicks Resume.
             pauseGameWithAudio();
+            if (gameState.loadedWithActiveWave && window.AudioManager) {
+              window.AudioManager.setMusicPaused(true);
+              window.AudioManager.playAmbient();
+            }
             if (window.syncPauseButton) {
               window.syncPauseButton();
             }
@@ -4272,7 +4790,7 @@ async function updateLoadGameModal() {
 function openLoadScenarioModal() {
   const loadScenarioModal = document.getElementById('loadScenarioModal');
   if (loadScenarioModal) {
-    loadScenarioModal.classList.add('active');
+    openModalOverlay(loadScenarioModal);
     
     // Reset selection
     const scenarioDropdownText = document.getElementById('scenarioDropdownText');
@@ -4297,9 +4815,7 @@ function openLoadScenarioModal() {
  */
 function closeLoadScenarioModal() {
   const loadScenarioModal = document.getElementById('loadScenarioModal');
-  if (loadScenarioModal) {
-    loadScenarioModal.classList.remove('active');
-  }
+  if (loadScenarioModal) closeModalOverlay(loadScenarioModal);
 }
 
 /**
@@ -4327,7 +4843,7 @@ function openLeaderboardModal() {
     resetBtn.disabled = entries.length === 0;
   }
 
-  modal.classList.add('active');
+  openModalOverlay(modal);
 }
 
 /**
@@ -4335,9 +4851,7 @@ function openLeaderboardModal() {
  */
 function closeLeaderboardModal() {
   const modal = document.getElementById('leaderboardModal');
-  if (modal) {
-    modal.classList.remove('active');
-  }
+  if (modal) closeModalOverlay(modal);
 }
 
 /**
@@ -4367,6 +4881,7 @@ function startNewGame() {
   gameState.destroyedTowersThisWave = 0;
   gameState.totalFiresExtinguished = 0; // Reset fires extinguished counter
   gameState.runStats?.beginNewRun?.();
+  gameState.survivalHeroSystem?.destroy?.();
   gameState.selectedTowerId = null;
   gameState.placementPreview = null;
   gameState.tickCount = 0;
@@ -4412,7 +4927,9 @@ function startNewGame() {
     storedTowers: [],
     collectedArtifactIds: [],
     seenCollectedArtifactIds: [],
+    loanedArtifactIds: [],
     artifactTraderWants: null,
+    artifactTraderWantsRevealed: false,
     artifactTraderAcknowledgedIds: [],
     artifactTraderCompletedTrades: [],
   };
@@ -4420,6 +4937,12 @@ function startNewGame() {
   gameState.player.seenShopItems = new Set();
   gameState.player.newlyUnlockedItems = new Set();
   gameState.isMovementTokenMode = false;
+  gameState.movementTokenTargetTowerId = null;
+  gameState.movementTokenRepositioned = false;
+  gameState.movementTokenCommitted = false;
+  if (typeof document !== 'undefined') {
+    document.body.classList.remove('movement-token-mode');
+  }
   hideMovementInstructions();
   
   // Reset town
@@ -4433,6 +4956,8 @@ function startNewGame() {
   // Reset wave state to defaults
   gameState.wave.number = 1;
   gameState.wave.timeRemaining = CONFIG.WAVE_DURATION;
+  gameState.wave.untimedSurvival = false;
+  gameState.wave.survivalElapsed = 0;
   gameState.wave.isActive = false;
   gameState.wave.isPlacementPhase = true;
   gameState.wave.isScenario = false;
@@ -4582,7 +5107,7 @@ function startNewGame() {
   } else if (opts.openMainMenuOnly) {
     document.body.classList.add('game-not-started');
     const storyScreenModal = document.getElementById('storyScreenModal');
-    if (storyScreenModal) storyScreenModal.classList.remove('active');
+    if (storyScreenModal) closeModalOverlay(storyScreenModal, { skipAnimation: true });
   } else {
     openStoryScreen();
   }
@@ -4799,7 +5324,9 @@ function resetGameStateForTutorial() {
     storedTowers: [...(TUTORIAL_CONFIG.inventory?.storedTowers || [])],
     collectedArtifactIds: [...(TUTORIAL_CONFIG.inventory?.collectedArtifactIds || [])],
     seenCollectedArtifactIds: [...(TUTORIAL_CONFIG.inventory?.collectedArtifactIds || [])],
+    loanedArtifactIds: [],
     artifactTraderWants: null,
+    artifactTraderWantsRevealed: false,
     artifactTraderAcknowledgedIds: [],
     artifactTraderCompletedTrades: [],
   };
@@ -4807,6 +5334,12 @@ function resetGameStateForTutorial() {
   gameState.player.seenShopItems = new Set();
   gameState.player.newlyUnlockedItems = new Set();
   gameState.isMovementTokenMode = false;
+  gameState.movementTokenTargetTowerId = null;
+  gameState.movementTokenRepositioned = false;
+  gameState.movementTokenCommitted = false;
+  if (typeof document !== 'undefined') {
+    document.body.classList.remove('movement-token-mode');
+  }
   hideMovementInstructions();
 
   gameState.townLevel = 1;
@@ -4816,6 +5349,8 @@ function resetGameStateForTutorial() {
 
   gameState.wave.number = 1;
   gameState.wave.timeRemaining = CONFIG.WAVE_DURATION;
+  gameState.wave.untimedSurvival = false;
+  gameState.wave.survivalElapsed = 0;
   gameState.wave.isActive = false;
   gameState.wave.isPlacementPhase = true;
   gameState.wave.isScenario = false;
@@ -5072,7 +5607,7 @@ function showTutorialWaterTankBubble() {
   bubble.style.left = `${tankScreenX - BUBBLE_OFFSET_LEFT}px`;
   bubble.style.top = `${tankScreenY - 60}px`;
   const textEl = bubble.querySelector('.tutorial-speech-bubble-text');
-  if (textEl) textEl.textContent = "Check it out! Your tower is hitting the WATER TANK and it will soon explode to extinguish nearby fires.";
+  if (textEl) textEl.textContent = "Check it out! Your tower is hitting the WATER BUCKET and it will soon explode to extinguish nearby fires.";
   bubble.style.display = 'block';
 }
 
@@ -5549,6 +6084,10 @@ async function exitTutorialMode() {
       if (window.updatePowerUpPanel) window.updatePowerUpPanel();
       if (window.updateTempPowerUpPanel) window.updateTempPowerUpPanel();
       pauseGameWithAudio();
+      if (gameState.loadedWithActiveWave && window.AudioManager) {
+        window.AudioManager.setMusicPaused(true);
+        window.AudioManager.playAmbient();
+      }
       if (window.syncPauseButton) window.syncPauseButton();
       centerMapOnScreen();
     } else {
@@ -5573,8 +6112,9 @@ async function exitTutorialMode() {
 function openStoryScreen() {
   const storyScreenModal = document.getElementById('storyScreenModal');
   if (storyScreenModal) {
+    storyPanelAnimating = false;
     currentStoryPanel = 1; // Reset to first panel
-    storyScreenModal.classList.add('active');
+    openModalOverlay(storyScreenModal);
     showStoryPanel(1);
     updateStoryScreenUI();
     // Re-process text-wave elements after modal is visible (defer so layout is computed; animations may not start when parent was display:none during init)
@@ -5605,49 +6145,146 @@ function updateStoryScreenUI() {
  */
 function closeStoryScreenAndStart(opts = {}) {
   const storyScreenModal = document.getElementById('storyScreenModal');
-  if (storyScreenModal) {
-    storyScreenModal.classList.remove('active');
+  const mapProgressionModal = document.getElementById('mapProgressionModal');
+  const showTutorial = opts.skipTutorial ? false : getShowTutorialPreference();
+  const storyActive = storyScreenModal?.classList.contains('active');
+
+  const hidePauseBtn = () => {
+    const pauseBtn = document.getElementById('pauseBtn');
+    if (pauseBtn) pauseBtn.style.display = 'none';
+  };
+
+  const beginGameAfterStory = () => {
+    setHasPlayedBefore();
+    document.body.classList.remove('game-not-started');
+    if (showTutorial) {
+      void enterTutorialMode();
+      hidePauseBtn();
+    } else if (gameState.waveSystem) {
+      gameState.waveSystem.startPlacementPhase();
+      hidePauseBtn();
+    }
+  };
+
+  const useMapProgressionCrossfade =
+    storyActive &&
+    !showTutorial &&
+    shouldShowMapProgressionGate(gameState) &&
+    gameState.waveSystem;
+
+  if (useMapProgressionCrossfade) {
+    setHasPlayedBefore();
+    document.body.classList.remove('game-not-started');
+    gameState.waveSystem.startPlacementPhase({ deferPlacementUI: true });
+    hidePauseBtn();
+
+    crossfadeModalOverlays(storyScreenModal, () => {
+      gameState.waveSystem.openPlacementPhaseUI();
+    }, {
+      toEl: mapProgressionModal,
+      onDone: () => {
+        storyScreenModal?.setAttribute('aria-hidden', 'true');
+      },
+    });
+    return;
   }
 
-  // Mark as played (for skip button on future plays)
-  setHasPlayedBefore();
-
-  // Mark game as started and show game UI (overlay, etc.)
-  document.body.classList.remove('game-not-started');
-
-  const showTutorial = opts.skipTutorial ? false : getShowTutorialPreference();
-  if (showTutorial) {
-    void enterTutorialMode();
-    // Hide pause button during tutorial
-    const pauseBtn = document.getElementById('pauseBtn');
-    if (pauseBtn) pauseBtn.style.display = 'none';
+  if (storyActive) {
+    closeModalOverlay(storyScreenModal, { onDone: beginGameAfterStory });
   } else {
-    // Start placement phase directly
-    if (gameState.waveSystem) {
-      gameState.waveSystem.startPlacementPhase();
-    }
-    const pauseBtn = document.getElementById('pauseBtn');
-    if (pauseBtn) pauseBtn.style.display = 'none';
+    beginGameAfterStory();
   }
 }
 
 /**
- * Show a specific story panel
+ * Show a specific story panel with fade transition (matches game modal content fades).
+ * @param {number} panelNumber
  */
 function showStoryPanel(panelNumber) {
-  // Hide all panels
-  for (let i = 1; i <= 4; i++) {
-    const panel = document.getElementById(`storyPanel${i}`);
-    if (panel) {
-      panel.style.display = 'none';
+  if (panelNumber < 1 || panelNumber > 4) return;
+  if (storyPanelAnimating) return;
+
+  const nextPanel = document.getElementById(`storyPanel${panelNumber}`);
+  if (!nextPanel) return;
+
+  const prevNum = currentStoryPanel;
+  const prevPanel =
+    prevNum >= 1 && prevNum <= 4 ? document.getElementById(`storyPanel${prevNum}`) : null;
+  const prevVisible =
+    prevPanel &&
+    prevPanel !== nextPanel &&
+    (prevPanel.classList.contains('story-panel-visible') ||
+      prevPanel.classList.contains('story-panel-fade-in'));
+
+  const reducedMotion = prefersReducedModalMotion();
+  const crossfadeMs = Math.max(STORY_PANEL_FADE_IN_MS, STORY_PANEL_FADE_OUT_MS);
+
+  const finishReveal = ({ releaseAnimating = true } = {}) => {
+    nextPanel.classList.remove('story-panel-fade-in');
+    nextPanel.classList.add('story-panel-visible');
+    nextPanel.style.removeProperty('display');
+    nextPanel.style.removeProperty('z-index');
+    currentStoryPanel = panelNumber;
+    if (releaseAnimating) storyPanelAnimating = false;
+    const storyScreenModal = document.getElementById('storyScreenModal');
+    if (storyScreenModal?.classList.contains('active')) {
+      requestAnimationFrame(() => {
+        processTextWaveElements(nextPanel, true);
+      });
     }
+  };
+
+  const revealNext = (onRevealDone) => {
+    const done = onRevealDone ?? (() => finishReveal());
+    nextPanel.style.removeProperty('display');
+    nextPanel.classList.remove('story-panel-fade-out', 'story-panel-visible');
+    if (reducedMotion) {
+      nextPanel.classList.remove('story-panel-fade-in');
+      done();
+      return;
+    }
+    nextPanel.classList.add('story-panel-fade-in');
+    void nextPanel.offsetWidth;
+    window.setTimeout(done, STORY_PANEL_FADE_IN_MS);
+  };
+
+  if (prevNum === panelNumber && nextPanel.classList.contains('story-panel-visible')) {
+    return;
   }
-  
-  // Show the requested panel
-  const panel = document.getElementById(`storyPanel${panelNumber}`);
-  if (panel) {
-    panel.style.display = 'flex';
+
+  storyPanelAnimating = true;
+
+  if (prevVisible) {
+    if (reducedMotion) {
+      prevPanel.classList.remove('story-panel-visible', 'story-panel-fade-in', 'story-panel-fade-out');
+      prevPanel.style.display = 'none';
+      revealNext();
+      storyPanelAnimating = false;
+      return;
+    }
+    prevPanel.classList.remove('story-panel-fade-in');
+    prevPanel.classList.add('story-panel-fade-out');
+    revealNext(() => finishReveal({ releaseAnimating: false }));
+    window.setTimeout(() => {
+      prevPanel.classList.remove('story-panel-visible', 'story-panel-fade-out');
+      prevPanel.style.display = 'none';
+      prevPanel.style.removeProperty('z-index');
+    }, STORY_PANEL_FADE_OUT_MS);
+    window.setTimeout(() => {
+      storyPanelAnimating = false;
+    }, crossfadeMs);
+    return;
   }
+
+  for (let i = 1; i <= 4; i++) {
+    if (i === panelNumber) continue;
+    const panel = document.getElementById(`storyPanel${i}`);
+    if (!panel) continue;
+    panel.style.display = 'none';
+    panel.classList.remove('story-panel-visible', 'story-panel-fade-in', 'story-panel-fade-out');
+    panel.style.removeProperty('z-index');
+  }
+  revealNext();
 }
 
 /**
@@ -5804,13 +6441,21 @@ function loadScenario(scenarioName) {
     storedTowers: [],
     collectedArtifactIds: scenario.inventory.collectedArtifactIds || [],
     seenCollectedArtifactIds: [...(scenario.inventory.collectedArtifactIds || [])],
+    loanedArtifactIds: [],
     artifactTraderWants: null,
+    artifactTraderWantsRevealed: false,
     artifactTraderAcknowledgedIds: [],
     artifactTraderCompletedTrades: [],
   };
   gameState.player.seenShopItems = new Set();
   gameState.player.newlyUnlockedItems = new Set();
   gameState.isMovementTokenMode = false;
+  gameState.movementTokenTargetTowerId = null;
+  gameState.movementTokenRepositioned = false;
+  gameState.movementTokenCommitted = false;
+  if (typeof document !== 'undefined') {
+    document.body.classList.remove('movement-token-mode');
+  }
   hideMovementInstructions();
   
   // Reset town
@@ -5828,6 +6473,8 @@ function loadScenario(scenarioName) {
   const scenarioWaveDuration = scenario.waveDuration ?? CONFIG.SCENARIO_WAVE_DURATION;
   gameState.wave.number = 1;
   gameState.wave.timeRemaining = scenarioWaveDuration;
+  gameState.wave.untimedSurvival = false;
+  gameState.wave.survivalElapsed = 0;
   gameState.wave.scenarioWaveDuration = scenarioWaveDuration;
   gameState.wave.isActive = false;
   gameState.wave.isPlacementPhase = true;
@@ -5936,7 +6583,7 @@ function loadScenario(scenarioName) {
   // Close game over modal if it's open
   const gameOverModal = document.getElementById('gameOverModal');
   if (gameOverModal) {
-    gameOverModal.classList.remove('active');
+    closeModalOverlay(gameOverModal, { skipAnimation: true });
   }
   
   document.body.classList.remove('game-not-started'); // Show game UI
@@ -6072,49 +6719,9 @@ function switchInventorySubTab(subTabName, skipIfAlreadyActive = false) {
   updateInventory();
 }
 
-// Mark all currently unlocked items as seen
+// Mark all currently visible unlocked shop items as seen
 function markAllUnlockedItemsAsSeen() {
-  const playerLevel = gameState.player.level;
-  const allUnlockTypes = ['jet', 'rain', 'shield', 'spread', 'suppression_bomb', 'suppression_bundle', 'town_health', 'tower_sellback', 'parts_voucher', 'upgrade_token', 'pulsing', 'bomber'];
-  
-  for (const towerType of allUnlockTypes) {
-    if (!isMetaItemUnlocked(gameState, towerType)) continue;
-
-    // For suppression_bomb and shield, check if any level is unlocked
-    if (towerType === 'suppression_bomb' || towerType === 'shield') {
-      let anyLevelUnlocked = false;
-      for (let level = 1; level <= 4; level++) {
-        const status = getTowerUnlockStatus(towerType, playerLevel, level);
-        if (status.unlocked) {
-          anyLevelUnlocked = true;
-          break;
-        }
-      }
-      if (anyLevelUnlocked) {
-        gameState.player.seenShopItems.add(towerType);
-      }
-    } else {
-      const status = getTowerUnlockStatus(towerType, playerLevel);
-      if (status.unlocked) {
-        gameState.player.seenShopItems.add(towerType);
-      }
-    }
-  }
-  
-  // Also mark all unlocked power-ups as seen
-  if (CONFIG.POWER_UPS) {
-    Object.values(CONFIG.POWER_UPS).forEach(powerUp => {
-      if (!isMetaItemUnlocked(gameState, powerUp.id)) return;
-
-      // In debug mode, all power-ups are unlocked
-      const isUnlocked = CONFIG.DEBUG_MODE ? true : (playerLevel >= powerUp.unlockLevel);
-      if (isUnlocked) {
-        gameState.player.seenShopItems.add(powerUp.id);
-      }
-    });
-  }
-  
-  // Update badge display
+  markAllVisibleUnlockedShopItemsAsSeen(gameState);
   updateInventoryBadge();
 }
 
@@ -6231,8 +6838,8 @@ async function handleMovementTokenClick() {
   });
 
   if (confirmed) {
-    gameState.isMovementTokenMode = true;
-    syncCancelMovementButton(); // This will show the movement instruction modal
+    window.setMovementTokenMode?.(true);
+    window.syncCancelMovementButton?.();
     updateInventory();
     updateUI();
   }
@@ -6244,11 +6851,6 @@ async function handleRepairKitClick() {
 
   const kits = gameState.player.towerRepairs || 0;
   if (kits <= 0) return;
-
-  if (gameState.wave.isActive) {
-    gameState.notificationSystem?.showToast("Can't repair during a wave", 3500, 'neutral');
-    return;
-  }
 
   const hasBroken = (gameState.player.inventory.storedTowers || []).some((t) => t.broken);
   if (!hasBroken) {
@@ -6282,11 +6884,76 @@ async function handleRepairKitClick() {
   updateUI();
 }
 
-function applyTowerRepairFromInventory(storedIndex) {
-  if (gameState.wave.isActive) {
-    gameState.notificationSystem?.showToast("Can't repair during a wave", 3500, 'neutral');
-    return;
+/**
+ * @param {'stored'|'purchased'} kind
+ * @param {number} index
+ */
+function destroyBrokenTowerFromInventory(kind, index) {
+  const list =
+    kind === 'stored'
+      ? gameState.player.inventory.storedTowers
+      : gameState.player.inventory.purchasedTowers;
+  const tower = list?.[index];
+  if (!tower?.broken) return;
+
+  list.splice(index, 1);
+
+  if (typeof window !== 'undefined' && window.AudioManager) {
+    window.AudioManager.playSFX('destroyed_dig_site');
   }
+
+  gameState.notificationSystem?.showToast('Tower permanently destroyed', 3500, 'warning');
+
+  if (window.updateInventory) window.updateInventory();
+  if (window.updateUI) window.updateUI();
+}
+
+/**
+ * Broken inventory tower click: keep repair toast, then offer permanent destroy.
+ * @param {'stored'|'purchased'} kind
+ * @param {number} index
+ */
+async function promptDestroyBrokenInventoryTower(kind, index) {
+  const list =
+    kind === 'stored'
+      ? gameState.player.inventory.storedTowers
+      : gameState.player.inventory.purchasedTowers;
+  const tower = list?.[index];
+  if (!tower?.broken) return;
+
+  gameState.notificationSystem?.showToast?.('Tower needs repaired!', 3000, 'neutral');
+
+  if (typeof window !== 'undefined' && window.AudioManager) {
+    window.AudioManager.playSFX('button1');
+  }
+
+  const towerIconHtml =
+    typeof window.createTowerIconHTML === 'function'
+      ? window.createTowerIconHTML(
+          tower.type || 'jet',
+          tower.rangeLevel || 1,
+          tower.powerLevel || 1,
+        )
+      : '';
+
+  const confirmed = await showConfirmModal({
+    title: 'Destroy tower?',
+    message: 'Permanently destroy this tower and remove it from your inventory.',
+    confirmText: 'Destroy',
+    cancelText: 'Cancel',
+    confirmButtonClass: 'cta-red',
+    itemIcon: `<div style="display:flex;align-items:center;justify-content:center;transform:scale(1.05);filter:grayscale(0.8);position:relative;">
+      ${towerIconHtml}
+      <img src="assets/images/misc/hammer.png" style="position:absolute;right:-8px;bottom:-4px;width:28px;height:auto;image-rendering:pixelated;" alt="" />
+    </div>`,
+  });
+
+  if (confirmed) {
+    destroyBrokenTowerFromInventory(kind, index);
+  }
+}
+
+function applyTowerRepairFromInventory(storedIndex) {
   const list = gameState.player.inventory.storedTowers;
   const tower = list?.[storedIndex];
   if (!tower?.broken) return;
@@ -6426,6 +7093,15 @@ async function handleTowerSellbackClick() {
   updateUI();
 }
 
+// Tracks whether a rAF is already queued for the per-frame updateUI chain so direct
+// callers (there are ~80 across the codebase) don't each spawn their own perpetuating
+// chain. Without this guard, every direct updateUI() call added a fresh rAF that also
+// reschedules itself — N direct calls → N concurrent updateUI loops running every
+// frame, with each loop replicating to the next frame. That's why opening/closing the
+// sidebar (or any small interaction) was progressively tanking FPS: each interaction
+// compounded one more concurrent UI-refresh pipeline.
+let _updateUIRafScheduled = false;
+
 // Update UI with current game state
 function updateUI() {
   // Wave number (for backwards compatibility)
@@ -6437,18 +7113,7 @@ function updateUI() {
   // Wave timer (for backwards compatibility)
   const waveTimer = document.getElementById('waveTimer');
   if (waveTimer) {
-    if (gameState.wave.isActive) {
-      const minutes = Math.floor(gameState.wave.timeRemaining / 60);
-      const seconds = Math.floor(gameState.wave.timeRemaining % 60);
-      const timerText = `${minutes}:${seconds.toString().padStart(2, '0')}`;
-      waveTimer.textContent = timerText;
-    } else {
-      // During placement phase, show the full timer (use scenario duration if in scenario mode)
-      const waveDuration = gameState.wave.isScenario
-        ? (gameState.wave.scenarioWaveDuration ?? CONFIG.SCENARIO_WAVE_DURATION)
-        : CONFIG.WAVE_DURATION;
-      waveTimer.textContent = `${Math.floor(waveDuration / 60)}:${(waveDuration % 60).toString().padStart(2, '0')}`;
-    }
+    waveTimer.textContent = formatActiveWaveTimerText(gameState);
   }
   
   // Player level (for backwards compatibility)
@@ -6538,9 +7203,7 @@ function updateUI() {
           : ws
             ? ws.currentWaveGroup || 1
             : 1;
-      const names = CONFIG.WAVE_GROUP_NAMES || [];
-      const name = names[Math.min(groupNumber - 1, names.length - 1)] || `Group ${groupNumber}`;
-      waveGroupNamePill.textContent = name;
+      waveGroupNamePill.textContent = getWaveGroupName(groupNumber);
     }
   }
   
@@ -6558,7 +7221,7 @@ function updateUI() {
       } else {
         const groupNumber = gameState.waveSystem ? (gameState.waveSystem.currentWaveGroup || 1) : 1;
         const waveInGroup = gameState.waveSystem ? (gameState.waveSystem.waveInGroup || 1) : 1;
-        labelText.textContent = `Wave ${groupNumber}-${waveInGroup}`;
+        labelText.textContent = `Wave ${formatWaveGroupSlotDisplay(groupNumber, waveInGroup)}`;
       }
     }
   }
@@ -6575,26 +7238,14 @@ function updateUI() {
 
   const overlayWaveTimer = document.getElementById('overlayWaveTimer');
   if (overlayWaveTimer) {
-    if (gameState.wave.isActive) {
-      const minutes = Math.floor(gameState.wave.timeRemaining / 60);
-      const seconds = Math.floor(gameState.wave.timeRemaining % 60);
-      const timerText = `${minutes}:${seconds.toString().padStart(2, '0')}`;
-      overlayWaveTimer.textContent = timerText;
-      // Change color to #ff0065 when 10 seconds or less remain, white otherwise
-      if (gameState.wave.timeRemaining <= 10) {
-        overlayWaveTimer.style.color = '#ff0065';
-      } else {
-        overlayWaveTimer.style.color = 'white';
-      }
-    } else {
-      // During placement phase, show the full timer (use scenario duration if in scenario mode)
-      const waveDuration = gameState.wave.isScenario
-        ? (gameState.wave.scenarioWaveDuration ?? CONFIG.SCENARIO_WAVE_DURATION)
-        : CONFIG.WAVE_DURATION;
-      overlayWaveTimer.textContent = `${Math.floor(waveDuration / 60)}:${(waveDuration % 60).toString().padStart(2, '0')}`;
-      // Reset to white during placement phase
-      overlayWaveTimer.style.color = 'white';
-    }
+    overlayWaveTimer.textContent = formatActiveWaveTimerText(gameState);
+    const tr = gameState.wave.timeRemaining;
+    const low =
+      gameState.wave.isActive &&
+      !gameState.wave.untimedSurvival &&
+      Number.isFinite(tr) &&
+      tr <= 10;
+    overlayWaveTimer.style.color = low ? '#ff0065' : 'white';
   }
   
   const overlayPlayerLevel = document.getElementById('overlayPlayerLevel');
@@ -6613,6 +7264,7 @@ function updateUI() {
   const overlayPlayerXP = document.getElementById('overlayPlayerXP');
   const overlayXpProgress = document.getElementById('overlayXpProgress');
   if (overlayPlayerXP && overlayXpProgress) {
+    gameState.progressionSystem?.reconcilePlayerLevelFromXP?.();
     const currentXP = gameState.player.xp;
     const nextLevelXP = getLevelThreshold(gameState.player.level + 1) || 999999;
     const prevLevelXP = getLevelThreshold(gameState.player.level) || 0;
@@ -6678,13 +7330,27 @@ function updateUI() {
   if (overlayTownHealth && overlayHpProgress && gameState.gridSystem) {
     const townCenter = gameState.gridSystem.getTownCenter();
     if (townCenter) {
-      const currentHealth = Math.round(townCenter.townHealth || 0);
-      const maxHealth = Math.round(townCenter.maxTownHealth || 1);
-      const healthPercent = Math.min(100, (currentHealth / maxHealth) * 100);
+      const maxHealth = Math.round(
+        gameState.gridSystem.getCanonicalTownMaxHealth?.(gameState.townLevel) ??
+          (townCenter.maxTownHealth || 1),
+      );
+      const currentHealth = Math.round(Math.min(maxHealth, townCenter.townHealth || 0));
+      const healthPercent = maxHealth > 0 ? Math.min(100, (currentHealth / maxHealth) * 100) : 0;
       
       overlayTownHealth.textContent = `${currentHealth} / ${maxHealth}`;
       overlayHpProgress.style.width = `${healthPercent}%`;
     }
+  }
+
+  const overlayFiresExtinguishedThisWave = document.getElementById('overlayFiresExtinguishedThisWave');
+  if (overlayFiresExtinguishedThisWave && gameState.fireSystem) {
+    const waveActive = !!gameState.wave?.isActive;
+    const extinguishedCount = waveActive
+      ? gameState.fireSystem.getTotalFiresExtinguishedThisWave?.() || 0
+      : 0;
+    overlayFiresExtinguishedThisWave.textContent = String(extinguishedCount);
+    overlayFiresExtinguishedThisWave.style.color =
+      extinguishedCount === 0 ? '#FFFFFF' : '#FFD700';
   }
 
   const overlayPlacedTowers = document.getElementById('overlayPlacedTowers');
@@ -6708,9 +7374,15 @@ function updateUI() {
   }
   
   
-  // Request next update
-  if (!gameState.isPaused) {
-    requestAnimationFrame(updateUI);
+  // Request next update — gated on _updateUIRafScheduled so we never have more than
+  // one rAF chain alive at a time, even though many call sites invoke updateUI()
+  // directly. See comment on _updateUIRafScheduled above for the bug this fixes.
+  if (!gameState.isPaused && !_updateUIRafScheduled) {
+    _updateUIRafScheduled = true;
+    requestAnimationFrame(() => {
+      _updateUIRafScheduled = false;
+      updateUI();
+    });
   }
 }
 
@@ -6723,24 +7395,27 @@ function updateInventory() {
 
 // Helper function to create tower icon HTML (base + turret sprites for jet, spread, and bomber towers)
 // Matches the exact rendering logic from the map
-function createTowerIconHTML(towerType, rangeLevel = 1, powerLevel = 1, isShop = false) {
-  if (towerType === 'jet' || towerType === 'spread' || towerType === 'bomber' || towerType === 'rain' || towerType === 'pulsing') {
-    const baseFilename = `${towerType}_power_${powerLevel}.png`;
-    const turretFilename = `${towerType}_range_${rangeLevel}.png`;
+function createTowerIconHTML(towerType, rangeLevel = 1, powerLevel = 1, isShop = false, freezeTurretAnimation = false) {
+  if (towerType === 'jet' || towerType === 'spread' || towerType === 'bomber' || towerType === 'rain' || towerType === 'pulsing' || towerType === 'sentinel') {
+    const safePowerLevel = Math.min(4, Math.max(1, Math.floor(Number(powerLevel) || 1)));
+    const safeRangeLevel = Math.min(4, Math.max(1, Math.floor(Number(rangeLevel) || 1)));
+    const baseFilename = `${towerType}_power_${safePowerLevel}.png`;
+    const turretFilename = `${towerType}_range_${safeRangeLevel}.png`;
     
     // Map rendering values (from renderer.js)
     const HEX_RADIUS = 40; // CONFIG.HEX_RADIUS
     // Base size: equal for all tower types, adjusted by power level
     let baseSizeMultiplier = 3.8709 * 0.5 * 0.9; // Base: 45% of original
-    if (powerLevel === 2) {
+    if (safePowerLevel === 2) {
       baseSizeMultiplier *= 0.85; // Reduce by 15%
-    } else if (powerLevel === 3) {
+    } else if (safePowerLevel === 3) {
       baseSizeMultiplier *= 0.9; // Reduce by 10%
-    } else if (powerLevel === 4) {
+    } else if (safePowerLevel === 4) {
       baseSizeMultiplier *= 1.2; // Increase by 20%
     }
     
-    // Rain and pulsing bases: match the exact same sizing rules as jet/spread/bomber (no special scaling)
+    // Power level 1 sprites are 1×1 transparent placeholders — no visible base art
+    const showBaseLayer = safePowerLevel > 1;
     
     const baseSizeMap = HEX_RADIUS * baseSizeMultiplier;
     
@@ -6758,6 +7433,7 @@ function createTowerIconHTML(towerType, rangeLevel = 1, powerLevel = 1, isShop =
     
     // Check if tower is rotatable (jet, spread, bomber) or non-rotatable (rain, pulsing)
     const isRotatable = towerType === 'jet' || towerType === 'spread' || towerType === 'bomber';
+    const isRainPulsingOrSentinel = towerType === 'rain' || towerType === 'pulsing' || towerType === 'sentinel';
     
     // Turret size multipliers: equal for all tower types (100% scale, reset to baseline)
     let baseTurretMultiplier = 1.84797223453125;
@@ -6810,22 +7486,24 @@ function createTowerIconHTML(towerType, rangeLevel = 1, powerLevel = 1, isShop =
     // Bomber range levels 3 and 4: keep as is (no change)
     
     // Rain and pulsing towers: reduce size by 15%, then increase by 10% (net: 6.5% smaller)
-    if (towerType === 'rain' || towerType === 'pulsing') {
+    if (towerType === 'sentinel') {
+      baseTurretMultiplier = getSentinelTurretSizeMultiplier(safeRangeLevel);
+    } else if (towerType === 'rain' || towerType === 'pulsing') {
       baseTurretMultiplier *= 0.85; // Reduce by 15%
       baseTurretMultiplier *= 1.1; // Increase by 10%
       
       // Range level 1: reduce by additional 20%
-      if (rangeLevel === 1) {
+      if (safeRangeLevel === 1) {
         baseTurretMultiplier *= 0.8; // Reduce by 20%
       }
       // Range level 3: increase by 15%, then decrease by 10%, then increase by 8%
-      else if (rangeLevel === 3) {
+      else if (safeRangeLevel === 3) {
         baseTurretMultiplier *= 1.15; // Increase by 15%
         baseTurretMultiplier *= 0.9; // Decrease by 10%
         baseTurretMultiplier *= 1.08; // Increase by 8%
       }
       // Range level 4: increase by 25%, then another 10%, then decrease by 10%, then increase by 12%, then decrease by 5%
-      else if (rangeLevel === 4) {
+      else if (safeRangeLevel === 4) {
         baseTurretMultiplier *= 1.25; // Increase by 25%
         baseTurretMultiplier *= 1.1; // Increase by another 10%
         baseTurretMultiplier *= 0.9; // Decrease by 10%
@@ -6851,7 +7529,7 @@ function createTowerIconHTML(towerType, rangeLevel = 1, powerLevel = 1, isShop =
     }
     
     // Rain and pulsing power level 1: shift up 3px (scaled for inventory)
-    const baseOffsetY = ((towerType === 'rain' || towerType === 'pulsing') && powerLevel === 1) ? -3 * scaleFactor : 0;
+    const baseOffsetY = (isRainPulsingOrSentinel && safePowerLevel === 1) ? -3 * scaleFactor : 0;
     const baseTopOffset = baseOffsetY !== 0 ? `calc(50% + ${baseOffsetY}px)` : '50%';
     
     // Shift turret to the right (scaled for inventory)
@@ -6877,7 +7555,7 @@ function createTowerIconHTML(towerType, rangeLevel = 1, powerLevel = 1, isShop =
       turretShiftDistance = 5; // Bomber level 1: 10px left (15px - 10px)
     } else if (towerType === 'bomber' && rangeLevel === 2) {
       turretShiftDistance = 10; // Bomber level 2: 5px left (15px - 5px)
-    } else if (towerType === 'rain' || towerType === 'pulsing') {
+    } else if (isRainPulsingOrSentinel) {
       turretShiftDistance = 0; // Rain and pulsing towers: no shift (centered)
     }
     // Scale the shift distance for inventory (match map rendering)
@@ -6888,29 +7566,40 @@ function createTowerIconHTML(towerType, rangeLevel = 1, powerLevel = 1, isShop =
     // Darken base: 40% for jet/spread/bomber, 20% for rain/pulsing (half as much darkening)
     // Darken base: 40% for jet/spread/bomber, 20% for rain, 10% for pulsing (half of rain's darkening)
     let baseFilter = 'filter: brightness(0.6);'; // Default for jet/spread/bomber
-    if (towerType === 'rain') {
+    if (towerType === 'rain' || towerType === 'sentinel') {
       baseFilter = 'filter: brightness(0.8);'; // 20% darker
     } else if (towerType === 'pulsing') {
       baseFilter = 'filter: brightness(0.9);'; // 10% darker (half of rain's darkening)
     }
-    // Brighten turret by 35% for all tower types
-    const turretFilter = 'filter: brightness(1.35);';
+    // Brighten turret by 35% for other tower types; sentinel turret uses full-color art
+    const turretFilter = towerType === 'sentinel' ? '' : 'filter: brightness(1.35);';
+    const baseSizeRounded = Math.round(baseSize);
+    const turretSizeRounded = Math.round(turretHeightRelative);
+    // Sentinel downscales large art — smooth scaling reads rounder than pixelated at inventory size
+    const imageRendering = towerType === 'sentinel' ? 'auto' : 'pixelated';
+    const layerFit = 'object-fit: contain; object-position: center;';
+    const baseImgHtml = showBaseLayer
+      ? `<img src="assets/images/towers/${baseFilename}" alt="" style="position: absolute; width: ${baseSizeRounded}px; height: ${baseSizeRounded}px; ${layerFit} top: ${baseTopOffset}; left: 50%; transform: translate(-50%, -50%); image-rendering: ${imageRendering}; ${baseFilter}" />`
+      : '';
     
     if (isRotatable) {
       // Rotatable towers: rotate turret and shift to match map (shifted forward in facing direction)
       // For inventory display, show as if facing east (0 degrees), so shift to the right
       return `
         <div style="position: relative; width: ${containerSize}px; height: ${containerSize}px; margin: 0 auto; overflow: visible;">
-          <img src="assets/images/towers/${baseFilename}" style="position: absolute; width: ${baseSize}px; height: ${baseSize}px; top: ${baseTopOffset}; left: 50%; transform: translate(-50%, -50%); image-rendering: pixelated; ${baseFilter}" />
-          <img src="assets/images/towers/${turretFilename}" style="position: absolute; height: ${turretHeightRelative}px; width: auto; top: 50%; left: calc(50% + ${turretShiftX / 2 - 1}px); transform: translate(-50%, -50%) rotate(90deg); image-rendering: pixelated; pointer-events: none; ${turretFilter}" />
+          ${baseImgHtml}
+          <img src="assets/images/towers/${turretFilename}" alt="" style="position: absolute; width: ${turretSizeRounded}px; height: ${turretSizeRounded}px; ${layerFit} top: 50%; left: calc(50% + ${turretShiftX / 2 - 1}px); transform: translate(-50%, -50%) rotate(90deg); image-rendering: ${imageRendering}; pointer-events: none; ${turretFilter}" />
         </div>
       `;
     } else {
-      // Non-rotatable towers (rain, pulsing): centered, slow continuous rotation, no shift
+      // Non-rotatable towers (rain, pulsing, sentinel): centered, slow continuous rotation, no shift
+      const turretSpinStyle = freezeTurretAnimation
+        ? ''
+        : ' animation: turretRotate 8s linear infinite;';
       return `
         <div style="position: relative; width: ${containerSize}px; height: ${containerSize}px; margin: 0 auto; overflow: visible;">
-          <img src="assets/images/towers/${baseFilename}" style="position: absolute; width: ${baseSize}px; height: ${baseSize}px; top: ${baseTopOffset}; left: 50%; transform: translate(-50%, -50%); image-rendering: pixelated; ${baseFilter}" />
-          <img src="assets/images/towers/${turretFilename}" style="position: absolute; height: ${turretHeightRelative}px; width: auto; top: 50%; left: 50%; transform: translate(-50%, -50%); image-rendering: pixelated; pointer-events: none; ${turretFilter}; animation: turretRotate 8s linear infinite;" />
+          ${baseImgHtml}
+          <img src="assets/images/towers/${turretFilename}" alt="" style="position: absolute; width: ${turretSizeRounded}px; height: ${turretSizeRounded}px; ${layerFit} top: 50%; left: 50%; transform: translate(-50%, -50%); image-rendering: ${imageRendering}; pointer-events: none; ${turretFilter};${turretSpinStyle}" />
         </div>
       `;
     }
@@ -6922,13 +7611,13 @@ function createTowerIconHTML(towerType, rangeLevel = 1, powerLevel = 1, isShop =
 }
 
 // Helper function to create shop item with tooltip
-function createShopItemWithTooltip(icon, name, cost, description, isUnlocked, unlockLevel, onClick, canAfford = false, itemType = null, fullTooltipContent = null, lockedDetailHtml = null) {
+function createShopItemWithTooltip(icon, name, cost, description, isUnlocked, unlockLevel, onClick, canAfford = false, itemType = null, fullTooltipContent = null, lockedDetailHtml = null, showDiscountBadge = false) {
   const item = document.createElement('div');
   item.className = 'inventory-item';
   
   // Add frame class based on item type
   const isPowerUp = itemType && itemType.startsWith('powerup_');
-  const isTower = itemType && ['jet', 'spread', 'rain', 'pulsing', 'bomber'].includes(itemType);
+  const isTower = itemType && ['jet', 'spread', 'rain', 'pulsing', 'bomber', 'sentinel'].includes(itemType);
   if (isTower) {
     item.classList.add('tower');
   } else if (isPowerUp) {
@@ -6943,9 +7632,7 @@ function createShopItemWithTooltip(icon, name, cost, description, isUnlocked, un
     item.classList.add('unlocked');
   }
   
-  // Check if this item is newly unlocked
-  const isNewlyUnlocked = itemType && gameState.player.newlyUnlockedItems && gameState.player.newlyUnlockedItems.has(itemType);
-  if (isNewlyUnlocked) {
+  if (isShopItemHighlightedAsNew(gameState, itemType, isUnlocked)) {
     item.classList.add('newly-unlocked');
   }
   
@@ -6966,6 +7653,15 @@ function createShopItemWithTooltip(icon, name, cost, description, isUnlocked, un
       <div class="icon"><div class="icon-inner">${iconHtml}</div></div>
       <div style="font-size: 15px; margin-top: 4px; font-weight: bold; position: relative; z-index: 1000;"><span style="color: ${costColor};">$${cost}</span></div>
     `;
+  }
+
+  if (showDiscountBadge) {
+    item.classList.add('shop-bundle-discount');
+    const badge = document.createElement('img');
+    badge.src = 'assets/images/misc/discount.png';
+    badge.className = 'shop-discount-badge';
+    badge.alt = '';
+    item.appendChild(badge);
   }
   
   // Tooltip content varies based on locked state and item type
@@ -7030,22 +7726,12 @@ function createShopItemWithTooltip(icon, name, cost, description, isUnlocked, un
       window.gameState.inputHandler.tooltipSystem.show(tooltipContent, mouseX, mouseY);
     }
     
-    // Clear newly unlocked status on hover (remove class and clear from set)
-    if (itemType && gameState.player.newlyUnlockedItems && gameState.player.newlyUnlockedItems.has(itemType)) {
-      gameState.player.newlyUnlockedItems.delete(itemType);
-      item.classList.remove('newly-unlocked');
-    }
-    
-    // Mark item as seen in shop (for badge indicator)
     if (itemType) {
-      // Handle power-ups which use format "powerup_<id>"
-      const baseItemType = itemType.startsWith('powerup_') ? itemType.replace('powerup_', '') : itemType;
-      // Handle suppression_bomb and shield which use format "suppression_bomb_<level>" or "shield_<level>"
-      const seenItemType = baseItemType.startsWith('suppression_bomb_') ? 'suppression_bomb' :
-                          baseItemType.startsWith('shield_') ? 'shield' : baseItemType;
-      
-      if (!gameState.player.seenShopItems.has(seenItemType)) {
-        gameState.player.seenShopItems.add(seenItemType);
+      if (gameState.player.newlyUnlockedItems?.has(itemType)) {
+        gameState.player.newlyUnlockedItems.delete(itemType);
+        item.classList.remove('newly-unlocked');
+      }
+      if (markShopItemSeen(gameState, itemType)) {
         updateInventoryBadge();
       }
     }
@@ -7067,39 +7753,35 @@ function createShopItemWithTooltip(icon, name, cost, description, isUnlocked, un
     }
   });
   
-  if (onClick) {
+  const isShopTargetingActive = () =>
+    gameState.isUpgradeSelectionMode ||
+    gameState.isTowerSellbackMode ||
+    gameState.isMovementTokenMode ||
+    gameState.isRepairSelectionMode ||
+    gameState.isPartsRecycleMode ||
+    !!gameState.inputHandler?.selectedShieldForPlacement;
+
+  if (isUnlocked) {
     item.onclick = () => {
-      // Disable shop item clicks while a map targeting mode is active
-      if (gameState.isUpgradeSelectionMode || gameState.isTowerSellbackMode || gameState.isMovementTokenMode || gameState.isRepairSelectionMode || gameState.isPartsRecycleMode || gameState.inputHandler?.selectedShieldForPlacement) {
-        return;
-      }
-      
-      // Clear newly unlocked status on click/purchase (remove class and clear from set)
-      if (itemType && gameState.player.newlyUnlockedItems && gameState.player.newlyUnlockedItems.has(itemType)) {
-        gameState.player.newlyUnlockedItems.delete(itemType);
-        item.classList.remove('newly-unlocked');
-      }
-      
-      // Mark item as seen in shop (for badge indicator)
+      if (isShopTargetingActive()) return;
+
       if (itemType) {
-        // Handle power-ups which use format "powerup_<id>"
-        const baseItemType = itemType.startsWith('powerup_') ? itemType.replace('powerup_', '') : itemType;
-        // Handle suppression_bomb and shield which use format "suppression_bomb_<level>" or "shield_<level>"
-        const seenItemType = baseItemType.startsWith('suppression_bomb_') ? 'suppression_bomb' :
-                            baseItemType.startsWith('shield_') ? 'shield' : baseItemType;
-        
-        if (!gameState.player.seenShopItems.has(seenItemType)) {
-          gameState.player.seenShopItems.add(seenItemType);
+        if (gameState.player.newlyUnlockedItems?.has(itemType)) {
+          gameState.player.newlyUnlockedItems.delete(itemType);
+          item.classList.remove('newly-unlocked');
+        }
+        if (markShopItemSeen(gameState, itemType)) {
           updateInventoryBadge();
         }
       }
-      
-      onClick();
+
+      if (onClick) {
+        onClick();
+      } else if (!canAfford) {
+        gameState.notificationSystem?.showToast?.("You can't afford that", 3000, 'negative');
+      }
     };
-    // Disable cursor pointer when a map targeting mode is active
-    item.style.cursor = (gameState.isUpgradeSelectionMode || gameState.isTowerSellbackMode || gameState.isMovementTokenMode || gameState.isRepairSelectionMode || gameState.isPartsRecycleMode || gameState.inputHandler?.selectedShieldForPlacement)
-      ? 'not-allowed'
-      : 'var(--cursor-default)';
+    item.style.cursor = isShopTargetingActive() ? 'not-allowed' : 'var(--cursor-default)';
   }
   
   return item;
@@ -7107,7 +7789,8 @@ function createShopItemWithTooltip(icon, name, cost, description, isUnlocked, un
 
 // Helper function to create inventory item with tooltip
 // tooltipStats: optional HTML for the quantity line in the default tooltip only (when fullTooltipContent is null). Omit to reuse `stats`.
-function createInventoryItemWithTooltip(icon, name, stats, extraInfo, borderColor, onClick, itemType = null, fullTooltipContent = null, tooltipStats = undefined) {
+// getLiveTooltipContent: when set, called on each hover to refresh tooltip HTML (e.g. artifact collection).
+function createInventoryItemWithTooltip(icon, name, stats, extraInfo, borderColor, onClick, itemType = null, fullTooltipContent = null, tooltipStats = undefined, getLiveTooltipContent = null) {
   const item = document.createElement('div');
   item.className = 'inventory-item';
   item.style.cursor = 'var(--cursor-default)';
@@ -7142,7 +7825,9 @@ function createInventoryItemWithTooltip(icon, name, stats, extraInfo, borderColo
     const mouseX = rect.left + rect.width / 2;
     const mouseY = rect.top - 20;
     if (window.gameState?.inputHandler?.tooltipSystem) {
-      window.gameState.inputHandler.tooltipSystem.show(tooltipContent, mouseX, mouseY);
+      const html =
+        typeof getLiveTooltipContent === 'function' ? getLiveTooltipContent() : tooltipContent;
+      if (html) window.gameState.inputHandler.tooltipSystem.show(html, mouseX, mouseY);
     }
   });
   
@@ -7393,6 +8078,41 @@ function updateShopTowers(currency, playerLevel) {
     }
     shopGrid.appendChild(bomberTowerItem);
   }
+
+  if (isMetaItemUnlocked(gameState, 'sentinel')) {
+    const sentinelStatus = getTowerUnlockStatus('sentinel', playerLevel, null, false);
+    const canAffordSentinel = currency >= CONFIG.TOWER_COST_SENTINEL;
+    const sentinelTooltip = tooltipSystem ? tooltipSystem.getTowerTooltipContentForInventory({ type: 'sentinel', rangeLevel: 1, powerLevel: 1 }, gameState, { cost: CONFIG.TOWER_COST_SENTINEL }) : null;
+    const sentinelTowerItem = createShopItemWithTooltip(
+      createTowerIconHTML('sentinel', 1, 1, true),
+      'Sentinel Tower',
+      CONFIG.TOWER_COST_SENTINEL,
+      'Targeted water bombs',
+      sentinelStatus.unlocked,
+      sentinelStatus.unlockLevel,
+      sentinelStatus.unlocked && canAffordSentinel ? async () => {
+        const confirmed = await showConfirmModal({
+          title: 'Purchase Sentinel Tower?',
+          message: '',
+          confirmText: 'Purchase',
+          cancelText: 'Cancel',
+          itemIcon: createTowerIconHTML('sentinel', 1, 1, true),
+          cost: CONFIG.TOWER_COST_SENTINEL,
+        });
+        if (confirmed) {
+          buyTower('sentinel');
+        }
+      } : null,
+      canAffordSentinel,
+      'sentinel',
+      sentinelTooltip
+    );
+    sentinelTowerItem.id = 'sentinel-tower-shop';
+    if (!sentinelStatus.unlocked) {
+      sentinelTowerItem.classList.add('locked');
+    }
+    shopGrid.appendChild(sentinelTowerItem);
+  }
 }
 
 // Update items sub-tab
@@ -7517,7 +8237,7 @@ function updateShopItems(currency, playerLevel) {
     `<img src="assets/images/items/repair.png" style="width: 56px; height: auto; image-rendering: pixelated;" />`,
     'Repair Supplies',
     CONFIG.TOWER_REPAIR_COST,
-    'Restore one broken tower so it can be placed again (apply between waves).',
+    'Restore one broken tower so it can be placed again.',
     repairShopUnlocked,
     999,
     repairShopUnlocked && canAffordRepair ? async () => {
@@ -7685,7 +8405,10 @@ function updateShopItems(currency, playerLevel) {
         }
       } : null,
       canAffordBundle,
-      'suppression_bundle'
+      'suppression_bundle',
+      null,
+      null,
+      true
     );
     bundleItem.id = 'suppression-bundle-shop';
     if (!bundleStatus.unlocked) {
@@ -7734,6 +8457,45 @@ function updateShopItems(currency, playerLevel) {
     }
     shopGrid.appendChild(item);
   }
+
+  if (isMetaItemUnlocked(gameState, 'shield_bundle')) {
+    const bundleStatus = getTowerUnlockStatus('shield_bundle', playerLevel, null, false);
+    const bundleCost = CONFIG.SHIELD_BUNDLE_COST;
+    const canAffordBundle = currency >= bundleCost;
+    const bundleIcon = `<img src="assets/images/items/shield_bundle.png" style="width: 56px; height: auto; image-rendering: pixelated;" />`;
+    const bundleDescription = 'Buy in bulk and save! A random assortment of 10 Shields.';
+    const bundleItem = createShopItemWithTooltip(
+      bundleIcon,
+      'Shield Bundle',
+      bundleCost,
+      bundleDescription,
+      bundleStatus.unlocked,
+      bundleStatus.unlockLevel,
+      bundleStatus.unlocked && canAffordBundle ? async () => {
+        const confirmed = await showConfirmModal({
+          title: 'Purchase Shield Bundle?',
+          message: '',
+          confirmText: 'Purchase',
+          cancelText: 'Cancel',
+          itemIcon: `<img src="assets/images/items/shield_bundle.png" style="width: 64px; height: auto; image-rendering: pixelated;" />`,
+          cost: bundleCost,
+        });
+        if (confirmed) {
+          await buyShieldBundle();
+        }
+      } : null,
+      canAffordBundle,
+      'shield_bundle',
+      null,
+      null,
+      true
+    );
+    bundleItem.id = 'shield-bundle-shop';
+    if (!bundleStatus.unlocked) {
+      bundleItem.classList.add('locked');
+    }
+    shopGrid.appendChild(bundleItem);
+  }
 }
 
 // Update power-ups sub-tab
@@ -7753,7 +8515,7 @@ function updateShopPowerUps(currency, playerLevel) {
     const nextPurchaseCost = getPermanentPowerUpShopPurchaseCost(powerUp.id, currentCount);
     const canAfford = currency >= nextPurchaseCost;
     
-    const description = powerUp.description || 'Permanent power-up';
+    const description = getPermanentPowerUpDescription(powerUp) || 'Permanent power-up';
     
     // Get power-up graphic filename
     let powerUpIcon;
@@ -7821,7 +8583,7 @@ function groupInventoryItemsByLevel(items) {
 }
 
 /** Least → most powerful (matches CONFIG base tower costs). */
-const TOWER_INVENTORY_TYPE_ORDER = ['jet', 'spread', 'rain', 'pulsing', 'bomber'];
+const TOWER_INVENTORY_TYPE_ORDER = ['jet', 'spread', 'rain', 'pulsing', 'bomber', 'sentinel'];
 
 function compareTowerInventoryOrder(a, b) {
   const rank = (t) => {
@@ -7852,6 +8614,9 @@ function getSortedInventoryTowerEntries(inventory) {
 
 /** Bottom-right stack count on suppression bomb inventory cards; matches Uses line in bomb tooltips. */
 const SUPPRESSION_BOMB_INVENTORY_COUNT_COLOR = '#00D9FF';
+
+/** Shield UI accent (inventory stack counts, borders, tooltips). */
+const SHIELD_UI_COLOR = CONFIG.COLOR_SHIELD;
 
 function stackCountLine(count, color) {
   if (count < 1) return '';
@@ -7905,14 +8670,14 @@ function populateScenarioInventoryPlaceholder() {
       const count = shieldGroups.get(level);
       const shieldHP = getShieldHealth(level);
       const hpLine = `<div style="font-size: 14px; color: #FFFFFF; margin-top: 8px; z-index: 1000; position: relative; text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);">${shieldHP} HP</div>`;
-      const stats = `${hpLine}${stackCountLine(count, '#B794F6')}`;
+      const stats = `${hpLine}${stackCountLine(count, SHIELD_UI_COLOR)}`;
       const fullTooltipContent = gameState.inputHandler?.tooltipSystem?.getLevelUpRewardTooltipContent(
         { towerType: 'shield', level },
         gameState,
         { omitShopCost: true }
       );
       const icon = `<img src="assets/images/items/shield_${level}.png" style="width: 64px; height: 64px; image-rendering: pixelated;" />`;
-      const div = createInventoryItemWithTooltip(icon, `Shield Level ${level}`, stats, fullTooltipContent || '', borderColor, null, 'item', fullTooltipContent);
+      const div = createInventoryItemWithTooltip(icon, `Shield Level ${level}`, stats, fullTooltipContent || '', SHIELD_UI_COLOR, null, 'item', fullTooltipContent);
       div.id = `scenario-shield-level-${level}`;
       placeholder.appendChild(div);
     });
@@ -7957,20 +8722,31 @@ function populateScenarioInventoryPlaceholder() {
 }
 
 function getTowerDisplayData(tower) {
+  const broken = !!tower.broken;
+  const rl = tower.rangeLevel || 1;
+  const pl = tower.powerLevel || 1;
   let towerIcon, towerName;
   switch (tower.type) {
-    case 'jet': towerIcon = createTowerIconHTML('jet', tower.rangeLevel || 1, tower.powerLevel || 1); towerName = 'Jet Tower'; break;
-    case 'spread': towerIcon = createTowerIconHTML('spread', tower.rangeLevel || 1, tower.powerLevel || 1); towerName = 'Spread Tower'; break;
-    case 'pulsing': towerIcon = createTowerIconHTML('pulsing', tower.rangeLevel || 1, tower.powerLevel || 1); towerName = 'Pulsing Tower'; break;
-    case 'rain': towerIcon = createTowerIconHTML('rain', tower.rangeLevel || 1, tower.powerLevel || 1); towerName = 'Rain Tower'; break;
-    case 'bomber': towerIcon = createTowerIconHTML('bomber', tower.rangeLevel || 1, tower.powerLevel || 1); towerName = 'Bomber Tower'; break;
-    default: towerIcon = createTowerIconHTML('jet', 1, 1); towerName = 'Jet Tower';
+    case 'jet': towerIcon = createTowerIconHTML('jet', rl, pl, false, broken); towerName = 'Jet Tower'; break;
+    case 'spread': towerIcon = createTowerIconHTML('spread', rl, pl, false, broken); towerName = 'Spread Tower'; break;
+    case 'pulsing': towerIcon = createTowerIconHTML('pulsing', rl, pl, false, broken); towerName = 'Pulsing Tower'; break;
+    case 'rain': towerIcon = createTowerIconHTML('rain', rl, pl, false, broken); towerName = 'Rain Tower'; break;
+    case 'bomber': towerIcon = createTowerIconHTML('bomber', rl, pl, false, broken); towerName = 'Bomber Tower'; break;
+    case 'sentinel': towerIcon = createTowerIconHTML('sentinel', rl, pl, false, broken); towerName = 'Sentinel Tower'; break;
+    default: towerIcon = createTowerIconHTML('jet', 1, 1, false, broken); towerName = 'Jet Tower';
   }
   const tooltipSystem = gameState.inputHandler?.tooltipSystem;
-  const towerData = { type: tower.type, rangeLevel: tower.rangeLevel || 1, powerLevel: tower.powerLevel || 1, shield: tower.shield };
+  const towerData = {
+    type: tower.type,
+    rangeLevel: rl,
+    powerLevel: pl,
+    shield: tower.shield,
+    broken: tower.broken,
+    sentinelMode: tower.sentinelMode,
+  };
   let fullTooltipContent = tooltipSystem ? tooltipSystem.getTowerTooltipContentForInventory(towerData, gameState) : null;
   if (tower.broken) {
-    const brokenLine = `<div style="color:#ff2d2d;font-size:13px;margin-top:10px;font-weight:700;display:flex;align-items:center;gap:6px;"><img src="assets/images/misc/hammer.png" style="width:16px;height:16px;image-rendering:pixelated;" alt="" />Broken - cannot place until repaired</div>`;
+    const brokenLine = `<div style="margin-top:10px;"><div style="color:#ff2d2d;font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px;"><img src="assets/images/misc/hammer.png" style="width:16px;height:16px;image-rendering:pixelated;" alt="" />Broken - cannot place until repaired</div><div style="color:#ff2d2d;font-size:11px;margin-top:0;margin-left:22px;transform:translateY(-4px);">click to permanently destroy</div></div>`;
     fullTooltipContent = (fullTooltipContent || '') + brokenLine;
   }
   return { towerIcon, towerName, fullTooltipContent };
@@ -8047,9 +8823,16 @@ function updateInventoryItemsSubTab() {
       towerDiv.addEventListener('mouseenter', () => gameState.inputHandler?.setCursorForInventoryHover(true));
       towerDiv.addEventListener('mouseleave', () => gameState.inputHandler?.resetCursorToDefault());
     } else if (gameState.inputHandler?.selectedShieldForPlacement) {
-      towerDiv.classList.add('upgradeable-size-pulse');
-      towerDiv.classList.add('shield-mode-target');
-      towerDiv.addEventListener('mouseenter', () => gameState.inputHandler?.setCursorForInventoryHover(true));
+      const canReceiveShield = !tower.broken;
+      if (canReceiveShield) {
+        towerDiv.classList.add('upgradeable-size-pulse');
+        towerDiv.classList.add('shield-mode-target');
+        towerDiv.addEventListener('mouseenter', () => gameState.inputHandler?.setCursorForInventoryHover(true));
+      } else {
+        towerDiv.classList.add('upgrade-mode-dimmed');
+        towerDiv.classList.add('shield-mode-blocked');
+        towerDiv.addEventListener('mouseenter', () => gameState.inputHandler?.setCursorForInventoryHover(false));
+      }
       towerDiv.addEventListener('mouseleave', () => gameState.inputHandler?.resetCursorToDefault());
     } else if (gameState.isUpgradeSelectionMode) {
       const canBeUpgraded = !tower.broken && (tower.rangeLevel < 4 || tower.powerLevel < 4);
@@ -8059,6 +8842,10 @@ function updateInventoryItemsSubTab() {
         towerDiv.classList.add('upgrade-mode-dimmed');
       }
       towerDiv.addEventListener('mouseenter', () => gameState.inputHandler?.setCursorForInventoryHover(canBeUpgraded));
+      towerDiv.addEventListener('mouseleave', () => gameState.inputHandler?.resetCursorToDefault());
+    } else if (gameState.isMovementTokenMode && kind === 'stored' && !tower.broken) {
+      towerDiv.classList.add('movement-mode-stored-target');
+      towerDiv.addEventListener('mouseenter', () => gameState.inputHandler?.setCursorForInventoryHover(true));
       towerDiv.addEventListener('mouseleave', () => gameState.inputHandler?.resetCursorToDefault());
     }
     inventoryGrid.appendChild(towerDiv);
@@ -8097,14 +8884,14 @@ function updateInventoryItemsSubTab() {
   
   // Show purchased shields (stack identical levels)
   if (gameState.player.inventory.purchasedShields && gameState.player.inventory.purchasedShields.length > 0) {
-    const borderColor = '#B794F6';
+    const borderColor = SHIELD_UI_COLOR;
     const shieldGroups = groupInventoryItemsByLevel(gameState.player.inventory.purchasedShields);
     const levels = [...shieldGroups.keys()].sort((a, b) => a - b);
     levels.forEach((level) => {
       const count = shieldGroups.get(level);
       const shieldHP = getShieldHealth(level);
       const hpLine = `<div style="font-size: 14px; color: #FFFFFF; margin-top: 8px; z-index: 1000; position: relative; text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8), -1px -1px 2px rgba(0, 0, 0, 0.8), 1px -1px 2px rgba(0, 0, 0, 0.8), -1px 1px 2px rgba(0, 0, 0, 0.8);">${shieldHP} HP</div>`;
-      const stats = `${hpLine}${stackCountLine(count, '#B794F6')}`;
+      const stats = `${hpLine}${stackCountLine(count, SHIELD_UI_COLOR)}`;
       const fullTooltipContent = gameState.inputHandler?.tooltipSystem?.getLevelUpRewardTooltipContent(
         { towerType: 'shield', level },
         gameState,
@@ -8279,6 +9066,79 @@ function updateInventoryItemsSubTab() {
   }
 }
 
+async function promptLoanArtifactToMuseum(artifactId) {
+  if (
+    gameState.isUpgradeSelectionMode ||
+    gameState.isRepairSelectionMode ||
+    gameState.isPartsRecycleMode
+  ) {
+    return;
+  }
+
+  const block = getArtifactMuseumLoanBlockReason(gameState, artifactId);
+  if (block) {
+    gameState.notificationSystem?.showToast?.(block, 3500, 'warning');
+    return;
+  }
+
+  const def = getArtifactById(artifactId);
+  if (!def) return;
+
+  if (typeof window !== 'undefined' && window.AudioManager) {
+    window.AudioManager.playSFX('button1');
+  }
+
+  const findersFee = rollArtifactMuseumFindersFee();
+  const displayName =
+    typeof def.name === 'string' && def.name === def.name.toUpperCase()
+      ? def.name
+          .split(' ')
+          .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+          .join(' ')
+      : def.name || 'Artifact';
+
+  const traderSeeks =
+    artifactTraderWantsAreRevealed(gameState) && isArtifactSoughtByTrader(gameState, artifactId);
+  let loanMessage = `<div style="font-size: 14px; color: #FFFFFF; line-height: 1.45; text-align: center;">Permanently loan this artifact to the museum to receive a finder's fee.</div>`;
+  if (traderSeeks) {
+    loanMessage +=
+      '<div style="font-size: 14px; color: #FF3333; font-weight: bold; line-height: 1.45; text-align: center; margin-top: 10px;">The Artifact Trader seeks this item! You cannot trade it if you loan it out.</div>';
+  }
+
+  const confirmed = await showConfirmModal({
+    title: 'Loan this artifact?',
+    message: loanMessage,
+    messageIsHtml: true,
+    confirmText: 'Confirm',
+    cancelText: 'Cancel',
+    confirmButtonClass: 'cta-lime',
+    cost: findersFee,
+    costLabel: "Finder's Fee",
+    currencyFloatDirection: 'gain',
+    itemIcon: `<img src="assets/images/artifacts/${def.sprite}" alt="" class="artifact-sprite-smooth" style="width: 72px; height: auto;" />`,
+  });
+
+  if (!confirmed) return;
+
+  if (!loanArtifactToMuseum(gameState, artifactId, findersFee)) {
+    const again = getArtifactMuseumLoanBlockReason(gameState, artifactId);
+    gameState.notificationSystem?.showToast?.(again || 'Could not loan artifact.', 3500, 'warning');
+    return;
+  }
+
+  if (window.AudioManager) {
+    window.AudioManager.playSFX('loan');
+  }
+  gameState.notificationSystem?.showToast?.(
+    `${displayName} loaned out`,
+    3500,
+    'positive'
+  );
+  updateUI();
+  updateInventory();
+  updateInventoryBadge();
+}
+
 function updateInventoryArtifactsSubTab() {
   const grid = document.getElementById('inventoryGridArtifacts');
   if (!grid) return;
@@ -8287,14 +9147,44 @@ function updateInventoryArtifactsSubTab() {
   const ids = gameState.player.inventory?.collectedArtifactIds;
   const list = Array.isArray(ids) ? [...ids] : [];
   const tooltipSystem = gameState.inputHandler?.tooltipSystem;
+  const selectionMode =
+    gameState.isUpgradeSelectionMode ||
+    gameState.isRepairSelectionMode ||
+    gameState.isPartsRecycleMode;
+
   list.forEach((artifactId) => {
     const def = getArtifactById(artifactId);
     if (!def) return;
-    const icon = `<img src="assets/images/artifacts/${def.sprite}" alt="" style="image-rendering: pixelated;" />`;
-    const fullTooltip = tooltipSystem ? tooltipSystem.getArtifactTooltipContentForInventory(artifactId) : null;
-    const div = createInventoryItemWithTooltip(icon, def.name, '', '', borderColor, null, 'artifact', fullTooltip);
+    const onLoan = isArtifactLoanedToMuseum(gameState, artifactId);
+    const traded = isArtifactTradedToTrader(gameState, artifactId);
+    const icon = `<img src="assets/images/artifacts/${def.sprite}" alt="" class="artifact-sprite-smooth" />`;
+    const canLoan = !onLoan && !traded && !selectionMode;
+    const onClick = canLoan ? () => promptLoanArtifactToMuseum(artifactId) : null;
+    const getLiveTooltip = tooltipSystem
+      ? () => tooltipSystem.getArtifactTooltipContentForInventory(artifactId, gameState)
+      : null;
+
+    const div = createInventoryItemWithTooltip(
+      icon,
+      def.name,
+      '',
+      '',
+      borderColor,
+      onClick,
+      'artifact',
+      null,
+      undefined,
+      getLiveTooltip
+    );
     div.id = `artifact-inventory-${artifactId}`;
-    if (gameState.isUpgradeSelectionMode || gameState.isRepairSelectionMode || gameState.isPartsRecycleMode) {
+    if (traded) {
+      div.classList.add('museum-traded');
+    } else if (onLoan) {
+      div.classList.add('museum-on-loan');
+    } else if (canLoan) {
+      div.classList.add('artifact-loanable');
+    }
+    if (selectionMode) {
       div.classList.add('upgrade-mode-dimmed');
       div.addEventListener('mouseenter', () => gameState.inputHandler?.setCursorForInventoryHover(false));
       div.addEventListener('mouseleave', () => gameState.inputHandler?.resetCursorToDefault());
@@ -8346,6 +9236,9 @@ function markCollectedArtifactsAsSeen() {
 
 // Update inventory badge
 function updateInventoryBadge() {
+  migrateSeenShopItems(gameState);
+  syncNewlyUnlockedFromSeen(gameState);
+
   const inventoryBadge = document.getElementById('inventoryBadge');
   const shopBadge = document.getElementById('shopBadge');
   
@@ -8405,7 +9298,7 @@ function updateInventoryBadge() {
   const towersBadge = document.getElementById('shopSubTabBadgeTowers');
   let unseenTowers = 0;
   if (towersBadge) {
-    unseenTowers = countUnseenUnlockedTowers(playerLevel);
+    unseenTowers = countUnseenVisibleShopTowers(gameState, playerLevel);
     if (unseenTowers > 0) {
       towersBadge.textContent = unseenTowers;
       towersBadge.style.display = 'flex';
@@ -8420,7 +9313,7 @@ function updateInventoryBadge() {
   const itemsBadge = document.getElementById('shopSubTabBadgeItems');
   let unseenItems = 0;
   if (itemsBadge) {
-    unseenItems = countUnseenUnlockedItemsCategory(playerLevel);
+    unseenItems = countUnseenVisibleShopItemsCategory(gameState, playerLevel);
     if (unseenItems > 0) {
       itemsBadge.textContent = unseenItems;
       itemsBadge.style.display = 'flex';
@@ -8435,7 +9328,7 @@ function updateInventoryBadge() {
   const powerupsBadge = document.getElementById('shopSubTabBadgePowerups');
   let unseenPowerups = 0;
   if (powerupsBadge) {
-    unseenPowerups = countUnseenUnlockedPowerups(playerLevel);
+    unseenPowerups = countUnseenVisibleShopPowerups(gameState, playerLevel);
     if (unseenPowerups > 0) {
       powerupsBadge.textContent = unseenPowerups;
       powerupsBadge.style.display = 'flex';
@@ -8474,108 +9367,6 @@ function updateInventoryBadge() {
       shopBadge.style.animation = 'none';
     }
   }
-}
-
-// Count unseen unlocked items in shop (all items)
-function countUnseenUnlockedItems(playerLevel) {
-  const allUnlockTypes = ['jet', 'rain', 'shield', 'spread', 'suppression_bomb', 'suppression_bundle', 'town_health', 'tower_sellback', 'parts_voucher', 'upgrade_token', 'pulsing', 'bomber'];
-  let count = 0;
-  
-  for (const towerType of allUnlockTypes) {
-    if (!isMetaItemUnlocked(gameState, towerType)) continue;
-
-    // For suppression_bomb and shield, check if any level is unlocked
-    if (towerType === 'suppression_bomb' || towerType === 'shield') {
-      let anyLevelUnlocked = false;
-      for (let level = 1; level <= 4; level++) {
-        const status = getTowerUnlockStatus(towerType, playerLevel, level);
-        if (status.unlocked) {
-          anyLevelUnlocked = true;
-          break;
-        }
-      }
-      if (anyLevelUnlocked && !gameState.player.seenShopItems.has(towerType)) {
-        count++;
-      }
-    } else {
-      const status = getTowerUnlockStatus(towerType, playerLevel);
-      if (status.unlocked && !gameState.player.seenShopItems.has(towerType)) {
-        count++;
-      }
-    }
-  }
-  
-  return count;
-}
-
-// Count unseen unlocked towers
-function countUnseenUnlockedTowers(playerLevel) {
-  const towerTypes = ['jet', 'spread', 'pulsing', 'rain', 'bomber'];
-  let count = 0;
-  
-  for (const towerType of towerTypes) {
-    if (!isMetaItemUnlocked(gameState, towerType)) continue;
-
-    // Always check with isWaveActive = false so items unlocked during waves are counted
-    const status = getTowerUnlockStatus(towerType, playerLevel, null, false);
-    if (status.unlocked && !gameState.player.seenShopItems.has(towerType)) {
-      count++;
-    }
-  }
-  
-  return count;
-}
-
-// Count unseen unlocked items category (suppression bombs, shields, town health, upgrade tokens)
-function countUnseenUnlockedItemsCategory(playerLevel) {
-  const itemTypes = ['suppression_bomb', 'suppression_bundle', 'shield', 'town_health', 'tower_sellback', 'parts_voucher', 'upgrade_token'];
-  let count = 0;
-  
-  for (const itemType of itemTypes) {
-    if (!isMetaItemUnlocked(gameState, itemType)) continue;
-
-    // For suppression_bomb and shield, check if any level is unlocked
-    if (itemType === 'suppression_bomb' || itemType === 'shield') {
-      let anyLevelUnlocked = false;
-      for (let level = 1; level <= 4; level++) {
-        // Always check with isWaveActive = false so items unlocked during waves are counted
-        const status = getTowerUnlockStatus(itemType, playerLevel, level, false);
-        if (status.unlocked) {
-          anyLevelUnlocked = true;
-          break;
-        }
-      }
-      if (anyLevelUnlocked && !gameState.player.seenShopItems.has(itemType)) {
-        count++;
-      }
-    } else {
-      // Always check with isWaveActive = false so items unlocked during waves are counted
-      const status = getTowerUnlockStatus(itemType, playerLevel, null, false);
-      if (status.unlocked && !gameState.player.seenShopItems.has(itemType)) {
-        count++;
-      }
-    }
-  }
-  
-  return count;
-}
-
-// Count unseen unlocked power-ups
-function countUnseenUnlockedPowerups(playerLevel) {
-  if (!CONFIG.POWER_UPS) return 0;
-  
-  let count = 0;
-  Object.values(CONFIG.POWER_UPS).forEach(powerUp => {
-    if (!isMetaItemUnlocked(gameState, powerUp.id)) return;
-
-    // In debug mode, all power-ups are unlocked
-    const isUnlocked = CONFIG.DEBUG_MODE ? true : (playerLevel >= powerUp.unlockLevel);
-    if (isUnlocked && !gameState.player.seenShopItems.has(powerUp.id)) {
-      count++;
-    }
-  });
-  
-  return count;
 }
 
 // Trigger tower purchase animation
@@ -8627,6 +9418,7 @@ function buyTower(towerType) {
     case 'pulsing': cost = CONFIG.TOWER_COST_PULSING; break;
     case 'rain': cost = CONFIG.TOWER_COST_RAIN; break;
     case 'bomber': cost = CONFIG.TOWER_COST_BOMBER; break;
+    case 'sentinel': cost = CONFIG.TOWER_COST_SENTINEL; break;
     default: cost = CONFIG.TOWER_COST_JET; break;
   }
   
@@ -8698,6 +9490,18 @@ function buySuppressionBomb(level) {
   }
 }
 
+/** Pricing row HTML for suppression/shield bundle receipt modals. */
+function buildBundleReceiptValueHtml(retailTotal, cost) {
+  const retailStr = `$${retailTotal.toLocaleString()}`;
+  const paidStr = `$${cost.toLocaleString()}`;
+  const prefixColor = retailTotal < cost ? '#ff4466' : 'rgba(0,255,136,0.58)';
+  return `
+<span style="display:flex;align-items:baseline;justify-content:center;flex-wrap:wrap;margin-top:16px;text-align:center;">
+  <span style="color:${prefixColor};font-size:26px;font-weight:400;">A ${retailStr} value for </span>
+  <span style="color:#00FF88;font-size:26px;font-weight:bold;margin-left:10px;">${paidStr}!</span>
+</span>`;
+}
+
 async function buySuppressionBombBundle() {
   const cost = CONFIG.SUPPRESSION_BUNDLE_COST;
   if (gameState.player.currency < cost) return;
@@ -8745,15 +9549,9 @@ async function buySuppressionBombBundle() {
 </span>`
     )
     .join('');
-  const retailStr = `$${retailTotal.toLocaleString()}`;
-  const paidStr = `$${cost.toLocaleString()}`;
   const receiptHtml = `
-<span style="display:block;text-align:center;font-size:14px;line-height:1.45;margin-bottom:10px;color:#FFFFFF;">You received:</span>
 <span style="display:flex;flex-direction:row;flex-wrap:wrap;justify-content:center;align-items:flex-start;text-align:center;margin-bottom:6px;">${iconColumns}</span>
-<span style="display:flex;align-items:baseline;justify-content:center;flex-wrap:wrap;margin-top:16px;text-align:center;">
-  <span style="color:rgba(0,255,136,0.58);font-size:16px;font-weight:600;">A ${retailStr} value for </span>
-  <span style="color:#00FF88;font-size:26px;font-weight:bold;margin-left:10px;">${paidStr}!</span>
-</span>
+${buildBundleReceiptValueHtml(retailTotal, cost)}
 `.trim();
 
   await showConfirmModal({
@@ -8762,8 +9560,69 @@ async function buySuppressionBombBundle() {
     messageIsHtml: true,
     hideCancel: true,
     confirmText: 'Done',
-    confirmButtonClass: 'cta-lime',
-    itemIcon: `<img src="assets/images/items/suppression_bundle.png" style="width: 64px; height: auto; image-rendering: pixelated;" />`,
+    confirmButtonClass: 'cta-blue',
+    pinDialogRight: true,
+    cost: null,
+  });
+}
+
+async function buyShieldBundle() {
+  const cost = CONFIG.SHIELD_BUNDLE_COST;
+  if (gameState.player.currency < cost) return;
+
+  gameState.player.currency -= cost;
+  const rs = gameState.runStats;
+  rs?.recordShopSpend?.(cost);
+
+  if (!gameState.player.inventory.purchasedShields) {
+    gameState.player.inventory.purchasedShields = [];
+  }
+
+  const counts = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  let retailTotal = 0;
+  for (let i = 0; i < 10; i++) {
+    const level = Math.floor(Math.random() * 4) + 1;
+    counts[level]++;
+    retailTotal += getShieldCost(level);
+    gameState.player.inventory.purchasedShields.push({
+      type: 'shield',
+      level,
+    });
+  }
+
+  rs?.recordShopPurchase?.('shield_bundle', {
+    currency: cost,
+    retailValue: retailTotal,
+    counts: { ...counts },
+  });
+
+  updateInventory();
+  updateUI();
+
+  const cCount = SHIELD_UI_COLOR;
+  const iconColumns = [1, 2, 3, 4]
+    .filter((lv) => counts[lv] > 0)
+    .map(
+      (lv) => `
+<span style="display:inline-flex;flex-direction:column;align-items:center;justify-content:flex-start;margin:0 10px;">
+  <img src="assets/images/items/shield_${lv}.png" style="width:56px;height:auto;image-rendering:pixelated;" alt="Level ${lv}" />
+  <span style="margin-top:8px;font-size:17px;font-weight:bold;color:${cCount};">x${counts[lv]}</span>
+</span>`
+    )
+    .join('');
+  const receiptHtml = `
+<span style="display:flex;flex-direction:row;flex-wrap:wrap;justify-content:center;align-items:flex-start;text-align:center;margin-bottom:6px;">${iconColumns}</span>
+${buildBundleReceiptValueHtml(retailTotal, cost)}
+`.trim();
+
+  await showConfirmModal({
+    title: 'Your Bundle!',
+    message: receiptHtml,
+    messageIsHtml: true,
+    hideCancel: true,
+    confirmText: 'Done',
+    confirmButtonClass: 'cta-blue',
+    pinDialogRight: true,
     cost: null,
   });
 }
@@ -8811,7 +9670,7 @@ function buyTownHealthUpgrade() {
     // Increment town level
     gameState.townLevel = (gameState.townLevel || 1) + 1;
     // Apply health increase to town hexes
-    gameState.gridSystem?.applyTownUpgrade(CONFIG.TOWN_HEALTH_PER_UPGRADE);
+    gameState.gridSystem?.applyTownUpgrade(CONFIG.TOWN_HEALTH_PER_UPGRADE, gameState.townLevel);
     
     // Trigger a brief glow/flash on town center
     try {
@@ -9002,29 +9861,7 @@ function updatePowerUpPanel() {
     const powerUp = CONFIG.POWER_UPS[powerUpId];
     if (!powerUp) return;
     
-    let effectPercent = '';
-    const description = powerUp.description;
-    
-    // Handle different power-up types
-    if (powerUp.multiplier !== undefined) {
-      // Multiplier-based power-up (like temp power-up spawn boost)
-      const totalMultiplier = Math.pow(powerUp.multiplier, count);
-      const increasePercent = ((totalMultiplier - 1) * 100).toFixed(0);
-      effectPercent = `+${increasePercent}%`;
-    } else if (powerUp.intervalScalePerStack !== undefined) {
-      const totalScale = Math.pow(powerUp.intervalScalePerStack, count);
-      const intervalReduction = ((1 - totalScale) * 100).toFixed(0);
-      effectPercent = `−${intervalReduction}% interval`;
-    } else if (powerUp.value !== undefined) {
-      // Value-based power-up (standard power-ups)
-      const totalEffect = count * powerUp.value;
-      const pct = (totalEffect * 100).toFixed(0);
-      if (totalEffect > 0) {
-        effectPercent = `+${pct}%`;
-      } else {
-        effectPercent = `${pct}%`;
-      }
-    }
+    const effectPercent = formatPowerUpStackEffectSummary(powerUp, count);
     
     // Get power-up graphic filename
     const graphicFilename = getPowerUpGraphicFilename(powerUpId);
@@ -9118,25 +9955,7 @@ function updateBottomEdgePowerUps(onlyUpdateTemp = false) {
     const graphicFilename = getPowerUpGraphicFilename(powerUpId);
     if (!graphicFilename) return;
     
-    // Calculate effect percentage for tooltip
-    let effectPercent = '';
-    if (powerUp.multiplier !== undefined) {
-      const totalMultiplier = Math.pow(powerUp.multiplier, count);
-      const increasePercent = ((totalMultiplier - 1) * 100).toFixed(0);
-      effectPercent = `+${increasePercent}%`;
-    } else if (powerUp.intervalScalePerStack !== undefined) {
-      const totalScale = Math.pow(powerUp.intervalScalePerStack, count);
-      const intervalReduction = ((1 - totalScale) * 100).toFixed(0);
-      effectPercent = `−${intervalReduction}% interval`;
-    } else if (powerUp.value !== undefined) {
-      const totalEffect = count * powerUp.value;
-      effectPercent = (totalEffect * 100).toFixed(0);
-      if (totalEffect > 0) {
-        effectPercent = `+${effectPercent}%`;
-      } else {
-        effectPercent = `${effectPercent}%`; // Negative values already have minus sign
-      }
-    }
+    const effectPercent = formatPowerUpStackEffectSummary(powerUp, count);
     
     const indicator = document.createElement('div');
     indicator.className = 'power-up-indicator';
@@ -9154,8 +9973,7 @@ function updateBottomEdgePowerUps(onlyUpdateTemp = false) {
     levelText.textContent = `x${count}`;
     indicator.appendChild(levelText);
     
-    // Use description from config file
-    const description = powerUp.description || 'Permanent power-up';
+    const description = getPermanentPowerUpDescription(powerUp) || 'Permanent power-up';
     
     // Format level line: "+30% (3 stacks)" instead of "Level: 3 • +30%"
     const levelLine = effectPercent ? `${effectPercent} (${count} stack${count > 1 ? 's' : ''})` : '';
@@ -9263,25 +10081,7 @@ function updateBottomEdgePowerUps(onlyUpdateTemp = false) {
     
     const tempCount = tempList.length;
     
-    // Calculate effect percentage for tooltip (same as permanent)
-    let effectPercent = '';
-    if (powerUp.multiplier !== undefined) {
-      const totalMultiplier = Math.pow(powerUp.multiplier, tempCount);
-      const increasePercent = ((totalMultiplier - 1) * 100).toFixed(0);
-      effectPercent = `+${increasePercent}%`;
-    } else if (powerUp.intervalScalePerStack !== undefined) {
-      const totalScale = Math.pow(powerUp.intervalScalePerStack, tempCount);
-      const intervalReduction = ((1 - totalScale) * 100).toFixed(0);
-      effectPercent = `−${intervalReduction}% interval`;
-    } else if (powerUp.value !== undefined) {
-      const totalEffect = tempCount * powerUp.value;
-      effectPercent = (totalEffect * 100).toFixed(0);
-      if (totalEffect > 0) {
-        effectPercent = `+${effectPercent}%`;
-      } else {
-        effectPercent = `${effectPercent}%`; // Negative values already have minus sign
-      }
-    }
+    const effectPercent = formatPowerUpStackEffectSummary(powerUp, tempCount);
     
     // Find minimum time remaining
     const minExpiresAt = Math.min(...tempList.map(t => t.expiresAt));
@@ -9314,8 +10114,9 @@ function updateBottomEdgePowerUps(onlyUpdateTemp = false) {
     countdownCircle.textContent = timeText;
     indicator.appendChild(countdownCircle);
     
-    // Use description from config file (booster config takes precedence, fall back to permanent)
-    const description = powerUp.description || CONFIG.POWER_UPS[powerUpId]?.description || 'Booster';
+    const description = tempPowerUp
+      ? getTempPowerUpDescription(tempPowerUp)
+      : getPermanentPowerUpDescription(CONFIG.POWER_UPS[powerUpId]) || 'Booster';
     
     // Format level line: "+950% (19 stacks)" instead of "Level: 19 • +950%"
     const levelLine = effectPercent ? `${effectPercent} (${tempCount} stack${tempCount > 1 ? 's' : ''})` : '';
@@ -9551,31 +10352,37 @@ function reopenGameOverModal() {
   const modalInner = modal.querySelector('.modal');
   gameState.isGameOverMapInspecting = false;
   document.body.classList.remove('game-over-map-locked');
-  modal.classList.add('active', 'upgrade-token-mask');
+  openModalOverlay(modal, { extraAdd: ['upgrade-token-mask'] });
   if (modalInner) {
     modalInner.classList.add('modal-upgrade-token', 'modal-no-frame');
   }
+}
+
+function formatGameOverStatLine(label, value) {
+  return `<p>${label}: <span class="game-over-stat-value">${value}</span></p>`;
 }
 
 function hideGameOverModalToMap() {
   const modal = document.getElementById('gameOverModal');
   if (!modal) return;
   const modalInner = modal.querySelector('.modal');
-  modal.classList.remove('active', 'upgrade-token-mask');
-  if (modalInner) {
-    modalInner.classList.remove('modal-upgrade-token', 'modal-no-frame');
-  }
-  gameState.isGameOverMapInspecting = true;
-  document.body.classList.add('game-over-map-locked');
-  const sidePanel = document.getElementById('sidePanel');
-  const sidePanelToggle = document.getElementById('sidePanelToggle');
-  if (sidePanel) sidePanel.classList.add('collapsed');
-  if (sidePanelToggle) sidePanelToggle.style.right = '0';
-  const pauseBtn = document.getElementById('pauseBtn');
-  if (pauseBtn) pauseBtn.style.display = 'none';
-  window.isMouseOverSidebar = false;
-  document.body.style.cursor = CURSOR_X;
-  showGameOverReturnButton();
+  const showMap = () => {
+    if (modalInner) {
+      modalInner.classList.remove('modal-upgrade-token', 'modal-no-frame');
+    }
+    gameState.isGameOverMapInspecting = true;
+    document.body.classList.add('game-over-map-locked');
+    const sidePanel = document.getElementById('sidePanel');
+    const sidePanelToggle = document.getElementById('sidePanelToggle');
+    if (sidePanel) sidePanel.classList.add('collapsed');
+    if (sidePanelToggle) sidePanelToggle.style.right = '0';
+    const pauseBtn = document.getElementById('pauseBtn');
+    if (pauseBtn) pauseBtn.style.display = 'none';
+    window.isMouseOverSidebar = false;
+    document.body.style.cursor = CURSOR_X;
+    showGameOverReturnButton();
+  };
+  closeModalOverlay(modal, { extraRemove: ['upgrade-token-mask'], onDone: showMap });
 }
 
 // Handle game over
@@ -9633,6 +10440,7 @@ function handleGameOver() {
 
   const finalScore = gameState.player.score ?? 0;
   addScoreToLeaderboard(finalScore);
+  gameState.runStats?.finalizeWaveGroup30Outcome?.(gameState);
   appendRunToHistory(gameState.runStats, {
     outcome: 'game_over',
     finalScore,
@@ -9655,27 +10463,41 @@ function handleGameOver() {
     }
 
     const { currentGroup, currentWaveInGroup } = getCurrentWaveGroupAndWaveInGroup();
-    const waveGroupDisplay = `${currentGroup}-${currentWaveInGroup}`;
+    const mapName = getWaveGroupName(currentGroup);
+    const waveSlotLabel = formatWaveGroupSlotDisplay(currentGroup, currentWaveInGroup);
+    const overallWave = Math.max(1, Math.floor(Number(gameState.wave?.number)) || 1);
+    const groveLevel = Math.max(1, Math.floor(Number(gameState.townLevel)) || 1);
+    const firesExtinguishedTotal = getTotalRunFiresExtinguished(gameState);
     const completedWaveGroups = getCompletedWaveGroupForRunEnd();
     const unlockIntro = `You beat wave group ${completedWaveGroups} and unlocked a new item to use in your future runs!`;
     const unlockHtml = buildMetaProgressionUnlocksHtml(metaUnlocks, {
       labelText: 'NEW ITEM UNLOCKED!',
       introText: unlockIntro,
     });
+    const reachedWaveGroup30 = !!gameState.runStats?.data?.reachedWaveGroup30;
+    const waveGroup30SurvivalLine = reachedWaveGroup30
+      ? formatGameOverStatLine(
+          `${mapName} time survived`,
+          formatClockMinutesSeconds(gameState.runStats?.data?.waveGroup30SurvivalSeconds)
+        )
+      : '';
 
     statsDiv.innerHTML = `
       <div class="game-over-columns">
         <div class="game-over-column game-over-column-stats">
           <div class="game-over-stats-frame">
             <p><strong>Final Stats:</strong></p>
-            <p>Wave reached: ${waveGroupDisplay}</p>
-            <p>Level reached: ${gameState.player.level}</p>
-            <p>Total XP: ${gameState.player.xp}</p>
-            <p>Fires Extinguished: ${gameState.totalFiresExtinguished || 0}</p>
-            <p>Final Score: ${finalScore.toLocaleString()}</p>
+            ${formatGameOverStatLine('Map reached', mapName)}
+            ${formatGameOverStatLine('Wave group', `${waveSlotLabel} (overall wave ${overallWave})`)}
+            ${waveGroup30SurvivalLine}
+            ${formatGameOverStatLine('Level reached', gameState.player.level)}
+            ${formatGameOverStatLine('Ancient Grove level', groveLevel)}
+            ${formatGameOverStatLine('Fires Extinguished', firesExtinguishedTotal.toLocaleString())}
+            ${formatGameOverStatLine('Final Score', finalScore.toLocaleString())}
           </div>
           <div class="modal-choices game-over-stats-actions">
-            <button class="choice-btn cta-button cta-yellow" id="gameOverViewMapBtn">VIEW MAP</button>
+            <button class="choice-btn cta-button cta-orange" id="gameOverViewMapBtn">VIEW MAP</button>
+            <button class="choice-btn cta-button cta-yellow" id="gameOverRunHistoryBtn">RUN HISTORY</button>
             <button class="choice-btn cta-button" id="gameOverMainMenuBtn">MAIN MENU</button>
           </div>
         </div>
@@ -9684,7 +10506,7 @@ function handleGameOver() {
     `;
     
     hideGameOverReturnButton();
-    modal.classList.add('active');
+    openModalOverlay(modal, { extraAdd: ['upgrade-token-mask'] });
     
     // Setup overlay click handler - clicking outside modal closes it
     if (modal._gameOverOverlayClick) {
@@ -9705,6 +10527,32 @@ function handleGameOver() {
       };
     }
 
+    const runHistoryBtn = document.getElementById('gameOverRunHistoryBtn');
+    if (runHistoryBtn) {
+      runHistoryBtn.onclick = () => {
+        if (window.AudioManager) {
+          window.AudioManager.stopSFXKey('game_over');
+          window.AudioManager.stopMusic();
+          window.AudioManager.stopAmbient();
+          window.AudioManager.playSFX('button1');
+        }
+        hideGameOverReturnButton();
+        closeModalOverlay(modal, {
+          extraRemove: ['upgrade-token-mask'],
+          onDone: () => {
+            modal.removeEventListener('click', onOverlayClick);
+            modal._gameOverOverlayClick = null;
+            if (modalInner) {
+              modalInner.classList.remove('modal-upgrade-token', 'modal-no-frame');
+            }
+            startNewGame({ openMainMenuOnly: true });
+            openSplashScreen(false);
+            openRunHistoryModal();
+          },
+        });
+      };
+    }
+
     const mainMenuBtn = document.getElementById('gameOverMainMenuBtn');
     if (mainMenuBtn) {
       mainMenuBtn.onclick = () => {
@@ -9715,14 +10563,18 @@ function handleGameOver() {
           window.AudioManager.playSFX('button1');
         }
         hideGameOverReturnButton();
-        modal.classList.remove('active', 'upgrade-token-mask');
-        modal.removeEventListener('click', onOverlayClick);
-        modal._gameOverOverlayClick = null;
-        if (modalInner) {
-          modalInner.classList.remove('modal-upgrade-token', 'modal-no-frame');
-        }
-        startNewGame({ openMainMenuOnly: true });
-        openSplashScreen(false);
+        closeModalOverlay(modal, {
+          extraRemove: ['upgrade-token-mask'],
+          onDone: () => {
+            modal.removeEventListener('click', onOverlayClick);
+            modal._gameOverOverlayClick = null;
+            if (modalInner) {
+              modalInner.classList.remove('modal-upgrade-token', 'modal-no-frame');
+            }
+            startNewGame({ openMainMenuOnly: true });
+            openSplashScreen(false);
+          },
+        });
       };
     }
   }

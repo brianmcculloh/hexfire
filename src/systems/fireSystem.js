@@ -1,6 +1,6 @@
 // Fire System - Manages fire ignition, spreading, and extinguishing
 
-import { CONFIG, getFireTypeConfig, getFireTypeStrengthRank, getFireSpawnProbabilities, getBaseSpreadRate, getPowerUpMultiplier, getNextFireType } from '../config.js';
+import { CONFIG, getFireTypeConfig, getFireSpawnProbabilities, getFireTypeStrengthRank, getBaseSpreadRate, getPowerUpMultiplier, getNextFireType, isFinalSurvivalBossWave, getBlackfyreFinalSurvivalSpreadBonus, getFireSpreadScalingWaveInGroup, getHeroPowerPathFireSpreadMultiplier, getHeroPowerFireSpreadResistanceMultiplier, getHeroPowerFireRegrowMultiplier } from '../config.js';
 import { hexDistance, getHexesInRing } from '../utils/hexMath.js';
 
 export class FireSystem {
@@ -117,12 +117,9 @@ export class FireSystem {
    * @returns {number} Spread multiplier (1.0 = base, increases per wave)
    */
   getSpawnerSpreadMultiplier() {
-    // Calculate multiplier based on current wave-in-group (same as other spread rates)
     const spreadIncPct = CONFIG.DIFFICULTY_FIRE_SPREAD_INCREMENT_PER_WAVE || 0;
-    // Get current waveInGroup from gameState
-    const waveInGroup = this.gameState?.wave?.waveInGroup || 1;
-    const spreadMultiplier = 1 + (Math.max(1, waveInGroup) - 1) * spreadIncPct;
-    return spreadMultiplier;
+    const waveInGroup = getFireSpreadScalingWaveInGroup(this.gameState);
+    return 1 + (Math.max(1, waveInGroup) - 1) * spreadIncPct;
   }
 
   /**
@@ -287,7 +284,9 @@ export class FireSystem {
     const perWaveMultiplier = this.getSpawnerSpreadMultiplier();
     const powerUps = this.gameState?.player?.powerUps || {};
     const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
-    const fireSpreadMultiplier = getPowerUpMultiplier('fireSpread', powerUps, tempPowerUps);
+    const fireSpreadMultiplier = getPowerUpMultiplier('fireSpread', powerUps, tempPowerUps, this.gameState)
+      * getHeroPowerFireSpreadResistanceMultiplier(this.gameState);
+    const heroPathFireSpreadMultiplier = getHeroPowerPathFireSpreadMultiplier(this.gameState);
 
     // CONFIG situation multipliers (read once)
     const M_TO_PATH = CONFIG.FIRE_SPREAD_MULTIPLIER_TO_PATH;
@@ -297,13 +296,24 @@ export class FireSystem {
     const SPAWNER_MULT = CONFIG.FIRE_SPREAD_MULTIPLIER_SPAWNER_TO_ADJACENT ?? (0.08 / 0.0015);
     const SPAWNER_RING_REDUCTION = CONFIG.FIRE_SPAWNER_RING_REDUCTION_FACTOR || 0.4;
 
-    // Cache base spread rate per fire type (function call -> CONFIG row lookup)
+    // Cache base spread rate per fire type (function call -> CONFIG row lookup).
+    // Hoist the once-per-spreadFires "are we in the final survival wave?" check so we
+    // don't re-evaluate `isFinalSurvivalBossWave(gameState)` for every burning hex.
+    // Late-wave maps can hit this thousands of times per tick (wave 23-5 onwards is
+    // 95–100% blackfyre, so the survival branch was firing the wave check per hex).
+    const inSurvivalWave = isFinalSurvivalBossWave(this.gameState);
+    const survivalBlackfyreBonus = inSurvivalWave
+      ? getBlackfyreFinalSurvivalSpreadBonus(this.gameState)
+      : 0;
     /** @type {Object<string, number>} */
     const baseSpreadRateByType = Object.create(null);
     const getBaseRate = (fireType) => {
       let r = baseSpreadRateByType[fireType];
       if (r === undefined) {
         r = getBaseSpreadRate(fireType, waveNumber);
+        if (inSurvivalWave && fireType === CONFIG.FIRE_TYPE_BLACKFYRE) {
+          r += survivalBlackfyreBonus;
+        }
         baseSpreadRateByType[fireType] = r;
       }
       return r;
@@ -400,9 +410,15 @@ export class FireSystem {
             situationMultiplier = M_TO_PATH;
           }
           spreadChance = sourceCommon * situationMultiplier;
+          if (sourceIsPath && pathInfo && heroPathFireSpreadMultiplier !== 1) {
+            spreadChance *= heroPathFireSpreadMultiplier;
+          }
         } else if (neighborHex.isTown) {
           const situationMultiplier = (sourceIsPath && pathInfo) ? M_PATH_TO_TOWN : M_NORMAL;
           spreadChance = sourceCommon * situationMultiplier;
+          if (sourceIsPath && pathInfo && heroPathFireSpreadMultiplier !== 1) {
+            spreadChance *= heroPathFireSpreadMultiplier;
+          }
         } else {
           // Spawner ring rate uses a different base formula (not the per-source rate); we only
           // multiply by perWaveMultiplier + the per-source spread/fireSpread/extinguishing factors.
@@ -752,7 +768,8 @@ export class FireSystem {
         if (fireType && this.firesExtinguishedThisWave[fireType] !== undefined) {
           this.firesExtinguishedThisWave[fireType]++;
         }
-        
+        this.gameState?.runStats?.recordFireExtinguished?.(fireType);
+
         // Update status panel when fire burns out (coalesced; updateBurnout currently disabled)
         if (typeof window !== 'undefined' && window.scheduleUIRefresh) {
           window.scheduleUIRefresh();
@@ -806,7 +823,7 @@ export class FireSystem {
   updateRegrowth(deltaTime) {
     const burningHexes = this.gridSystem.getBurningHexes();
     if (burningHexes.length === 0) return;
-    const regrowRate = CONFIG.FIRE_REGROW_RATE;
+    const regrowRate = CONFIG.FIRE_REGROW_RATE * getHeroPowerFireRegrowMultiplier(this.gameState);
     const regrowAmount = deltaTime * regrowRate;
     if (regrowAmount <= 0) return;
 

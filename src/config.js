@@ -4,6 +4,8 @@ import { BOSS_PATTERNS, HERO_PATTERNS } from './patterns.js';
 export const CONFIG = {
   /** Semantic version string (shown in main menu and update log). */
   GAME_VERSION: '0.1.0',
+  /** Bump when replacing images/audio so browsers fetch fresh assets (`?v=` on asset URLs). */
+  ASSET_CACHE_BUST: '2',
 
   /**
    * Web3Forms access key for player feedback / bug reports (https://web3forms.com).
@@ -17,6 +19,24 @@ export const CONFIG = {
   
   GAME_TICK_RATE: 1000,
   RENDER_FPS: 60,
+
+  /**
+   * Contiguous fire combo: hexes extinguished within this window (ms) are evaluated
+   * together; adjacency is checked only among hexes in the batch (empty hexes break chains).
+   */
+  COMBO_BATCH_WINDOW_MS: 200,
+  /** Floating combo text duration (seconds). */
+  COMBO_FLOAT_DURATION_SEC: 3.5,
+  /**
+   * Combo tiers (highest matching minHexes wins). Colors: bright aqua → electric neon green.
+   * sfxKey maps to AUDIO_SFX_PATHS; replace paths when unique combo SFX are added.
+   */
+  COMBO_TIERS: [
+    { id: 'god', minHexes: 60, text: 'god combo!', color: '#39FF14', sfxKey: 'combo_god', xp: 100000 },
+    { id: 'ludicrous', minHexes: 50, text: 'ludicrous combo!', color: '#00FF66', sfxKey: 'combo_ludicrous', xp: 50000 },
+    { id: 'monster', minHexes: 40, text: 'monster combo!', color: '#00FFB8', sfxKey: 'combo_monster', xp: 20000 },
+    { id: 'giant', minHexes: 30, text: 'giant combo!', color: '#00F0FF', sfxKey: 'combo_giant', xp: 10000 },
+  ],
   
   USE_WATER_PARTICLES: true,
   USE_PARTICLE_GRAVITY: false,
@@ -25,10 +45,6 @@ export const CONFIG = {
   PARTICLE_CULL_MARGIN: 50, // Pixels outside viewport to still render (for smooth entry/exit)
   PARTICLE_GLOW_MIN_SIZE: 2.5, // Only render glow for particles larger than this size
   WATER_PARTICLE_LIFE_DECAY_MULTIPLIER: 2, // Compensate for single-update per frame
-  DEBUG_PARTICLE_METRICS: false, // Log particle update/draw timings and counts
-  /** When true, logs ~every 2s during an active wave: burning hex count, particle map sizes, tower count, FPS (for diagnosing wave slowdown). */
-  DEBUG_WAVE_PERF: false,
-
   DEBUG_MODE: false,
   DEBUG_ALL_HEXES_ON_FIRE: false,
   DEBUG_ALL_FIRE_TYPES: false,
@@ -36,10 +52,18 @@ export const CONFIG = {
   
   ALLOW_TOWER_MOVEMENT_MID_WAVE: false,
   ALLOW_TOWER_MOVEMENT_BETWEEN_WAVES: true,
+
+  /** Hold on a rotation hex that contains another tower before selection pierces through (ms). */
+  TOWER_PIERCE_DWELL_MS: 700,
+  /** Show buried-tower flash hint after this dwell time (ms). */
+  TOWER_PIERCE_HINT_MS: 400,
+  /** White hex overlay flash duration (ms); keep ≤ pierce dwell minus hint time. */
+  TOWER_PIERCE_FLASH_MS: 260,
   
   DEBUG_STARTING_TOWERS: [
 
     { type: 'jet', rangeLevel: 1, powerLevel: 1, count: 1 },
+
     /*
     { type: 'jet', rangeLevel: 4, powerLevel: 4, count: 1 },
     
@@ -68,15 +92,35 @@ export const CONFIG = {
   WAVES_PER_GROUP: 5,
   /** Campaign ends after this wave group completes (unless Endless mode is on). */
   FINAL_WAVE_GROUP: 22,
+  /** Wave group for the untimed final survival wave (30-1). */
+  FINAL_SURVIVAL_WAVE_GROUP: 30,
+  /** Wave index within {@link FINAL_SURVIVAL_WAVE_GROUP} for the survival wave (1 = first wave of group). */
+  FINAL_SURVIVAL_WAVE_IN_GROUP: 1,
+  /**
+   * Wave group 30 (Shards of Hexalon): seconds per rotating hero portrait slot
+   * (rise + idle + handoff; transitions count inside this interval).
+   * Set to 3 for quick portrait testing; production default is 30.
+   */
+  SURVIVAL_HERO_ROTATION_INTERVAL_SEC: 30,
+  /**
+   * Final survival wave only (30-1): each full in-wave minute adds this
+   * to Blackfyre’s base spread from FIRE_SPAWN_PROBABILITIES (does not edit table rows). Tune here.
+   */
+  BLACKFYRE_FINAL_SURVIVAL_SPREAD_BONUS_PER_MINUTE: 0.0005,
+  /**
+   * Final survival wave (30-1): seconds between each step of per-wave fire spread scaling
+   * (wave-1 rate → wave-2 → … → wave-5, then capped).
+   */
+  FINAL_SURVIVAL_FIRE_SPREAD_RAMP_INTERVAL_SEC: 120,
   WAVE_GROUP_BONUS_REWARD: 1000,
 
-  // Wave group names (1-indexed: index 0 = group 1). Displayed next to minimap. Edit for lore.
+  // Wave group names: index 0 = group 1, …, last entry = {@link FINAL_SURVIVAL_WAVE_GROUP}.
   WAVE_GROUP_NAMES: [
     'The Meadows',      // 1
     'The Mesa',    // 2
     'Ash\'s Ruins',       // 3
     'The Rock Fields',    // 4
-    'Silver city',   // 5
+    'The Silver City',   // 5
     'The High Desert',     // 6
     'Cloudband', // 7
     'The Gates of Mytherios', // 8
@@ -93,7 +137,15 @@ export const CONFIG = {
     'Hellgate',  // 19
     'Demon Lake',  // 20
     'Altar of Cataclysm',// 21
-    'Eternalfire',    // 22
+    'Eternalfire I',    // 22
+    'Eternalfire II',    // 23
+    'Eternalfire III',    // 24
+    'Eternalfire IV',    // 25
+    'Eternalfire V',    // 26
+    'Eternalfire VI',    // 27
+    'Eternalfire VII',    // 28
+    'Eternalfire VIII',    // 29
+    'Shards of Hexalon', // 30 — final survival group only
   ],
 
   // Boss patterns by wave group (see src/patterns.js)
@@ -104,8 +156,8 @@ export const CONFIG = {
   PATH_COUNT_BY_GROUP: [
     { startGroup: 1, pathCount: 1 },
     { startGroup: 3, pathCount: 2 },
-    { startGroup: 5, pathCount: 3 },
-    { startGroup: 7, pathCount: 4 },
+    { startGroup: 7, pathCount: 3 },
+    { startGroup: 12, pathCount: 4 },
   ],
   PATH_MIN_LENGTH: 10,
   PATH_MAX_LENGTH: 40,
@@ -113,6 +165,7 @@ export const CONFIG = {
   PATH_DIRECTION_BIAS_DECAY: 0.95, // Reduces direction bias over path length (1.0 = no decay, < 1.0 = less bias as path grows longer)
   
   // Fire spread: base rate per fire type per wave is in FIRE_SPAWN_PROBABILITIES[][type][1]
+  // Final survival wave (30-1): Blackfyre base also gains BLACKFYRE_FINAL_SURVIVAL_SPREAD_BONUS_PER_MINUTE per full minute (see CONFIG above).
   // Situation multipliers (applied to base): normal=1, toPath=80, pathToPath=100, pathToTown=160,
   // spawnerToAdjacent≈53 (non-path), spawnerToAdjacentPath=160 (≈2× normal-to-path so spawners
   // ignite adjacent paths faster than both regular fires would AND faster than they ignite their
@@ -158,13 +211,13 @@ export const CONFIG = {
     ['inferno', 'inferno', 'cataclysm', 'cataclysm', 'cataclysm'],
     ['cataclysm', 'cataclysm', 'cataclysm', 'cataclysm', 'cataclysm'],
     ['cataclysm', 'cataclysm', 'cataclysm', 'blackfyre'],
-    ['cataclysm', 'cataclysm', 'blackfyre', 'blackfyre'],
-    ['cataclysm', 'cataclysm', 'cataclysm', 'blackfyre', 'blackfyre'], // wave group 25
-    ['cataclysm', 'blackfyre', 'blackfyre', 'blackfyre'],
-    ['cataclysm', 'cataclysm', 'blackfyre', 'blackfyre', 'blackfyre'],
+    ['cataclysm', 'cataclysm', 'cataclysm', 'blackfyre', 'blackfyre'],
+    ['cataclysm', 'cataclysm', 'cataclysm', 'cataclysm', 'blackfyre', 'blackfyre'], // wave group 25
+    ['cataclysm', 'cataclysm', 'cataclysm', 'blackfyre', 'blackfyre', 'blackfyre'],
+    ['cataclysm', 'cataclysm', 'cataclysm', 'cataclysm', 'blackfyre', 'blackfyre', 'blackfyre'],
     ['blackfyre', 'blackfyre', 'blackfyre', 'blackfyre'],
     ['blackfyre', 'blackfyre', 'blackfyre', 'blackfyre', 'blackfyre'],
-    ['blackfyre', 'blackfyre', 'blackfyre', 'blackfyre', 'blackfyre', 'blackfyre'] // wave group 30
+    ['blackfyre', 'blackfyre', 'blackfyre', 'blackfyre', 'blackfyre', 'blackfyre'], // wave group 30
   ],
 
   /**
@@ -288,88 +341,127 @@ export const CONFIG = {
     { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.01, 0.0015], inferno: [0.94, 0.0015], cataclysm: [0.05, 0.0005] },
     // Wave Group 18
     { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.94, 0.0015], cataclysm: [0.06, 0.0006] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.93, 0.0015], cataclysm: [0.07, 0.0007] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.92, 0.0015], cataclysm: [0.08, 0.0008] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.91, 0.0015], cataclysm: [0.09, 0.0009] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.90, 0.0015], cataclysm: [0.10, 0.0010] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.93, 0.0015], cataclysm: [0.07, 0.0006] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.92, 0.0015], cataclysm: [0.08, 0.0007] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.91, 0.0015], cataclysm: [0.09, 0.0007] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.90, 0.0015], cataclysm: [0.10, 0.0008] },
     // Wave Group 19
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.89, 0.0015], cataclysm: [0.11, 0.0011] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.88, 0.0015], cataclysm: [0.12, 0.0012] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.87, 0.0015], cataclysm: [0.13, 0.0013] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.85, 0.0015], cataclysm: [0.14, 0.0014] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.85, 0.0015], cataclysm: [0.15, 0.0015] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.89, 0.0015], cataclysm: [0.11, 0.0008] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.88, 0.0015], cataclysm: [0.12, 0.0009] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.87, 0.0015], cataclysm: [0.13, 0.0009] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.85, 0.0015], cataclysm: [0.14, 0.0010] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.85, 0.0015], cataclysm: [0.15, 0.0010] },
     // Wave Group 20
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.84, 0.0015], cataclysm: [0.16, 0.0016] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.80, 0.0015], cataclysm: [0.20, 0.0017] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.75, 0.0015], cataclysm: [0.25, 0.0018] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.70, 0.0015], cataclysm: [0.30, 0.0019] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.65, 0.0015], cataclysm: [0.35, 0.0020] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.84, 0.0015], cataclysm: [0.16, 0.0011] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.80, 0.0015], cataclysm: [0.20, 0.0011] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.75, 0.0015], cataclysm: [0.25, 0.0012] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.70, 0.0015], cataclysm: [0.30, 0.0012] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.65, 0.0015], cataclysm: [0.35, 0.0013] },
     // Wave Group 21
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.40, 0.0015], cataclysm: [0.60, 0.0021] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.30, 0.0015], cataclysm: [0.70, 0.0022] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.20, 0.0015], cataclysm: [0.80, 0.0023] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.10, 0.0015], cataclysm: [0.90, 0.0024] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.05, 0.0015], cataclysm: [0.95, 0.0025] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.40, 0.0015], cataclysm: [0.60, 0.0013] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.30, 0.0015], cataclysm: [0.70, 0.0014] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.20, 0.0015], cataclysm: [0.80, 0.0014] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.10, 0.0015], cataclysm: [0.90, 0.0015] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.05, 0.0015], cataclysm: [0.95, 0.0015] },
     // Wave Group 22
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.90, 0.0026], blackfyre: [0.10, 0.00005] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.80, 0.0027], blackfyre: [0.20, 0.00006] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.70, 0.0028], blackfyre: [0.30, 0.00007] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.60, 0.0029], blackfyre: [0.40, 0.00008] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.50, 0.0030], blackfyre: [0.50, 0.00009] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.95, 0.0016], blackfyre: [0.05, 0.00004] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.90, 0.0016], blackfyre: [0.10, 0.00006] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.85, 0.0017], blackfyre: [0.15, 0.00008] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.80, 0.0017], blackfyre: [0.20, 0.00010] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.75, 0.0018], blackfyre: [0.25, 0.00012] },
     // Wave Group 23
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.40, 0.0030], blackfyre: [0.60, 0.00010] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.30, 0.0030], blackfyre: [0.70, 0.00012] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.20, 0.0030], blackfyre: [0.80, 0.00014] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.10, 0.0030], blackfyre: [0.90, 0.00016] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.05, 0.0030], blackfyre: [0.95, 0.00018] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.70, 0.0018], blackfyre: [0.30, 0.00014] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.65, 0.0018], blackfyre: [0.35, 0.00016] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.60, 0.0019], blackfyre: [0.40, 0.00018] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.55, 0.0019], blackfyre: [0.45, 0.00020] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.50, 0.0020], blackfyre: [0.50, 0.00022] },
     // Wave Group 24
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00020] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00022] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00024] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00026] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00028] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.45, 0.0021], blackfyre: [0.55, 0.00024] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.40, 0.0022], blackfyre: [0.60, 0.00026] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.35, 0.0023], blackfyre: [0.65, 0.00028] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.30, 0.0024], blackfyre: [0.70, 0.00030] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.25, 0.0025], blackfyre: [0.75, 0.00032] },
     // Wave Group 25
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00030] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00032] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00034] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00036] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00038] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.25, 0.0026], blackfyre: [0.75, 0.00034] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.25, 0.0027], blackfyre: [0.75, 0.00036] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.25, 0.0028], blackfyre: [0.75, 0.00038] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.25, 0.0029], blackfyre: [0.75, 0.00040] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.25, 0.0030], blackfyre: [0.75, 0.00042] },
     // Wave Group 26
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00040] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00042] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00046] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00048] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00050] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.20, 0.0030], blackfyre: [0.80, 0.00044] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.20, 0.0030], blackfyre: [0.80, 0.00046] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.20, 0.0030], blackfyre: [0.80, 0.00048] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.20, 0.0030], blackfyre: [0.80, 0.00050] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.20, 0.0030], blackfyre: [0.80, 0.00052] },
     // Wave Group 27
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00052] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00054] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00056] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00058] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00060] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.15, 0.0030], blackfyre: [0.85, 0.00054] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.15, 0.0030], blackfyre: [0.85, 0.00056] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.15, 0.0030], blackfyre: [0.85, 0.00058] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.15, 0.0030], blackfyre: [0.85, 0.00060] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.15, 0.0030], blackfyre: [0.85, 0.00062] },
     // Wave Group 28
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00062] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00064] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00066] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00068] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00070] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.10, 0.0030], blackfyre: [0.90, 0.00064] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.10, 0.0030], blackfyre: [0.90, 0.00067] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.10, 0.0030], blackfyre: [0.90, 0.00070] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.10, 0.0030], blackfyre: [0.90, 0.00073] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.10, 0.0030], blackfyre: [0.90, 0.00076] },
     // Wave Group 29
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00075] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00080] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00085] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00090] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00095] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.05, 0.0030], blackfyre: [0.95, 0.00085] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.05, 0.0030], blackfyre: [0.95, 0.00095] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.05, 0.0030], blackfyre: [0.95, 0.00105] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.05, 0.0030], blackfyre: [0.95, 0.00115] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.05, 0.0030], blackfyre: [0.95, 0.00125] },
     // Wave Group 30
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00105] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00110] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00115] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00120] },
-    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00125] },
+    { cinder: [0.00, 0], flame: [0.00, 0], blaze: [0.00, 0], firestorm: [0.00, 0], inferno: [0.00, 0], cataclysm: [0.00, 0.0030], blackfyre: [1.00, 0.00130] },
+
   ],
   
-  WATER_TANK_HEALTH: 16,
-  /** Extinguish amount applied per hex in blast (same units as `FIRE_EXTINGUISH_TIME_*` / hex extinguish progress). Tune alongside bomber and suppression bomb burst damage. */
-  WATER_TANK_EXPLOSION_DAMAGE: 32,
-  
+  /**
+   * Map water items: bucket = original water tank behavior; tank/vat add blast rings and spawn less often.
+   * `health` / `explosionDamage`: per-type combat tuning (extinguish units match `FIRE_EXTINGUISH_TIME_*`).
+   * `explosionRings`: center hex plus rings 1..N (bucket 3 = legacy blast).
+   * `spawnChance` / `minWaveGroup` / `spawnScaling`: per-tick timed spawn during waves (scaled by wave number).
+   * `spawnWeight`: legacy fallback when spawning with `useRandomType` (prefer per-type spawn rolls).
+   * Mystery / vault drop pools use `type: 'water_bucket' | 'water_tank' | 'water_vat'` (keys here) for a specific variant.
+   */
+  WATER_TANK_TYPES: {
+    water_bucket: {
+      name: 'Water Bucket',
+      sprite: 'water_bucket.png',
+      health: 16,
+      explosionDamage: 64,
+      explosionRings: 3,
+      spawnChance: 0.003,
+      minWaveGroup: 1,
+      spawnScaling: 0.15,
+      spawnWeight: 65,
+    },
+    water_tank: {
+      name: 'Water Tank',
+      sprite: 'water_tank.png',
+      health: 24,
+      explosionDamage: 64,
+      explosionRings: 4,
+      spawnChance: 0.001,
+      minWaveGroup: 3,
+      spawnScaling: 0.15,
+      spawnWeight: 25,
+    },
+    water_vat: {
+      name: 'Water Vat',
+      sprite: 'water_vat.png',
+      health: 32,
+      explosionDamage: 64,
+      explosionRings: 5,
+      spawnChance: 0.00035,
+      minWaveGroup: 7,
+      spawnScaling: 0.15,
+      spawnWeight: 10,
+    },
+  },
+  /** Map sprites and placement modal icons: 1.25 = 25% larger than the temp pickup baseline. */
+  WATER_TANK_DISPLAY_SCALE: 1.25,
+
   FIRE_EXTINGUISH_TIME_CINDER: 1,
   FIRE_EXTINGUISH_TIME_FLAME: 2,
   FIRE_EXTINGUISH_TIME_BLAZE: 4,
@@ -386,7 +478,7 @@ export const CONFIG = {
   FIRE_DAMAGE_PER_SECOND_FIRESTORM: 11, // +4
   FIRE_DAMAGE_PER_SECOND_INFERNO: 16, // +5
   FIRE_DAMAGE_PER_SECOND_CATACLYSM: 22, // +6
-  FIRE_DAMAGE_PER_SECOND_BLACKFYRE: 32, // +10
+  FIRE_DAMAGE_PER_SECOND_BLACKFYRE: 29, // +7
   
   /** Multiplier for all score gains (extinguish bonuses, items, wave completion). */
   SCORE_RATE_MULTIPLIER: 0.5,
@@ -400,12 +492,14 @@ export const CONFIG = {
   TOWER_TYPE_PULSING: 'pulsing',
   TOWER_TYPE_RAIN: 'rain',
   TOWER_TYPE_BOMBER: 'bomber',
+  TOWER_TYPE_SENTINEL: 'sentinel',
   
   TOWER_COST_JET: 1000,     // x1.00 relative power to jet
   TOWER_COST_SPREAD: 3000,  // x1.80 relative power to jet
   TOWER_COST_RAIN: 4000,    // x2.44 relative power to jet
   TOWER_COST_PULSING: 6000, // x4.20 relative power to jet
   TOWER_COST_BOMBER: 18000,  // x7.32 relative power to jet
+  TOWER_COST_SENTINEL: 32000, 
   
   TOWER_RANGE_LEVEL_1: 3,
   TOWER_RANGE_LEVEL_2: 5,
@@ -451,11 +545,42 @@ export const CONFIG = {
   BOMBER_ATTACK_INTERVAL_LEVEL_3: 2,
   BOMBER_ATTACK_INTERVAL_LEVEL_4: 1,
   /** Floor (seconds) for pulsing/bomber cadence after Tower Speed — avoids near-zero intervals */
-  TOWER_ATTACK_INTERVAL_MIN_SECONDS: 0.25,
+  TOWER_ATTACK_INTERVAL_MIN_SECONDS: 0.20,
   BOMBER_BASE_POWER: 16,
   BOMBER_MIN_DISTANCE: 5,
   BOMBER_MAX_DISTANCE: 10,
   BOMBER_TRAVEL_SPEED: 2,
+
+  SENTINEL_ATTACK_INTERVAL_LEVEL_1: 4,
+  SENTINEL_ATTACK_INTERVAL_LEVEL_2: 3,
+  SENTINEL_ATTACK_INTERVAL_LEVEL_3: 2,
+  SENTINEL_ATTACK_INTERVAL_LEVEL_4: 1,
+  SENTINEL_POWER_LEVEL_1: 3.0,
+  SENTINEL_POWER_LEVEL_2: 6.0,
+  SENTINEL_POWER_LEVEL_3: 12.0,
+  SENTINEL_POWER_LEVEL_4: 24.0,
+
+  SENTINEL_MODE_GIFTS: 'gifts',
+  SENTINEL_MODE_BURNING_VAULTS: 'burning_vaults',
+  SENTINEL_MODE_SPAWNERS: 'spawners',
+  SENTINEL_MODE_GROVE: 'grove',
+  SENTINEL_MODE_DIG_SITES: 'dig_sites',
+  SENTINEL_MODE_TOWERS: 'towers',
+  SENTINEL_MODE_POWER_UPS: 'power_ups',
+  SENTINEL_MODE_RANDOM: 'random',
+  /** Default targeting mode for newly placed sentinels (until the player changes it). */
+  SENTINEL_MODE_DEFAULT: 'grove',
+
+  SENTINEL_MODES: [
+    { id: 'grove', label: 'Grove', buttonLabel: 'Grove', icon: 'assets/images/items/town.png', tooltip: 'Shoots water bombs at the center hex of the Ancient Grove.' },
+    { id: 'towers', label: 'Towers', buttonLabel: 'Towers', icon: 'assets/images/towers/jet_range_1.png', iconRotateDeg: 90, iconScale: 1.21, tooltip: 'Shoots one water bomb at every other tower on the map.' },
+    { id: 'spawners', label: 'Spawners', buttonLabel: 'Spawners', icon: 'assets/images/items/flame_spawner.png', tooltip: 'Shoots water bombs at every fire spawner on the map.' },
+    { id: 'dig_sites', label: 'Dig Sites', buttonLabel: 'Dig Sites', icon: 'assets/images/items/dig_site_1.png', tooltip: 'Shoots water bombs at every Dig Site on the map.' },
+    { id: 'gifts', label: 'Items', buttonLabel: 'Items', icon: 'assets/images/items/mystery_common.png', tooltip: 'Shoots water bombs at all Gifts of the Grove (and their contents), Artifacts, and water buckets/tanks/vats on the map.' },
+    { id: 'burning_vaults', label: 'Burning Vaults', buttonLabel: 'Vaults', icon: 'assets/images/items/burning_vault.png', tooltip: 'Shoots water bombs at every Burning Vault on the map.' },
+    { id: 'power_ups', label: 'Power Ups', buttonLabel: 'Power Ups', icon: 'assets/images/power_ups/water_pressure.png', tooltip: 'Shoots water bombs at every temporary power-up on the map.' },
+    { id: 'random', label: 'Random', buttonLabel: 'Random', icon: 'assets/images/artifacts/die_white.png', tooltip: 'Chooses a random mode each time it shoots.' },
+  ],
   
   TOWER_HEALTH: 30,
   
@@ -492,10 +617,12 @@ export const CONFIG = {
     { type: 'spread', unlockLevel: 0 },
     { type: 'pulsing', unlockLevel: 15 },
     { type: 'bomber', unlockLevel: 20 },
+    { type: 'sentinel', unlockLevel: 25 },
     { type: 'shield', level: 1, unlockLevel: 10 },
     { type: 'shield', level: 2, unlockLevel: 20 },
     { type: 'shield', level: 3, unlockLevel: 30 },
     { type: 'shield', level: 4, unlockLevel: 38 },
+    { type: 'shield_bundle', unlockLevel: 38 },
     { type: 'town_health', unlockLevel: 24 },
     { type: 'tower_sellback', unlockLevel: 35 },
     { type: 'parts_voucher', unlockLevel: 35 },
@@ -539,6 +666,13 @@ export const CONFIG = {
       iconCategory: 'items',
       iconSprite: 'suppression_bundle.png',
     },
+    shield_bundle: {
+      name: 'Shield Bundle',
+      description: 'Shield Bundles can now appear in the shop available for purchase.',
+      requiredCompletedWaveGroup: 13,
+      iconCategory: 'items',
+      iconSprite: 'shield_bundle.png',
+    },
     tower_sellback: {
       name: 'Tower Sellback',
       description: 'Tower Sellback can now be purchased to remove a placed tower and refund its spent upgrade plans.',
@@ -566,6 +700,13 @@ export const CONFIG = {
       requiredCompletedWaveGroup: 13,
       iconType: 'tower',
       towerType: 'bomber',
+    },
+    sentinel_tower: {
+      name: 'Sentinel Tower',
+      description: 'The Sentinel Tower is now part of the shop once your run level unlocks it.',
+      requiredCompletedWaveGroup: 16,
+      iconType: 'tower',
+      towerType: 'sentinel',
     },
     spread_resistance: {
       name: 'Spread Resistance',
@@ -607,6 +748,8 @@ export const CONFIG = {
   SUPPRESSION_BOMB_COST_LEVEL_4: 200,
   /** Shop: bundle of 10 random-level suppression bombs (equal odds per level). */
   SUPPRESSION_BUNDLE_COST: 900,
+  /** Shop: bundle of 10 random-level shields (equal odds per level). */
+  SHIELD_BUNDLE_COST: 1800,
   SUPPRESSION_BOMB_RADIUS_LEVEL_1: 3,
   SUPPRESSION_BOMB_RADIUS_LEVEL_2: 3,
   SUPPRESSION_BOMB_RADIUS_LEVEL_3: 3,
@@ -617,7 +760,7 @@ export const CONFIG = {
   SUPPRESSION_BOMB_USES_LEVEL_3: 6,
   SUPPRESSION_BOMB_USES_LEVEL_4: 10,
   SUPPRESSION_BOMB_EXPLOSION_DELAY: 4, // Countdown: 3, 2, 1... (was 2, now 4)
-  SUPPRESSION_BOMB_POWER: 24,
+  SUPPRESSION_BOMB_POWER: 128,
   
   SHIELD_COST_LEVEL_1: 100,
   SHIELD_COST_LEVEL_2: 200,
@@ -704,6 +847,7 @@ export const CONFIG = {
     start_boss_placement: 'assets/sounds/sfx/start-placement-boss.wav',
     wave_complete: 'assets/sounds/sfx/wave-complete.wav?v=4',
     group_complete: 'assets/sounds/sfx/group-complete.wav?v=7',
+    hero_appears: 'assets/sounds/sfx/hero-appears.wav',
     game_over: 'assets/sounds/sfx/game-over.wav?v=2',
     new_game: 'assets/sounds/sfx/new-game.wav',
     confirm: 'assets/sounds/sfx/confirm.wav',
@@ -715,6 +859,7 @@ export const CONFIG = {
     destroyed_dig_site: 'assets/sounds/sfx/destroyed-dig-site.wav',
     suppression_bomb_explodes: 'assets/sounds/sfx/suppression-bomb-explodes.wav',
     bomber_tower_shoots: 'assets/sounds/sfx/bomber-tower-shoots.wav',
+    sentinel_tower_shoots: 'assets/sounds/sfx/sentinel-tower-shoots.wav',
     pulsing_tower_shoots: 'assets/sounds/sfx/pulsing-tower-shoots.wav',
     tree_juice: 'assets/sounds/sfx/tree-juice.wav',
     water_tank_explodes: 'assets/sounds/sfx/water-tank-explodes.wav',
@@ -724,6 +869,12 @@ export const CONFIG = {
     artifact_spawns: 'assets/sounds/sfx/artifact-spawns.wav',
     artifact_vanishes: 'assets/sounds/sfx/artifact-vanishes.wav',
     artifact_collected: 'assets/sounds/sfx/artifact-collected.wav',
+    // Combo SFX (placeholder: artifact collected until unique clips are assigned)
+    combo_giant: 'assets/sounds/sfx/artifact-collected.wav',
+    combo_monster: 'assets/sounds/sfx/artifact-collected.wav',
+    combo_ludicrous: 'assets/sounds/sfx/artifact-collected.wav',
+    combo_god: 'assets/sounds/sfx/artifact-collected.wav',
+    loan: 'assets/sounds/sfx/loan.wav',
     repair1: 'assets/sounds/sfx/repair1.wav',
     repair2: 'assets/sounds/sfx/repair2.wav',
     burning_vault_appears: 'assets/sounds/sfx/burning-vault-spawns.wav',
@@ -826,6 +977,8 @@ export const CONFIG = {
     'group26-loop': 'assets/sounds/music/group26-loop.wav',
     'group27-loop': 'assets/sounds/music/group27-loop.wav',
     'group28-loop': 'assets/sounds/music/group28-loop.wav',
+    'group29-loop': 'assets/sounds/music/group29-loop.wav',
+    'group30-loop': 'assets/sounds/music/group30-loop.wav',
     // Uses shipped SFX loop until a dedicated longer track is added (avoid 404 on missing game_over.mp3).
     game_over: 'assets/sounds/sfx/game-over.wav?v=2',
     ambient_loop: 'assets/sounds/music/ambient-loop.wav',
@@ -881,11 +1034,21 @@ export const CONFIG = {
   /** Placement-phase & drag-preview AOE rings for rain (teal) / pulsing (orange) */
   AOE_HEX_OVERLAY_RAIN: 'rgba(0, 191, 191, 0.32)',
   AOE_HEX_OVERLAY_PULSING: 'rgba(255, 107, 53, 0.32)',
+  AOE_HEX_OVERLAY_BOMBER_IMPACT: 'rgba(0, 140, 255, 0.22)',
   COLOR_PREVIEW: 'rgba(255, 255, 255, 0.2)',
   
-  COLOR_SHIELD: '#9C27B0',
-  COLOR_SHIELD_BORDER: '#7B1FA2',
-  COLOR_SHIELD_OVERLAY: 'rgba(156, 39, 176, 0.3)',
+  COLOR_SHIELD: '#ff30cf',
+  COLOR_SHIELD_BORDER: '#1cfcae',
+  /** Max shield hex-fill opacity at full HP (0–1). Primary control for map overlay brightness. */
+  SHIELD_OVERLAY_ALPHA_CAP: 0.55,
+  /** RGB components for canvas shield fills with variable alpha */
+  COLOR_SHIELD_RGB: '255, 48, 207',
+  /** Shield HP at which map overlay reaches brightest opacity; higher HP stays at max. */
+  SHIELD_OVERLAY_HP_STANDARD: 1000,
+  /** Minimum overlay alpha as a fraction of max at 0 HP (0.72 = subtle dim→bright sweep up to HP_STANDARD). */
+  SHIELD_OVERLAY_MIN_ALPHA_FRACTION: 0.5,
+  /** Multiplier applied to map shield hex fill opacity (1 = no boost). */
+  SHIELD_OVERLAY_OPACITY_MULTIPLIER: 1,
   
   COLOR_WATER_TANK: '#00BCD4',
   COLOR_WATER_TANK_BORDER: '#0077DD',
@@ -904,65 +1067,64 @@ export const CONFIG = {
     water_pressure: {
       id: 'water_pressure',
       name: 'Water Pressure',
-      description: 'Increases water tower power by 10% of base value',
+      description: 'Increases water tower power by 5% per stack (stacks additively)',
       cost: 1000, // Cost in currency to purchase this permanent power-up
       effect: 'waterTowerPower', // Effect type (used by getPowerUpMultiplier to determine which stat to modify)
-      value: .05, // Effect value (0.10 = 10% increase, -0.08 = 8% reduction, etc.) - stacks additively when multiple are owned
+      value: .05, // +5% per stack (additive on multiplier) — see getPermanentPowerUpDescription()
       unlockLevel: 10, // Player level required to unlock this power-up in the shop
     },
     xp_boost: {
       id: 'xp_boost',
       name: 'XP Boost',
-      description: 'Increases XP gained by 10% of base value',
+      description: 'Increases XP gained by 5% per stack (stacks additively)',
       cost: 1000, // Cost in currency to purchase this permanent power-up
       effect: 'xpGain', // Effect type (used by getPowerUpMultiplier to determine which stat to modify)
-      value: 0.05, // Effect value (0.10 = 10% increase, -0.08 = 8% reduction, etc.) - stacks additively when multiple are owned
+      value: 0.05, // +5% per stack (additive)
       unlockLevel: 15, // Player level required to unlock this power-up in the shop
     },
     tower_speed: {
       id: 'tower_speed',
       name: 'Tower Speed',
-      description: 'Towers that activate on an interval activate 10% faster (compounding)',
+      description: 'Towers that activate on an interval activate 5% faster per stack (compounding)',
       cost: 2000,
       effect: 'towerAttackInterval',
       // Each owned stack multiplies attack interval by this factor (same rule as temp Tower Speed).
-      // e.g. 0.9: one stack = 90% interval; two stacks = 0.9×0.9 = 81% of base (10% off the new value each time).
-      intervalScalePerStack: 0.95,
+      intervalScalePerStack: 0.95, // ×0.95 per stack = 5% faster per stack
       unlockLevel: 24,
     },
     spread_resistance: {
       id: 'spread_resistance',
       name: 'Spread Resistance',
-      description: 'Reduces fire spread rate by 10% (compounding)',
+      description: 'Reduces fire spread rate by 5% per stack (compounding)',
       cost: 2000, // Cost in currency to purchase this permanent power-up
       effect: 'fireSpread', // Effect type (used by getPowerUpMultiplier to determine which stat to modify)
-      // Negative value v: each stack multiplies spread by (1+v), e.g. v=-0.10 → ×0.9 per stack (same as temp pickups).
+      // Negative value v: each stack multiplies spread by (1+v), e.g. v=-0.05 → ×0.95 per stack.
       value: -0.05,
       unlockLevel: 30, // Player level required to unlock this power-up in the shop
     },
     fire_resistance: {
       id: 'fire_resistance',
       name: 'Fire Resistance',
-      description: 'Reduces fire damage per second by 10% (compounding)',
+      description: 'Reduces fire damage per second by 5% per stack (compounding)',
       cost: 2000,
       effect: 'fireDamage',
-      // Same stacking as spread: each stack multiplies fire DPS taken by (1+v), e.g. v=-0.10 → ×0.9 per stack.
+      // Same stacking as spread: each stack multiplies fire DPS by (1+v).
       value: -0.05,
       unlockLevel: 32,
     },
     tower_health: {
       id: 'tower_health',
       name: 'Tower Durability',
-      description: 'Increases tower health by 25% of base value',
+      description: 'Increases tower health by 25% per stack (stacks additively)',
       cost: 1500, // Cost in currency to purchase this permanent power-up
       effect: 'towerHealth', // Effect type (used by getPowerUpMultiplier to determine which stat to modify)
-      value: 0.25, // Effect value (0.10 = 10% increase, -0.08 = 8% reduction, etc.) - stacks additively when multiple are owned
+      value: 0.25, // +25% per stack (additive)
       unlockLevel: 34, // Player level required to unlock this power-up in the shop
     },
     temp_power_up_spawn_boost: {
       id: 'temp_power_up_spawn_boost',
       name: 'Power-Up Magnet',
-      description: 'Increases temporary power-up spawn chance by 25% (compounding)',
+      description: 'Increases temporary power-up spawn chance by 25% per stack (stacks additively)',
       cost: 2000, // Cost in currency to purchase this permanent power-up
       effect: 'tempPowerUpSpawnChance', // Effect type (used by getPowerUpMultiplier; same additive rule as Water Pressure)
       // Each stack adds this to the spawn-chance multiplier (base 1): 1 stack → ×1.5, 2 stacks → ×2.0, not ×1.5².
@@ -972,7 +1134,7 @@ export const CONFIG = {
     increased_rares: {
       id: 'increased_rares',
       name: 'Increased Rares',
-      description: 'Increases rare item spawn chances by 20% of base value.',
+      description: 'Increases rare item spawn chances by 20% per stack (stacks additively).',
       cost: 2000,
       effect: 'rareChanceBonus',
       value: 0.2,
@@ -1080,62 +1242,61 @@ export const CONFIG = {
   MYSTERY_ITEMS: {
     mystery_common: {
       id: 'mystery_common',
-      name: 'Common Mystery Box',
-      description: 'A mysterious box appears. What could be inside?',
+      name: 'Common Gift of the Grove',
+      description: 'A gift from the grove appears. What could be inside?',
       sprite: 'mystery_common.png',
       rarity: 'common',
       health: 10, // Amount of water damage needed to collect this item
-      availableAtWaveGroup: 3, // Wave group when this item becomes available
-      randomSpawnChance: 0.008, // 0.8% chance per tick to spawn during wave // reset to 0.008
+      availableAtWaveGroup: 1, // Wave group when this item becomes available
+      randomSpawnChance: 0.005, // 0.5% chance per tick to spawn during wave // reset to 0.005
       maxItems: 2, // Maximum number of items that can drop
       dropPool: [
         { type: 'currency', weight: 80, minValue: 10, maxValue: 50 },
         { type: 'currency', weight: 10, minValue: 50, maxValue: 75 },
-        { type: 'xp', weight: 10, minValue: 2000, maxValue: 5000 },
-        { type: 'movement_token', weight: 4 },
-        { type: 'water_tank', weight: 5 },
-        { type: 'temp_power_up', weight: 3 },
+        { type: 'movement_token', weight: 10 },
+        { type: 'water_bucket', weight: 5 },
       ],
     },
     mystery_uncommon: {
       id: 'mystery_uncommon',
-      name: 'Uncommon Mystery Box',
-      description: 'A mysterious box appears. What could be inside?',
+      name: 'Uncommon Gift of the Grove',
+      description: 'A gift from the grove appears. What could be inside?',
       sprite: 'mystery_uncommon.png',
       rarity: 'uncommon',
       health: 16, // Amount of water damage needed to collect this item
-      availableAtWaveGroup: 9, // Wave group when this item becomes available
-      randomSpawnChance: 0.004, // 0.4% chance per tick to spawn during wave // reset to 0.004
+      availableAtWaveGroup: 7, // Wave group when this item becomes available
+      randomSpawnChance: 0.0035, // 0.35% chance per tick to spawn during wave // reset to 0.0035
       maxItems: 4, // Maximum number of items that can drop
       dropPool: [
-        { type: 'currency', weight: 120, minValue: 50, maxValue: 100 },
-        { type: 'xp', weight: 40, minValue: 10000, maxValue: 100000 },
-        { type: 'temp_power_up', weight: 10 },
-        { type: 'movement_token', weight: 10 },
-        { type: 'shield', level: 1, weight: 5 },
+        { type: 'currency', weight: 120, minValue: 60, maxValue: 100 },
+        { type: 'xp', weight: 20, minValue: 10000, maxValue: 100000 },
+        { type: 'temp_power_up', weight: 20 },
+        { type: 'shield', level: 1, weight: 8 },
         { type: 'shield', level: 2, weight: 2 },
         { type: 'upgrade_plans', weight: 1 },
-        { type: 'artifact_random', weight: 1 },
+        { type: 'water_tank', weight: 5 },
+        { type: 'water_vat', weight: 3 },
       ],
     },
     mystery_rare: {
       id: 'mystery_rare',
-      name: 'Rare Mystery Box',
-      description: 'A mysterious box appears. What could be inside?',
+      name: 'Rare Gift of the Grove',
+      description: 'A gift from the grove appears. What could be inside?',
       sprite: 'mystery_rare.png',
       rarity: 'rare',
       health: 22, // Amount of water damage needed to collect this item
-      availableAtWaveGroup: 12, // Wave group when this item becomes available
+      availableAtWaveGroup: 11, // Wave group when this item becomes available
       randomSpawnChance: 0.002, // 0.2% chance per tick to spawn during wave // reset to 0.002
       maxItems: 7, // Maximum number of items that can drop
       dropPool: [
         { type: 'currency', weight: 120, minValue: 100, maxValue: 150 },
-        { type: 'currency', weight: 20, minValue: 200, maxValue: 300 },
-        { type: 'shield', level: 3, weight: 7 },
-        { type: 'shield', level: 4, weight: 3 },
+        { type: 'currency', weight: 40, minValue: 200, maxValue: 300 },
+        { type: 'shield', level: 3, weight: 15 },
+        { type: 'shield', level: 4, weight: 10 },
         { type: 'permanent_power_up_random', weight: 2 },
-        { type: 'artifact_random', weight: 2 },
+        { type: 'artifact_random', weight: 4 },
         { type: 'upgrade_plans', weight: 5 },
+        { type: 'water_vat', weight: 5 },
       ],
     },
   },
@@ -1189,14 +1350,20 @@ export const CONFIG = {
    */
   ARTIFACT_SPAWN: {
     /** First wave group where artifacts can appear; all later groups keep trying each wave tick. */
-    availableAtWaveGroup: 5,
+    availableAtWaveGroup: 2,
     baseSpawnChancePerTick: 0.00055, // reset to 0.00055
     spawnChancePerWaveGroupAfterUnlock: 0.09,
     maxSpawnChancePerTick: 0.0045, // reset to 0.0045
   },
 
+  /** Museum loan finder's fee — uniform random integer dollars in [min, max] inclusive. */
+  ARTIFACT_MUSEUM_LOAN_FEE_MIN: 500,
+  ARTIFACT_MUSEUM_LOAN_FEE_MAX: 1000,
+
   /** Shared icon for placement modal when artifacts unlock (not per-artifact sprites). */
   ARTIFACT_PLACEMENT_MODAL_SPRITE: 'artifact.png',
+  /** Map / UI downscale for per-artifact sprites (matches {@link CONFIG.WATER_TANK_DISPLAY_SCALE}). */
+  ARTIFACT_DISPLAY_SCALE: 1.25,
 
   /**
    * Collectible artifacts (`assets/images/artifacts/`). Each `id` once per save.
@@ -1391,41 +1558,36 @@ export const CONFIG = {
    */
   ARTIFACT_TRADER_REWARD_POOLS: {
     single: [
-      { weight: 20, rewards: [{ type: 'currency', amount: 1000 }] },
-      { weight: 10, rewards: [{ type: 'shield', level: 4, count: 2 }] },
-      { weight: 10, rewards: [{ type: 'suppression_bomb', level: 4, count: 2 }] },
-      { weight: 10, rewards: [{ type: 'suppression_bomb', level: 4, count: 1 }, { type: 'shield', level: 4, count: 1 }] },
-      { weight: 10, rewards: [{ type: 'movement_token', count: 2 }] },
+      { weight: 20, rewards: [{ type: 'currency', amount: 2000 }] },
+      { weight: 10, rewards: [{ type: 'shield', level: 4, count: 3 }] },
+      { weight: 10, rewards: [{ type: 'suppression_bomb', level: 4, count: 4 }] },
+      { weight: 10, rewards: [{ type: 'suppression_bomb', level: 4, count: 2 }, { type: 'shield', level: 4, count: 2 }] },
+      { weight: 10, rewards: [{ type: 'movement_token', count: 4 }] },
       { weight: 5, rewards: [{ type: 'tree_juice', count: 1 }] },
     ],
     pair: [
-      { weight: 20, rewards: [{ type: 'currency', amount: 4000 }] },
-      { weight: 20, rewards: [{ type: 'shield', level: 4, count: 2 }, { type: 'suppression_bomb', level: 4, count: 2 }] },
-      { weight: 15, rewards: [{ type: 'currency', amount: 3000 }, { type: 'tree_juice', count: 1 }] },
-      { weight: 8, rewards: [{ type: 'tree_juice', count: 2 }] },
-      { weight: 10, rewards: [{ type: 'upgrade_plans', count: 1 }] },
+      { weight: 20, rewards: [{ type: 'currency', amount: 6000 }] },
+      { weight: 20, rewards: [{ type: 'currency', amount: 5000 }, { type: 'shield', level: 4, count: 2 }, { type: 'suppression_bomb', level: 4, count: 2 }] },
+      { weight: 15, rewards: [{ type: 'currency', amount: 3000 }, { type: 'tree_juice', count: 2 }] },
+      { weight: 8, rewards: [{ type: 'tree_juice', count: 3 }] },
+      { weight: 10, rewards: [{ type: 'upgrade_plans', count: 2 }] },
     ],
     triple: [
-      { weight: 30, rewards: [{ type: 'currency', amount: 8000 }] },
       { weight: 30, rewards: [{ type: 'currency', amount: 10000 }] },
-      { weight: 20, rewards: [{ type: 'shield', level: 4, count: 1 }, { type: 'suppression_bomb', level: 4, count: 1 }, { type: 'movement_token', count: 1 }, { type: 'upgrade_plans', count: 1 }] },
+      { weight: 30, rewards: [{ type: 'currency', amount: 12000 }] },
+      { weight: 20, rewards: [{ type: 'shield', level: 4, count: 1 }, { type: 'suppression_bomb', level: 4, count: 1 }, { type: 'upgrade_plans', count: 3 }] },
       { weight: 10, rewards: [{ type: 'tree_juice', count: 3 }, { type: 'upgrade_plans', count: 1 }] },
-      { weight: 8, rewards: [{ type: 'tree_juice', count: 4 }] },
-      { weight: 12, rewards: [{ type: 'upgrade_plans', count: 3 }] },
+      { weight: 8, rewards: [{ type: 'tree_juice', count: 5 }] },
+      { weight: 12, rewards: [{ type: 'upgrade_plans', count: 4 }] },
     ],
     quad: [
-      { weight: 30, rewards: [{ type: 'currency', amount: 15000 }] },
       { weight: 30, rewards: [{ type: 'currency', amount: 20000 }] },
-      { weight: 20, rewards: [{ type: 'shield', level: 4, count: 1 }, { type: 'suppression_bomb', level: 4, count: 1 }, { type: 'upgrade_plans', count: 3 }] },
-      { weight: 10, rewards: [{ type: 'tree_juice', count: 3 }, { type: 'upgrade_plans', count: 3 }] },
-      { weight: 15, rewards: [{ type: 'upgrade_plans', count: 5 }] },
+      { weight: 30, rewards: [{ type: 'currency', amount: 30000 }] },
+      { weight: 20, rewards: [{ type: 'shield', level: 4, count: 1 }, { type: 'suppression_bomb', level: 4, count: 1 }, { type: 'upgrade_plans', count: 6 }] },
+      { weight: 10, rewards: [{ type: 'tree_juice', count: 4 }, { type: 'upgrade_plans', count: 4 }] },
+      { weight: 15, rewards: [{ type: 'upgrade_plans', count: 7 }] },
     ],
   },
-  
-  // Water tank spawning (timed basis, like temp power-ups)
-  WATER_TANK_SPAWN_CHANCE: 0.005, // Base spawn chance per tick (+20% vs 0.005)
-  WATER_TANK_MIN_WAVE_GROUP: 1, // Start spawning from wave 1
-  WATER_TANK_SPAWN_SCALING: 0.15, // Per-wave multiplier in scaled chance (+20% vs 0.15)
   
   // Dig site configuration
   DIG_SITE_TYPES: {
@@ -1434,7 +1596,7 @@ export const CONFIG = {
       sprite: 'dig_site_1.png',
       health: 100,
       startWaveGroup: 3, // Wave group when this type can start spawning
-      spawnChance: 0.25, // Chance to spawn 1 new dig site at the start of each wave
+      spawnChance: 0.20, // Chance to spawn 1 new dig site at the start of each wave
       noDamageBonusCurrency: 300,
     },
     2: {
@@ -1442,7 +1604,7 @@ export const CONFIG = {
       sprite: 'dig_site_2.png',
       health: 200,
       startWaveGroup: 6, // Wave group when this type can start spawning
-      spawnChance: 0.20, // Chance to spawn 1 new dig site at the start of each wave
+      spawnChance: 0.15, // Chance to spawn 1 new dig site at the start of each wave
       noDamageBonusCurrency: 500,
     },
     3: {
@@ -1450,8 +1612,8 @@ export const CONFIG = {
       sprite: 'dig_site_3.png',
       health: 300,
       startWaveGroup: 9, // Wave group when this type can start spawning
-      spawnChance: 0.15, // Chance to spawn 1 new dig site at the start of each wave
-      noDamageBonusCurrency: 800,
+      spawnChance: 0.10, // Chance to spawn 1 new dig site at the start of each wave
+      noDamageBonusCurrency: 700,
     },
   },
 
@@ -1461,27 +1623,23 @@ export const CONFIG = {
   // For `currency`, amount is multiplied by count in one roll. UI shows one icon with an xN badge when count > 1.
   DIG_SITE_REWARD_POOLS: {
     1: [ // Minor Dig Site
-      { type: 'currency', amount: 300, weight: 30 },
-      { type: 'currency', amount: 400, weight: 50 },
-      { type: 'movement_token', weight: 10 },
-      { type: 'shield', level: 2, weight: 50 },
-      { type: 'suppression_bomb', level: 2, weight: 50 },
-      { type: 'upgrade_plan', weight: 10 },
+      { type: 'currency', amount: 400, weight: 30 },
+      { type: 'currency', amount: 600, weight: 50 },
+      { type: 'shield', level: 3, weight: 50 },
+      { type: 'shield', level: 4, weight: 10 },
+      { type: 'suppression_bomb', level: 3, weight: 50 },
+      { type: 'suppression_bomb', level: 4, weight: 10 },
     ],
     2: [ // Major Dig Site
-      { type: 'currency', amount: 600, weight: 50 },
-      { type: 'currency', amount: 500, weight: 20 },
-      { type: 'tree_juice', weight: 3 },
-      { type: 'shield', level: 3, weight: 10 },
-      { type: 'suppression_bomb', level: 3, weight: 8 },
-      { type: 'upgrade_plan', weight: 20 },
+      { type: 'currency', amount: 1000, weight: 70 },
+      { type: 'currency', amount: 800, weight: 30 },
+      { type: 'tree_juice', weight: 10 },
+      { type: 'upgrade_plan', weight: 5 },
     ],
     3: [ // Ancient Dig Site
-      { type: 'currency', amount: 900, weight: 50 },
-      { type: 'currency', amount: 800, weight: 20 },
-      { type: 'shield', level: 4, weight: 15 },
-      { type: 'suppression_bomb', level: 4, weight: 8 },
-      { type: 'upgrade_plan', weight: 30 },
+      { type: 'currency', amount: 2500, weight: 50 },
+      { type: 'currency', amount: 2000, weight: 30 },
+      { type: 'upgrade_plan', weight: 40 },
     ],
   },
 };
@@ -1588,6 +1746,21 @@ export function getFireTypeConfig(fireType) {
     _fireTypeConfigCache = _buildFireTypeConfigCache();
   }
   return _fireTypeConfigCache[fireType] || null;
+}
+
+/**
+ * Highest combo tier whose minHexes threshold is met, or null.
+ * @param {number} hexCount - Size of a contiguous extinguished group
+ * @returns {{ id: string, minHexes: number, text: string, color: string, sfxKey: string, xp: number } | null}
+ */
+export function getComboTierForHexCount(hexCount) {
+  const tiers = CONFIG.COMBO_TIERS;
+  if (!Array.isArray(tiers) || hexCount <= 0) return null;
+  for (let i = 0; i < tiers.length; i++) {
+    const tier = tiers[i];
+    if (hexCount >= tier.minHexes) return tier;
+  }
+  return null;
 }
 
 /** Full cycle duration for Blackfyre display colors (4 stops, piecewise blend). */
@@ -1809,6 +1982,77 @@ export function getBomberAttackInterval(level) {
   }
 }
 
+export function getSentinelAttackInterval(level) {
+  switch (level) {
+    case 1: return CONFIG.SENTINEL_ATTACK_INTERVAL_LEVEL_1;
+    case 2: return CONFIG.SENTINEL_ATTACK_INTERVAL_LEVEL_2;
+    case 3: return CONFIG.SENTINEL_ATTACK_INTERVAL_LEVEL_3;
+    case 4: return CONFIG.SENTINEL_ATTACK_INTERVAL_LEVEL_4;
+    default: return CONFIG.SENTINEL_ATTACK_INTERVAL_LEVEL_1;
+  }
+}
+
+export function getSentinelPower(level) {
+  switch (level) {
+    case 1: return CONFIG.SENTINEL_POWER_LEVEL_1;
+    case 2: return CONFIG.SENTINEL_POWER_LEVEL_2;
+    case 3: return CONFIG.SENTINEL_POWER_LEVEL_3;
+    case 4: return CONFIG.SENTINEL_POWER_LEVEL_4;
+    default: return CONFIG.SENTINEL_POWER_LEVEL_1;
+  }
+}
+
+/** Sentinel turret display scale by speed (range) level. Level 2 is baseline; art swaps per level. */
+export function getSentinelTurretSizeMultiplier(rangeLevel) {
+  const baseline = 1.84797223453125 * 0.85 * 1.1;
+  switch (rangeLevel) {
+    case 1: return baseline * 0.9;
+    case 2: return baseline * 1.1 * 0.9;
+    case 3: return baseline * 1.21 * 1.05;
+    case 4: return baseline * 1.32;
+    default: return baseline * 0.9;
+  }
+}
+
+/** Human-readable label for a sentinel targeting mode id. */
+export function getSentinelModeLabel(modeId) {
+  const mode = (CONFIG.SENTINEL_MODES || []).find((m) => m.id === modeId);
+  return mode?.label || 'Grove';
+}
+
+/** Icon path for a sentinel targeting mode id. */
+export function getSentinelModeIcon(modeId) {
+  const mode = (CONFIG.SENTINEL_MODES || []).find((m) => m.id === modeId);
+  return mode?.icon || 'assets/images/items/mystery_common.png';
+}
+
+/** Inline CSS for a sentinel mode icon in the tower tooltip. */
+export function getSentinelModeIconStyle(modeId) {
+  const mode = (CONFIG.SENTINEL_MODES || []).find((m) => m.id === modeId);
+  const base = 'object-fit: contain; image-rendering: pixelated;';
+  if (mode?.iconRotateDeg) {
+    const scale = mode.iconScale || 1;
+    const height = Math.round(44 * scale);
+    return `height: ${height}px; width: auto; transform: rotate(${mode.iconRotateDeg}deg); ${base}`;
+  }
+  return `max-width: 44px; max-height: 44px; width: auto; height: auto; ${base}`;
+}
+
+/** Sentinel modes that resolve to concrete map targets (excludes Random). */
+export function getSentinelConcreteTargetModes() {
+  return (CONFIG.SENTINEL_MODES || [])
+    .map((m) => m.id)
+    .filter((id) => id !== CONFIG.SENTINEL_MODE_RANDOM);
+}
+
+/**
+ * Fixed sentinel splash: center hex + 1 surrounding ring (7 hexes total).
+ * Uses the same per-ring power falloff as a level-2 bomber impact zone.
+ */
+export function getSentinelImpactZone(centerQ, centerR) {
+  return getBomberImpactZone(centerQ, centerR, 2, 0);
+}
+
 // Helper function to get bomber tower max distance by power level
 export function getBomberPower(level) {
   return CONFIG.BOMBER_BASE_POWER;
@@ -1869,6 +2113,15 @@ export function getBomberImpactZone(centerQ, centerR, level, extraRings = 0) {
  * @param {number} [now]
  * @returns {number}
  */
+/** Uniform integer museum finder's fee in {@link CONFIG.ARTIFACT_MUSEUM_LOAN_FEE_MIN}–{@link CONFIG.ARTIFACT_MUSEUM_LOAN_FEE_MAX}. */
+export function rollArtifactMuseumFindersFee() {
+  const min = Math.floor(CONFIG.ARTIFACT_MUSEUM_LOAN_FEE_MIN ?? 500);
+  const max = Math.floor(CONFIG.ARTIFACT_MUSEUM_LOAN_FEE_MAX ?? 1000);
+  const lo = Math.min(min, max);
+  const hi = Math.max(min, max);
+  return lo + Math.floor(Math.random() * (hi - lo + 1));
+}
+
 export function getTowerRangeHexBonusFromTemps(tempPowerUps = [], now = Date.now()) {
   if (!Array.isArray(tempPowerUps)) return 0;
   let bonus = 0;
@@ -1906,6 +2159,14 @@ export function getSuppressionBombCost(level) {
   }
 }
 
+export function getSuppressionBombPower(level) {
+  return CONFIG.SUPPRESSION_BOMB_POWER;
+}
+
+export function getSuppressionBombHexCount(level) {
+  return getSuppressionBombImpactZone(0, 0, level).length;
+}
+
 export function getShieldCost(level) {
   switch (level) {
     case 1: return CONFIG.SHIELD_COST_LEVEL_1;
@@ -1924,6 +2185,42 @@ export function getShieldHealth(level) {
     case 4: return CONFIG.SHIELD_HEALTH_LEVEL_4;
     default: return CONFIG.SHIELD_HEALTH_LEVEL_1;
   }
+}
+
+/** @param {number} alpha 0–1 */
+export function getShieldColorRgba(alpha) {
+  return `rgba(${CONFIG.COLOR_SHIELD_RGB}, ${alpha})`;
+}
+
+/** Max map shield overlay alpha (0–1). Uses {@link CONFIG.SHIELD_OVERLAY_ALPHA_CAP}. */
+export function getShieldOverlayMaxAlpha() {
+  const cap = Number(CONFIG.SHIELD_OVERLAY_ALPHA_CAP);
+  if (Number.isFinite(cap)) {
+    return Math.max(0, Math.min(1, cap));
+  }
+  const m = String(CONFIG.COLOR_SHIELD_OVERLAY || '').match(/[\d.]+(?=\s*\)\s*$)/);
+  const a = m ? Number(m[0]) : NaN;
+  return Number.isFinite(a) ? Math.max(0, Math.min(1, a)) : 0.45;
+}
+
+/**
+ * Map shield overlay alpha from current shield HP.
+ * 0 → SHIELD_OVERLAY_HP_STANDARD scales dim→bright; above standard HP stays at max.
+ * @param {number} shieldHp - Current shield health
+ * @returns {number} Alpha 0–1
+ */
+export function getShieldOverlayAlphaFromHp(shieldHp) {
+  const maxAlpha = getShieldOverlayMaxAlpha();
+  const boost = Number(CONFIG.SHIELD_OVERLAY_OPACITY_MULTIPLIER) || 1;
+  const standardHp = Math.max(1, Math.floor(Number(CONFIG.SHIELD_OVERLAY_HP_STANDARD)) || 1000);
+  const minFraction = Math.max(
+    0,
+    Math.min(1, Number(CONFIG.SHIELD_OVERLAY_MIN_ALPHA_FRACTION) ?? 0.72)
+  );
+  const minAlpha = maxAlpha * minFraction;
+  const hp = Math.max(0, Math.min(standardHp, Number(shieldHp) || 0));
+  const t = hp / standardHp;
+  return Math.min(maxAlpha, (minAlpha + t * (maxAlpha - minAlpha)) * boost);
 }
 
 export function getSuppressionBombImpactZone(centerQ, centerR, level) {
@@ -2128,12 +2425,21 @@ function adjustProbabilitiesForDifficulty(baseProbs, difficulty) {
 }
 
 /**
- * Boss pattern table index for mechanics and UI: endless reuses the final campaign boss.
+ * Boss pattern table index for mechanics, placement UI, tooltips, and boss abilities.
+ * Uses the exact row when present; post-campaign groups fall back to row (campaignEnd + 1)
+ * (e.g. 23), then the final campaign boss row.
  * @param {number} waveGroup - Wave group (1-based)
  * @returns {number} Key into {@link CONFIG.BOSS_PATTERNS}
  */
 export function getBossPatternWaveGroup(waveGroup) {
   const g = Math.max(1, Math.floor(Number(waveGroup)) || 1);
+  const patterns = CONFIG.BOSS_PATTERNS || {};
+  if (patterns[g]) return g;
+
+  const end = getCampaignEndWaveGroup();
+  const survivalRow = end + 1;
+  if (g > end && patterns[survivalRow]) return survivalRow;
+
   const cap = Math.max(1, Math.floor(Number(CONFIG.FINAL_WAVE_GROUP)) || 22);
   return Math.min(g, cap);
 }
@@ -2150,20 +2456,288 @@ export function getCampaignEndWaveGroup() {
 }
 
 /**
+ * Display name for a wave group (minimap pill, map progression, modals).
+ * Groups 1..N map to WAVE_GROUP_NAMES[0..N-1]; groups beyond the array reuse the last name.
+ * @param {number} waveGroup - 1-based wave group
+ * @returns {string}
+ */
+export function getWaveGroupName(waveGroup) {
+  const names = CONFIG.WAVE_GROUP_NAMES || [];
+  const g = Math.max(1, Math.floor(Number(waveGroup)) || 1);
+  if (!names.length) return `Group ${g}`;
+  if (g <= names.length) return names[g - 1];
+  return names[names.length - 1] ?? `Group ${g}`;
+}
+
+/**
  * Pattern-table index for boss/hero speech bubbles only.
- * Waves after the campaign use the next pattern row (e.g. group 23) while portraits/abilities stay capped at {@link getCampaignEndWaveGroup}.
+ * Waves after the campaign use row (campaignEnd + 1) when present (e.g. group 23).
  */
 export function getSpeechBubblePatternGroup(waveGroup) {
   const g = Math.max(1, Math.floor(Number(waveGroup)) || 1);
+  const survivalG = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP)) || 30);
+  if (g === survivalG) return survivalG;
   const end = getCampaignEndWaveGroup();
+  // Post-campaign Grove Incarnate groups (23–29) each have their own hero pattern row.
+  if (g > end && g < survivalG) return g;
   if (g > end) return end + 1;
   return g;
+}
+
+/** heroN.png index for modal/canvas portraits (Grove Incarnate pattern group uses campaign-end art). */
+export function getHeroPortraitSpriteGroup(waveGroup) {
+  const g = Math.max(1, Math.floor(Number(waveGroup)) || 1);
+  if (g === getGroveIncarnateHeroPatternGroup()) {
+    return getGroveIncarnateHeroSpriteGroup();
+  }
+  return Math.min(g, getCampaignEndWaveGroup());
 }
 
 /** Boss pattern row used for speech bubbles and power-activation lines (not ability mechanics). */
 export function getBossPatternForSpeech(waveGroup) {
   const key = getSpeechBubblePatternGroup(waveGroup);
   return CONFIG.BOSS_PATTERNS[key] || CONFIG.BOSS_PATTERNS[getBossPatternWaveGroup(waveGroup)] || CONFIG.BOSS_PATTERNS[1] || null;
+}
+
+/** Hero pattern for the given wave group (speech row after campaign uses survival row). */
+export function getHeroPatternForWaveGroup(waveGroup) {
+  const key = getSpeechBubblePatternGroup(waveGroup);
+  return CONFIG.HERO_PATTERNS[key] || CONFIG.HERO_PATTERNS[1] || null;
+}
+
+/** Pattern row for Grove Incarnate on the final survival wave (group 30). */
+export function getGroveIncarnateHeroPatternGroup() {
+  return Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP)) || 30);
+}
+
+/** Portrait file group for Grove Incarnate ({@link creatures/hero22.png}). */
+export function getGroveIncarnateHeroSpriteGroup() {
+  return getCampaignEndWaveGroup();
+}
+
+/** @param {number} heroGroup */
+export function isGroveIncarnateHeroPatternGroup(heroGroup) {
+  return Math.max(1, Math.floor(Number(heroGroup)) || 1) === getGroveIncarnateHeroPatternGroup();
+}
+
+/** Hero pattern row used for active hero power (boss wave or survival rotation). */
+export function getActiveHeroPowerPattern(gameState) {
+  const survivalGroup = gameState?.survivalHeroSystem?.getPowerHeroGroup?.();
+  if (survivalGroup != null) {
+    return getHeroPatternForWaveGroup(survivalGroup);
+  }
+  const ws = gameState?.waveSystem;
+  if (!ws) return null;
+  return getHeroPatternForWaveGroup(ws.currentWaveGroup || 1);
+}
+
+/** True when hero powers are mechanically active (boss wave or survival rotation, not placement). */
+export function isHeroPowerMechanicallyActive(gameState) {
+  const wave = gameState?.wave;
+  if (!wave?.isActive || wave.isPlacementPhase) return false;
+
+  if (isFinalSurvivalBossWave(gameState)) {
+    return gameState?.survivalHeroSystem?.getPowerHeroGroup?.() != null;
+  }
+
+  const ws = gameState?.waveSystem;
+  if (!ws) return false;
+  return (ws.waveInGroup || 1) === (CONFIG.WAVES_PER_GROUP || 5);
+}
+
+/**
+ * Jet tower strength multiplier from the active hero power (1 when inactive).
+ * @param {import('./main.js').GameState | null | undefined} gameState
+ */
+export function getHeroPowerJetMultiplier(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'jetStrengthMultiplier');
+}
+
+/** Spread tower strength multiplier from the active hero power (1 when inactive). */
+export function getHeroPowerSpreadMultiplier(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'spreadStrengthMultiplier');
+}
+
+/** Map water item (bucket/tank/vat) spawn rate multiplier from the active hero power (1 when inactive). */
+export function getHeroPowerWaterItemSpawnMultiplier(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'waterItemSpawnMultiplier');
+}
+
+/** Path fire spread multiplier from the active hero power (1 when inactive; 0.75 = 25% slower). */
+export function getHeroPowerPathFireSpreadMultiplier(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'pathFireSpreadMultiplier');
+}
+
+/** Ancient Grove fire damage multiplier from the active hero power (1 when inactive; 0.75 = 25% less). */
+export function getHeroPowerTownFireDamageMultiplier(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'townFireDamageMultiplier');
+}
+
+/** Rain tower power multiplier from the active hero power (1 when inactive). */
+export function getHeroPowerRainTowerMultiplier(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'rainTowerPowerMultiplier');
+}
+
+/** Bomber bomb impact power multiplier from the active hero power (1 when inactive). */
+export function getHeroPowerBomberDamageMultiplier(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'bomberDamageMultiplier');
+}
+
+/** Suppression bomb extinguish power multiplier from the active hero power (1 when inactive). */
+export function getHeroPowerSuppressionBombDamageMultiplier(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'suppressionBombDamageMultiplier');
+}
+
+/** Suppression bomb extinguish HP (base CONFIG value × active hero power). */
+export function getEffectiveSuppressionBombPower(gameState, level) {
+  return getSuppressionBombPower(level) * getHeroPowerSuppressionBombDamageMultiplier(gameState);
+}
+
+/** Extra fire spread resistance from the active hero power (1 when inactive; 0.75 = 25% slower). */
+export function getHeroPowerFireSpreadResistanceMultiplier(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'fireSpreadResistanceMultiplier');
+}
+
+/** Extra fire damage resistance from the active hero power (1 when inactive; 0.75 = 25% less). */
+export function getHeroPowerFireDamageResistanceMultiplier(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'fireDamageResistanceMultiplier');
+}
+
+/** Gift of the Grove (mystery item) spawn rate multiplier from the active hero power (1 when inactive). */
+export function getHeroPowerMysteryItemSpawnMultiplier(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'mysteryItemSpawnMultiplier');
+}
+
+/** Pulsing tower power multiplier from the active hero power (1 when inactive). */
+export function getHeroPowerPulsingTowerMultiplier(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'pulsingTowerPowerMultiplier');
+}
+
+/** Permanent shop power-up effect strength multiplier from the active hero power (1 when inactive). */
+export function getHeroPowerPermanentPowerUpEffectMultiplier(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'permanentPowerUpEffectMultiplier');
+}
+
+/** Rare spawn chance multiplier from the active hero power (1 when inactive). */
+export function getHeroPowerRareSpawnMultiplier(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'rareSpawnMultiplier');
+}
+
+/** Bomber attack interval scale from the active hero power (1 when inactive; 0.8 = 25% faster). */
+export function getHeroPowerBomberAttackIntervalScale(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'bomberAttackIntervalScale');
+}
+
+/** Pulsing attack interval scale from the active hero power (1 when inactive; 0.8 = 25% faster). */
+export function getHeroPowerPulsingAttackIntervalScale(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'pulsingAttackIntervalScale');
+}
+
+/** Sentinel attack interval scale from the active hero power (1 when inactive; 0.8 = 25% faster). */
+export function getHeroPowerSentinelAttackIntervalScale(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'sentinelAttackIntervalScale');
+}
+
+/** Temporary power-up map spawn rate multiplier from the active hero power (1 when inactive). */
+export function getHeroPowerTempPowerUpSpawnMultiplier(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'tempPowerUpSpawnMultiplier');
+}
+
+/** XP gain multiplier from the active hero power (1 when inactive). */
+export function getHeroPowerXpGainMultiplier(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'xpGainMultiplier');
+}
+
+/** Map currency pickup value multiplier from the active hero power (1 when inactive). */
+export function getHeroPowerMapCurrencyMultiplier(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'mapCurrencyMultiplier');
+}
+
+/** Fire regrow rate multiplier from the active hero power (1 when inactive; 0.5 = 50% slower). */
+export function getHeroPowerFireRegrowMultiplier(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'fireRegrowMultiplier');
+}
+
+/** Extra seconds added to temp power-up duration from the active hero power (0 when inactive). */
+export function getHeroPowerTempPowerUpBonusDurationSec(gameState) {
+  return getHeroPowerParamBonus(gameState, 'tempPowerUpBonusDurationSec', 0);
+}
+
+/**
+ * @param {import('./main.js').GameState | null | undefined} gameState
+ * @param {string} paramKey
+ * @param {number} [defaultValue]
+ */
+function getHeroPowerParamBonus(gameState, paramKey, defaultValue = 0) {
+  if (!isHeroPowerMechanicallyActive(gameState)) return defaultValue;
+  const heroPattern = getActiveHeroPowerPattern(gameState);
+  const powers = heroPattern?.powers || [];
+  let bonus = defaultValue;
+  for (const power of powers) {
+    const val = power?.params?.[paramKey];
+    if (typeof val === 'number') {
+      bonus += val;
+    }
+  }
+  return bonus;
+}
+
+/**
+ * @param {import('./main.js').GameState | null | undefined} gameState
+ * @param {string} paramKey
+ * @param {number} [defaultValue]
+ */
+function getHeroPowerParamMultiplier(gameState, paramKey, defaultValue = 1) {
+  if (!isHeroPowerMechanicallyActive(gameState)) return defaultValue;
+  const heroPattern = getActiveHeroPowerPattern(gameState);
+  const powers = heroPattern?.powers || [];
+  let multiplier = defaultValue;
+  for (const power of powers) {
+    const val = power?.params?.[paramKey];
+    if (typeof val === 'number' && val > 0) {
+      multiplier *= val;
+    }
+  }
+  return multiplier;
+}
+
+/**
+ * Look up a boss pattern by display name (e.g. "Arkavax", "King of Flame").
+ * @param {string} name - Boss name from {@link BOSS_PATTERNS}
+ * @returns {{ pattern: object, waveGroup: number }|null}
+ */
+export function getBossPatternByName(name) {
+  const search = String(name || '').trim().toLowerCase();
+  if (!search) return null;
+  const patterns = CONFIG.BOSS_PATTERNS || {};
+  for (const key of Object.keys(patterns)) {
+    const pattern = patterns[key];
+    if (String(pattern?.name || '').trim().toLowerCase() === search) {
+      return { pattern, waveGroup: Number(key) || 1 };
+    }
+  }
+  return null;
+}
+
+/**
+ * Placement modal copy for a boss ability (summon-boss shows the fixed firelord name).
+ * @param {object} ability
+ * @returns {string}
+ */
+export function getPlacementBossAbilityDescription(ability) {
+  if (!ability) return '';
+  if (ability.type === 'summon-boss') {
+    const bossName = ability.params?.bossName;
+    if (bossName) {
+      const resolved = getBossPatternByName(bossName);
+      const title = resolved?.pattern?.title;
+      if (title) {
+        return `Summons ${bossName}, ${title}, to the fight`;
+      }
+      return `Summons ${bossName} to the fight`;
+    }
+  }
+  return ability.description || '';
 }
 
 export function getFireSpawnProbabilities(waveNumber) {
@@ -2296,6 +2870,154 @@ export function getBaseSpreadRate(fireType, waveNumber) {
   const row = CONFIG.FIRE_SPAWN_PROBABILITIES[waveIndex];
   const entry = row?.[fireType];
   return getBaseSpreadRateFromEntry(entry ?? 0);
+}
+
+/**
+ * HUD / stats label for group + in-group wave (final survival group omits "-1").
+ * @param {number} waveGroup
+ * @param {number} waveInGroup
+ * @returns {string} e.g. "30" or "12-3"
+ */
+export function formatWaveGroupSlotDisplay(waveGroup, waveInGroup) {
+  const g = Math.max(1, Math.floor(Number(waveGroup)) || 1);
+  const w = Math.max(1, Math.floor(Number(waveInGroup)) || 1);
+  const survivalGroup = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP)) || 30);
+  const survivalWaveInGroup = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_IN_GROUP)) || 1);
+  if (g === survivalGroup && w === survivalWaveInGroup) return String(g);
+  return `${g}-${w}`;
+}
+
+/**
+ * True when the current wave group/slot is the final survival wave (30-1), including placement phase.
+ * @param {object} gameState
+ * @returns {boolean}
+ */
+export function isFinalSurvivalBossWaveGroup(gameState) {
+  const ws = gameState?.waveSystem;
+  const g = normalizeWaveGroupIndex(
+    ws?.currentWaveGroup ?? gameState?.wave?.currentGroup ?? 1,
+    ws?.waveInGroup ?? gameState?.wave?.waveInGroup ?? 1,
+  );
+  const w = Math.max(1, Math.floor(Number(ws?.waveInGroup ?? gameState?.wave?.waveInGroup ?? 1)) || 1);
+  const targetG = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP)) || 30);
+  const targetW = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_IN_GROUP)) || 1);
+  return g === targetG && w === targetW;
+}
+
+/**
+ * Normalize a wave group index (coerce number; recover accidental string concat e.g. "30"+"1" → 301).
+ * @param {unknown} value
+ * @param {unknown} [waveInGroup]
+ * @returns {number}
+ */
+export function normalizeWaveGroupIndex(value, waveInGroup) {
+  let n = Math.max(1, Math.floor(Number(value)) || 1);
+  const maxG = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP)) || 30);
+  const wig = Math.max(1, Math.floor(Number(waveInGroup)) || 1);
+  const wpg = CONFIG.WAVES_PER_GROUP || 5;
+  if (n > maxG && n >= 100) {
+    const head = Math.floor(n / 10);
+    const tail = n % 10;
+    if (head >= 1 && head <= maxG && tail >= 1 && tail <= wpg && tail === wig) {
+      return head;
+    }
+  }
+  return n;
+}
+
+/**
+ * Wave group index for map background art (groupN.png). Capped at {@link CONFIG.FINAL_SURVIVAL_WAVE_GROUP}.
+ * @param {object} gameState
+ * @returns {number}
+ */
+export function getBackgroundWaveGroupIndex(gameState) {
+  const ws = gameState?.waveSystem;
+  const raw =
+    typeof ws?.getDisplayWaveGroupForEnvironment === 'function'
+      ? ws.getDisplayWaveGroupForEnvironment()
+      : ws?.currentWaveGroup ?? gameState?.wave?.currentGroup ?? 1;
+  const wig = ws?.waveInGroup ?? gameState?.wave?.waveInGroup ?? 1;
+  const n = normalizeWaveGroupIndex(raw, wig);
+  const maxBg = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP)) || 30);
+  return Math.min(maxBg, n);
+}
+
+/**
+ * Wave-in-group index for per-wave fire spread scaling ({@link CONFIG.DIFFICULTY_FIRE_SPREAD_INCREMENT_PER_WAVE}).
+ * Final survival (30-1) ramps every {@link CONFIG.FINAL_SURVIVAL_FIRE_SPREAD_RAMP_INTERVAL_SEC} up to wave-5 rate.
+ * @param {object} gameState
+ * @returns {number}
+ */
+export function getFireSpreadScalingWaveInGroup(gameState) {
+  const wavesPerGroup = CONFIG.WAVES_PER_GROUP || 5;
+  const ws = gameState?.waveSystem;
+  const actualWig = Math.max(1, Math.floor(Number(ws?.waveInGroup ?? gameState?.wave?.waveInGroup ?? 1)) || 1);
+
+  if (isFinalSurvivalBossWave(gameState)) {
+    const intervalSec = Math.max(1, Number(CONFIG.FINAL_SURVIVAL_FIRE_SPREAD_RAMP_INTERVAL_SEC) || 120);
+    const elapsed = Math.max(0, Number(gameState.wave?.survivalElapsed) || 0);
+    const rampSteps = Math.floor(elapsed / intervalSec);
+    return Math.min(wavesPerGroup, actualWig + rampSteps);
+  }
+
+  return actualWig;
+}
+
+/**
+ * True during the active final survival boss wave (no time limit; see {@link CONFIG.FINAL_SURVIVAL_WAVE_GROUP}).
+ * @param {object} gameState
+ * @returns {boolean}
+ */
+export function isFinalSurvivalBossWave(gameState) {
+  return !!gameState?.wave?.isActive && isFinalSurvivalBossWaveGroup(gameState);
+}
+
+/**
+ * Extra blackfyre base spread on the final survival wave: +{@link CONFIG.BLACKFYRE_FINAL_SURVIVAL_SPREAD_BONUS_PER_MINUTE} per full minute survived.
+ * @param {object} gameState
+ * @returns {number}
+ */
+export function getBlackfyreFinalSurvivalSpreadBonus(gameState) {
+  if (!isFinalSurvivalBossWave(gameState)) return 0;
+  const elapsed = Math.max(0, Number(gameState.wave?.survivalElapsed) || 0);
+  const perMin = Number(CONFIG.BLACKFYRE_FINAL_SURVIVAL_SPREAD_BONUS_PER_MINUTE) || 0;
+  if (!(perMin > 0)) return 0;
+  return Math.floor(elapsed / 60) * perMin;
+}
+
+/** Compact clock for survival timers and run history, e.g. "12:05". */
+export function formatClockMinutesSeconds(totalSeconds) {
+  const t = Math.max(0, Number(totalSeconds) || 0);
+  const minutes = Math.floor(t / 60);
+  const seconds = Math.floor(t % 60);
+  return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+}
+
+/**
+ * Wave timer label for HUD (placement + active): countdown, survival count-up from 0:00, or 0:00 on 30-1 placement.
+ * @param {object} gameState
+ * @returns {string} e.g. "2:05"
+ */
+export function formatActiveWaveTimerText(gameState) {
+  const w = gameState?.wave;
+  if (isFinalSurvivalBossWaveGroup(gameState)) {
+    if (w?.isActive && w?.untimedSurvival) {
+      return formatClockMinutesSeconds(w.survivalElapsed);
+    }
+    return '0:00';
+  }
+  if (w?.isActive) {
+    const tr = Math.max(0, Number(w?.timeRemaining) || 0);
+    const minutes = Math.floor(tr / 60);
+    const seconds = Math.floor(tr % 60);
+    return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+  }
+  const waveDuration = w?.isScenario
+    ? (w.scenarioWaveDuration ?? CONFIG.SCENARIO_WAVE_DURATION)
+    : CONFIG.WAVE_DURATION;
+  const minutes = Math.floor(waveDuration / 60);
+  const seconds = Math.floor(waveDuration % 60);
+  return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
 /**
@@ -2433,6 +3155,8 @@ function isConfigMetaProgressionUnlocked(itemId) {
   const aliases = {
     bomber: 'bomber_tower',
     bomber_tower: 'bomber_tower',
+    sentinel: 'sentinel_tower',
+    sentinel_tower: 'sentinel_tower',
     temp_power_up_spawn_boost: 'power_up_magnet',
     increased_rares: 'increased_rares',
     spread_resistance: 'spread_resistance',
@@ -2490,6 +3214,119 @@ export function formatDurationSeconds(seconds) {
 }
 
 /**
+ * Per-stack fractional effect (one permanent stack or one temp pickup), matching game stacking rules.
+ * @param {object} powerUp
+ * @param {number} [stackCount=1]
+ * @returns {number} Delta vs baseline: +0.05 = 5% bonus, -0.05 = 5% reduction.
+ */
+export function getPowerUpEffectiveDelta(powerUp, stackCount = 1) {
+  if (!powerUp || stackCount <= 0) return 0;
+
+  if (powerUp.intervalScalePerStack != null) {
+    return 1 - Math.pow(powerUp.intervalScalePerStack, stackCount);
+  }
+  if (powerUp.multiplier != null) {
+    return Math.pow(powerUp.multiplier, stackCount) - 1;
+  }
+  if (powerUp.value != null) {
+    const v = powerUp.value;
+    if (v < 0) {
+      return Math.pow(1 + v, stackCount) - 1;
+    }
+    return stackCount * v;
+  }
+  return 0;
+}
+
+/** @param {object} powerUp */
+export function getPowerUpPerStackFraction(powerUp) {
+  return getPowerUpEffectiveDelta(powerUp, 1);
+}
+
+/** Permanent/temp power-ups whose stacks multiply (not add). */
+export function powerUpUsesCompoundingStacks(powerUp) {
+  if (!powerUp) return false;
+  if (powerUp.intervalScalePerStack != null) return true;
+  if (powerUp.multiplier != null) return true;
+  if (powerUp.value != null && powerUp.value < 0) return true;
+  return false;
+}
+
+/**
+ * @param {number} delta - Fractional effect (+0.05, -0.05, …)
+ * @param {{ intervalMode?: boolean, oneDecimal?: boolean }} [options]
+ */
+export function formatPowerUpEffectPercent(delta, options = {}) {
+  const absPct = Math.abs(delta) * 100;
+  const pct = options.oneDecimal
+    ? (Math.round(absPct * 10) / 10).toFixed(1)
+    : String(Math.round(absPct));
+  if (options.intervalMode) {
+    return `−${pct}% interval`;
+  }
+  if (delta > 0) return `+${pct}%`;
+  if (delta < 0) return `-${pct}%`;
+  return '0%';
+}
+
+/** Summary line for tooltips / panels (total effect at `stackCount`, matches gameplay). */
+export function formatPowerUpStackEffectSummary(powerUp, stackCount) {
+  if (!powerUp || stackCount <= 0) return '';
+  const delta = getPowerUpEffectiveDelta(powerUp, stackCount);
+  const oneDecimal = powerUpUsesCompoundingStacks(powerUp);
+  if (powerUp.intervalScalePerStack != null) {
+    return formatPowerUpEffectPercent(delta, { intervalMode: true, oneDecimal });
+  }
+  return formatPowerUpEffectPercent(delta, { oneDecimal });
+}
+
+function formatPowerUpPercentUnsigned(fraction) {
+  return `${Math.round(Math.abs(fraction) * 100)}%`;
+}
+
+/**
+ * Human-readable description from config values (per-stack / per-pickup rate).
+ * @param {object} powerUp
+ * @param {{ perUnitLabel?: string }} [options] - e.g. "stack" (permanent) or "pickup" (temp)
+ */
+export function getPowerUpDescription(powerUp, options = {}) {
+  if (!powerUp) return '';
+  const unit = options.perUnitLabel || 'stack';
+  const pct = formatPowerUpPercentUnsigned(getPowerUpPerStackFraction(powerUp));
+
+  switch (powerUp.effect) {
+    case 'waterTowerPower':
+      return `Increases water tower power by ${pct} per ${unit} (stacks additively)`;
+    case 'xpGain':
+      return `Increases XP gained by ${pct} per ${unit} (stacks additively)`;
+    case 'fireSpread':
+      return `Reduces fire spread rate by ${pct} per ${unit} (compounding)`;
+    case 'fireDamage':
+      return `Reduces fire damage per second by ${pct} per ${unit} (compounding)`;
+    case 'towerAttackInterval':
+      return `Towers that activate on an interval activate ${pct} faster per ${unit} (compounding)`;
+    case 'towerHealth':
+      return `Increases tower health by ${pct} per ${unit} (stacks additively)`;
+    case 'tempPowerUpSpawnChance':
+      return `Increases temporary power-up spawn chance by ${pct} per ${unit} (stacks additively)`;
+    case 'rareChanceBonus':
+      return `Increases rare item spawn chances by ${pct} per ${unit} (stacks additively)`;
+    default:
+      return powerUp.description || '';
+  }
+}
+
+/** @param {object} powerUp - CONFIG.POWER_UPS entry */
+export function getPermanentPowerUpDescription(powerUp) {
+  return getPowerUpDescription(powerUp, { perUnitLabel: 'stack' });
+}
+
+/** @param {object} powerUp - CONFIG.TEMP_POWER_UP_ITEMS entry (or fallback) */
+export function getTempPowerUpDescription(powerUp) {
+  return getPowerUpDescription(powerUp, { perUnitLabel: 'pickup' });
+}
+
+/**
  * Get power-up multiplier for a specific effect
  * @param {string} effectType - Effect type (e.g., 'waterTowerPower', 'towerRange', etc.)
  * @param {Object} powerUps - Player's permanent power-ups object { powerUpId: count }
@@ -2500,8 +3337,11 @@ export function formatDurationSeconds(seconds) {
  * - Positive `value` (water, XP, tower health, spawn chance boost, rareChanceBonus): additive on the multiplier — start 1, add count×value for permanents, add `value` per temp. `rareChanceBonus` scales rare-tier temp power-up roll weights, the base `randomSpawnChance` for `mystery_rare` boxes, and the base `spawnChance` for ancient dig sites (type 3) (see tempPowerUpItemSystem / mysteryItemSystem / digSiteSystem).
  * - Negative `value` (fire spread, fire DPS): multiplicative compounding — each permanent stack applies (1+value); each temp applies (1+value) once. Same formula for perm and temp.
  */
-export function getPowerUpMultiplier(effectType, powerUps = {}, tempPowerUps = []) {
+export function getPowerUpMultiplier(effectType, powerUps = {}, tempPowerUps = [], gameState = null) {
   let multiplier = 1.0;
+  const gs = gameState
+    ?? (typeof window !== 'undefined' ? window.gameLoop?.gameState : null);
+  const permEffectBoost = getHeroPowerPermanentPowerUpEffectMultiplier(gs);
   
   // Apply permanent power-ups
   Object.entries(powerUps).forEach(([powerUpId, count]) => {
@@ -2511,7 +3351,10 @@ export function getPowerUpMultiplier(effectType, powerUps = {}, tempPowerUps = [
     if (!powerUp || powerUp.effect !== effectType || count <= 0) return;
     if (powerUp.value === undefined || powerUp.value === null) return;
 
-    const v = powerUp.value;
+    let v = powerUp.value;
+    if (permEffectBoost !== 1) {
+      v *= permEffectBoost;
+    }
     if (v < 0) {
       multiplier *= Math.pow(1 + v, count);
     } else {
@@ -2727,6 +3570,134 @@ export function getArtifactsBySet(setId) {
   if (setId == null) return [];
   const s = String(setId);
   return (CONFIG.ARTIFACTS || []).filter((a) => a && a.set === s);
+}
+
+/** Baseline map sprite width for temp pickups / currency (before {@link CONFIG.WATER_TANK_DISPLAY_SCALE}). */
+export function getMapCollectibleSpriteBaseSize() {
+  return CONFIG.HEX_RADIUS * 0.8 * 1.5 * 0.85;
+}
+
+/** Draw width for water bucket / tank / vat on the map. */
+export function getWaterTankMapSpriteSize() {
+  return getMapCollectibleSpriteBaseSize() * (CONFIG.WATER_TANK_DISPLAY_SCALE ?? 1.25);
+}
+
+/** Draw width for artifact pickups on the map (smooth-scaled like water tanks). */
+export function getArtifactMapSpriteSize() {
+  return getMapCollectibleSpriteBaseSize() * (CONFIG.ARTIFACT_DISPLAY_SCALE ?? 1.25);
+}
+
+/** @param {string} filename - e.g. `ace_of_hearts.png` */
+export function isArtifactSpriteFilename(filename) {
+  if (!filename) return false;
+  const f = String(filename);
+  return (CONFIG.ARTIFACTS || []).some((a) => a && a.sprite === f);
+}
+
+/** Placement modal icon width (px); default item icons use 60px in CSS. */
+export function getWaterTankModalIconWidthPx() {
+  return Math.round(60 * (CONFIG.WATER_TANK_DISPLAY_SCALE ?? 1.25));
+}
+
+/** @param {string} filename - e.g. `water_bucket.png` */
+export function isWaterTankSpriteFilename(filename) {
+  if (!filename) return false;
+  return Object.values(CONFIG.WATER_TANK_TYPES || {}).some((t) => t?.sprite === filename);
+}
+
+/** @param {string} [typeId] */
+export function getWaterTankTypeConfig(typeId = 'water_bucket') {
+  const types = CONFIG.WATER_TANK_TYPES || {};
+  const id = types[typeId] ? typeId : 'water_bucket';
+  const cfg = types[id] || types.water_bucket || {};
+  return {
+    id,
+    name: cfg.name ?? 'Water Bucket',
+    sprite: cfg.sprite ?? 'water_bucket.png',
+    health: cfg.health ?? 16,
+    explosionDamage: cfg.explosionDamage ?? 64,
+    explosionRings: cfg.explosionRings ?? 3,
+    spawnChance: cfg.spawnChance ?? 0.003,
+    minWaveGroup: cfg.minWaveGroup ?? 1,
+    spawnScaling: cfg.spawnScaling ?? 0.15,
+    spawnWeight: Math.max(0, cfg.spawnWeight ?? 1),
+  };
+}
+
+/**
+ * Per-tick spawn chance for a water item type during an active wave (increases with wave number).
+ * @param {string} typeId
+ * @param {object|null} gameState
+ * @returns {number} 0 if below min wave group
+ */
+/** @param {string} typeId @param {number} waveGroup */
+export function isWaterTankTypeAvailableAtWaveGroup(typeId, waveGroup) {
+  const cfg = getWaterTankTypeConfig(typeId);
+  const wg = Math.max(1, Math.floor(Number(waveGroup)) || 1);
+  return wg >= cfg.minWaveGroup;
+}
+
+export function getWaterTankScaledSpawnChance(typeId, gameState) {
+  const currentWaveGroup = gameState?.waveSystem?.currentWaveGroup || 1;
+  if (!isWaterTankTypeAvailableAtWaveGroup(typeId, currentWaveGroup)) return 0;
+  const cfg = getWaterTankTypeConfig(typeId);
+
+  const currentWave = gameState?.wave?.number || 1;
+  const wavesPerGroup = CONFIG.WAVES_PER_GROUP || 5;
+  const minWaveNumber = (cfg.minWaveGroup - 1) * wavesPerGroup + 1;
+  const wavesSinceMin = Math.max(0, currentWave - minWaveNumber + 1);
+  const baseChance = cfg.spawnChance * (1 + wavesSinceMin * cfg.spawnScaling);
+  return baseChance * getHeroPowerWaterItemSpawnMultiplier(gameState);
+}
+
+/** Drop-pool `type` values that spawn a map water item (`water_bucket`, `water_tank`, `water_vat`). */
+export function isWaterTankDropPoolType(type) {
+  return !!(type && CONFIG.WATER_TANK_TYPES?.[type]);
+}
+
+/**
+ * Resolve a weighted pool row to a water item type id, or null if not a water drop.
+ * @param {{ type?: string }} row
+ * @returns {string|null}
+ */
+export function resolveWaterTankTypeIdFromPoolRow(row) {
+  const t = row?.type;
+  if (isWaterTankDropPoolType(t)) return t;
+  return null;
+}
+
+/** Weighted random water item type for map spawns and mystery drops. */
+export function pickRandomWaterTankType() {
+  const entries = Object.entries(CONFIG.WATER_TANK_TYPES || {});
+  if (entries.length === 0) return 'water_bucket';
+  const total = entries.reduce((sum, [, cfg]) => sum + Math.max(0, cfg?.spawnWeight ?? 0), 0);
+  if (total <= 0) return entries[0][0];
+  let roll = Math.random() * total;
+  for (const [id, cfg] of entries) {
+    roll -= Math.max(0, cfg?.spawnWeight ?? 0);
+    if (roll <= 0) return id;
+  }
+  return entries[entries.length - 1][0];
+}
+
+/** Center hex plus rings 1..explosionRings. */
+export function getWaterTankExplosionHexes(q, r, explosionRings) {
+  const rings = Math.max(0, Math.floor(explosionRings) || 0);
+  const hexes = [{ q, r }];
+  for (let ring = 1; ring <= rings; ring++) {
+    hexes.push(...getHexesInRing(q, r, ring));
+  }
+  return hexes;
+}
+
+/**
+ * Expected grove max HP from town level (base + upgrades). Used when hex state is out of sync.
+ * @param {number} [townLevel]
+ * @returns {number}
+ */
+export function getExpectedTownMaxHealth(townLevel = 1) {
+  const level = Math.max(1, Math.floor(Number(townLevel) || 1));
+  return CONFIG.TOWN_HEALTH_BASE + (level - 1) * CONFIG.TOWN_HEALTH_PER_UPGRADE;
 }
 
 /** Add score to the player, scaled by CONFIG.SCORE_RATE_MULTIPLIER. */

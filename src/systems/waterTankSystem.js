@@ -1,7 +1,18 @@
 // Water Tank System - Manages water tank spawning, health, and explosions
 
-import { CONFIG, getFireTypeConfig, addPlayerScore, getPowerUpMultiplier } from '../config.js';
-import { getNeighbors, getHexesInRing } from '../utils/hexMath.js';
+import {
+  CONFIG,
+  getFireTypeConfig,
+  addPlayerScore,
+  getPowerUpMultiplier,
+  getWaterTankTypeConfig,
+  getWaterTankExplosionHexes,
+  getWaterTankScaledSpawnChance,
+  pickRandomWaterTankType,
+  getHeroPowerFireDamageResistanceMultiplier,
+} from '../config.js';
+import { isValidMysteryDropHex } from './currencyItemSystem.js';
+import { getNeighbors } from '../utils/hexMath.js';
 
 let waterTankIdCounter = 0;
 
@@ -35,8 +46,7 @@ export class WaterTankSystem {
       // Remove this location from the list to prevent duplicates
       validLocations.splice(randomIndex, 1);
       
-      // Spawn the tank
-      this.spawnWaterTank(location.q, location.r);
+      this.spawnWaterTank(location.q, location.r, { useRandomType: true });
       spawned++;
     }
     
@@ -125,21 +135,35 @@ export class WaterTankSystem {
   spawnWaterTank(q, r, options = {}) {
     const hex = this.gridSystem.getHex(q, r);
     if (!hex) return null;
-    
-    // Double-check validity
-    if (hex.isTown || hex.hasTower || hex.isBurning || hex.hasWaterTank || hex.hasSuppressionBomb || hex.hasFireSpawner ||
-        hex.hasBurningVault || hex.hasArtifactItem) {
+
+    if (options.fromMystery) {
+      if (!isValidMysteryDropHex(hex)) return null;
+    } else if (
+      hex.isTown ||
+      hex.hasTower ||
+      hex.isBurning ||
+      hex.hasWaterTank ||
+      hex.hasSuppressionBomb ||
+      hex.hasFireSpawner ||
+      hex.hasBurningVault ||
+      hex.hasArtifactItem
+    ) {
       return null;
     }
+
+    const typeId = options.typeId ?? options.type
+      ?? (options.useRandomType ? pickRandomWaterTankType() : 'water_bucket');
+    const typeConfig = getWaterTankTypeConfig(typeId);
     
     const tankId = `water_tank_${waterTankIdCounter++}`;
     
     const tank = {
       id: tankId,
+      typeId: typeConfig.id,
       q,
       r,
-      health: CONFIG.WATER_TANK_HEALTH,
-      maxHealth: CONFIG.WATER_TANK_HEALTH,
+      health: typeConfig.health,
+      maxHealth: typeConfig.health,
       isActive: true,
       mysteryLandDropAtMs:
         options?.skipSpawnBounce || typeof performance === 'undefined'
@@ -157,43 +181,26 @@ export class WaterTankSystem {
    * Try to spawn a water tank randomly (timed basis, like temp power-ups)
    */
   trySpawnRandomTank() {
-    if (!this.gameState.wave?.isActive) return; // Only spawn during active waves
-    
-    // Check if current wave group meets minimum requirement
-    const currentWaveGroup = this.gameState.waveSystem?.currentWaveGroup || 1;
-    const minWaveGroup = CONFIG.WATER_TANK_MIN_WAVE_GROUP || 1;
-    if (currentWaveGroup < minWaveGroup) return; // Don't spawn until minimum wave group reached
-    
-    // Calculate scaled spawn chance based on wave number
-    const baseChance = CONFIG.WATER_TANK_SPAWN_CHANCE || 0.005;
-    const currentWave = this.gameState.wave?.number || 1;
-    const wavesPerGroup = CONFIG.WAVES_PER_GROUP || 5;
-    // Calculate which wave number starts the minimum wave group
-    const minWaveNumber = (minWaveGroup - 1) * wavesPerGroup + 1;
-    // Calculate how many waves have passed since the minimum wave group started
-    const wavesSinceMin = Math.max(0, currentWave - minWaveNumber + 1);
-    const scalingFactor = CONFIG.WATER_TANK_SPAWN_SCALING || 0.15;
-    // Scale chance: base chance increases by scalingFactor (15%) for each wave
-    let scaledChance = baseChance * (1 + wavesSinceMin * scalingFactor);
-    
-    // Get all valid spawn locations
+    if (!this.gameState.wave?.isActive) return;
+    if (this.gameState.tutorialMode) return;
+
     const validLocations = this.getValidSpawnLocations();
     if (validLocations.length === 0) return;
-    if (this.gameState.tutorialMode) return; // No water tanks during tutorial
 
-    // Check spawn chance (per tick, so chance is per second)
-    if (Math.random() > scaledChance) return;
-    
-    // Pick a random location
-    const randomIndex = Math.floor(Math.random() * validLocations.length);
-    const location = validLocations[randomIndex];
-    
-    // Spawn the tank
-    const tankId = this.spawnWaterTank(location.q, location.r);
-    
-    // Play spawn sound effect (only once per tick)
-    if (tankId && window.AudioManager) {
-      window.AudioManager.playSFX('water_tank_spawns');
+    const typeIds = Object.keys(CONFIG.WATER_TANK_TYPES || {});
+    for (let i = 0; i < typeIds.length; i++) {
+      const typeId = typeIds[i];
+      const scaledChance = getWaterTankScaledSpawnChance(typeId, this.gameState);
+      if (scaledChance <= 0 || Math.random() > scaledChance) continue;
+
+      const randomIndex = Math.floor(Math.random() * validLocations.length);
+      const location = validLocations[randomIndex];
+      const tankId = this.spawnWaterTank(location.q, location.r, { typeId });
+
+      if (tankId && window.AudioManager) {
+        window.AudioManager.playSFX('water_tank_spawns');
+      }
+      return;
     }
   }
 
@@ -218,7 +225,8 @@ export class WaterTankSystem {
         const fireConfig = getFireTypeConfig(tankHex.fireType);
         const powerUps = this.gameState?.player?.powerUps || {};
         const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
-        const fireDamageMult = getPowerUpMultiplier('fireDamage', powerUps, tempPowerUps);
+        const fireDamageMult = getPowerUpMultiplier('fireDamage', powerUps, tempPowerUps, this.gameState)
+          * getHeroPowerFireDamageResistanceMultiplier(this.gameState);
         const damagePerSecond = (fireConfig ? fireConfig.damagePerSecond : 1) * fireDamageMult;
         const damageThisTick = deltaTime * damagePerSecond;
         
@@ -272,9 +280,9 @@ export class WaterTankSystem {
     
     // Ensure tank has valid health values
     if (!tank.health || tank.health <= 0 || isNaN(tank.health)) {
-      // Reset health if invalid
-      tank.health = tank.maxHealth || CONFIG.WATER_TANK_HEALTH;
-      tank.maxHealth = tank.maxHealth || CONFIG.WATER_TANK_HEALTH;
+      const typeConfig = getWaterTankTypeConfig(tank.typeId);
+      tank.health = tank.maxHealth || typeConfig.health;
+      tank.maxHealth = tank.maxHealth || typeConfig.health;
     }
     
     // Apply damage
@@ -322,9 +330,11 @@ export class WaterTankSystem {
     const tank = this.waterTanks.get(tankId);
     if (!tank) return;
 
+    const typeConfig = getWaterTankTypeConfig(tank.typeId);
+
     this.gameState.notificationSystem?.addMapCollectedSpriteFloat?.(tank.q, tank.r, {
       spriteCategory: 'items',
-      spriteFilename: 'water_tank.png',
+      spriteFilename: typeConfig.sprite,
     });
     
     this.gameState.runStats?.recordWaterTankCollected?.();
@@ -333,11 +343,7 @@ export class WaterTankSystem {
     // Mark tank as inactive
     tank.isActive = false;
     
-    // Center + rings 1–3 (was 1–2; +1 outer ring)
-    const explosionHexes = [{ q: tank.q, r: tank.r }];
-    for (let ring = 1; ring <= 3; ring++) {
-      explosionHexes.push(...getHexesInRing(tank.q, tank.r, ring));
-    }
+    const explosionHexes = getWaterTankExplosionHexes(tank.q, tank.r, typeConfig.explosionRings);
     
     // Trigger explosion animation via renderer if available
     try {
@@ -354,7 +360,7 @@ export class WaterTankSystem {
     const powerUps = this.gameState?.player?.powerUps || {};
     const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
     const waterPowerMultiplier = getPowerUpMultiplier('waterTowerPower', powerUps, tempPowerUps);
-    const itemWaterDamage = CONFIG.WATER_TANK_EXPLOSION_DAMAGE * waterPowerMultiplier;
+    const itemWaterDamage = typeConfig.explosionDamage * waterPowerMultiplier;
     
     // Apply damage to all hexes in explosion radius
     explosionHexes.forEach(explosionHex => {
@@ -366,7 +372,7 @@ export class WaterTankSystem {
         const extinguished = this.fireSystem.extinguishHex(
           explosionHex.q,
           explosionHex.r,
-          CONFIG.WATER_TANK_EXPLOSION_DAMAGE
+          typeConfig.explosionDamage
         );
         
         if (extinguished && this.onFireExtinguished) {

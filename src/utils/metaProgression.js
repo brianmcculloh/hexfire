@@ -3,6 +3,8 @@ import { CONFIG, getPowerUpGraphicFilename } from '../config.js';
 const META_ITEM_ALIASES = {
   bomber: 'bomber_tower',
   bomber_tower: 'bomber_tower',
+  sentinel: 'sentinel_tower',
+  sentinel_tower: 'sentinel_tower',
   dig_site: 'dig_sites',
   dig_sites: 'dig_sites',
   burning_vault: 'burning_vaults',
@@ -160,7 +162,7 @@ function getMetaUnlockIconHtml(def) {
 
   if (def.iconType === 'artifact') {
     const sprite = CONFIG.ARTIFACT_PLACEMENT_MODAL_SPRITE || 'artifact.png';
-    return `<img src="assets/images/artifacts/${escapeHtml(sprite)}" alt="${escapeHtml(def.name)}" class="placement-new-item-icon" style="width: 90px;" />`;
+    return `<img src="assets/images/artifacts/${escapeHtml(sprite)}" alt="${escapeHtml(def.name)}" class="placement-new-item-icon artifact-sprite-smooth" style="width: 90px;" />`;
   }
 
   const category = def.iconCategory || 'items';

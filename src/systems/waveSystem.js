@@ -1,16 +1,30 @@
 // Wave System - Manages wave timing and progression
 
-import { CONFIG, getPulsingPower, getPulsingAttackInterval, getPathCountForWave, getFireSpawnProbabilities, getFireTypeConfig, getPowerUpMultiplier, getEffectiveDurationTowerAttackInterval, getPowerUpGraphicFilename, formatDisplayHundredths, getSuppressionBombTotalUses, getBossPatternForWaveGroup, getBossPatternForSpeech, getSpeechBubblePatternGroup, getCampaignEndWaveGroup } from '../config.js';
+import { CONFIG, getPulsingPower, getPulsingAttackInterval, getPathCountForWave, getFireSpawnProbabilities, getFireTypeConfig, getPowerUpMultiplier, getEffectiveDurationTowerAttackInterval, getPowerUpGraphicFilename, formatDisplayHundredths, getSuppressionBombTotalUses, getBossPatternForWaveGroup, getBossPatternForSpeech, getHeroPatternForWaveGroup, getSpeechBubblePatternGroup, getCampaignEndWaveGroup, getWaveGroupName, formatActiveWaveTimerText, isFinalSurvivalBossWaveGroup, getWaterTankTypeConfig, getWaterTankModalIconWidthPx, normalizeWaveGroupIndex, getHeroPortraitSpriteGroup, getPlacementBossAbilityDescription } from '../config.js';
+import { assetUrl } from '../utils/assetUrl.js';
 import { VICTORY_SPEECH_PLACEHOLDERS } from '../patterns.js';
 import { getScenarioByName } from '../scenarios.js';
-import { buildWaveGroupCompleteStatsContainer } from './waveGroupStatsBuilder.js';
+import {
+  appendFiresExtinguishedPersonalBestLine,
+  buildWaveGroupCompleteStatsContainer,
+  normalizeMaxFiresExtinguishedByWave,
+} from './waveGroupStatsBuilder.js';
 import { addScoreToLeaderboard } from '../utils/leaderboard.js';
-import { showConfirmModal, createModalFloatingText } from '../utils/modal.js';
+import {
+  showConfirmModal,
+  createModalFloatingText,
+  playModalEnterAnimation,
+  closeModalOverlay,
+  crossfadeModalOverlays,
+  crossfadeModalShellContent,
+  clearModalShellSwapAnimationState,
+} from '../utils/modal.js';
 import {
   artifactTraderShouldOffer,
   ensureArtifactTraderWantsForRun,
   mountArtifactTraderModalBody,
   artifactTraderAcknowledgeAllCollected,
+  revealArtifactTraderWants,
 } from '../utils/artifactTrader.js';
 import {
   buildMetaProgressionUnlocksHtml,
@@ -18,6 +32,10 @@ import {
   unlockMetaProgressionForCompletedWaveGroup,
 } from '../utils/metaProgression.js';
 import { filterWeightedRewardPool } from '../utils/rewardPoolUnlocks.js';
+import {
+  openMapProgressionGateBeforePlacement,
+  shouldShowMapProgressionGate,
+} from '../utils/mapProgressionUI.js';
 
 /**
  * True if `type` has spawn weight on `waveNumber` but never on any earlier wave.
@@ -98,9 +116,9 @@ export class WaveSystem {
 
     /** Placement modal: one-shot keys e.g. 'artifacts', 'burning_vault' for map pickup categories */
     this.introducedPlacementModalMapCategories = new Set();
-    
-    // Track if water tank message has been shown
-    this.waterTankMessageShown = false;
+
+    /** Placement modal: water_bucket, water_tank, water_vat when each minWaveGroup unlocks */
+    this.introducedWaterTankTypes = new Set();
 
     /** Deferred map/theme transition applied when entering next group's placement phase. */
     this.pendingGroupTransition = null;
@@ -114,17 +132,19 @@ export class WaveSystem {
    */
   getDisplayWaveGroupForEnvironment() {
     const pending = this.pendingGroupTransition;
+    const wig = this.waveInGroup ?? this.gameState?.wave?.waveInGroup ?? 1;
     if (pending != null && pending.waveGroup != null) {
-      const nextGroup = Math.max(1, Math.floor(Number(pending.waveGroup)));
-      return Math.max(1, nextGroup - 1);
+      const nextGroup = Math.max(1, Math.floor(Number(pending.waveGroup)) || 1);
+      return normalizeWaveGroupIndex(Math.max(1, nextGroup - 1), wig);
     }
-    return Math.max(1, this.currentWaveGroup || 1);
+    return normalizeWaveGroupIndex(this.currentWaveGroup || 1, wig);
   }
 
   /**
    * Start placement phase (before wave begins)
    * @param {Object} [options]
    * @param {boolean} [options.skipDigSiteGeneration] - If true, do not roll new dig sites (used after loadGame: sites already restored or generated in applyLoadedState)
+   * @param {boolean} [options.deferPlacementUI] - If true, skip opening map progression / placement modals (caller opens via openPlacementPhaseUI)
    */
   startPlacementPhase(options = {}) {
     const skipDigSiteGeneration = options.skipDigSiteGeneration === true;
@@ -185,11 +205,23 @@ export class WaveSystem {
       window.updateInventory();
     }
     
-    // Show placement phase modal
-    this.showPlacementPhaseModal();
+    if (!options.deferPlacementUI) {
+      this.openPlacementPhaseUI();
+    }
     
     if (this.callbacks.onPlacementPhaseStart) {
       this.callbacks.onPlacementPhaseStart(this.gameState.wave.number);
+    }
+  }
+
+  /** Map progression gate (when applicable) then placement modal. */
+  openPlacementPhaseUI() {
+    if (shouldShowMapProgressionGate(this.gameState)) {
+      openMapProgressionGateBeforePlacement(this.gameState, () => {
+        this.showPlacementPhaseModal();
+      });
+    } else {
+      this.showPlacementPhaseModal();
     }
   }
 
@@ -201,6 +233,85 @@ export class WaveSystem {
     const towers = this.gameState.towerSystem?.getAllTowers() || [];
     const bombs = this.gameState.suppressionBombSystem?.getAllSuppressionBombs() || [];
     return towers.length > 0 || bombs.length > 0;
+  }
+
+  /**
+   * Enforce placement control order: [Start Wave] [Clear All Items] [Back] [Pause]
+   */
+  reorderPlacementControls() {
+    const controlsDiv = document.querySelector('.controls');
+    if (!controlsDiv) return;
+
+    const pauseBtn = document.getElementById('pauseBtn');
+    const anchor = pauseBtn && pauseBtn.parentNode === controlsDiv ? pauseBtn : null;
+    const ordered = [
+      document.getElementById('startWaveBtn'),
+      document.getElementById('clearAllItemsBtn'),
+      document.getElementById('backToPlacementModalBtn'),
+    ].filter((btn) => btn && btn.parentNode === controlsDiv);
+
+    ordered.forEach((btn) => {
+      if (anchor) {
+        controlsDiv.insertBefore(btn, anchor);
+      } else {
+        controlsDiv.appendChild(btn);
+      }
+    });
+  }
+
+  /**
+   * Insert a placement-mode control button into `.controls` in the standard order:
+   * [Start Wave] [Clear All Items] [Back] [Pause]
+   * @param {HTMLButtonElement} btn
+   * @param {'startWave'|'clearAll'|'back'} slot
+   * @returns {boolean}
+   */
+  insertPlacementControlButton(btn, slot) {
+    const controlsDiv = document.querySelector('.controls');
+    if (!controlsDiv) return false;
+
+    const pauseBtn = document.getElementById('pauseBtn');
+    const backBtn = document.getElementById('backToPlacementModalBtn');
+    const clearAllBtn = document.getElementById('clearAllItemsBtn');
+    const startWaveBtn = document.getElementById('startWaveBtn');
+
+    if (slot === 'startWave') {
+      if (clearAllBtn && clearAllBtn.parentNode === controlsDiv) {
+        controlsDiv.insertBefore(btn, clearAllBtn);
+      } else if (backBtn && backBtn.parentNode === controlsDiv) {
+        controlsDiv.insertBefore(btn, backBtn);
+      } else if (pauseBtn && pauseBtn.parentNode === controlsDiv) {
+        controlsDiv.insertBefore(btn, pauseBtn);
+      } else {
+        controlsDiv.appendChild(btn);
+      }
+      return true;
+    }
+
+    if (slot === 'clearAll') {
+      if (backBtn && backBtn.parentNode === controlsDiv) {
+        controlsDiv.insertBefore(btn, backBtn);
+      } else if (startWaveBtn && startWaveBtn.parentNode === controlsDiv) {
+        startWaveBtn.insertAdjacentElement('afterend', btn);
+      } else if (pauseBtn && pauseBtn.parentNode === controlsDiv) {
+        controlsDiv.insertBefore(btn, pauseBtn);
+      } else {
+        controlsDiv.appendChild(btn);
+      }
+      return true;
+    }
+
+    // Back — after Clear All / Start Wave, before Pause
+    if (pauseBtn && pauseBtn.parentNode === controlsDiv) {
+      controlsDiv.insertBefore(btn, pauseBtn);
+    } else if (clearAllBtn && clearAllBtn.parentNode === controlsDiv) {
+      clearAllBtn.insertAdjacentElement('afterend', btn);
+    } else if (startWaveBtn && startWaveBtn.parentNode === controlsDiv) {
+      startWaveBtn.insertAdjacentElement('afterend', btn);
+    } else {
+      controlsDiv.appendChild(btn);
+    }
+    return true;
   }
 
   /**
@@ -218,22 +329,12 @@ export class WaveSystem {
     const shouldShow = hasItems && (isPlacementPhase || allowMidWave);
     
     const clearAllBtn = document.getElementById('clearAllItemsBtn');
-    const canvasContainer = document.querySelector('.canvas-container');
     
-    if (shouldShow && !clearAllBtn && canvasContainer) {
-      // Button should exist but doesn't - create it
-      let countdownContainer = document.getElementById('wave-countdown-container');
-      if (!countdownContainer) {
-        countdownContainer = document.createElement('div');
-        countdownContainer.id = 'wave-countdown-container';
-        countdownContainer.className = 'wave-countdown-container';
-        canvasContainer.appendChild(countdownContainer);
-      }
-      
+    if (shouldShow && !clearAllBtn) {
       const newClearAllBtn = document.createElement('button');
       newClearAllBtn.id = 'clearAllItemsBtn';
-      newClearAllBtn.className = 'clear-all-items-btn cta-button cta-yellow';
-      newClearAllBtn.innerHTML = '<img src="assets/images/ui/clear.png" alt="" class="clear-all-items-icon" /> Clear All Items';
+      newClearAllBtn.className = 'control-btn clear-all-items-btn cta-button cta-yellow';
+      newClearAllBtn.innerHTML = '<img src="assets/images/ui/clear.png" alt="" class="clear-all-items-icon" /> Clear Items';
       newClearAllBtn.onclick = async () => {
         const confirmed = await showConfirmModal({
           title: 'Clear All Items?',
@@ -248,21 +349,14 @@ export class WaveSystem {
         }
       };
 
-      // NOTE: Don't wipe `countdownContainer.innerHTML` here — the container also holds the
-      // placement-mode Back button (when present), and it's not the only thing we render in
-      // this row. The countdown display is removed by destroying the whole container in
-      // `showCountdownAndStartWave`, so there's nothing stale to clean up.
-      // Insert CAI BEFORE the Back button (if the Back button exists) so the visual order is
-      // [CLEAR ALL ITEMS] [BACK]. Otherwise just append.
-      const existingBackBtn = countdownContainer.querySelector('#backToPlacementModalBtn');
-      if (existingBackBtn) {
-        countdownContainer.insertBefore(newClearAllBtn, existingBackBtn);
-      } else {
-        countdownContainer.appendChild(newClearAllBtn);
-      }
+      this.insertPlacementControlButton(newClearAllBtn, 'clearAll');
     } else if (!shouldShow && clearAllBtn) {
       // Button exists but shouldn't - remove it
       clearAllBtn.remove();
+    }
+
+    if (shouldShow) {
+      this.reorderPlacementControls();
     }
   }
 
@@ -300,6 +394,29 @@ export class WaveSystem {
   }
 
   /**
+   * Boss + hero intro speech bubbles on the 5th wave of a group (canvas portraits).
+   */
+  showBossWaveStartSpeechBubbles() {
+    const isBossWave = this.waveInGroup === this.wavesPerGroup;
+    if (!isBossWave) return;
+
+    const bossPattern = getBossPatternForSpeech(this.currentWaveGroup);
+    const speechBubbles = bossPattern?.speechBubbles || [];
+    const speechText = (speechBubbles[0] ?? speechBubbles) || '';
+    if (speechText) {
+      this.showBossSpeechBubbleForWave(speechText);
+    }
+
+    if (!isFinalSurvivalBossWaveGroup(this.gameState)) {
+      const heroPattern = getHeroPatternForWaveGroup(this.currentWaveGroup);
+      const heroSpeech = heroPattern?.bossWaveSpeech || '';
+      if (heroSpeech) {
+        this.showHeroSpeechBubbleForWave(heroSpeech);
+      }
+    }
+  }
+
+  /**
    * Show countdown timer and then start the wave
    */
   showCountdownAndStartWave() {
@@ -307,6 +424,13 @@ export class WaveSystem {
     const clearAllBtn = document.getElementById('clearAllItemsBtn');
     if (clearAllBtn) {
       clearAllBtn.remove();
+    }
+
+    // Boss/hero speech during countdown (not after GO) so lines appear as soon as Start is clicked
+    this.gameState.renderer?.startHeroNameplateFadeIn?.();
+    this.showBossWaveStartSpeechBubbles();
+    if (isFinalSurvivalBossWaveGroup(this.gameState)) {
+      this.gameState.survivalHeroSystem?.showIntroSpeechOnStartWave?.();
     }
     
     // Get or create countdown container
@@ -395,11 +519,21 @@ export class WaveSystem {
   startActiveWave() {
     this.gameState.wave.isPlacementPhase = false;
     this.gameState.wave.isActive = true;
-    // Use scenario duration if in scenario mode, otherwise use normal duration
+    // Use scenario duration if in scenario mode, otherwise use normal duration (final survival wave: untimed)
     const waveDuration = this.gameState.wave.isScenario
       ? (this.gameState.wave.scenarioWaveDuration ?? CONFIG.SCENARIO_WAVE_DURATION)
       : CONFIG.WAVE_DURATION;
-    this.gameState.wave.timeRemaining = waveDuration;
+    const isSurvivalFinal = isFinalSurvivalBossWaveGroup(this.gameState);
+    if (isSurvivalFinal) {
+      this.gameState.wave.untimedSurvival = true;
+      this.gameState.wave.survivalElapsed = 0;
+      this.gameState.wave.timeRemaining = Number.POSITIVE_INFINITY;
+      this.gameState.survivalHeroSystem?.onWaveStart?.();
+    } else {
+      this.gameState.wave.untimedSurvival = false;
+      this.gameState.wave.survivalElapsed = 0;
+      this.gameState.wave.timeRemaining = waveDuration;
+    }
     
     // Close sidebar when wave starts (only if mouse is not hovering over it)
     if (window.toggleSidebar && window.checkMouseOverSidebar) {
@@ -446,9 +580,7 @@ export class WaveSystem {
     }
     
     // Force update the timer display immediately (both old and overlay)
-    const minutes = Math.floor(this.gameState.wave.timeRemaining / 60);
-    const seconds = Math.floor(this.gameState.wave.timeRemaining % 60);
-    const timerText = `${minutes}:${seconds.toString().padStart(2, '0')}`;
+    const timerText = formatActiveWaveTimerText(this.gameState);
     
     const waveTimer = document.getElementById('waveTimer');
     if (waveTimer) {
@@ -466,16 +598,14 @@ export class WaveSystem {
       window.updateUI();
     }
     
-    // Boss speech bubble: show immediately when wave starts (boss waves only)
+    // Boss wave: reset ability timers when the wave actually begins (speech shows during countdown)
     const isBossWave = this.waveInGroup === this.wavesPerGroup;
     if (isBossWave) {
-      const bossPattern = getBossPatternForSpeech(this.currentWaveGroup);
-      const speechBubbles = bossPattern?.speechBubbles || [];
-      const speechText = (speechBubbles[0] ?? speechBubbles) || ''; // [0] = wave start; support legacy single string
-      if (speechText) {
-        this.showBossSpeechBubbleForWave(speechText);
-      }
+      this.gameState.bossSystem?.resetActivationCounters?.();
     }
+
+    // Recompute spray/AOE hexes (Range Extender may be active from placement or a prior pickup)
+    this.gameState.towerSystem?.refreshAllTowerAffectedHexes?.();
 
     // Spawn immediate starting fires when wave starts
     this.spawnImmediateFire();
@@ -497,6 +627,14 @@ export class WaveSystem {
           if (!hasActiveBombs && !recent) {
             this.gameState.towerSystem.createWaterBomb(tower);
             tower.timeSinceLastAttack = 0; // reset timer so regular cadence continues
+          }
+        } else if (tower.type === CONFIG.TOWER_TYPE_SENTINEL) {
+          const hasActiveBombs = Array.isArray(tower.bombs) && tower.bombs.length > 0;
+          const now = Date.now();
+          const recent = tower.lastBombFiredAt && (now - tower.lastBombFiredAt) < 250;
+          if (!hasActiveBombs && !recent) {
+            this.gameState.towerSystem.createSentinelVolley(tower);
+            tower.timeSinceLastAttack = 0;
           }
         }
       });
@@ -588,8 +726,9 @@ export class WaveSystem {
 
   /**
    * Show placement phase modal
+   * @param {{ skipEnterAnimation?: boolean }} [options]
    */
-  showPlacementPhaseModal() {
+  showPlacementPhaseModal(options = {}) {
     const modal = document.getElementById('waveCompleteModal');
     
     // Prevent double-processing: if modal is already active and showing placement phase content, skip
@@ -610,7 +749,14 @@ export class WaveSystem {
     this.initializeIntroducedFireTypes();
     let modalTitle = modal?.querySelector('h2');
     const statsDiv = document.getElementById('waveStats');
-    const continueBtn = document.getElementById('continueBtn');
+    let continueBtn = document.getElementById('continueBtn');
+
+    if (!continueBtn && modal) {
+      continueBtn = document.createElement('button');
+      continueBtn.id = 'continueBtn';
+      const frame = modal.querySelector('.modal-frame-content');
+      if (frame) frame.appendChild(continueBtn);
+    }
     
     // If h2 doesn't exist (removed by wave complete modal), recreate it
     if (modal && !modalTitle) {
@@ -625,6 +771,15 @@ export class WaveSystem {
     const existingHeaderContainer = modal?.querySelector('.wave-complete-header-container');
     if (existingHeaderContainer) {
       existingHeaderContainer.remove();
+    }
+
+    if (!modal || !statsDiv || !continueBtn) {
+      console.warn('[Hexfire] showPlacementPhaseModal skipped — missing shell elements', {
+        modal: !!modal,
+        statsDiv: !!statsDiv,
+        continueBtn: !!continueBtn,
+      });
+      return;
     }
     
     if (modal && statsDiv && continueBtn) {
@@ -666,6 +821,9 @@ export class WaveSystem {
         modal.classList.add('active');
         modal.classList.add('upgrade-token-mask');
         modal.classList.add('placement-phase');
+        if (!options.skipEnterAnimation) {
+          playModalEnterAnimation(modal);
+        }
         modal.style.pointerEvents = 'auto';
         
         const modalInner = modal.querySelector('.modal');
@@ -780,23 +938,33 @@ export class WaveSystem {
       const newItems = []; // Array to collect all new items
       
       if (!isScenario) {
-      // Check for water tank (wave 1 only)
-      if (waveNumber === 1) {
+      const isFirstWaveOfGroupWater = this.waveInGroup === 1;
+      Object.keys(CONFIG.WATER_TANK_TYPES || {}).forEach((typeId) => {
+        const typeConfig = getWaterTankTypeConfig(typeId);
+        const minWaveGroup = typeConfig.minWaveGroup ?? 1;
+        const isBecomingAvailable =
+          this.currentWaveGroup === minWaveGroup && isFirstWaveOfGroupWater;
+        if (!isBecomingAvailable) return;
+
+        const blastHexCount = 1 + 3 * typeConfig.explosionRings * (typeConfig.explosionRings + 1);
+        const spriteUrl = assetUrl(`assets/images/items/${typeConfig.sprite}`);
+        const waterIconWidth = getWaterTankModalIconWidthPx();
         hasNewItem = true;
         newItems.push({
-          type: 'water_tank',
+          type: 'water_tank_type',
+          waterTankTypeId: typeId,
           html: `
             <div class="placement-new-item-frame">
-              <img src="assets/images/items/water_tank.png" alt="Water Tank" class="placement-new-item-icon" />
+              <img src="${spriteUrl}" alt="${typeConfig.name}" class="placement-new-item-icon placement-new-item-icon-water" style="width: ${waterIconWidth}px;" />
               <div class="placement-new-item-content">
-                <div class="placement-new-item-name">WATER TANK</div>
-                <div class="placement-new-item-description">Hit with water to trigger powerful explosions that extinguish nearby fires.</div>
+                <div class="placement-new-item-name">${typeConfig.name.toUpperCase()}</div>
+                <div class="placement-new-item-description">Can spawn on the map during waves. Hit with water to trigger a ${typeConfig.explosionRings}-ring blast (~${blastHexCount} hexes) that extinguishes nearby fires.</div>
               </div>
             </div>
-          `
+          `,
         });
-      }
-      
+      });
+
       // Check for boosters becoming available
       Object.values(CONFIG.TEMP_POWER_UP_ITEMS).forEach(booster => {
         if (!isMetaItemUnlocked(this.gameState, booster.id)) return;
@@ -1179,7 +1347,7 @@ export class WaveSystem {
           const abilities = bossPattern.abilities || [];
           const abilitiesHtml = abilities.map(a => {
             const name = (a.name || a.type).toUpperCase();
-            const desc = a.description || '';
+            const desc = getPlacementBossAbilityDescription(a);
             return `<div class="placement-boss-ability"><div class="placement-boss-power">${name}</div>${desc ? `<div class="placement-boss-description">${desc}</div>` : ''}</div>`;
           }).join('');
           const titleHtml = bossTitle ? `<div class="placement-boss-title">${bossTitle}</div>` : '';
@@ -1229,9 +1397,7 @@ export class WaveSystem {
         if (!isScenario) {
           const waveGroupPill = document.createElement('div');
           waveGroupPill.className = 'placement-wave-group-pill';
-          const names = CONFIG.WAVE_GROUP_NAMES || [];
-          const groupName = names[Math.min(this.currentWaveGroup - 1, names.length - 1)] || `Group ${this.currentWaveGroup}`;
-          waveGroupPill.textContent = groupName;
+          waveGroupPill.textContent = getWaveGroupName(this.currentWaveGroup);
           headerContentWrapper.appendChild(waveGroupPill);
         }
         
@@ -1333,6 +1499,8 @@ export class WaveSystem {
             this.introducedPlacementModalMapCategories.add('artifacts');
           } else if (item.type === 'burning_vault_map') {
             this.introducedPlacementModalMapCategories.add('burning_vault');
+          } else if (item.type === 'water_tank_type' && item.waterTankTypeId) {
+            this.introducedWaterTankTypes.add(item.waterTankTypeId);
           }
         });
       
@@ -1353,14 +1521,17 @@ export class WaveSystem {
           continueBtn.style.visibility = 'visible';
           continueBtn.onclick = null;
           continueBtn.onclick = () => {
-            modal.classList.remove('active', 'upgrade-token-mask', 'placement-phase');
-            modal.style.pointerEvents = '';
-            const modalInner = modal.querySelector('.modal');
-            if (modalInner) {
-              modalInner.classList.remove('modal-upgrade-token', 'modal-no-frame');
-              modalInner.style.pointerEvents = '';
-            }
-            this.enterPlacementMode();
+            closeModalOverlay(modal, {
+              extraRemove: ['upgrade-token-mask', 'placement-phase'],
+              onDone: () => {
+                const modalInner = modal.querySelector('.modal');
+                if (modalInner) {
+                  modalInner.classList.remove('modal-upgrade-token', 'modal-no-frame');
+                  modalInner.style.pointerEvents = '';
+                }
+                this.enterPlacementMode();
+              },
+            });
           };
           buttonContainer.appendChild(continueBtn);
         }
@@ -1380,7 +1551,7 @@ export class WaveSystem {
     const abilities = bossPattern.abilities || [];
     const abilitiesContent = abilities.map(a => {
       const name = a.name || a.type;
-      const desc = a.description || '';
+      const desc = getPlacementBossAbilityDescription(a);
       return `<div style="margin-bottom: 6px;"><span style="font-weight: bold;">${name}</span>${desc ? `: ${desc}` : ''}</div>`;
     }).join('');
     
@@ -1395,6 +1566,13 @@ export class WaveSystem {
    * Enter actual placement mode (after modal)
    */
   enterPlacementMode() {
+    if (isFinalSurvivalBossWaveGroup(this.gameState)) {
+      this.gameState.survivalHeroSystem?.onEnterPlacement?.();
+    } else if (this.waveInGroup === this.wavesPerGroup) {
+      this.gameState.renderer?.startBossPlacementReveal?.();
+      this.gameState.renderer?.startHeroPlacementReveal?.();
+    }
+
     // Hide pause button during placement phase (Start Wave button will be shown instead)
     const pauseBtn = document.getElementById('pauseBtn');
     if (pauseBtn) {
@@ -1438,54 +1616,32 @@ export class WaveSystem {
       }
 
       // Add it where the pause button would be (or append if pause button doesn't exist)
-      if (pauseBtn && pauseBtn.parentNode) {
-        pauseBtn.parentNode.insertBefore(startWaveBtn, pauseBtn);
-      } else {
-        controlsDiv.appendChild(startWaveBtn);
-      }
+      this.insertPlacementControlButton(startWaveBtn, 'startWave');
     }
 
     // Update clear all button visibility (will only show if items exist)
     this.updateClearAllButtonVisibility();
 
-    // Create the "Back" button — it lives in the same row as the Clear All Items button (in
-    // wave-countdown-container) so the three placement-mode buttons sit together in one row:
-    //   [START WAVE] [CLEAR ALL ITEMS] [BACK]
-    // Clicking it re-displays the placement modal exactly as it was before the player clicked
-    // Continue / Start Placement. The modal's DOM (hero, speech bubble, item callouts, etc.) is
-    // preserved when the modal is hidden — we just toggle the visibility classes back on.
-    //
-    // Gate creation on the modal actually having content. Tutorial / scenario reset paths can
-    // call enterPlacementMode() without ever showing the placement modal, in which case there's
-    // nothing to go back to.
+    // Back button lives in `.controls` so flex layout pushes it right when Clear All appears.
     const placementModal = document.getElementById('waveCompleteModal');
     const placementModalHasContent = !!placementModal?.querySelector('.placement-header-container');
     if (placementModalHasContent && !this.gameState.gameOver) {
-      const canvasContainer = document.querySelector('.canvas-container');
-      let countdownContainer = document.getElementById('wave-countdown-container');
-      if (!countdownContainer && canvasContainer) {
-        countdownContainer = document.createElement('div');
-        countdownContainer.id = 'wave-countdown-container';
-        countdownContainer.className = 'wave-countdown-container';
-        canvasContainer.appendChild(countdownContainer);
-      }
-      if (countdownContainer) {
-        const backBtn = document.createElement('button');
-        backBtn.id = 'backToPlacementModalBtn';
-        backBtn.className = 'control-btn cta-button cta-orange placement-back-btn';
-        backBtn.innerHTML = '<img src="assets/images/ui/arrow.png" alt="" class="control-btn-icon placement-back-arrow" /> Back';
-        backBtn.setAttribute('aria-label', 'Back to placement screen');
-        backBtn.onclick = () => {
-          if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('button2');
-          // Remove the in-canvas controls — the placement modal will own the next interaction.
-          const swBtn = document.getElementById('startWaveBtn');
-          if (swBtn) swBtn.remove();
-          backBtn.remove();
-          this.reopenPlacementPhaseModal();
-        };
-        countdownContainer.appendChild(backBtn);
-      }
+      const backBtn = document.createElement('button');
+      backBtn.id = 'backToPlacementModalBtn';
+      backBtn.className = 'control-btn cta-button cta-orange placement-back-btn';
+      backBtn.innerHTML = '<img src="assets/images/ui/arrow.png" alt="" class="control-btn-icon placement-back-arrow" /> Back';
+      backBtn.setAttribute('aria-label', 'Back to placement screen');
+      backBtn.onclick = () => {
+        if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('button2');
+        const swBtn = document.getElementById('startWaveBtn');
+        if (swBtn) swBtn.remove();
+        backBtn.remove();
+        this.reopenPlacementPhaseModal();
+      };
+      this.insertPlacementControlButton(backBtn, 'back');
     }
+
+    this.reorderPlacementControls();
   }
 
   /**
@@ -1494,7 +1650,7 @@ export class WaveSystem {
    * new-item callouts, continue button with its existing onclick handler, etc.) are still
    * intact — we just toggle the visibility classes that were removed.
    *
-   * Called by the Back button placed above the Start Wave button during placement mode.
+   * Called by the Back button in `.controls` during placement mode.
    */
   reopenPlacementPhaseModal() {
     const modal = document.getElementById('waveCompleteModal');
@@ -1505,6 +1661,7 @@ export class WaveSystem {
     if (!modal.querySelector('.placement-header-container')) return;
 
     modal.classList.add('active', 'upgrade-token-mask', 'placement-phase');
+    playModalEnterAnimation(modal);
     modal.style.pointerEvents = '';
     const modalInner = modal.querySelector('.modal');
     if (modalInner) {
@@ -1608,7 +1765,13 @@ export class WaveSystem {
    */
   update(deltaTime) {
     if (!this.gameState.wave.isActive) return;
-    
+
+    if (this.gameState.wave.untimedSurvival) {
+      this.gameState.wave.survivalElapsed = (this.gameState.wave.survivalElapsed || 0) + deltaTime;
+      this.gameState.runStats?.syncWaveGroup30SurvivalSeconds?.(this.gameState.wave.survivalElapsed);
+      return;
+    }
+
     // Decrement timer
     this.gameState.wave.timeRemaining = Math.max(0, this.gameState.wave.timeRemaining - deltaTime);
     
@@ -1617,6 +1780,8 @@ export class WaveSystem {
     
     if (timerExpired) {
       if (this.gameState.tutorialMode) return; // Don't trigger wave complete modal during tutorial
+      // Grove destroyed should trigger game over; don't award wave complete at 0 HP
+      if (this.gameState.gridSystem?.isTownDestroyed?.()) return;
       this.completeWave();
     }
   }
@@ -1632,8 +1797,7 @@ export class WaveSystem {
     const waveKey = String(Math.max(1, completedWave));
     const safeCount = Math.max(0, Math.round(Number(count)) || 0);
     this.gameState.meta = this.gameState.meta || {};
-    const prevMap = this.gameState.meta.maxFiresExtinguishedByWave;
-    const map = typeof prevMap === 'object' && prevMap !== null ? { ...prevMap } : {};
+    const map = normalizeMaxFiresExtinguishedByWave(this.gameState.meta.maxFiresExtinguishedByWave);
     const prevBest = map[waveKey];
     const hadPrior = typeof prevBest === 'number' && !Number.isNaN(prevBest);
     const isStrictNewHigh = hadPrior && safeCount > prevBest;
@@ -1651,6 +1815,7 @@ export class WaveSystem {
         hadPrior,
         previousBest: hadPrior ? prevBest : null,
         personalBestAfter,
+        thisRunCount: safeCount,
       };
     }
   }
@@ -1663,14 +1828,23 @@ export class WaveSystem {
     const completedWaveGroup = this.currentWaveGroup;
     const completedWaveInGroup = this.waveInGroup;
     const groveDamage = this.gameState.gridSystem?.getTownDamageThisWave?.() ?? 0;
+    const firesExtinguished = this.gameState.fireSystem?.getTotalFiresExtinguishedThisWave?.() || 0;
+    const townBonusCurrency = Math.max(0, Math.round(this.gameState.wave.townBonusAward || 0));
     this.gameState.runStats?.flushWaveSegment?.(
       completedWave,
       completedWaveGroup,
       completedWaveInGroup,
-      groveDamage
+      groveDamage,
+      {
+        firesExtinguished,
+        townBonusCurrency,
+        runTotalFiresExtinguished: this.gameState.totalFiresExtinguished ?? 0,
+      }
     );
 
     this.gameState.wave.isActive = false;
+    this.gameState.wave.untimedSurvival = false;
+    this.gameState.wave.survivalElapsed = 0;
     this.gameState.suppressionBombSystem?.resetPendingExplosions?.();
     
     // Open sidebar when wave completes
@@ -1757,6 +1931,9 @@ export class WaveSystem {
 
     const totalExtinguishedThisWave = this.gameState.fireSystem?.getTotalFiresExtinguishedThisWave() || 0;
     this.recordFiresExtinguishedHighScore(completedWave, totalExtinguishedThisWave);
+
+    // Refill grove HP before autosave / placement (damage stats already recorded above)
+    this.gameState.gridSystem?.restoreTownHealth?.(this.gameState.townLevel);
     
     // Increment wave number and waveInGroup BEFORE callbacks (so autosave has correct state)
     // This ensures the saved state reflects the next wave, not the completed wave
@@ -1870,7 +2047,10 @@ export class WaveSystem {
     if (reward.type === 'tree_juice') {
       for (let i = 0; i < count; i++) {
         this.gameState.townLevel = (this.gameState.townLevel || 1) + 1;
-        this.gameState.gridSystem?.applyTownUpgrade?.(CONFIG.TOWN_HEALTH_PER_UPGRADE);
+        this.gameState.gridSystem?.applyTownUpgrade?.(
+          CONFIG.TOWN_HEALTH_PER_UPGRADE,
+          this.gameState.townLevel,
+        );
         this.gameState.runStats?.recordTownHealthUpgrade?.();
       }
       if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('tree_juice');
@@ -2009,6 +2189,10 @@ export class WaveSystem {
       this.gameState.wave.currentGroup = this.currentWaveGroup;
       this.gameState.wave.waveInGroup = this.waveInGroup;
     }
+    const survivalGroup = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP)) || 30);
+    if (this.currentWaveGroup === survivalGroup) {
+      this.gameState.runStats?.recordReachedWaveGroup30?.();
+    }
 
     // Defer map/theme transition to startNextWaveGroup so the group-complete modal
     // still shows the previous group's map in the background.
@@ -2091,6 +2275,7 @@ export class WaveSystem {
     }
 
     modal.classList.add('active', 'upgrade-token-mask', 'wave-group-complete', 'victory-modal');
+    playModalEnterAnimation(modal);
     modal.style.pointerEvents = 'auto';
     const modalInner = modal.querySelector('.modal');
     if (modalInner) {
@@ -2364,16 +2549,19 @@ export class WaveSystem {
       }
       this.removeBossDefeatGraphic(modal);
       modal.querySelectorAll('.character-speech-bubble').forEach((b) => b.remove());
-      modal.classList.remove('active', 'upgrade-token-mask', 'wave-group-complete', 'victory-modal');
-      modal.style.pointerEvents = '';
-      if (modalInner) {
-        modalInner.classList.remove('modal-upgrade-token', 'modal-no-frame');
-        modalInner.style.pointerEvents = '';
-      }
-      sub.remove();
-      heroDock.remove();
-      btnRow.remove();
-      headerContainer.remove();
+      closeModalOverlay(modal, {
+        extraRemove: ['upgrade-token-mask', 'wave-group-complete', 'victory-modal'],
+        onDone: () => {
+          if (modalInner) {
+            modalInner.classList.remove('modal-upgrade-token', 'modal-no-frame');
+            modalInner.style.pointerEvents = '';
+          }
+          sub.remove();
+          heroDock.remove();
+          btnRow.remove();
+          headerContainer.remove();
+        },
+      });
       if (statsDiv) {
         const cb = document.getElementById('continueBtn');
         if (cb && statsDiv.contains(cb) && modalFrameContent) {
@@ -2475,6 +2663,7 @@ export class WaveSystem {
     modalFrameContent.appendChild(btnRow);
 
     modal.classList.add('active');
+    playModalEnterAnimation(modal);
     const finalGroup = CONFIG.FINAL_WAVE_GROUP ?? 22;
     const HERO_FIRST_DELAY_MS = BOSS_DEFEAT_TOTAL_MS - 800;
     const HERO_STAGGER_MS = 500;
@@ -2545,6 +2734,7 @@ export class WaveSystem {
       modal.querySelector('.victory-modal-buttons')?.remove();
       modal.classList.add('active');
       modal.classList.add('upgrade-token-mask');
+      playModalEnterAnimation(modal);
       modal.style.pointerEvents = 'auto';
       
       const modalInner = modal.querySelector('.modal');
@@ -2619,15 +2809,9 @@ export class WaveSystem {
       const { statsContainer, tokenAmountRef, totalAmount, totalEarned } = buildWaveGroupCompleteStatsContainer(this, digSiteRewards);
 
       const finishGroupModal = () => {
-        this.removeWaveCompleteHeroGraphic(modal);
-        modal.classList.remove('active', 'upgrade-token-mask', 'wave-group-complete');
-        modal.style.pointerEvents = '';
-        const modalInnerCleanup = modal.querySelector('.modal');
-        if (modalInnerCleanup) {
-          modalInnerCleanup.classList.remove('modal-upgrade-token', 'modal-no-frame', 'wave-complete-modal', 'boss-wave-modal');
-          modalInnerCleanup.style.pointerEvents = '';
-        }
-        this.startNextWaveGroup();
+        this.proceedAfterWaveCompleteModal(modal, () => {
+          this.startNextWaveGroup({ deferNextUI: true });
+        });
       };
 
       // Setup collect button and append to stats container BEFORE updating statsDiv
@@ -2704,7 +2888,8 @@ export class WaveSystem {
       }
       
       modal.classList.add('active');
-      
+      playModalEnterAnimation(modal);
+
       this.addWaveCompleteHeroGraphic(modal, completedWaveGroupNumber, 5);
       this.addBossDefeatGraphic(modal, completedWaveGroupNumber);
     }
@@ -2712,8 +2897,9 @@ export class WaveSystem {
 
   /**
    * Start the next wave group
+   * @param {{ deferNextUI?: boolean }} [options]
    */
-  startNextWaveGroup() {
+  startNextWaveGroup(options = {}) {
     // Wave group is already incremented in completeWaveGroup() before autosave
     // Paths are already generated in completeWaveGroup() before autosave
     // Just ensure waveInGroup is set correctly (should already be 0 from completeWaveGroup)
@@ -2728,13 +2914,14 @@ export class WaveSystem {
     // Apply map/theme transition now, immediately before the next placement modal.
     this.applyPendingGroupTransition();
     
-    this.startNextWave();
+    this.startNextWave(options);
   }
 
   /**
    * Start the next wave (go to placement phase)
+   * @param {{ deferNextUI?: boolean }} [options]
    */
-  startNextWave() {
+  startNextWave(options = {}) {
     // Wave number is already incremented in completeWave()
     // waveInGroup is also already incremented in completeWave(), OR reset to 0 in completeWaveGroup()
     // If it's 0 (from wave group completion), set it to 1 for the first wave of the new group
@@ -2778,7 +2965,7 @@ export class WaveSystem {
     
     // Restore town health to 100%
     if (this.gameState.gridSystem) {
-      this.gameState.gridSystem.restoreTownHealth();
+      this.gameState.gridSystem.restoreTownHealth(this.gameState.townLevel);
     }
     
     // Destroyed towers are permanently lost (no currency refund)
@@ -2787,10 +2974,97 @@ export class WaveSystem {
     }
     
     // Start placement phase
-    if (window.updateUI) {
+    if (window.updateUI && !options.deferNextUI) {
       window.updateUI();
     }
-    this.maybeArtifactTraderThenPlacement();
+    if (!options.deferNextUI) {
+      this.maybeArtifactTraderThenPlacement(options);
+    }
+  }
+
+  /**
+   * After a wave completes, either show the artifact trader (same modal shell as wave complete) or go to placement.
+   * @param {Object} [options] - forwarded to {@link startPlacementPhase}
+   * @param {{ skipEnterAnimation?: boolean }} [uiOptions]
+   */
+  openPostWaveCompleteUI(options = {}, uiOptions = {}) {
+    const modal = document.getElementById('waveCompleteModal');
+    if (artifactTraderShouldOffer(this.gameState, this)) {
+      ensureArtifactTraderWantsForRun(this.gameState);
+      this.showArtifactTraderModal(options, uiOptions);
+      return;
+    }
+
+    this.startPlacementPhase({ ...options, deferPlacementUI: true });
+
+    const mapProgressionModal = document.getElementById('mapProgressionModal');
+    if (shouldShowMapProgressionGate(this.gameState) && mapProgressionModal) {
+      crossfadeModalOverlays(modal, () => {
+        openMapProgressionGateBeforePlacement(this.gameState, () => {
+          this.showPlacementPhaseModal();
+        });
+      }, {
+        toEl: mapProgressionModal,
+        extraRemoveFrom: ['upgrade-token-mask'],
+      });
+      return;
+    }
+
+    this.showPlacementPhaseModal({ skipEnterAnimation: uiOptions.skipEnterAnimation === true });
+  }
+
+  /**
+   * Crossfade wave / group complete into artifact trader or placement (no map flash).
+   * @param {HTMLElement | null | undefined} modal
+   * @param {() => void} advanceGameState
+   * @param {Object} [placementPhaseOptions]
+   */
+  proceedAfterWaveCompleteModal(modal, advanceGameState, placementPhaseOptions = {}) {
+    this.gameState?.inputHandler?.tooltipSystem?.hide();
+    // Same-overlay swap crossfade left .modal at opacity: 0 after Collect; rebuild in place instead.
+    clearModalShellSwapAnimationState(modal);
+    this.teardownWaveCompleteModal(modal);
+    advanceGameState?.();
+    this.openPostWaveCompleteUI(placementPhaseOptions, { skipEnterAnimation: false });
+    if (window.updateUI) window.updateUI();
+  }
+
+  /**
+   * Clear wave / group complete DOM from the shared modal shell before the next panel.
+   * @param {HTMLElement | null | undefined} modal
+   */
+  teardownWaveCompleteModal(modal) {
+    if (!modal) return;
+    delete modal._waveRewardsCollected;
+    delete modal._groupRewardsCollected;
+    modal.classList.remove('wave-group-complete', 'victory-modal', 'placement-phase', 'artifact-trader-modal');
+
+    this.removeWaveCompleteHeroGraphic(modal);
+    modal.querySelector('.wave-complete-header-container')?.remove();
+    modal.querySelector('.placement-header-container')?.remove();
+    modal.querySelector('.placement-boss-header-label')?.remove();
+    modal.querySelector('.placement-content-layout')?.remove();
+    modal.querySelector('.placement-start-button-fixed')?.remove();
+    modal.querySelector('.placement-start-button-container')?.remove();
+
+    const statsDiv = document.getElementById('waveStats');
+    const frame = modal.querySelector('.modal-frame-content');
+    const continueBtn = document.getElementById('continueBtn');
+
+    // Wave / group complete UIs move #continueBtn inside #waveStats — detach before clear.
+    if (continueBtn && statsDiv?.contains(continueBtn)) {
+      continueBtn.onclick = null;
+      continueBtn.style.display = '';
+      if (frame) {
+        if (statsDiv.nextSibling) frame.insertBefore(continueBtn, statsDiv.nextSibling);
+        else frame.appendChild(continueBtn);
+      }
+    } else if (continueBtn) {
+      continueBtn.onclick = null;
+      continueBtn.style.display = '';
+    }
+
+    if (statsDiv) statsDiv.innerHTML = '';
   }
 
   /**
@@ -2798,27 +3072,25 @@ export class WaveSystem {
    * @param {Object} [options] - forwarded to {@link startPlacementPhase}
    */
   maybeArtifactTraderThenPlacement(options = {}) {
-    if (artifactTraderShouldOffer(this.gameState, this)) {
-      ensureArtifactTraderWantsForRun(this.gameState);
-      this.showArtifactTraderModal(() => this.startPlacementPhase(options));
-      return;
-    }
-    this.startPlacementPhase(options);
+    this.openPostWaveCompleteUI(options);
   }
 
   /**
    * Modal listing what the artifact trader seeks this run; only Continue advances to placement.
-   * @param {() => void} onContinue
+   * @param {Object} [placementPhaseOptions] - forwarded to {@link startPlacementPhase}
+   * @param {{ skipEnterAnimation?: boolean }} [uiOptions]
    */
-  showArtifactTraderModal(onContinue) {
+  showArtifactTraderModal(placementPhaseOptions = {}, uiOptions = {}) {
     const modal = document.getElementById('waveCompleteModal');
     const statsDiv = document.getElementById('waveStats');
     const modalFrameContent = modal?.querySelector('.modal-frame-content');
     const wants = ensureArtifactTraderWantsForRun(this.gameState);
     if (!modal || !statsDiv || !modalFrameContent || !wants) {
-      onContinue?.();
+      this.startPlacementPhase(placementPhaseOptions);
       return;
     }
+
+    revealArtifactTraderWants(this.gameState);
 
     modal.dataset.artifactTraderActive = '1';
     delete modal._waveRewardsCollected;
@@ -2826,6 +3098,9 @@ export class WaveSystem {
 
     modal.classList.remove('wave-group-complete', 'victory-modal', 'placement-phase');
     modal.classList.add('active', 'upgrade-token-mask', 'artifact-trader-modal');
+    if (!uiOptions.skipEnterAnimation) {
+      playModalEnterAnimation(modal);
+    }
     modal.style.pointerEvents = 'auto';
 
     const modalInner = modal.querySelector('.modal');
@@ -2876,7 +3151,7 @@ export class WaveSystem {
     statsDiv.innerHTML = '';
     const statsContainer = document.createElement('div');
     statsContainer.style.cssText =
-      'display: flex; flex-direction: column; align-items: center; justify-content: flex-start; width: 100%; margin-top: 8px; padding-bottom: 4px; overflow: visible;';
+      'display: flex; flex-direction: column; align-items: center; justify-content: flex-start; width: 100%; margin-top: 8px; padding-bottom: 4px;';
     continueBtn.textContent = 'Continue to next wave';
     continueBtn.className = 'choice-btn cta-button';
     continueBtn.style.cssText =
@@ -2890,30 +3165,73 @@ export class WaveSystem {
     continueBtn.onclick = () => {
       artifactTraderAcknowledgeAllCollected(this.gameState);
       continueBtn.onclick = null;
-      this.removeWaveCompleteHeroGraphic(modal);
-      modal.classList.remove('active', 'upgrade-token-mask', 'artifact-trader-modal');
-      modal.style.pointerEvents = '';
-      delete modal.dataset.artifactTraderActive;
-      const inner = modal.querySelector('.modal');
-      if (inner) {
-        inner.classList.remove('modal-upgrade-token', 'modal-no-frame');
-        inner.style.pointerEvents = '';
-      }
-      headerContainer.remove();
-      continueBtn.remove();
-      statsDiv.innerHTML = '';
-      const frame = modal.querySelector('.modal-frame-content');
-      if (frame && statsDiv.parentElement === frame) {
-        if (statsDiv.nextSibling) frame.insertBefore(continueBtn, statsDiv.nextSibling);
-        else frame.appendChild(continueBtn);
-      }
-      this.gameState?.inputHandler?.tooltipSystem?.hide();
-      onContinue?.();
+      this.transitionFromArtifactTrader(modal, placementPhaseOptions);
     };
 
     this.addArtifactTraderHeroGraphic(modal);
 
     if (window.updateUI) window.updateUI();
+  }
+
+  /**
+   * Remove artifact trader DOM from the shared wave modal shell.
+   * @param {HTMLElement | null | undefined} modal
+   */
+  teardownArtifactTraderModal(modal) {
+    if (!modal) return;
+    delete modal.dataset.artifactTraderActive;
+    modal.classList.remove('artifact-trader-modal');
+    this.removeWaveCompleteHeroGraphic(modal);
+
+    modal.querySelector('.placement-header-container')?.remove();
+    modal.querySelector('.artifact-trader-header-container')?.remove();
+
+    const statsDiv = document.getElementById('waveStats');
+    const continueBtn = document.getElementById('continueBtn');
+    continueBtn?.remove();
+    if (statsDiv) statsDiv.innerHTML = '';
+
+    const frame = modal.querySelector('.modal-frame-content');
+    if (frame && continueBtn && statsDiv?.parentElement === frame) {
+      if (statsDiv.nextSibling) frame.insertBefore(continueBtn, statsDiv.nextSibling);
+      else frame.appendChild(continueBtn);
+    }
+  }
+
+  /**
+   * Crossfade artifact trader into map progression gate or placement (no map flash between panels).
+   * @param {HTMLElement | null | undefined} modal
+   * @param {Object} [placementPhaseOptions]
+   */
+  transitionFromArtifactTrader(modal, placementPhaseOptions = {}) {
+    this.gameState?.inputHandler?.tooltipSystem?.hide();
+
+    const mapProgressionModal = document.getElementById('mapProgressionModal');
+    const showGate = shouldShowMapProgressionGate(this.gameState);
+
+    if (showGate && mapProgressionModal) {
+      crossfadeModalOverlays(modal, () => {
+        this.startPlacementPhase({ ...placementPhaseOptions, deferPlacementUI: true });
+        openMapProgressionGateBeforePlacement(this.gameState, () => {
+          this.showPlacementPhaseModal();
+        });
+      }, {
+        toEl: mapProgressionModal,
+        extraRemoveFrom: ['upgrade-token-mask', 'artifact-trader-modal'],
+        onDone: () => this.teardownArtifactTraderModal(modal),
+      });
+      return;
+    }
+
+    crossfadeModalShellContent(modal, () => {
+      this.teardownArtifactTraderModal(modal);
+      this.startPlacementPhase({ ...placementPhaseOptions, deferPlacementUI: true });
+      this.showPlacementPhaseModal({ skipEnterAnimation: true });
+    }, {
+      onDone: () => {
+        if (window.updateUI) window.updateUI();
+      },
+    });
   }
 
   /**
@@ -2956,7 +3274,7 @@ export class WaveSystem {
       if (img.parentElement) img.classList.add('pulsing');
     }, 450);
 
-    this.showCharacterSpeechBubble(modal, img, speechText, 'hero');
+    this.showCharacterSpeechBubble(modal, img, speechText, 'hero', '', { hideAfterMs: 6000 });
   }
 
   /**
@@ -3008,7 +3326,7 @@ export class WaveSystem {
       requestAnimationFrame(() => {
         if (!bubble.parentElement) return;
         positionBubble();
-        const w = Math.ceil(bubble.getBoundingClientRect().width);
+        const w = Math.max(280, Math.ceil(bubble.getBoundingClientRect().width));
         if (w > 0) {
           bubble.style.boxSizing = 'border-box';
           bubble.style.width = `${w}px`;
@@ -3029,15 +3347,84 @@ export class WaveSystem {
   }
 
   /**
-   * Show a speech bubble above a character (hero). Fades in after 500ms, stays visible (hero bubbles never disappear).
+   * Show hero speech bubble when boss wave starts (hero drawn on canvas bottom-left).
+   * @param {string} text
+   */
+  showHeroSpeechBubbleForWave(text) {
+    const canvas = document.getElementById('gameCanvas');
+    if (!canvas) return;
+
+    const bubble = document.createElement('div');
+    bubble.className = 'character-speech-bubble character-speech-bubble-hero hero-power-speech-bubble';
+    bubble.innerHTML = text;
+    bubble.style.cssText = 'position: fixed; opacity: 0; transition: opacity 0.3s ease-in-out; z-index: 99999;';
+    document.body.appendChild(bubble);
+
+    const positionBubble = () => {
+      const padding = 12;
+      const bubbleWidth = bubble.offsetWidth || 340;
+      const halfWidth = bubbleWidth / 2;
+      const minCenterX = halfWidth + padding;
+      const maxCenterX = window.innerWidth - halfWidth - padding;
+      let centerX, top;
+      const pos = this.gameState?.renderer?.getHeroViewportPosition?.();
+      if (pos) {
+        centerX = Math.max(minCenterX, Math.min(maxCenterX, pos.centerX + 30));
+        top = pos.top - 10;
+      } else {
+        const rect = canvas.getBoundingClientRect();
+        centerX = Math.max(minCenterX, Math.min(maxCenterX, rect.left + 160));
+        top = rect.bottom - 200;
+      }
+      bubble.style.left = `${centerX}px`;
+      bubble.style.top = `${top}px`;
+      bubble.style.transform = 'translate(-50%, -100%)';
+    };
+
+    let rafId = null;
+    const updateLoop = () => {
+      if (!bubble.parentElement) return;
+      positionBubble();
+      rafId = requestAnimationFrame(updateLoop);
+    };
+
+    requestAnimationFrame(() => {
+      positionBubble();
+      bubble.style.opacity = '1';
+      requestAnimationFrame(() => {
+        if (!bubble.parentElement) return;
+        positionBubble();
+        const w = Math.max(280, Math.ceil(bubble.getBoundingClientRect().width));
+        if (w > 0) {
+          bubble.style.boxSizing = 'border-box';
+          bubble.style.width = `${w}px`;
+          bubble.style.minWidth = `${w}px`;
+          bubble.style.maxWidth = `${w}px`;
+        }
+        rafId = requestAnimationFrame(updateLoop);
+      });
+    });
+
+    setTimeout(() => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      if (bubble.parentElement) {
+        bubble.style.opacity = '0';
+        setTimeout(() => bubble.remove(), 300);
+      }
+    }, 6300);
+  }
+
+  /**
+   * Show a speech bubble above a character (hero). Fades in after ~450ms; stays visible unless hideAfterMs is set.
    * Boss speech bubbles use showBossSpeechBubbleForWave and fade out after 6 seconds.
    * @param {HTMLElement} modal - The modal overlay element
    * @param {HTMLElement} characterWrapper - The hero wrapper element to position above
    * @param {string} text - The speech bubble text (plain text or HTML; use text-* classes for effects, e.g. <span class="text-fire text-glow">FIRE</span>)
    * @param {'hero'|'boss'} type - 'hero' for left-side character
    * @param {string} [extraBubbleClass] - Optional extra class(es) for bubble styling (e.g. victory mini heroes)
+   * @param {{ hideAfterMs?: number }} [options] - When hideAfterMs is set, fade out after that many ms once visible
    */
-  showCharacterSpeechBubble(modal, characterWrapper, text, type, extraBubbleClass = '') {
+  showCharacterSpeechBubble(modal, characterWrapper, text, type, extraBubbleClass = '', options = {}) {
     const bubble = document.createElement('div');
     bubble.className = `character-speech-bubble character-speech-bubble-${type}${extraBubbleClass ? ` ${extraBubbleClass}` : ''}`.trim();
     bubble.innerHTML = text;
@@ -3069,10 +3456,19 @@ export class WaveSystem {
       if (bubble.parentElement) {
         positionBubble();
         bubble.style.opacity = '1';
+        const hideAfterMs = options.hideAfterMs;
+        if (typeof hideAfterMs === 'number' && hideAfterMs > 0) {
+          setTimeout(() => {
+            if (bubble.parentElement) {
+              bubble.style.opacity = '0';
+              setTimeout(() => bubble.remove(), 300);
+            }
+          }, hideAfterMs);
+        }
       }
     }, 450);
 
-    // Hero speech bubbles stay visible; removed when hero graphic is removed (removeWaveCompleteHeroGraphic)
+    // Hero speech bubbles without hideAfterMs stay visible until removeWaveCompleteHeroGraphic
   }
 
   /**
@@ -3404,10 +3800,10 @@ export class WaveSystem {
   addHeroSpeechBubbleOnly(modal, waveGroup, waveInGroup, speechContext, delayMs = 350) {
     const heroImg = modal?.querySelector('.wave-complete-hero-graphic img');
     if (!heroImg) return;
-    const speechGroup = getSpeechBubblePatternGroup(waveGroup);
-    const heroPattern = CONFIG.HERO_PATTERNS?.[speechGroup] || CONFIG.HERO_PATTERNS?.[1] || { name: 'Hero', title: '' };
+    const heroPattern = getHeroPatternForWaveGroup(waveGroup) || { name: 'Hero', title: '' };
     const speechBubbles = heroPattern.speechBubbles || [];
-    const waveIndex = Math.max(0, Math.min((waveInGroup || 1) - 1, 4));
+    const maxIndex = Math.max(0, speechBubbles.length - 1);
+    const waveIndex = Math.max(0, Math.min((waveInGroup || 1) - 1, maxIndex));
     const waveSpeech = speechBubbles[waveIndex];
     const speechText = (waveSpeech && typeof waveSpeech === 'object') ? (waveSpeech[speechContext] || '') : '';
     if (!speechText) return;
@@ -3425,11 +3821,9 @@ export class WaveSystem {
    */
   addHeroGraphic(modal, waveGroup, waveInGroup, speechContext) {
     this.removeWaveCompleteHeroGraphic(modal);
-    const campaignEnd = getCampaignEndWaveGroup();
-    const portraitGroup = Math.min(Math.max(1, waveGroup || 1), campaignEnd);
-    const speechGroup = getSpeechBubblePatternGroup(waveGroup);
+    const portraitGroup = getHeroPortraitSpriteGroup(waveGroup);
+    const heroPattern = getHeroPatternForWaveGroup(waveGroup) || { name: 'Hero', title: '' };
     const heroSrc = `assets/images/creatures/hero${portraitGroup}.png?v=6`;
-    const heroPattern = CONFIG.HERO_PATTERNS?.[speechGroup] || CONFIG.HERO_PATTERNS?.[1] || { name: 'Hero', title: '' };
     const heroName = heroPattern.name || 'Hero';
     const heroTitle = heroPattern.title || '';
 
@@ -3441,7 +3835,7 @@ export class WaveSystem {
     const shiftClass = { 1: 'hero-shift-100', 11: 'hero-shift-150', 14: 'hero-shift-100', 16: 'hero-shift-100', 17: 'hero-shift-100', 18: 'hero-shift-100', 19: 'hero-shift-280', 20: 'hero-shift-150', 21: 'hero-shift-300', 22: 'hero-shift-200' }[portraitGroup];
     const shiftUpClass = { 3: 'hero-shift-up-100', 12: 'hero-shift-up-100', 15: 'hero-shift-up-100' }[portraitGroup];
     const shiftDownClass = { 4: 'hero-shift-down-75', 6: 'hero-shift-down-80', 7: 'hero-shift-down-200', 8: 'hero-shift-down-25', 13: 'hero-shift-down-25' }[portraitGroup];
-    const shiftLeftClass = { 6: 'hero-shift-left-50', 11: 'hero-shift-left-50', 18: 'hero-shift-left-40', 19: 'hero-shift-left-250', 20: 'hero-shift-left-50', 21: 'hero-shift-left-100', 22: 'hero-shift-left-100' }[portraitGroup];
+    const shiftLeftClass = { 6: 'hero-shift-left-50', 7: 'hero-shift-left-200', 11: 'hero-shift-left-50', 18: 'hero-shift-left-40', 19: 'hero-shift-left-250', 20: 'hero-shift-left-50', 21: 'hero-shift-left-100', 22: 'hero-shift-left-100' }[portraitGroup];
     if (sizeClass) wrapper.classList.add(sizeClass);
     if (shiftClass) wrapper.classList.add(shiftClass);
     if (shiftUpClass) wrapper.classList.add(shiftUpClass);
@@ -3478,7 +3872,8 @@ export class WaveSystem {
 
     // Speech bubble: placement vs complete text, fade in after 500ms, disappear after 5 seconds
     const speechBubbles = heroPattern.speechBubbles || [];
-    const waveIndex = Math.max(0, Math.min((waveInGroup || 1) - 1, 4));
+    const maxIndex = Math.max(0, speechBubbles.length - 1);
+    const waveIndex = Math.max(0, Math.min((waveInGroup || 1) - 1, maxIndex));
     const waveSpeech = speechBubbles[waveIndex];
     const speechText = (waveSpeech && typeof waveSpeech === 'object') ? (waveSpeech[speechContext] || '') : '';
     if (speechText) {
@@ -3506,6 +3901,7 @@ export class WaveSystem {
       // Use level up modal structure - remove frames and backgrounds
       modal.classList.add('active');
       modal.classList.add('upgrade-token-mask');
+      playModalEnterAnimation(modal);
       modal.style.pointerEvents = 'auto';
       
       const modalInner = modal.querySelector('.modal');
@@ -3635,31 +4031,11 @@ export class WaveSystem {
       firesLabel.style.cssText = 'color: #FFFFFF; font-size: 14px; font-weight: normal; font-family: "Exo 2", sans-serif; text-transform: uppercase; line-height: 1.2;';
       firesTextContainer.appendChild(firesLabel);
 
-      const fireSub = this.gameState.wave?.firesExtinguishedSubtext;
-      if (fireSub && typeof fireSub.personalBestAfter === 'number' && !Number.isNaN(fireSub.personalBestAfter)) {
-        const goldPbBase =
-          'position: absolute; top: 16px; right: 4px; z-index: 2; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1.08; color: #FFD700; text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5); text-transform: none; pointer-events: none; letter-spacing: 0; text-align: center;';
-        const skipPersonalBestRibbon = showFiresHighScore && fireSub.isNewHigh;
-        if ((fireSub.isNewHigh || fireSub.firstRecord) && !skipPersonalBestRibbon) {
-          const firesGold = document.createElement('div');
-          firesGold.className = 'wave-complete-stat-celebrate';
-          firesGold.innerHTML = 'new personal<br>best!';
-          firesGold.style.cssText = `${goldPbBase} font-size: 12px;`;
-          firesTextContainer.appendChild(firesGold);
-        } else if (fireSub.equaledBest) {
-          const firesGold = document.createElement('div');
-          firesGold.className = 'wave-complete-stat-celebrate';
-          firesGold.innerHTML = 'Matched personal<br>best!';
-          firesGold.style.cssText = `${goldPbBase} font-size: 11px;`;
-          firesTextContainer.appendChild(firesGold);
-        } else {
-          const firesCompare = document.createElement('div');
-          firesCompare.textContent = `Personal best: ${fireSub.personalBestAfter}`;
-          firesCompare.style.cssText =
-            'font-size: 12px; font-weight: normal; font-family: "Exo 2", sans-serif; line-height: 1.2; color: rgba(148, 163, 184, 0.92); margin-top: 4px; text-transform: none;';
-          firesTextContainer.appendChild(firesCompare);
-        }
-      }
+      appendFiresExtinguishedPersonalBestLine(
+        firesTextContainer,
+        this.gameState.wave?.firesExtinguishedSubtext,
+        showFiresHighScore
+      );
       
       firesStatItem.appendChild(firesTextContainer);
       
@@ -3773,14 +4149,9 @@ export class WaveSystem {
           setTimeout(() => {
             continueBtn.disabled = false;
             this.fadeOutHeroSpeechBubbleAndContinue(modal, () => {
-              modal.classList.remove('active', 'upgrade-token-mask', 'wave-group-complete');
-              modal.style.pointerEvents = '';
-              const modalInner = modal.querySelector('.modal');
-              if (modalInner) {
-                modalInner.classList.remove('modal-upgrade-token', 'modal-no-frame', 'wave-complete-modal', 'boss-wave-modal');
-                modalInner.style.pointerEvents = '';
-              }
-              this.startNextWave();
+              this.proceedAfterWaveCompleteModal(modal, () => {
+                this.startNextWave({ deferNextUI: true });
+              });
             }, 60);
           }, WAVE_COLLECT_MODAL_DISMISS_MS);
         };
@@ -3811,14 +4182,9 @@ export class WaveSystem {
           setTimeout(() => {
             newContinueBtn.disabled = false;
             this.fadeOutHeroSpeechBubbleAndContinue(modal, () => {
-              modal.classList.remove('active', 'upgrade-token-mask', 'wave-group-complete');
-              modal.style.pointerEvents = '';
-              const modalInner = modal.querySelector('.modal');
-              if (modalInner) {
-                modalInner.classList.remove('modal-upgrade-token', 'modal-no-frame', 'wave-complete-modal', 'boss-wave-modal');
-                modalInner.style.pointerEvents = '';
-              }
-              this.startNextWave();
+              this.proceedAfterWaveCompleteModal(modal, () => {
+                this.startNextWave({ deferNextUI: true });
+              });
             }, 60);
           }, WAVE_COLLECT_MODAL_DISMISS_MS);
         };
@@ -3832,6 +4198,7 @@ export class WaveSystem {
       }
       
       modal.classList.add('active');
+      playModalEnterAnimation(modal);
 
       this.addWaveCompleteHeroGraphic(modal, completedWaveGroup, completedWaveInGroup);
     }
@@ -3893,14 +4260,22 @@ export class WaveSystem {
       `;
       
       modal.classList.add('active');
-      
+      playModalEnterAnimation(modal);
+
       const continueBtn = document.getElementById('continueBtn');
       if (continueBtn) {
         continueBtn.textContent = 'Collect';
         continueBtn.onclick = () => {
           this.applyPendingTownBonus();
           if (window.updateUI) window.updateUI();
-          modal.classList.remove('active');
+          // Always drain hero/speech/timeout state before dismissing the modal.
+          // Without this, any speech bubbles + their `window` resize listener
+          // attached during an earlier wave-complete flow would be orphaned because
+          // closing this modal via `.classList.remove('active')` does not by itself
+          // tear down those decorations. `removeWaveCompleteHeroGraphic` is
+          // idempotent / no-op when nothing is attached, so it's safe to always call.
+          this.removeWaveCompleteHeroGraphic(modal);
+          closeModalOverlay(modal, { extraRemove: ['upgrade-token-mask'] });
         };
       }
     }

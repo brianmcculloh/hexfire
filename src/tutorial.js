@@ -300,7 +300,7 @@ export const TUTORIAL_STEPS = [
   // Step 27: Water tank adjacent to fire spawner - rotate tower to hit it (advance when tank explodes)
   {
     targetHex: TUTORIAL_WATER_TANK_HEX,
-    message: "Nice job! Hey look, a WATER TANK randomly spawned! Rotate the tower on the path to target it.",
+    message: "Nice job! Hey look, a WATER BUCKET randomly spawned! Rotate the tower on the path to target it.",
     arrowSide: 'left',
     offsetX: -20  // Shift 40px right from -60
   },

@@ -265,11 +265,109 @@ export function artifactTraderAcknowledgeAllCollected(gameState) {
   inv.artifactTraderAcknowledgedIds = [...prev];
 }
 
+/** True after the artifact trader modal has been shown this run (want list is visible in tooltips). */
+export function artifactTraderWantsAreRevealed(gameState) {
+  const inv = gameState?.player?.inventory;
+  if (!inv) return false;
+  return inv.artifactTraderWantsRevealed === true;
+}
+
+/** Call when the artifact trader screen is first displayed (locks in tooltip sought yes/no). */
+export function revealArtifactTraderWants(gameState) {
+  const inv = gameState?.player?.inventory;
+  if (!inv) return;
+  inv.artifactTraderWantsRevealed = true;
+  if (typeof window !== 'undefined' && typeof window.updateInventory === 'function') {
+    window.updateInventory();
+  }
+}
+
+/**
+ * All artifact ids the trader is seeking this run (singles + pair/triple/quad rows).
+ * @param {object} [gameState]
+ * @returns {Set<string>}
+ */
+export function getArtifactTraderSoughtArtifactIds(gameState) {
+  const wants = gameState?.player?.inventory?.artifactTraderWants;
+  const sought = new Set();
+  if (!wants || typeof wants !== 'object') return sought;
+  (wants.individuals || []).forEach((row) => {
+    if (row?.artifactId) sought.add(String(row.artifactId));
+  });
+  (wants.pairs || []).forEach((row) => {
+    (row?.ids || []).forEach((id) => {
+      if (id) sought.add(String(id));
+    });
+  });
+  (wants.triples || []).forEach((row) => {
+    (row?.ids || []).forEach((id) => {
+      if (id) sought.add(String(id));
+    });
+  });
+  return sought;
+}
+
+export function isArtifactSoughtByTrader(gameState, artifactId) {
+  if (!artifactId) return false;
+  return getArtifactTraderSoughtArtifactIds(gameState).has(String(artifactId));
+}
+
+/** @returns {string} */
+export function getArtifactTradedLabelColor() {
+  return '#FF3333';
+}
+
+/**
+ * Artifact ids surrendered in completed trader bounties this run.
+ * @param {object} [gameState]
+ * @returns {string[]}
+ */
+export function getTradedArtifactIds(gameState) {
+  const completed = gameState?.player?.inventory?.artifactTraderCompletedTrades;
+  if (!Array.isArray(completed)) return [];
+  const ids = new Set();
+  for (const key of completed) {
+    if (key == null || key === '') continue;
+    String(key)
+      .split('|')
+      .forEach((id) => {
+        if (id) ids.add(String(id));
+      });
+  }
+  return [...ids];
+}
+
+export function isArtifactTradedToTrader(gameState, artifactId) {
+  if (!artifactId) return false;
+  const s = String(artifactId);
+  return getTradedArtifactIds(gameState).some((id) => id === s);
+}
+
+/**
+ * @returns {{ label: string, value: string, color: string }}
+ */
+export function getArtifactTraderSoughtTooltipLine(gameState, artifactId) {
+  const prefix = 'Sought by artifact trader: ';
+  if (!artifactTraderWantsAreRevealed(gameState)) {
+    return { label: prefix, value: '???', color: '#FFFFFF' };
+  }
+  const sought = isArtifactSoughtByTrader(gameState, artifactId);
+  return {
+    label: prefix,
+    value: sought ? 'yes' : 'no',
+    color: sought ? '#39FF14' : '#FF3333',
+  };
+}
+
 function playerOwnsArtifactId(gameState, artifactId) {
   const col = gameState?.player?.inventory?.collectedArtifactIds;
   if (!Array.isArray(col)) return false;
   const s = String(artifactId);
-  return col.some((id) => String(id) === s);
+  if (!col.some((id) => String(id) === s)) return false;
+  if (isArtifactTradedToTrader(gameState, artifactId)) return false;
+  const loaned = gameState?.player?.inventory?.loanedArtifactIds;
+  if (Array.isArray(loaned) && loaned.some((id) => String(id) === s)) return false;
+  return true;
 }
 
 /** Every artifact portrait in the trader uses this pixel height (width auto). */
@@ -308,7 +406,8 @@ function artifactImgElement(artifactId, maxWidthPx) {
   img.src = `assets/images/artifacts/${def.sprite}`;
   img.alt = def.name || artifactId;
   const mw = Math.max(40, Math.round(maxWidthPx));
-  img.style.cssText = `height: ${TRADER_ARTIFACT_IMG_HEIGHT_PX}px; width: auto; max-width: ${mw}px; min-width: 0; object-fit: contain; image-rendering: pixelated; cursor: inherit; flex-shrink: 1;`;
+  img.style.cssText = `height: ${TRADER_ARTIFACT_IMG_HEIGHT_PX}px; width: auto; max-width: ${mw}px; min-width: 0; object-fit: contain; cursor: inherit; flex-shrink: 1;`;
+  img.classList.add('artifact-sprite-smooth');
   return img;
 }
 
@@ -417,7 +516,10 @@ function applyRewardBundleToPlayer(gameState, rewardBundle) {
     } else if (part.type === 'tree_juice') {
       for (let i = 0; i < n; i++) {
         gameState.townLevel = (gameState.townLevel || 1) + 1;
-        gameState.gridSystem?.applyTownUpgrade?.(CONFIG.TOWN_HEALTH_PER_UPGRADE);
+        gameState.gridSystem?.applyTownUpgrade?.(
+          CONFIG.TOWN_HEALTH_PER_UPGRADE,
+          gameState.townLevel,
+        );
       }
     }
   }
@@ -448,7 +550,8 @@ function buildArtifactTraderRewardRow(rewardBundle) {
         icon.dataset.traderCurrencyAmount = String(total);
         icon.dataset.traderFloatText = `+$${total}`;
         icon.dataset.traderFloatColor = '#00FF88';
-        icon.style.cssText = `height: ${TRADER_REWARD_ICON_H_PX}px; width: auto; image-rendering: pixelated; flex-shrink: 0; cursor: inherit;`;
+        icon.classList.add('collectible-sprite-smooth');
+        icon.style.cssText = `height: ${TRADER_REWARD_ICON_H_PX}px; width: auto; flex-shrink: 0; cursor: inherit;`;
         partWrap.appendChild(icon);
         row.appendChild(partWrap);
       }
@@ -460,7 +563,8 @@ function buildArtifactTraderRewardRow(rewardBundle) {
         img.src = 'assets/images/items/upgrade_token.png';
         img.alt = 'Upgrade plans';
         img.dataset.traderReward = 'upgrade_plans';
-        img.style.cssText = `height: ${TRADER_REWARD_ICON_H_PX}px; width: auto; image-rendering: pixelated; flex-shrink: 0; cursor: inherit;`;
+        img.classList.add('collectible-sprite-smooth');
+        img.style.cssText = `height: ${TRADER_REWARD_ICON_H_PX}px; width: auto; flex-shrink: 0; cursor: inherit;`;
         partWrap.appendChild(img);
       } else if (part.type === 'shield') {
         const level = Math.min(4, Math.max(1, Math.round(Number(part.level || 1))));
@@ -469,7 +573,8 @@ function buildArtifactTraderRewardRow(rewardBundle) {
         img.alt = `Shield level ${level}`;
         img.dataset.traderReward = 'shield';
         img.dataset.traderRewardLevel = String(level);
-        img.style.cssText = `height: ${TRADER_REWARD_ICON_H_PX}px; width: auto; image-rendering: pixelated; flex-shrink: 0; cursor: inherit;`;
+        img.classList.add('collectible-sprite-smooth');
+        img.style.cssText = `height: ${TRADER_REWARD_ICON_H_PX}px; width: auto; flex-shrink: 0; cursor: inherit;`;
         partWrap.appendChild(img);
       } else if (part.type === 'suppression_bomb') {
         const level = Math.min(4, Math.max(1, Math.round(Number(part.level || 1))));
@@ -478,14 +583,16 @@ function buildArtifactTraderRewardRow(rewardBundle) {
         img.alt = 'Suppression bomb';
         img.dataset.traderReward = 'suppression_bomb';
         img.dataset.traderRewardLevel = String(level);
-        img.style.cssText = `height: ${TRADER_REWARD_ICON_H_PX}px; width: auto; image-rendering: pixelated; flex-shrink: 0; cursor: inherit;`;
+        img.classList.add('collectible-sprite-smooth');
+        img.style.cssText = `height: ${TRADER_REWARD_ICON_H_PX}px; width: auto; flex-shrink: 0; cursor: inherit;`;
         partWrap.appendChild(img);
       } else if (part.type === 'tree_juice') {
         const img = document.createElement('img');
         img.src = 'assets/images/items/town_defense.png';
         img.alt = 'Tree juice';
         img.dataset.traderReward = 'tree_juice';
-        img.style.cssText = `height: ${TRADER_REWARD_ICON_H_PX}px; width: auto; image-rendering: pixelated; flex-shrink: 0; cursor: inherit;`;
+        img.classList.add('collectible-sprite-smooth');
+        img.style.cssText = `height: ${TRADER_REWARD_ICON_H_PX}px; width: auto; flex-shrink: 0; cursor: inherit;`;
         partWrap.appendChild(img);
       }
     }
@@ -496,7 +603,8 @@ function buildArtifactTraderRewardRow(rewardBundle) {
     img.src = 'assets/images/items/upgrade_token.png';
     img.alt = 'Upgrade plans';
     img.dataset.traderReward = 'upgrade_plans';
-    img.style.cssText = `height: ${TRADER_REWARD_ICON_H_PX}px; width: auto; image-rendering: pixelated; flex-shrink: 0; cursor: inherit;`;
+    img.classList.add('collectible-sprite-smooth');
+    img.style.cssText = `height: ${TRADER_REWARD_ICON_H_PX}px; width: auto; flex-shrink: 0; cursor: inherit;`;
     row.appendChild(img);
   }
   return row;
@@ -683,7 +791,7 @@ function wireTraderItemTooltips(root, gameState) {
     img.addEventListener('mouseenter', (e) => {
       const ts = gameState?.inputHandler?.tooltipSystem;
       if (!ts) return;
-      const html = ts.getArtifactTooltipContentForInventory(id);
+      const html = ts.getArtifactTooltipContentForInventory(id, gameState);
       ts.show(html, e.clientX, e.clientY);
     });
     img.addEventListener('mouseleave', () => {
@@ -739,24 +847,16 @@ export function mountArtifactTraderModalBody(statsDiv, wants, gameState, opts = 
   statsDiv.innerHTML = '';
   const wrap = document.createElement('div');
   wrap.className = 'artifact-trader-body';
-  wrap.style.cssText = 'max-width: 920px; margin: 0 auto; text-align: center;';
 
   const blurb = document.createElement('p');
   blurb.textContent =
     "You come across a traveling trader who seems to be inquiring about some specific artifacts, and it appears he has posted bounties for them. Claim your reward for your dilligent searching!";
-  // The wrap's effective width is forced to its `max-width: 920px` ceiling because the Continue
-  // button row below uses a `width: 100vw` full-bleed trick. That makes wrap wider than the modal
-  // frame and the orange header, so a blurb that just relied on `text-align: center` inside wrap
-  // would visually drift off-center relative to the header. Give the blurb its own bounded,
-  // auto-centered width so it stays visually centered under "Artifact Trader" no matter how wide
-  // the surrounding wrap or button row gets.
   blurb.style.cssText =
     'color: #E2E8F0; font-size: 15px; line-height: 1.45; margin: 6px auto 10px; max-width: 720px; font-family: "Exo 2", sans-serif;';
   wrap.appendChild(blurb);
 
   const columns = document.createElement('div');
-  columns.style.cssText =
-    'display: flex; flex-direction: row; flex-wrap: nowrap; justify-content: center; align-items: flex-start; gap: 22px 82px;';
+  columns.className = 'artifact-trader-columns';
 
   const leftCol = createTraderColumn();
   const leftSinglesMaxRewardW = clampRewardColWidth(
@@ -833,14 +933,15 @@ export function mountArtifactTraderModalBody(statsDiv, wants, gameState, opts = 
 
   columns.appendChild(leftCol);
   columns.appendChild(rightCol);
-  wrap.appendChild(columns);
+  const columnsScroll = document.createElement('div');
+  columnsScroll.className = 'artifact-trader-columns-scroll';
+  columnsScroll.appendChild(columns);
+  wrap.appendChild(columnsScroll);
 
   const btn = opts.continueButton;
   if (btn) {
     const btnWrap = document.createElement('div');
     btnWrap.className = 'artifact-trader-continue-wrap';
-    // Full-bleed row inside centered modal content: snap to viewport edges, then center button.
-    btnWrap.style.cssText = 'position: relative; left: 50%; right: 50%; margin-left: -50vw; margin-right: -50vw; width: 100vw; display: flex; justify-content: center; margin-top: 16px; padding-bottom: 4px; z-index: 4;';
     btnWrap.appendChild(btn);
     wrap.appendChild(btnWrap);
   }
