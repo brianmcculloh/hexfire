@@ -12,5 +12,12 @@
 # The SQLite file is created automatically at api/data/hexfire-leaderboard.sqlite
 # on the first request. `api/data/.htaccess` blocks public download of that file.
 #
+# Beta testing runs use the same host and folder:
+#   api/beta.php  →  api/data/hexfire-beta.sqlite
+# Finished runs upload when CONFIG.BETA_TELEMETRY is true. The debug-only
+# "Beta Testing" panel reads them with BETA_VIEW_KEY (same pattern as the
+# leaderboard reset key). Deploy this file with the rest of api/ and keep
+# api/data writable.
+#
 # Local `python3 -m http.server` cannot run PHP — test the board against the
 # live host, or `php -S localhost:8080` from the repo root.

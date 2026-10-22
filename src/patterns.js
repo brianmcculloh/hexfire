@@ -238,11 +238,12 @@ export const BOSS_PATTERNS = {
           type: 'heat-seek',
           screenShake: true,
           name: 'Heat Seek',
-          description: 'Ignites all paths every 20s',
-          interval: 20,
+          description: 'Strikes all paths twice every 15s',
+          interval: 15,
           soundMode: 'multiple',
           params: {
-            staggerMs: 400
+            staggerMs: 400,
+            passes: 2 // Each path is struck once per pass, alternating paths
           }
         },
       ]
@@ -304,11 +305,14 @@ export const BOSS_PATTERNS = {
           type: 'hell-stoke',
           screenShake: true,
           name: 'Hell Stoke',
-          description: 'Strengthens all fires actively burning on the map every 15s',
+          description: 'Strengthens all burning fires, then spawns 5 randomly placed fast vortexes on the paths every 15s',
           interval: 15,
           soundMode: 'once',
           params: {
-            staggerPerHex: 20 // Milliseconds between each hex strike
+            staggerPerHex: 10, // Milliseconds between each hex strike
+            fastVortexCount: 5,
+            vortexStaggerMs: 250, // Milliseconds between each fast vortex after the strikes
+            minGroveDistance: 3 // Hexes from the nearest Ancient Grove tile
           }
         },
       ]
@@ -554,13 +558,15 @@ export const BOSS_PATTERNS = {
           type: 'purify',
           screenShake: true,
           name: 'Purify',
-          description: 'Ignites 100 random hexes every 15s, with a 3-strike pattern every 3rd activation',
+          description: 'Ignites 100 random hexes every 15s. Every 3rd activation strikes 3 times, then spawns a growing number of fast vortexes at every path end.',
           interval: 15,
           soundMode: 'once',
           params: {
             hexCount: 100,
             staggerRange: { min: 50, max: 100 },
             tripleStaggerMs: 500, // Stagger between the 3 strikes when it fires the triple (every 3rd activation)
+            pathEndVortexDelayMs: 1000, // Pause after the third strike before the path-end vortexes begin
+            pathEndVortexStaggerMs: 300, // After each triple, fast vortexes at every path end; 1 per path, then 2, then 3...
           }
         }
       ]
@@ -578,7 +584,7 @@ export const BOSS_PATTERNS = {
           type: 'purify',
           screenShake: true,
           name: 'Purify',
-          description: 'Ignites 100 random hexes every 5s, with a 3-strike pattern every 3rd activation',
+          description: 'Ignites 100 random hexes every 15s. Every 3rd activation strikes 3 times, then spawns a growing number of fast vortexes at every path end.',
           interval: 15,
           triggerAt: 3,
           soundMode: 'once',
@@ -586,6 +592,8 @@ export const BOSS_PATTERNS = {
             hexCount: 100,
             staggerRange: { min: 50, max: 100 },
             tripleStaggerMs: 500, // Stagger between the 3 strikes when it fires the triple (every 3rd activation)
+            pathEndVortexDelayMs: 1000, // Pause after the third strike before the path-end vortexes begin
+            pathEndVortexStaggerMs: 300, // After each triple, fast vortexes at every path end; 1 per path, then 2, then 3...
           }
         },
         {
@@ -615,7 +623,7 @@ export const BOSS_PATTERNS = {
           type: 'purify',
           screenShake: true,
           name: 'Purify',
-          description: 'Ignites 100 random hexes every 5s, with a 3-strike pattern every 3rd activation',
+          description: 'Ignites 100 random hexes every 15s. Every 3rd activation strikes 3 times, then spawns a growing number of fast vortexes at every path end.',
           interval: 15,
           triggerAt: 3,
           soundMode: 'once',
@@ -623,6 +631,8 @@ export const BOSS_PATTERNS = {
             hexCount: 100,
             staggerRange: { min: 50, max: 100 },
             tripleStaggerMs: 500, // Stagger between the 3 strikes when it fires the triple (every 3rd activation)
+            pathEndVortexDelayMs: 1000, // Pause after the third strike before the path-end vortexes begin
+            pathEndVortexStaggerMs: 300, // After each triple, fast vortexes at every path end; 1 per path, then 2, then 3...
           }
         },
         {
@@ -652,7 +662,7 @@ export const BOSS_PATTERNS = {
           type: 'purify',
           screenShake: true,
           name: 'Purify',
-          description: 'Ignites 100 random hexes every 5s, with a 3-strike pattern every 3rd activation',
+          description: 'Ignites 100 random hexes every 15s. Every 3rd activation strikes 3 times, then spawns a growing number of fast vortexes at every path end.',
           interval: 15,
           triggerAt: 3,
           soundMode: 'once',
@@ -660,6 +670,8 @@ export const BOSS_PATTERNS = {
             hexCount: 100,
             staggerRange: { min: 50, max: 100 },
             tripleStaggerMs: 500, // Stagger between the 3 strikes when it fires the triple (every 3rd activation)
+            pathEndVortexDelayMs: 1000, // Pause after the third strike before the path-end vortexes begin
+            pathEndVortexStaggerMs: 300, // After each triple, fast vortexes at every path end; 1 per path, then 2, then 3...
           }
         },
         {
@@ -689,7 +701,7 @@ export const BOSS_PATTERNS = {
           type: 'purify',
           screenShake: true,
           name: 'Purify',
-          description: 'Ignites 100 random hexes every 5s, with a 3-strike pattern every 3rd activation',
+          description: 'Ignites 100 random hexes every 15s. Every 3rd activation strikes 3 times, then spawns a growing number of fast vortexes at every path end.',
           interval: 15,
           triggerAt: 3,
           soundMode: 'once',
@@ -697,6 +709,8 @@ export const BOSS_PATTERNS = {
             hexCount: 100,
             staggerRange: { min: 50, max: 100 },
             tripleStaggerMs: 500, // Stagger between the 3 strikes when it fires the triple (every 3rd activation)
+            pathEndVortexDelayMs: 1000, // Pause after the third strike before the path-end vortexes begin
+            pathEndVortexStaggerMs: 300, // After each triple, fast vortexes at every path end; 1 per path, then 2, then 3...
           }
         },
         {
@@ -726,7 +740,7 @@ export const BOSS_PATTERNS = {
           type: 'purify',
           screenShake: true,
           name: 'Purify',
-          description: 'Ignites 100 random hexes every 5s, with a 3-strike pattern every 3rd activation',
+          description: 'Ignites 100 random hexes every 15s. Every 3rd activation strikes 3 times, then spawns a growing number of fast vortexes at every path end.',
           interval: 15,
           triggerAt: 3,
           soundMode: 'once',
@@ -734,6 +748,8 @@ export const BOSS_PATTERNS = {
             hexCount: 100,
             staggerRange: { min: 50, max: 100 },
             tripleStaggerMs: 500, // Stagger between the 3 strikes when it fires the triple (every 3rd activation)
+            pathEndVortexDelayMs: 1000, // Pause after the third strike before the path-end vortexes begin
+            pathEndVortexStaggerMs: 300, // After each triple, fast vortexes at every path end; 1 per path, then 2, then 3...
           }
         },
         {
@@ -763,7 +779,7 @@ export const BOSS_PATTERNS = {
           type: 'purify',
           screenShake: true,
           name: 'Purify',
-          description: 'Ignites 100 random hexes every 5s, with a 3-strike pattern every 3rd activation',
+          description: 'Ignites 100 random hexes every 15s. Every 3rd activation strikes 3 times, then spawns a growing number of fast vortexes at every path end.',
           interval: 15,
           triggerAt: 3,
           soundMode: 'once',
@@ -771,6 +787,8 @@ export const BOSS_PATTERNS = {
             hexCount: 100,
             staggerRange: { min: 50, max: 100 },
             tripleStaggerMs: 500, // Stagger between the 3 strikes when it fires the triple (every 3rd activation)
+            pathEndVortexDelayMs: 1000, // Pause after the third strike before the path-end vortexes begin
+            pathEndVortexStaggerMs: 300, // After each triple, fast vortexes at every path end; 1 per path, then 2, then 3...
           }
         },
         {
@@ -800,7 +818,7 @@ export const BOSS_PATTERNS = {
           type: 'purify',
           screenShake: true,
           name: 'Purify',
-          description: 'Ignites 100 random hexes every 5s, with a 3-strike pattern every 3rd activation',
+          description: 'Ignites 100 random hexes every 15s. Every 3rd activation strikes 3 times, then spawns a growing number of fast vortexes at every path end.',
           interval: 15,
           triggerAt: 3,
           soundMode: 'once',
@@ -808,6 +826,8 @@ export const BOSS_PATTERNS = {
             hexCount: 100,
             staggerRange: { min: 50, max: 100 },
             tripleStaggerMs: 500, // Stagger between the 3 strikes when it fires the triple (every 3rd activation)
+            pathEndVortexDelayMs: 1000, // Pause after the third strike before the path-end vortexes begin
+            pathEndVortexStaggerMs: 300, // After each triple, fast vortexes at every path end; 1 per path, then 2, then 3...
           }
         },
         {
@@ -850,14 +870,22 @@ export const DEFAULT_HERO_BOSS_WAVE_SPEECH =
 /** Grove Incarnate boss-wave power (groups 22–29). */
 export const GROVE_INCARNATE_ANCIENT_BLESSING_POWER = {
   type: 'ancient-blessing',
-          screenShake: true,
+  screenShake: false,
   name: 'The Ancient Blessing',
-  description: 'Fire regrow rates are reduced by 75%.',
-  params: { fireRegrowMultiplier: 0.25 },
+  description: 'Throws a water bucket, water tank, water vat, and a tree juice onto random hexes 15 seconds after this hero arrives, then every 60 seconds.',
+  firstInterval: 15,
+  interval: 60,
+  soundMode: 'once',
+  activationSpeech: [
+    '<span class="text-gradient-grove text-glow">Drink of the living grove!</span>',
+    '<span class="text-cycle-grove text-glow">The first roots provide!</span>',
+    '<span class="text-grove text-glow text-uppercase">Take these gifts!</span>',
+  ],
+  params: {},
 };
 
 export const GROVE_INCARNATE_ANCIENT_BLESSING_SPEECH =
-  'The <span class="text-gradient-grove text-glow">Ancient Blessing</span> slows the flames\' regrowth!';
+  'The <span class="text-gradient-grove text-glow">Ancient Blessing</span> tosses tree juice and water onto unburned ground!';
 
 export const HERO_PATTERNS = {
     1: { name: 'Sir Wickworthy', title: 'Knight of the Grove', speechBubbles: [
@@ -931,17 +959,20 @@ export const HERO_PATTERNS = {
         complete: 'Gods of the <span class="text-grove text-glow">Ancient Grove</span> be praised, you have survived the mighty Faelith! You are truly a hero. My friends and I can once again fly untethered throughout the mesa!!!' 
       },
     ]},
-    3: { name: 'Roshka', title: 'The Traveler',
+    3: { name: 'Rashka', title: 'The Traveler',
     powers: [{
       type: 'seek-water',
       name: 'Seek Water',
-      description: 'Water bucket/tank/vat spawn rates are doubled.',
+      description: 'Water bucket/tank/vat spawn rates are doubled. Throws a random assortment of water buckets onto the map every 30 seconds.',
+      interval: 30,
+      screenShake: false,
+      soundMode: 'once',
       params: { waterItemSpawnMultiplier: 2.0 },
     }],
     bossWaveSpeech: 'I call <span class="text-water text-glow">Seek Water!</span>. Be quenched.',
     speechBubbles: [
       { 
-        placement: 'You there - strange one. I\'m Roshka, an explorer of the realm, and I search for treasure among these ancient ruins. But I can no longer search for <span class="text-hexalon text-shimmer">dig sites</span> because of the threat of <span class="text-fire text-jitter text-glow">fire</span>. Can I trust you?', 
+        placement: 'You there - strange one. I\'m Rashka, an explorer of the realm, and I search for treasure among these ancient ruins. But I can no longer search for <span class="text-hexalon text-shimmer">dig sites</span> because of the threat of <span class="text-fire text-jitter text-glow">fire</span>. Can I trust you?', 
         complete: 'You have skill. Where did you learn such strategy' 
       },
       { 
@@ -1085,7 +1116,10 @@ export const HERO_PATTERNS = {
     powers: [{
       type: 'suppression',
       name: 'Suppression',
-      description: 'Suppression bombs do quad damage.',
+      description: 'Suppression bombs do quad damage. Throws a random assortment of suppression bombs onto the map every 30 seconds.',
+      interval: 30,
+      screenShake: false,
+      soundMode: 'once',
       params: { suppressionBombDamageMultiplier: 4 },
     }],
     bossWaveSpeech: 'My <span class="text-water text-glow">Suppression</span> blessing quadruples your suppression bombs\' power!',
@@ -1187,7 +1221,10 @@ export const HERO_PATTERNS = {
     powers: [{
       type: 'windfall',
       name: 'Windfall',
-      description: 'Gifts of the Grove spawn twice as often.',
+      description: 'Gifts of the Grove spawn twice as often. Throws a random assortment of gifts of the grove onto the map every 30 seconds.',
+      interval: 30,
+      screenShake: false,
+      soundMode: 'once',
       params: { mysteryItemSpawnMultiplier: 2 },
     }],
     bossWaveSpeech: '<span class="text-grove text-glow">Windfall</span> brings more Gifts of the Grove!',
@@ -1243,7 +1280,7 @@ export const HERO_PATTERNS = {
         complete: 'Could this be? Is this the way out? I will follow you to the end of time! Thank you for <span class="text-upgrade text-wave">rescuing</span> me from this nightmare city!' 
       },
     ]},
-    13: { name: 'Dornthyr', title: 'The Elfkind',
+    13: { name: 'Dornthyr', title: 'The Wise',
     powers: [{
       type: 'blessing-of-stonekeep',
       name: 'The Blessing of Stonekeep',
@@ -1379,7 +1416,10 @@ export const HERO_PATTERNS = {
     powers: [{
       type: 'favor',
       name: 'Favor',
-      description: 'Temporary power-up spawn rate is doubled.',
+      description: 'Temporary power-up spawn rate is doubled. Throws a random assortment of temporary power-ups onto the map every 30 seconds.',
+      interval: 30,
+      screenShake: false,
+      soundMode: 'once',
       params: { tempPowerUpSpawnMultiplier: 2.0 },
     }],
     bossWaveSpeech: '<span class="text-water text-wave">Favor</span> increases the chance of temporary power-ups to spawn!',
@@ -1413,8 +1453,11 @@ export const HERO_PATTERNS = {
       params: { sentinelAttackIntervalScale: 0.5 },
       requiresMetaUnlock: 'sentinel_tower',
       whenMetaLocked: {
-        description: 'All applied shield amounts are tripled.',
+        description: 'All applied shield amounts are tripled. Throws a random assortment of shields onto the map every 30 seconds.',
         params: { shieldHealthMultiplier: 3 },
+        interval: 30,
+        screenShake: false,
+        soundMode: 'once',
         bossWaveSpeech: '<span class="text-grove text-glow">Sentry</span> triples the strength of shields when you apply them!',
       },
     }],
@@ -1505,7 +1548,10 @@ export const HERO_PATTERNS = {
     powers: [{
       type: 'fortune',
       name: 'Fortune',
-      description: 'All money collected on the map is tripled.',
+      description: 'All money collected on the map is tripled. Throws a random assortment of money onto the map every 30 seconds.',
+      interval: 30,
+      screenShake: false,
+      soundMode: 'once',
       params: { mapCurrencyMultiplier: 3 },
     }],
     bossWaveSpeech: '<span class="text-cycle-water text-shimmer">Fortune</span> triples all money collected on the map!',
@@ -1755,4 +1801,33 @@ export const VICTORY_SPEECH_PLACEHOLDERS = {
   20: 'The throne’s fires cool at last. Ahh..... sweet relief.',
   21: 'Not many alive today can boast of the dragons\'s favor. You are one of the few.',
   22: 'The Spirit of the Grove whispers: you did what gods could not—Hexalon lives on.',
+};
+
+/**
+ * Wave group 30 death, after the campaign victory screen has already been seen.
+ * Same voices as {@link VICTORY_SPEECH_PLACEHOLDERS}, but Hexalon is gone.
+ */
+export const FINAL_STAND_SPEECH = {
+  1: 'There is no shore past this, champion. You walked until Hexalon ran out.',
+  2: 'We went and went and went!! And then there wasn\'t any more Hexalon to go to!',
+  3: 'Maximum range. The map ends. So does the world. You reached both.',
+  4: 'No verse remains for a land that isn\'t there. You wrote the last line anyway.',
+  5: 'The Silver City was already a memory. You kept its last seed until the soil forgot.',
+  6: 'The dunes have nowhere left to whirl. You danced them off the edge of the sky.',
+  7: 'Cloudband has no horizon beyond this. You held it until the clouds let go.',
+  8: 'No trail left, ranger. You ranged farther than the wilds ever reached.',
+  9: '*one last chord* The ballad ends where the world does. You played every note.',
+  10: 'You solved for time until the last variable was the planet. Remarkable.',
+  11: 'The upright path stops here. No kingdom past the last hex. You walked them all.',
+  12: '...There isn\'t a home past this. You stayed until even the road gave up.',
+  13: 'No realm left to owe you. Take the quiet. You earned every inch of it.',
+  14: 'No salmon. No honey. No Hexalon. Grr... you still did good.',
+  15: 'I will tell the last tale: you went until there was nowhere left to tell it.',
+  16: 'No mountain left for the gems. Favor upon you, at the end of favor.',
+  17: 'The court is ash. The legend is not. You outlasted the realm that would have crowned you.',
+  18: 'The ground gave out before you did. Unbroken, even now.',
+  19: 'None of them remain. Today we bow to the one who stayed until the world didn\'t.',
+  20: 'No hall. No throne. No kingdom. You held until a world can hold no longer.',
+  21: 'The dragons have no sky past this. Their favor ends where Hexalon ends. You held both.',
+  22: 'The Grove is quiet. Not beaten — finished. You went as far as a world can go.',
 };

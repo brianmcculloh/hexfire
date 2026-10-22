@@ -14,6 +14,10 @@ const META_ITEM_ALIASES = {
   dig_sites: 'dig_sites',
   burning_vault: 'burning_vaults',
   burning_vaults: 'burning_vaults',
+  burning_chest: 'burning_vaults',
+  burning_chests: 'burning_vaults',
+  burning_crate: 'burning_vaults',
+  burning_crates: 'burning_vaults',
   artifact: 'artifacts',
   artifacts: 'artifacts',
   sellback: 'tower_sellback',
@@ -25,6 +29,8 @@ const META_ITEM_ALIASES = {
   increased_rares: 'increased_rares',
   spread_resistance: 'spread_resistance',
   fire_resistance: 'fire_resistance',
+  supercharger: 'superchargers',
+  superchargers: 'superchargers',
 };
 
 export function getMetaProgressionUnlockDefinitions() {
@@ -55,7 +61,11 @@ export function normalizeMetaProgression(raw = {}) {
   const bestCompletedWaveGroup = Math.max(0, Math.floor(Number(raw.bestCompletedWaveGroup) || 0));
   const rawIds = Array.isArray(raw.unlockedIds) ? raw.unlockedIds.map(String) : [];
   const unlockedSet = new Set(
-    rawIds.map((id) => (id === 'pulsing_tower' ? 'bomber_tower' : id))
+    rawIds.map((id) => {
+      if (id === 'pulsing_tower') return 'bomber_tower';
+      if (id === 'burning_chest' || id === 'burning_chests' || id === 'burning_crate' || id === 'burning_crates') return 'burning_vaults';
+      return id;
+    })
   );
 
   return {
@@ -224,6 +234,29 @@ function getMetaUnlockIconHtml(def) {
   }
 
   const category = def.iconCategory || 'items';
+  const sprites = Array.isArray(def.iconSprites) ? def.iconSprites.filter(Boolean) : [];
+  if (sprites.length >= 3) {
+    const alt = escapeHtml(def.name);
+    const src = (file) => `assets/images/${escapeHtml(category)}/${escapeHtml(file)}`;
+    return `
+      <div class="meta-burning-stack" role="img" aria-label="${alt}">
+        <img src="${src(sprites[0])}" alt="" class="meta-burning-stack-back" />
+        <img src="${src(sprites[1])}" alt="" class="meta-burning-stack-mid" />
+        <img src="${src(sprites[2])}" alt="" class="meta-burning-stack-front" />
+      </div>
+    `;
+  }
+  if (sprites.length >= 2) {
+    const back = escapeHtml(sprites[0]);
+    const front = escapeHtml(sprites[1]);
+    const alt = escapeHtml(def.name);
+    return `
+      <div class="meta-burning-pair" role="img" aria-label="${alt}">
+        <img src="assets/images/${escapeHtml(category)}/${back}" alt="" class="meta-burning-pair-back" />
+        <img src="assets/images/${escapeHtml(category)}/${front}" alt="" class="meta-burning-pair-front" />
+      </div>
+    `;
+  }
   const sprite = def.iconSprite || 'upgrade_token.png';
   return `<img src="assets/images/${escapeHtml(category)}/${escapeHtml(sprite)}" alt="${escapeHtml(def.name)}" class="placement-new-item-icon" style="width: 90px;" />`;
 }

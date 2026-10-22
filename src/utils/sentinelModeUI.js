@@ -1,12 +1,33 @@
 import { CONFIG, getSentinelModeLabel } from '../config.js';
 import { assetUrl } from './assetUrl.js';
+import {
+  applySettingToTargets,
+  appendSetAllToggle,
+  bindSettingsDismiss,
+  hideAllTowerSettingsModals,
+  highlightedTowerSettingsId,
+  placeSettingsPanel,
+  readSentinelMode,
+  registerTowerSettingsHider,
+  placedTowerSettingsId,
+  setOpenTowerSettingsId,
+  writeSentinelMode,
+} from './towerSettingsShared.js';
 
 let activeOverlay = null;
 /** @type {string|null} Tower id while its mode picker is open (suppresses map tooltip for that tower). */
 let activeSentinelModeTowerId = null;
+/** @type {object|null} Tower whose mode picker is open (placed or inventory). */
+let activeSentinelModeTower = null;
+/** @type {((e: MouseEvent) => void)|null} */
+let dismissListener = null;
 
 export function getSentinelModeModalTowerId() {
   return activeSentinelModeTowerId;
+}
+
+export function getSentinelModeModalTower() {
+  return activeSentinelModeTower;
 }
 
 /** True when map tooltips should be suppressed for this hex (sentinel mode picker open on a tower here). */
@@ -32,11 +53,17 @@ export function isSentinelModePickerBlocked(gameState, inputHandler = null) {
 }
 
 function hideSentinelModeModal() {
+  if (dismissListener) {
+    document.removeEventListener('mousedown', dismissListener, true);
+    dismissListener = null;
+  }
   if (activeOverlay) {
     activeOverlay.remove();
     activeOverlay = null;
   }
   activeSentinelModeTowerId = null;
+  activeSentinelModeTower = null;
+  setOpenTowerSettingsId(null);
 }
 
 /**
@@ -46,14 +73,17 @@ function hideSentinelModeModal() {
  * @param {number} clientX
  * @param {number} clientY
  */
-export function showSentinelModeModal(gameState, tower, clientX, clientY) {
+export function showSentinelModeModal(gameState, tower, clientX, clientY, options = {}) {
   if (!tower || tower.type !== CONFIG.TOWER_TYPE_SENTINEL) return;
   if (isSentinelModePickerBlocked(gameState, gameState?.inputHandler)) return;
 
   gameState?.inputHandler?.tooltipSystem?.hide?.();
 
-  hideSentinelModeModal();
-  activeSentinelModeTowerId = tower.id;
+  hideAllTowerSettingsModals();
+  activeSentinelModeTower = tower;
+  activeSentinelModeTowerId = placedTowerSettingsId(gameState, tower);
+  const highlightId = highlightedTowerSettingsId(gameState, tower, options);
+  setOpenTowerSettingsId(highlightId);
 
   const overlay = document.createElement('div');
   overlay.id = 'sentinelModeOverlay';
@@ -74,8 +104,17 @@ export function showSentinelModeModal(gameState, tower, clientX, clientY) {
   buttonsWrap.className = 'sentinel-mode-buttons';
 
   const tooltipSystem = gameState?.inputHandler?.tooltipSystem;
-  const currentMode = tower.sentinelMode || CONFIG.SENTINEL_MODE_DEFAULT;
+  let selectedMode = readSentinelMode(tower);
+  let setAll = { isOn: () => false };
   const modes = CONFIG.SENTINEL_MODES || [];
+
+  const syncModeButtons = () => {
+    buttonsWrap.querySelectorAll('.sentinel-mode-btn').forEach((el) => {
+      const isActive = el.dataset.mode === selectedMode;
+      el.classList.toggle('sentinel-mode-btn--active', isActive);
+      el.classList.toggle('sentinel-mode-btn--inactive', !isActive);
+    });
+  };
 
   modes.forEach((mode) => {
     const btn = document.createElement('button');
@@ -83,7 +122,7 @@ export function showSentinelModeModal(gameState, tower, clientX, clientY) {
     btn.className = 'sentinel-mode-btn';
     btn.dataset.mode = mode.id;
     btn.setAttribute('aria-label', mode.label);
-    if (mode.id === currentMode) {
+    if (mode.id === selectedMode) {
       btn.classList.add('sentinel-mode-btn--active');
     } else {
       btn.classList.add('sentinel-mode-btn--inactive');
@@ -130,61 +169,52 @@ export function showSentinelModeModal(gameState, tower, clientX, clientY) {
 
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
+      const changed = applySettingToTargets(gameState, {
+        type: CONFIG.TOWER_TYPE_SENTINEL,
+        tower,
+        setAllOn: setAll.isOn(),
+        getValue: readSentinelMode,
+        setValue: (target) => writeSentinelMode(gameState, target, mode.id),
+      });
+      selectedMode = readSentinelMode(tower);
+      syncModeButtons();
+      tooltipSystem?.hide?.();
+      if (!changed) return;
       if (typeof window !== 'undefined' && window.AudioManager) {
         window.AudioManager.playSFX('mode_selected');
       }
-      if (mode.id === currentMode) {
-        hideSentinelModeModal();
-        tooltipSystem?.hide?.();
-        return;
-      }
-
-      const ok = gameState.towerSystem?.setSentinelMode?.(tower.id, mode.id);
-      if (ok) {
-        const label = getSentinelModeLabel(mode.id);
-        gameState.notificationSystem?.showToast?.(
-          `Sentinel Tower mode changed to ${label}`,
-          3500,
-          'neutral'
-        );
-      }
-      hideSentinelModeModal();
-      tooltipSystem?.hide?.();
+      const label = getSentinelModeLabel(selectedMode);
+      const toast = setAll.isOn()
+        ? `All Sentinel Towers now use ${label}`
+        : `Sentinel Tower mode changed to ${label}`;
+      gameState.notificationSystem?.showToast?.(toast, 3500, 'neutral');
     });
 
     buttonsWrap.appendChild(btn);
   });
 
   panel.appendChild(buttonsWrap);
+  setAll = appendSetAllToggle(panel, gameState, CONFIG.TOWER_TYPE_SENTINEL);
   panel.style.position = 'fixed';
   overlay.appendChild(panel);
   document.body.appendChild(overlay);
 
-  const margin = 12;
-  const arrowClearance = 50; // Leave room to click the upward rotation arrow
-  const rect = panel.getBoundingClientRect();
-  let left = clientX - rect.width / 2;
-  let top = clientY - rect.height - margin - arrowClearance;
-  if (top < margin) top = clientY + margin;
-  left = Math.max(margin, Math.min(left, window.innerWidth - rect.width - margin));
-  top = Math.max(margin, Math.min(top, window.innerHeight - rect.height - margin));
-  panel.style.left = `${left}px`;
-  panel.style.top = `${top}px`;
-
-  const onDocClick = (e) => {
-    if (panel.contains(e.target)) return;
-    hideSentinelModeModal();
-    tooltipSystem?.hide?.();
-    document.removeEventListener('mousedown', onDocClick, true);
-  };
-  setTimeout(() => document.addEventListener('mousedown', onDocClick, true), 0);
+  placeSettingsPanel(panel, clientX, clientY, {
+    anchorRect: options.anchorRect || null,
+    arrowClearance: options.anchorRect ? 0 : 12,
+    forceBelow: options.forceBelow === true,
+  });
+  dismissListener = bindSettingsDismiss(panel, hideSentinelModeModal, tooltipSystem, highlightId);
 }
+
+registerTowerSettingsHider(hideSentinelModeModal);
 
 export function initSentinelModeUI(gameState) {
   if (typeof window !== 'undefined') {
-    window.showSentinelModeModal = (tower, clientX, clientY) => {
-      showSentinelModeModal(gameState, tower, clientX, clientY);
+    window.showSentinelModeModal = (tower, clientX, clientY, options) => {
+      showSentinelModeModal(gameState, tower, clientX, clientY, options);
     };
     window.hideSentinelModeModal = hideSentinelModeModal;
+    window.getSentinelModeModalTower = getSentinelModeModalTower;
   }
 }

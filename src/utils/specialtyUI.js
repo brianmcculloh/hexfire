@@ -352,7 +352,7 @@ export function openSpecialtyModal(gameState, options = {}) {
   forceResumeAfterSpecialtyModalClose = options.forceResumeOnClose === true;
   specialtyModalOnCloseCallback = typeof options.onClose === 'function' ? options.onClose : null;
   if (typeof window !== 'undefined' && window.pauseGameWithAudio) {
-    window.pauseGameWithAudio();
+    window.pauseGameWithAudio({ loop: 'ambient' });
   }
   if (typeof window !== 'undefined' && window.syncPauseButton) {
     window.syncPauseButton();
@@ -371,7 +371,18 @@ export function openSpecialtyModal(gameState, options = {}) {
 }
 
 function resumeAfterSpecialtyModalIfNeeded() {
-  if (wasGamePausedBeforeSpecialtyModal && !forceResumeAfterSpecialtyModalClose) return;
+  if (wasGamePausedBeforeSpecialtyModal && !forceResumeAfterSpecialtyModalClose) {
+    window.restoreActionPauseLoop?.();
+    if (typeof window !== 'undefined' && window.syncPauseButton) {
+      window.syncPauseButton();
+    }
+    wasGamePausedBeforeSpecialtyModal = false;
+    forceResumeAfterSpecialtyModalClose = false;
+    const onClose = specialtyModalOnCloseCallback;
+    specialtyModalOnCloseCallback = null;
+    onClose?.();
+    return;
+  }
   if (typeof window !== 'undefined' && window.resumeGameAfterModalClose) {
     window.resumeGameAfterModalClose({ withAudio: false });
   }

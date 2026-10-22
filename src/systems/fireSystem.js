@@ -13,9 +13,13 @@ function getLightningStrikeSfxVolume() {
   return Math.min(1, base * mul);
 }
 
+/** Hex pulse. The float uses a lighter red so the words stay readable. */
+const GROVE_SEAL_BREAK_COLOR = '#FF2424';
+const GROVE_SEAL_BREAK_TEXT_COLOR = '#FF7373';
+
 function playLightningStrikeSfx(hex) {
   if (!hex || typeof window === 'undefined' || !window.AudioManager) return;
-  const isOccupied = hex.hasTower || hex.hasWaterTank || hex.hasTempPowerUpItem
+  const isOccupied = hex.hasTower || hex.hasWaterTank || hex.hasTempPowerUpItem || hex.hasHexalonSample
     || hex.hasMysteryItem || hex.hasCurrencyItem || hex.hasSuppressionBomb
     || hex.hasBurningVault || hex.hasDungeonEntrance || hex.hasArtifactItem
     || hex.isPath;
@@ -58,18 +62,36 @@ export class FireSystem {
    * @param {number} deltaTime - Time since last update in seconds
    */
   update(deltaTime = 1) {
-    // Random ignition
-    this.randomIgnition();
-    
-    // Fire spreading
+    // Burn age is advanced every frame in {@link updateRegrowth} (real elapsed time).
+    // Do not dump a full tick of age here: a Vuul X-pattern hex ignited 10ms before
+    // this 1 Hz boundary would otherwise become spread-eligible immediately and
+    // ignite the next grove hex as "spread" before the scheduled strike lands.
     this.spreadFires();
-    
+    this.randomIgnition();
+
     // Burnout mechanic disabled - fires no longer burn out naturally
     // Fires can only be extinguished by towers/water or cleared when wave ends
     // this.updateBurnout(deltaTime);
     
     // Re-ignition (fires regrow when not extinguished) - now handled every frame
     // this.updateRegrowth(deltaTime);
+  }
+
+  /**
+   * Advance burn age by real elapsed time so a fire cannot spread until it has
+   * existed for at least one game tick ({@link CONFIG.GAME_TICK_RATE}).
+   * Burnout is disabled, but burnDuration is still the age clock used by {@link spreadFires}.
+   * Called every frame from {@link updateRegrowth}, not from the 1 Hz tick.
+   * @param {number} deltaTime - Time elapsed in seconds
+   */
+  ageBurningHexes(deltaTime) {
+    const dt = Number(deltaTime);
+    if (!Number.isFinite(dt) || dt <= 0) return;
+    const burningHexes = this.gridSystem.getBurningHexes();
+    for (let i = 0; i < burningHexes.length; i++) {
+      const hex = burningHexes[i];
+      hex.burnDuration = (hex.burnDuration || 0) + dt;
+    }
   }
 
   /**
@@ -166,19 +188,42 @@ export class FireSystem {
   }
 
   /**
+   * True when natural lightning must not strike the grove.
+   * Timed waves only; untimed survival never locks out.
+   * @returns {boolean}
+   */
+  isGroveNaturalStrikeLocked() {
+    const lockout = CONFIG.GROVE_NATURAL_STRIKE_LOCKOUT_SECONDS ?? 0;
+    if (!(lockout > 0)) return false;
+    const wave = this.gameState?.wave;
+    if (!wave?.isActive || wave.untimedSurvival) return false;
+    const remaining = wave.timeRemaining;
+    if (!Number.isFinite(remaining)) return false;
+    return remaining <= lockout;
+  }
+
+  /**
    * Randomly ignite hexes based on ignition chance
    */
   randomIgnition() {
     const hexes = this.gridSystem.getAllHexes();
+    const groveStrikeLocked = this.isGroveNaturalStrikeLocked();
+    const ignitionChance = this.getCurrentIgnitionChance();
+    const groveMultiplier = CONFIG.GROVE_NATURAL_STRIKE_CHANCE_MULTIPLIER ?? 1;
+    const groveIgnitionChance = ignitionChance * groveMultiplier;
     
     hexes.forEach(hex => {
       // Skip if already burning or on a fire spawner (spawners are indestructible).
       // Allow random ignition on towers, Ancient Grove, and the 12-hex town ring.
-      if (hex.isBurning || hex.hasFireSpawner) return;
+      // Grove hexes are exempt for the final seconds of a timed wave (see lockout).
+      if (hex.isBurning || hex.hasFireSpawner || hex.hasSixagon) return;
       
-      // Random ignition chance (dynamic per wave)
-      if (rngSim().nextFloat() < this.getCurrentIgnitionChance()) {
+      // Grove direct strikes use a fraction of the wave ignition chance; type mix is unchanged.
+      const chance = hex.isTown ? groveIgnitionChance : ignitionChance;
+      if (rngSim().nextFloat() < chance) {
         const fireType = this.getRandomFireType();
+        // Keep the roll so other hexes this tick stay on the same lightning pattern.
+        if (groveStrikeLocked && hex.isTown) return;
         this.igniteHex(hex.q, hex.r, fireType, true); // isSpawn: true for random ignition
       }
     });
@@ -392,8 +437,29 @@ export class FireSystem {
       CONFIG.FIRE_TYPE_BLACKFYRE,
     ] : null;
 
+    // One game tick in seconds of real age (see updateRegrowth). Lightning / wave-spawn /
+    // boss strikes must wait this long before spreading so a grove strike cannot instantly
+    // ignite an adjacent grove hex and void the 3-star / no-fire-spread bonus.
+    const minSpreadAge = (CONFIG.GAME_TICK_RATE || 1000) / 1000;
+
+    // Staggered boss patterns (Mark of Flame's X through the grove) schedule strikes
+    // ahead of time. Adjacent-hex spread must not beat those strikes onto a grove hex
+    // and tag the hit as spread; the pending strike is the ignition.
+    const pendingList = this.gameState?.bossSystem?.pendingIgnitions;
+    let pendingStrikeKeys = null;
+    if (pendingList && pendingList.length > 0) {
+      pendingStrikeKeys = new Set();
+      for (let p = 0; p < pendingList.length; p++) {
+        const pending = pendingList[p];
+        if (!pending || pending.visualOnly) continue;
+        pendingStrikeKeys.add(`${pending.q},${pending.r}`);
+      }
+      if (pendingStrikeKeys.size === 0) pendingStrikeKeys = null;
+    }
+
     for (let i = 0; i < burningHexes.length; i++) {
       const hex = burningHexes[i];
+      if ((hex.burnDuration || 0) < minSpreadAge) continue;
       const isBeingExtinguished = !!hex.isBeingSprayed;
       const sourceFireType = hex.fireType;
       const fireConfig = getFireTypeConfig(sourceFireType);
@@ -418,11 +484,15 @@ export class FireSystem {
         const nq = hex.q + delta[0];
         const nr = hex.r + delta[1];
         const neighborHex = this.gridSystem.getHex(nq, nr);
-        if (!neighborHex || neighborHex.hasFireSpawner) continue;
+        if (!neighborHex || neighborHex.hasFireSpawner || neighborHex.hasSixagon) continue;
+        if (pendingStrikeKeys && pendingStrikeKeys.has(`${nq},${nr}`)) continue;
 
         // Compute spread chance based on situation (path/town/spawner-ring/normal)
         let spreadChance;
-        if (neighborHex.isPath) {
+        if (neighborHex.hasBurningVault) {
+          // Chests and vaults catch adjacent fire at the burning-path → grove rate.
+          spreadChance = sourceCommon * M_PATH_TO_TOWN * heroPathFireSpreadMultiplier;
+        } else if (neighborHex.isPath) {
           let situationMultiplier;
           if (sourceIsPath && pathInfo) {
             // Toward homebase = previous hex in current path
@@ -442,7 +512,7 @@ export class FireSystem {
           if (sourceIsPath && pathInfo) {
             situationMultiplier = M_PATH_TO_TOWN;
           } else if (hex.isTown) {
-            // Grove-to-grove must match path-to-path (not the slow normal-hex rate).
+            // Grove hex to neighboring grove hex (FIRE_SPREAD_MULTIPLIER_TOWN_TO_TOWN).
             situationMultiplier = M_TOWN_TO_TOWN;
           } else {
             situationMultiplier = M_NORMAL;
@@ -513,7 +583,7 @@ export class FireSystem {
         fireIgnitedBySpawn: false,
       });
       if (targetHex?.isTown) {
-        this.gridSystem.noteTownSpreadFireThisWave?.();
+        this._noteTownFireSpread(q, r);
       }
       overtookAny = true;
     }
@@ -521,6 +591,32 @@ export class FireSystem {
       if (window.scheduleUIRefresh) window.scheduleUIRefresh();
       else if (window.updateUI) window.updateUI();
     }
+  }
+
+  /**
+   * Lightning bolt + strike SFX with no hex state change (e.g. vortex hexes on a path sweep).
+   * `options.super` draws the boss-vortex bolt (jagged, longer, thicker) instead of a normal strike.
+   * @param {number} q
+   * @param {number} r
+   * @param {string} [fireType]
+   * @param {{ super?: boolean }} [options]
+   */
+  playStrikeVisual(q, r, fireType = CONFIG.FIRE_TYPE_CINDER, options = null) {
+    const hex = this.gridSystem.getHex(q, r);
+    const type = fireType || CONFIG.FIRE_TYPE_CINDER;
+    const superBolt = options?.super === true;
+    try {
+      const renderer = this.gameState?.renderer;
+      renderer?.spawnLightningEffect?.(q, r, type, superBolt ? { super: true } : null);
+      renderer?.hexFlashes?.set(`${q},${r}`, {
+        startTime: performance.now(),
+        duration: superBolt ? 420 : 280,
+        color: 'fire',
+      });
+    } catch (e) {
+      // ignore render side errors
+    }
+    playLightningStrikeSfx(hex);
   }
 
   /**
@@ -535,7 +631,7 @@ export class FireSystem {
   igniteHex(q, r, fireType = CONFIG.FIRE_TYPE_CINDER, isSpawn = false, force = false, opts = null) {
     const hex = this.gridSystem.getHex(q, r);
     // Prevent fires from igniting on fire spawners (spawners are indestructible)
-    if (!hex || hex.hasFireSpawner) return;
+    if (!hex || hex.hasFireSpawner || hex.hasSixagon) return;
     if (hex.isBurning && !force) return;
     const spawnLightning = opts?.spawnLightning ?? isSpawn;
 
@@ -556,6 +652,8 @@ export class FireSystem {
             extinguishProgress: fireConfig.extinguishTime,
             maxExtinguishTime: fireConfig.extinguishTime,
             burnDuration: 0,
+            // Direct strikes (boss / lightning) are never grove-spread, even on a refill.
+            ...(isSpawn ? { fireIgnitedBySpawn: true } : null),
           });
         }
         // Still show lightning hit (use existing fire type for visual)
@@ -586,12 +684,15 @@ export class FireSystem {
     // setHex performs, which matters when boss casts re-strike dozens of
     // already-burning hexes per second.
     if (hex.isBurning) {
-      // Keep existing ignition origin (spread vs lightning spawn) when upgrading/refilling.
+      // Spawn/boss strikes keep strike origin so a premature adjacent spread onto this
+      // hex (e.g. Vuul's X walking through the grove) cannot keep it tagged as spread.
+      // Non-spawn upgrades still keep whatever origin already landed.
       this.gridSystem.mutateHexFields(q, r, {
         fireType: fireType,
         burnDuration: 0,
         extinguishProgress: fireConfig.extinguishTime,
         maxExtinguishTime: fireConfig.extinguishTime,
+        ...(isSpawn ? { fireIgnitedBySpawn: true } : null),
       });
     } else {
       this.gridSystem.setHex(q, r, {
@@ -605,7 +706,7 @@ export class FireSystem {
       });
       // Spread onto/within the grove disqualifies the no-fire-spread bonus; direct strikes do not
       if (!isSpawn && hex.isTown) {
-        this.gridSystem.noteTownSpreadFireThisWave?.();
+        this._noteTownFireSpread(q, r, opts);
       }
     }
     
@@ -636,6 +737,34 @@ export class FireSystem {
     } else if (window.updateUI) {
       window.updateUI();
     }
+  }
+
+  /**
+   * Adjacent-hex (or other non-spawn) fire reached a grove hex.
+   * The seal-break sound, toast, pulse, and float play once per wave, on the first such hex.
+   * @param {number} q
+   * @param {number} r
+   * @param {{ skipGroveSeal?: boolean }} [opts]
+   */
+  _noteTownFireSpread(q, r, opts = null) {
+    this.gridSystem.noteTownSpreadFireThisWave?.();
+    if (opts?.skipGroveSeal === true) return;
+    if (this.gameState?.tutorialMode) return;
+    const grid = this.gridSystem;
+    if (!grid || grid.groveSealBreakAnnouncedThisWave) return;
+    grid.groveSealBreakAnnouncedThisWave = true;
+
+    if (typeof window !== 'undefined' && window.AudioManager) {
+      window.AudioManager.playSFX('broken_seal');
+    }
+    this.gameState?.notificationSystem?.showToast?.(
+      'Ancient Grove seal broken!',
+      4000,
+      'negative',
+      { critical: true }
+    );
+    this.gameState?.notificationSystem?.addGroveSealBrokenNotification?.(q, r, GROVE_SEAL_BREAK_TEXT_COLOR);
+    this.gameState?.renderer?.startGroveSealPulse?.(q, r, GROVE_SEAL_BREAK_COLOR);
   }
 
   /**
@@ -849,6 +978,7 @@ export class FireSystem {
    * @param {number} deltaTime - Time elapsed in seconds
    */
   updateRegrowth(deltaTime) {
+    this.ageBurningHexes(deltaTime);
     const burningHexes = this.gridSystem.getBurningHexes();
     if (burningHexes.length === 0) return;
     const regrowRate = CONFIG.FIRE_REGROW_RATE * getHeroPowerFireRegrowMultiplier(this.gameState);

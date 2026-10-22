@@ -6,9 +6,11 @@ import {
   getComboHistoryLabel,
   getVortexComboHistoryLabel,
 } from '../config.js';
-import { getRunHistoryFromStorage, clearRunHistoryFromStorage } from '../systems/runStatsSystem.js';
+import { getTowerDisplayName } from '../configHelpers.js';
+import { getRunHistoryFromStorage, clearRunHistoryFromStorage, deleteRunHistoryEntry } from '../systems/runStatsSystem.js';
 import { countPerfectWaves, evaluateGroupStars, sumStarsEarned } from '../systems/starSystem.js';
 import { showConfirmModal, closeModalOverlay, openModalOverlay } from './modal.js';
+import { showActionToast } from './notifications.js';
 
 const FIRE_LABELS = {
   cinder: 'Cinder',
@@ -54,16 +56,60 @@ function runHadDebug(entry) {
   return !!(entry?.summary?.debugModeUsed || entry?.stats?.debugModeUsed);
 }
 
-function outcomeLabel(outcome) {
-  switch (outcome) {
+function runWasLoadedAfterDeath(entry) {
+  return !!(
+    entry?.loadedAfterDeath ||
+    entry?.summary?.loadedAfterDeath ||
+    entry?.stats?.loadedAfterDeath
+  );
+}
+
+function historyAsterisksHtml(entry) {
+  const parts = [];
+  if (runWasLoadedAfterDeath(entry)) {
+    parts.push(
+      '<span class="run-history-resume-asterisk" title="This run was continued from a save after a previous death">*</span>',
+    );
+  }
+  if (runHadDebug(entry)) {
+    parts.push(
+      '<span class="run-history-debug-asterisk" title="Debugging was used during this run">*</span>',
+    );
+  }
+  return parts.length ? ` ${parts.join('')}` : '';
+}
+
+function resolveFinalWaveGroup(entry) {
+  const explicit = Math.floor(Number(entry?.summary?.finalWaveGroup));
+  if (explicit > 0) return explicit;
+  const wave = Math.floor(Number(entry?.summary?.finalWave));
+  const per = Math.max(1, Math.floor(Number(CONFIG.WAVES_PER_GROUP)) || 5);
+  if (wave > 0) return Math.ceil(wave / per);
+  return null;
+}
+
+/** Campaign clear, or a loss on the final survival group — the run did not continue past the designed end. */
+function isNoFurtherRun(entry) {
+  if (!entry) return false;
+  if (entry.outcome === 'victory') return true;
+  const survival = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP)) || 30);
+  return entry.outcome === 'game_over' && resolveFinalWaveGroup(entry) === survival;
+}
+
+function outcomePresentation(entry) {
+  if (isNoFurtherRun(entry)) return { key: 'no_further', label: 'No further' };
+  switch (entry?.outcome) {
     case 'game_over':
-      return 'Game over';
+      return { key: 'game_over', label: 'Game over' };
     case 'victory':
-      return 'Victory';
+      return { key: 'victory', label: 'Victory' };
     case 'new_game':
-      return 'New game';
+      return { key: 'new_game', label: 'New game' };
     default:
-      return outcome ? escapeHtml(outcome) : 'Unknown';
+      return {
+        key: String(entry?.outcome || 'unknown').replace(/[^a-z0-9_-]/gi, '') || 'unknown',
+        label: entry?.outcome ? String(entry.outcome) : 'Unknown',
+      };
   }
 }
 
@@ -78,21 +124,37 @@ function waveCtxLabel(row) {
 
 function towerTypeLabel(t) {
   if (!t) return '—';
-  return escapeHtml(String(t).charAt(0).toUpperCase() + String(t).slice(1));
+  const named = getTowerDisplayName(t);
+  if (named) return escapeHtml(named);
+  const readable = String(t).replace(/_/g, ' ');
+  return escapeHtml(readable.charAt(0).toUpperCase() + readable.slice(1));
 }
 
 function shopPurchaseLabel(p) {
-  const c = p.category || '';
-  if (c === 'tower' && p.towerType) return `Tower (${escapeHtml(p.towerType)})`;
-  if (c === 'suppression_bomb' && p.level != null) return `Suppression bomb L${escapeHtml(String(p.level))}`;
-  if (c === 'suppression_bundle') return 'Suppression bomb bundle';
-  if (c === 'shield_bundle') return 'Shield bundle';
-  if (c === 'shield' && p.level != null) return `Shield L${escapeHtml(String(p.level))}`;
-  if (c === 'power_up' && p.powerUpId) return `Power-up (${escapeHtml(p.powerUpId)})`;
-  if (c === 'town_health') return 'Town health';
-  if (c === 'upgrade_plan') return 'Upgrade plan';
-  if (c === 'movement_token') return 'Movement token';
-  return c ? escapeHtml(c) : '—';
+  const c = p?.category || '';
+  if (c === 'tower') return p.towerType ? towerTypeLabel(p.towerType) : 'Tower';
+  if (c === 'suppression_bomb') {
+    return p.level != null ? `Suppression Bomb Level ${escapeHtml(String(p.level))}` : 'Suppression Bomb';
+  }
+  if (c === 'suppression_bundle') return 'Suppression Bomb Bundle';
+  if (c === 'shield_bundle') return 'Shield Bundle';
+  if (c === 'shield') {
+    return p.level != null ? `Shield Level ${escapeHtml(String(p.level))}` : 'Shield';
+  }
+  if (c === 'power_up') return p.powerUpId ? powerUpName(p.powerUpId) : 'Power-up';
+  const labels = {
+    town_health: 'Tree Juice',
+    upgrade_plan: 'Upgrade Plans',
+    movement_token: 'Movement Token',
+    tower_repair: 'Repair Supplies',
+    tower_sellback: 'Tower Sellback',
+    parts_voucher: 'Parts Voucher',
+    token_voucher: 'Token Voucher',
+  };
+  if (labels[c]) return labels[c];
+  if (!c) return '—';
+  const readable = String(c).replace(/_/g, ' ');
+  return escapeHtml(readable.charAt(0).toUpperCase() + readable.slice(1));
 }
 
 function powerUpName(id) {
@@ -123,6 +185,17 @@ function formatHighestVortexComboLabel(stats, summary) {
   return getVortexComboHistoryLabel(tierId, count);
 }
 
+function positiveStat(value) {
+  const n = Math.floor(Number(value));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function nonNegativeStat(value) {
+  if (value == null || value === '') return null;
+  const n = Math.floor(Number(value));
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 function statCard(label, value, opts = {}) {
   const sub = opts.sub ? `<div class="run-history-stat-sub">${opts.sub}</div>` : '';
   return `
@@ -133,8 +206,12 @@ function statCard(label, value, opts = {}) {
     </div>`;
 }
 
-function sectionTitle(text) {
-  return `<h3 class="run-history-section-title">${escapeHtml(text)}</h3>`;
+function accordionSection(title, bodyHtml) {
+  return `
+    <details class="run-history-accordion">
+      <summary class="run-history-accordion-summary">${escapeHtml(title)}</summary>
+      <div class="run-history-accordion-body">${bodyHtml}</div>
+    </details>`;
 }
 
 function simpleTable(headers, rows) {
@@ -148,9 +225,58 @@ function simpleTable(headers, rows) {
 
 const TABLE_CAP = 80;
 
-function cappedNote(total, shown) {
-  if (total <= shown) return '';
-  return `<p class="run-history-muted">Showing ${shown} of ${total} rows.</p>`;
+function firesByWaveRows(stats) {
+  if (Array.isArray(stats?.firesByWave)) return stats.firesByWave;
+  const per = Math.max(1, Math.floor(Number(CONFIG.WAVES_PER_GROUP)) || 5);
+  return (Array.isArray(stats?.groveDamageByWave) ? stats.groveDamageByWave : []).map((row) => {
+    const waveGroup = Math.max(1, Math.floor(Number(row?.waveGroup)) || 1);
+    const waveInGroup = Math.max(1, Math.min(per, Math.floor(Number(row?.waveInGroup)) || 1));
+    return {
+      wave: Math.max(1, Math.floor(Number(row?.wave)) || ((waveGroup - 1) * per + waveInGroup)),
+      waveGroup,
+      waveInGroup,
+      fires: Math.max(0, Math.floor(Number(row?.firesExtinguished)) || 0),
+    };
+  });
+}
+
+function firesByWaveIsComplete(stats, rows) {
+  if (Array.isArray(stats?.firesByWave)) return stats.firesByWaveComplete !== false;
+  const waves = Math.max(0, Math.floor(Number(stats?.wavesCompleted)) || 0);
+  return rows.length >= waves;
+}
+
+function firesByWaveTable(rows) {
+  const per = Math.max(1, Math.floor(Number(CONFIG.WAVES_PER_GROUP)) || 5);
+  const groups = new Map();
+  for (const row of rows) {
+    if (!row) continue;
+    const g = Math.max(1, Math.floor(Number(row.waveGroup)) || 1);
+    const wig = Math.max(1, Math.min(per, Math.floor(Number(row.waveInGroup)) || 1));
+    const fires = Math.max(0, Math.floor(Number(row.fires)) || 0);
+    if (!groups.has(g)) groups.set(g, new Map());
+    const slot = groups.get(g);
+    slot.set(wig, (slot.get(wig) || 0) + fires);
+  }
+  const headers = ['Group', ...Array.from({ length: per }, (_, i) => `W${i + 1}`), 'Total'];
+  const tableRows = [...groups.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([g, waves]) => {
+      let total = 0;
+      const cells = [`Group ${g}`];
+      for (let i = 1; i <= per; i++) {
+        if (!waves.has(i)) {
+          cells.push('—');
+          continue;
+        }
+        const n = waves.get(i);
+        total += n;
+        cells.push(String(n));
+      }
+      cells.push(String(total));
+      return cells;
+    });
+  return simpleTable(headers, tableRows);
 }
 
 /** @param {Array<{ waveGroup?: number, waveInGroup?: number, stars?: number, perfect?: boolean }>} starsByWave */
@@ -178,7 +304,7 @@ function starGroupTableRows(starsByWave) {
     });
 }
 
-function renderDetail(entry) {
+function renderDetail(entry, entryIndex = null) {
   const el = document.getElementById('runHistoryDetail');
   if (!el) return;
 
@@ -218,16 +344,21 @@ function renderDetail(entry) {
     })
     .filter(Boolean);
 
-  const outcomeClass = String(entry.outcome || 'unknown').replace(/[^a-z0-9_-]/gi, '');
-  const outcomeBadge = `<span class="run-history-outcome run-history-outcome--${escapeHtml(outcomeClass)}">${outcomeLabel(entry.outcome)}</span>`;
+  const outcome = outcomePresentation(entry);
+  const outcomeBadge = `<span class="run-history-outcome run-history-outcome--${escapeHtml(outcome.key)}">${escapeHtml(outcome.label)}</span>`;
+  const deleteRunBtn = CONFIG.DEBUG_MODE && entryIndex != null
+    ? `<button type="button" class="run-history-delete-btn" data-delete-run-index="${entryIndex}">Delete run</button>`
+    : '';
 
+  const wavesCleared = s.wavesCompleted ?? sum.wavesCompleted;
+  const playerLevel = positiveStat(s.playerLevel ?? sum.playerLevel);
+  const xpGained = nonNegativeStat(s.xpGained ?? sum.xpGained);
   const overviewCards = [
     statCard('Final score', (sum.finalScore != null ? Number(sum.finalScore).toLocaleString() : '—')),
-    statCard('Wave reached', sum.finalWave != null ? String(sum.finalWave) : '—'),
-    statCard('Waves cleared', String(s.wavesCompleted ?? 0)),
-    statCard('Wave groups', String(s.waveGroupsCompleted ?? 0)),
-    statCard('Fires out', String(fireTotal)),
-    statCard('Towers lost', String(Array.isArray(s.towersDestroyed) ? s.towersDestroyed.length : sum.towersDestroyed ?? 0)),
+    statCard('Waves cleared', wavesCleared != null ? String(wavesCleared) : '—'),
+    statCard('Level', playerLevel != null ? String(playerLevel) : '—'),
+    statCard('XP gained', xpGained != null ? xpGained.toLocaleString() : '—'),
+    statCard('Fires extinguished', String(fireTotal)),
     statCard('Stars earned', String(s.starsEarned ?? sum.starsEarned ?? sumStarsEarned(s.starsByWave))),
     statCard('Perfect waves', String(s.perfectWaves ?? sum.perfectWaves ?? countPerfectWaves(s.starsByWave))),
   ];
@@ -236,10 +367,13 @@ function renderDetail(entry) {
       0,
       Number(sum.waveGroup30SurvivalSeconds ?? s.waveGroup30SurvivalSeconds) || 0
     );
-    overviewCards.splice(3, 0, statCard('Wave 30-1 survived', formatClockMinutesSeconds(survivalSeconds)));
+    overviewCards.splice(4, 0, statCard('Wave 30-1 survived', formatClockMinutesSeconds(survivalSeconds)));
   }
 
   const flags = [];
+  if (runWasLoadedAfterDeath(entry)) {
+    flags.push('<span class="run-history-pill">Loaded after death</span>');
+  }
   if (runHadDebug(entry)) {
     flags.push('<span class="run-history-pill run-history-pill--debug">Debugging used</span>');
   }
@@ -259,89 +393,57 @@ function renderDetail(entry) {
   const powerEntries = Object.entries(s.powerUpsPurchased || {}).filter(([, c]) => c > 0);
   const powerRows = powerEntries.map(([id, c]) => [`${powerUpName(id)}`, String(c)]);
 
-  const shopPurchases = Array.isArray(s.shopPurchases) ? s.shopPurchases : [];
-  const shopRows = shopPurchases.slice(0, TABLE_CAP).map(p => {
-    const label = shopPurchaseLabel(p);
-    const ctx = waveCtxLabel(p);
-    return [label, formatMoney(p.currency), escapeHtml(ctx || '—')];
-  });
+  const shopSummary = Array.isArray(s.shopPurchaseSummary) ? s.shopPurchaseSummary : null;
+  const legacyShop = Array.isArray(s.shopPurchases) ? s.shopPurchases : [];
+  let shopRows;
+  let shopNote = '';
+  if (shopSummary) {
+    shopRows = shopSummary.map((p) => [
+      shopPurchaseLabel(p),
+      String(p.count ?? 1),
+      formatMoney(p.currency),
+      `Group ${p.waveGroup ?? '—'}`,
+    ]);
+    if (s.shopPurchaseSummaryComplete === false) {
+      shopNote = '<p class="run-history-muted">Only the most recent purchases were saved for this run.</p>';
+    }
+  } else {
+    shopRows = legacyShop.slice(0, TABLE_CAP).map((p) => {
+      const label = shopPurchaseLabel(p);
+      const ctx = waveCtxLabel(p);
+      return [label, '1', formatMoney(p.currency), escapeHtml(ctx || '—')];
+    });
+    if (legacyShop.length >= 30) {
+      shopNote = '<p class="run-history-muted">Only the most recent purchases were saved for this run.</p>';
+    }
+  }
+
+  const fireWaveRows = firesByWaveRows(s);
+  const fireWaveComplete = firesByWaveIsComplete(s, fireWaveRows);
+  const fireWaveNote = !fireWaveComplete && fireWaveRows.length
+    ? '<p class="run-history-muted">Only the most recent waves were saved for this run.</p>'
+    : '';
 
   const towerBuy = Array.isArray(s.towerShopPurchases) ? s.towerShopPurchases : [];
-  const towerBuyRows = towerBuy.slice(0, TABLE_CAP).map(p => [
+  const towerBuyRows = towerBuy.map(p => [
     towerTypeLabel(p.towerType),
-    `R${p.rangeLevel ?? 1}/P${p.powerLevel ?? 1}`,
     escapeHtml(waveCtxLabel(p)),
     p.runStatsInstanceId != null ? `#${p.runStatsInstanceId}` : '—',
   ]);
+  const towerBuyNote = s.towerShopPurchasesComplete === false
+    ? '<p class="run-history-muted">Only the most recent tower purchases were saved for this run.</p>'
+    : '';
 
-  const towerPlace = Array.isArray(s.towerPlacements) ? s.towerPlacements : [];
-  const towerPlaceRows = towerPlace.slice(0, TABLE_CAP).map(p => [
-    towerTypeLabel(p.towerType),
-    `R${p.rangeLevel ?? 1}/P${p.powerLevel ?? 1}`,
-    escapeHtml(waveCtxLabel(p)),
-    p.q != null && p.r != null ? `(${p.q}, ${p.r})` : '—',
-  ]);
-
-  const towerUpInv = Array.isArray(s.towerInventoryUpgrades) ? s.towerInventoryUpgrades : [];
-  const towerUpMap = Array.isArray(s.towerMapUpgrades) ? s.towerMapUpgrades : [];
-  const upRows = [
-    ...towerUpInv.slice(0, TABLE_CAP / 2).map(u => [
-      escapeHtml(u.upgradeKind || '—'),
-      towerTypeLabel(u.towerType),
-      String(u.newLevel ?? '—'),
-      u.plansSpent != null ? String(u.plansSpent) : '0',
-      escapeHtml(waveCtxLabel(u)),
-      u.atPlacement ? 'At place' : 'Inventory',
-    ]),
-    ...towerUpMap.slice(0, TABLE_CAP / 2).map(u => [
-      escapeHtml(u.upgradeKind || '—'),
-      towerTypeLabel(u.towerType),
-      String(u.newLevel ?? '—'),
-      u.plansSpent != null ? String(u.plansSpent) : '0',
-      escapeHtml(waveCtxLabel(u)),
-      'On map',
-    ]),
-  ];
-
-  const destroyed = Array.isArray(s.towersDestroyed) ? s.towersDestroyed : [];
-  const destroyedRows = destroyed.slice(0, TABLE_CAP).map(d => [
-    towerTypeLabel(d.towerType),
-    `R${d.rangeLevel ?? 1}/P${d.powerLevel ?? 1}`,
-    escapeHtml(waveCtxLabel(d)),
-    d.runStatsInstanceId != null ? `#${d.runStatsInstanceId}` : '—',
-  ]);
-
-  const groveRows = (Array.isArray(s.groveDamageByWave) ? s.groveDamageByWave : []).slice(0, TABLE_CAP).map(r => [
+  const groveSource = Array.isArray(s.groveDamageByWave) ? s.groveDamageByWave : [];
+  const groveRows = groveSource.map(r => [
     escapeHtml(waveCtxLabel(r)),
     (typeof r.damage === 'number' ? r.damage.toFixed(1) : '—'),
   ]);
-
-  const towDmgRows = (Array.isArray(s.towerDamageByWave) ? s.towerDamageByWave : []).slice(0, TABLE_CAP).map(r => [
-    escapeHtml(waveCtxLabel(r)),
-    (typeof r.damage === 'number' ? r.damage.toFixed(1) : '—'),
-  ]);
-
-  const itemsPlaced = Array.isArray(s.itemsPlacedOnMap) ? s.itemsPlacedOnMap : [];
-  const placedRows = itemsPlaced.slice(0, TABLE_CAP).map(p => [
-    escapeHtml(p.kind || '—'),
-    p.level != null ? String(p.level) : '—',
-    escapeHtml(waveCtxLabel(p)),
-    p.q != null ? `(${p.q},${p.r})` : '—',
-  ]);
-
-  const mapColl = Array.isArray(s.mapItemCollections) ? s.mapItemCollections : [];
-  const collRows = mapColl.slice(0, TABLE_CAP).map(p => {
-    const det = [p.powerUpId, p.mysteryItemId, p.itemType].filter(Boolean).join(' ');
-    return [escapeHtml(p.kind || '—'), escapeHtml(det || '—'), escapeHtml(waveCtxLabel(p))];
-  });
-
-  const digOut = Array.isArray(s.digSiteOutcomes) ? s.digSiteOutcomes : [];
-  const digRows = digOut.slice(0, TABLE_CAP).map(d => [
-    escapeHtml(d.outcome || '—'),
-    d.siteType != null ? String(d.siteType) : '—',
-    (typeof d.totalFireDamage === 'number' ? d.totalFireDamage.toFixed(1) : '0'),
-    d.q != null ? `(${d.q},${d.r})` : '—',
-  ]);
+  const groveIncomplete = s.groveDamageComplete === false
+    || (s.groveDamageComplete == null && groveSource.length > 0 && groveSource.length < (s.wavesCompleted || 0));
+  const groveNote = groveIncomplete
+    ? '<p class="run-history-muted">Only the most recent waves were saved for this run.</p>'
+    : '';
 
   el.innerHTML = `
     <div class="run-history-detail-inner">
@@ -352,14 +454,16 @@ function renderDetail(entry) {
       }
       <header class="run-history-detail-header">
         <div class="run-history-detail-headline">
-          <span class="run-history-detail-date">${escapeHtml(formatDate(entry.savedAt))}${
-            runHadDebug(entry)
-              ? ' <span class="run-history-debug-asterisk" title="Debugging was used during this run">*</span>'
-              : ''
-          }</span>
+          <span class="run-history-detail-date">${escapeHtml(formatDate(entry.savedAt))}${historyAsterisksHtml(entry)}</span>
           ${outcomeBadge}
+          ${deleteRunBtn}
         </div>
       </header>
+      ${
+        runWasLoadedAfterDeath(entry)
+          ? '<p class="run-history-resume-note">This run was continued from a save after a previous death.</p>'
+          : ''
+      }
       ${
         runHadDebug(entry)
           ? '<p class="run-history-debug-note">Debugging mode was turned on at some point during this run.</p>'
@@ -371,34 +475,42 @@ function renderDetail(entry) {
       </div>
       ${flags.length ? `<div class="run-history-flag-row">${flags.join('')}</div>` : ''}
 
-      ${sectionTitle('Stars')}
-      ${
+      ${accordionSection(
+        'Stars',
         (s.starsByWave && s.starsByWave.length)
           ? simpleTable(['Realm', 'Group', 'Waves'], starGroupTableRows(s.starsByWave))
           : '<p class="run-history-muted">No stars recorded this run.</p>'
-      }
+      )}
 
-      ${sectionTitle('Currency & shop')}
-      <div class="run-history-stat-grid run-history-stat-grid--small">
+      ${accordionSection(
+        'Currency & shop',
+        `<div class="run-history-stat-grid run-history-stat-grid--small">
         ${statCard('Currency spent', formatMoney(s.currencySpentTotal || 0))}
-        ${statCard('Town health upgrades', String(s.townHealthUpgradesPurchased ?? 0))}
+        ${statCard('Tree Juice bought', String(s.townHealthUpgradesPurchased ?? 0))}
         ${statCard('Upgrade plans used', String(s.upgradePlansUsed ?? 0), {
-    sub: `Shop ${s.upgradePlansFromShop ?? 0} · Dig/grp ${s.upgradePlansFromDigOrGroup ?? 0} · Map ${s.upgradePlansFromMapDrops ?? 0}`,
-  })}
+          sub: `Shop ${s.upgradePlansFromShop ?? 0} · Dig/grp ${s.upgradePlansFromDigOrGroup ?? 0} · Map ${s.upgradePlansFromMapDrops ?? 0}`,
+        })}
         ${statCard('Movement tokens', `${s.movementTokensUsed ?? 0} used`, {
-    sub: `Shop ${s.movementTokensFromShop ?? 0} · Dig ${s.movementTokensFromDig ?? 0} · Map ${s.movementTokensFromMapDrops ?? 0}`,
-  })}
-      </div>
+          sub: `Shop ${s.movementTokensFromShop ?? 0} · Dig ${s.movementTokensFromDig ?? 0} · Map ${s.movementTokensFromMapDrops ?? 0}`,
+        })}
+      </div>`
+      )}
 
-      ${sectionTitle('Fires extinguished by type')}
-      ${
+      ${accordionSection(
+        'Fires extinguished by type',
         fireRows.length
           ? `<div class="run-history-fire-grid">${fireRows.join('')}</div>`
           : '<p class="run-history-muted">No fires recorded in this run archive.</p>'
-      }
+      )}
 
-      ${sectionTitle('Fire combos')}
-      <div class="run-history-stat-grid run-history-stat-grid--small">
+      ${accordionSection(
+        'Fires extinguished by wave',
+        `${fireWaveNote}${firesByWaveTable(fireWaveRows)}`
+      )}
+
+      ${accordionSection(
+        'Fire combos',
+        `<div class="run-history-stat-grid run-history-stat-grid--small">
         ${statCard('Best combo', bestComboLabel ? escapeHtml(bestComboLabel) : '—')}
         ${statCard('Combo XP earned', (s.comboXpTotal ?? 0).toLocaleString())}
         ${statCard('Combos achieved', String(comboCountTotal))}
@@ -407,10 +519,12 @@ function renderDetail(entry) {
         comboTierRows.length
           ? simpleTable(['Tier', 'Count'], comboTierRows)
           : '<p class="run-history-muted">No combos recorded this run.</p>'
-      }
+      }`
+      )}
 
-      ${sectionTitle('Vortex combos')}
-      <div class="run-history-stat-grid run-history-stat-grid--small">
+      ${accordionSection(
+        'Vortex combos',
+        `<div class="run-history-stat-grid run-history-stat-grid--small">
         ${statCard('Best vortex combo', bestVortexComboLabel ? escapeHtml(bestVortexComboLabel) : '—')}
         ${statCard('Vortex combo XP', (s.vortexComboXpTotal ?? 0).toLocaleString())}
         ${statCard('Vortex combos', String(vortexComboCountTotal))}
@@ -419,61 +533,42 @@ function renderDetail(entry) {
         vortexComboTierRows.length
           ? simpleTable(['Tier', 'Count'], vortexComboTierRows)
           : '<p class="run-history-muted">No vortex combos recorded this run.</p>'
-      }
+      }`
+      )}
 
-      ${sectionTitle('Actions')}
-      <div class="run-history-stat-grid run-history-stat-grid--small">
+      ${accordionSection(
+        'Actions',
+        `<div class="run-history-stat-grid run-history-stat-grid--small">
         ${statCard('Tower rotations', String(s.towerRotations ?? 0))}
         ${statCard('Movement repositions', String(s.movementTokenRepositions ?? 0))}
         ${statCard('Suppression bombs detonated', String(s.suppressionBombsDetonated ?? 0))}
         ${statCard('Water tanks', `${s.waterTanksCollected ?? 0} cleared`, {
-    sub: `${s.waterTanksLostToFire ?? 0} lost to fire`,
-  })}
-      </div>
+          sub: `${s.waterTanksLostToFire ?? 0} lost to fire`,
+        })}
+      </div>`
+      )}
 
-      ${sectionTitle('Permanent power-ups purchased')}
-      ${
+      ${accordionSection(
+        'Permanent power-ups purchased',
         powerRows.length
           ? simpleTable(['Power-up', 'Count'], powerRows)
           : '<p class="run-history-muted">None.</p>'
-      }
+      )}
 
-      ${sectionTitle('Shop purchases')}
-      ${simpleTable(['Item', '$', 'When'], shopRows)}
-      ${cappedNote(shopPurchases.length, Math.min(shopPurchases.length, TABLE_CAP))}
+      ${accordionSection(
+        'Shop purchases',
+        `${simpleTable(['Item', 'Qty', '$', 'Group'], shopRows)}${shopNote}`
+      )}
 
-      ${sectionTitle('Towers bought')}
-      ${simpleTable(['Type', 'Lv', 'When', 'ID'], towerBuyRows)}
-      ${cappedNote(towerBuy.length, Math.min(towerBuy.length, TABLE_CAP))}
+      ${accordionSection(
+        'Towers bought',
+        `${simpleTable(['Type', 'When', 'ID'], towerBuyRows)}${towerBuyNote}`
+      )}
 
-      ${sectionTitle('Towers placed')}
-      ${simpleTable(['Type', 'Lv', 'When', 'Hex'], towerPlaceRows)}
-      ${cappedNote(towerPlace.length, Math.min(towerPlace.length, TABLE_CAP))}
-
-      ${sectionTitle('Tower upgrades')}
-      ${simpleTable(['Kind', 'Type', 'New lv', 'Plans', 'When', 'Context'], upRows)}
-
-      ${sectionTitle('Towers destroyed')}
-      ${simpleTable(['Type', 'Lv', 'When', 'ID'], destroyedRows)}
-      ${cappedNote(destroyed.length, Math.min(destroyed.length, TABLE_CAP))}
-
-      ${sectionTitle('Grove damage by wave')}
-      ${simpleTable(['When', 'Damage (HP)'], groveRows)}
-
-      ${sectionTitle('Tower damage taken by wave')}
-      ${simpleTable(['When', 'Damage'], towDmgRows)}
-
-      ${sectionTitle('Items placed (bombs & shields)')}
-      ${simpleTable(['Kind', 'Lv', 'When', 'Hex'], placedRows)}
-      ${cappedNote(itemsPlaced.length, Math.min(itemsPlaced.length, TABLE_CAP))}
-
-      ${sectionTitle('Map pickups collected')}
-      ${simpleTable(['Kind', 'Detail', 'When'], collRows)}
-      ${cappedNote(mapColl.length, Math.min(mapColl.length, TABLE_CAP))}
-
-      ${sectionTitle('Dig sites')}
-      ${simpleTable(['Result', 'Type', 'Fire dmg', 'Hex'], digRows)}
-      ${cappedNote(digOut.length, Math.min(digOut.length, TABLE_CAP))}
+      ${accordionSection(
+        'Grove damage by wave',
+        `${groveNote}${simpleTable(['When', 'Damage (HP)'], groveRows)}`
+      )}
     </div>
   `;
 }
@@ -509,13 +604,11 @@ function populateList() {
       const vortexMeta = bestVortex ? ` · ${escapeHtml(bestVortex)}` : '';
       const starsEarned = entry.summary?.starsEarned ?? entry.stats?.starsEarned ?? sumStarsEarned(entry.stats?.starsByWave);
       const starsMeta = starsEarned > 0 ? ` · ${starsEarned}★` : '';
-      const debugAsterisk = runHadDebug(entry)
-        ? ' <span class="run-history-debug-asterisk" title="Debugging was used during this run">*</span>'
-        : '';
+      const marks = historyAsterisksHtml(entry);
       return `
       <button type="button" class="run-history-list-item" data-entry-index="${idx}">
-        <span class="run-history-list-date">${escapeHtml(date)}${debugAsterisk}</span>
-        <span class="run-history-list-meta">${outcomeLabel(entry.outcome)} · Wave ${escapeHtml(String(wave))}${escapeHtml(wave30Meta)} · ${escapeHtml(score)} pts${starsMeta}${comboMeta}${vortexMeta}</span>
+        <span class="run-history-list-date">${escapeHtml(date)}${marks}</span>
+        <span class="run-history-list-meta">${escapeHtml(outcomePresentation(entry).label)} · Wave ${escapeHtml(String(wave))}${escapeHtml(wave30Meta)} · ${escapeHtml(score)} pts${starsMeta}${comboMeta}${vortexMeta}</span>
       </button>`;
     })
     .join('');
@@ -533,7 +626,7 @@ function populateList() {
     if (!entry) return;
     listEl.querySelectorAll('.run-history-list-item').forEach(b => b.classList.remove('is-selected'));
     btn.classList.add('is-selected');
-    renderDetail(entry);
+    renderDetail(entry, idx);
   };
   listEl.addEventListener('click', listClickHandler);
 
@@ -580,6 +673,30 @@ export function wireRunHistoryModal() {
       if (!confirmed) return;
       clearRunHistoryFromStorage();
       populateList();
+      showActionToast('Run history reset.', 'warning');
+    });
+  }
+  const detailEl = document.getElementById('runHistoryDetail');
+  if (detailEl) {
+    detailEl.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-delete-run-index]');
+      if (!btn || !CONFIG.DEBUG_MODE) return;
+      const idx = Number(btn.dataset.deleteRunIndex);
+      if (!Number.isInteger(idx) || idx < 0) return;
+      const confirmed = await showConfirmModal({
+        title: 'Delete this run?',
+        message: 'This removes only the selected run from history.',
+        confirmText: 'Delete Run',
+        cancelText: 'Cancel',
+        confirmButtonClass: 'cta-red',
+      });
+      if (!confirmed) return;
+      if (!deleteRunHistoryEntry(idx)) {
+        showActionToast('Could not delete that run.', 'warning');
+        return;
+      }
+      populateList();
+      showActionToast('Run deleted.', 'warning');
     });
   }
   if (modal) {

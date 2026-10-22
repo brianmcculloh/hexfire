@@ -32,6 +32,7 @@ export function isAutoShieldsPickerBlocked(gameState) {
   return !!(
     gameState?.isUpgradeSelectionMode ||
     gameState?.isDungeonRewardMode ||
+    gameState?.isBundleReceiptMode ||
     gameState?.isTowerSellbackMode ||
     gameState?.isRepairSelectionMode ||
     gameState?.isPartsRecycleMode ||

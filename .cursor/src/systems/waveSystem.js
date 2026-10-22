@@ -1096,7 +1096,7 @@ export class WaveSystem {
               <img src="assets/images/items/${bvSprite}" alt="${bvCfg.name || 'Burning Vault'}" class="placement-new-item-icon" style="width: 90px;" />
               <div class="placement-new-item-content">
                 <div class="placement-new-item-name">${(bvCfg.name || 'Burning Vault').toUpperCase()}</div>
-                <div class="placement-new-item-description">A suspicious chest. Water drains its power while fire restores it. Vanishes at the end of its wave group.</div>
+                <div class="placement-new-item-description">Water drains its power while fire restores it. Lasts only one wave group. Careful, it fights back!</div>
               </div>
             </div>
           `,

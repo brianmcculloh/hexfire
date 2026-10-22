@@ -4,6 +4,7 @@ import {
   CONFIG,
   getComboTierForHexCount,
   getComboXpForWaveGroup,
+  getVortexComboXpForWaveGroup,
   getComboDisplayText,
   getVortexComboTierForCount,
   getVortexComboDisplayText,
@@ -235,6 +236,7 @@ export class ComboSystem {
       displayText,
       tier.color,
       boostedXp,
+      'fire',
     );
 
     this.gameState?.runStats?.recordCombo?.(
@@ -262,9 +264,12 @@ export class ComboSystem {
         Number(this.gameState?.waveSystem?.currentWaveGroup ?? this.gameState?.wave?.currentGroup) || 1,
       ),
     );
-    const baseXp = getComboXpForWaveGroup(tier.xp, waveGroup);
+    const baseXp = getVortexComboXpForWaveGroup(tier.xp, waveGroup);
     const boostedXp =
-      this.gameState?.progressionSystem?.awardComboXP?.(baseXp) ?? baseXp;
+      this.gameState?.progressionSystem?.awardComboXP?.(baseXp, {
+        maxLevelSpans: CONFIG.VORTEX_COMBO_XP_MAX_LEVEL_SPANS,
+        focusHex: center,
+      }) ?? baseXp;
 
     const count = events.length;
     const displayText = getVortexComboDisplayText(tier, count);
@@ -275,6 +280,7 @@ export class ComboSystem {
       displayText,
       tier.color,
       boostedXp,
+      'vortex',
     );
 
     this.gameState?.runStats?.recordVortexCombo?.(
@@ -286,7 +292,10 @@ export class ComboSystem {
     );
 
     if (typeof window !== 'undefined' && window.AudioManager && tier.sfxKey) {
-      window.AudioManager.playSFX(tier.sfxKey, { dedupeMs: 150 });
+      window.AudioManager.playSFX(tier.sfxKey, {
+        dedupeMs: 150,
+        volumeMultiplier: CONFIG.AUDIO_VORTEX_COMBO_SFX_VOLUME_MULTIPLIER ?? 1.5,
+      });
     }
   }
 

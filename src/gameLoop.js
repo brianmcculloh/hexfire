@@ -1,6 +1,8 @@
 // Game Loop - Manages rendering and game ticks
 
-import { CONFIG, formatActiveWaveTimerText, getTowerDisplayName } from './config.js';
+import { CONFIG, formatActiveWaveTimerText, formatWaterDamageRate, getTowerDisplayName } from './config.js';
+import { waterPowerOverlayRgba } from './utils/renderer.js';
+import { beginWaterHitPass, endWaterHitPass } from './utils/waterHitPass.js';
 import { isStarCinematicActive } from './systems/starSystem.js';
 import { AudioManager } from './utils/audioManager.js';
 import { updateTowerStatusPanel } from './utils/towerStatusPanel.js';
@@ -12,6 +14,76 @@ function _hexToRgb(hex) {
 
 function _lerpChannel(a, b, t) {
   return Math.round(a + (b - a) * t);
+}
+
+let waterPowerLegendGradientReady = false;
+/** Seconds for the water-power map and its scale to fade fully in or out. */
+const WATER_POWER_OVERLAY_FADE_SECONDS = 0.42;
+let waterPowerOverlayOpacity = 0;
+let waterPowerOverlayFadeInitialized = false;
+
+/** Ease the overlay toward on or off. The first frame matches the current setting. */
+function updateWaterPowerOverlayFade(dtSeconds) {
+  const target = CONFIG.SHOW_WATER_POWER_OVERLAY === true ? 1 : 0;
+  if (!waterPowerOverlayFadeInitialized) {
+    waterPowerOverlayOpacity = target;
+    waterPowerOverlayFadeInitialized = true;
+    return waterPowerOverlayOpacity;
+  }
+  if (waterPowerOverlayOpacity === target) return waterPowerOverlayOpacity;
+  const step = Math.min(1, Math.max(0, dtSeconds) / WATER_POWER_OVERLAY_FADE_SECONDS);
+  const remaining = Math.abs(target - waterPowerOverlayOpacity);
+  const eased = step * (0.45 + 0.55 * remaining);
+  waterPowerOverlayOpacity = target > waterPowerOverlayOpacity
+    ? Math.min(target, waterPowerOverlayOpacity + eased)
+    : Math.max(target, waterPowerOverlayOpacity - eased);
+  if (Math.abs(target - waterPowerOverlayOpacity) < 0.012) {
+    waterPowerOverlayOpacity = target;
+  }
+  return waterPowerOverlayOpacity;
+}
+
+/** Show or hide the water-power scale, and keep its HP/s labels in sync with the map. */
+function syncWaterPowerOverlayLegend(gameState, opacity = 0) {
+  const el = document.getElementById('waterPowerOverlayLegend');
+  if (!el) return;
+  const visible = opacity > 0.004;
+  el.style.opacity = visible ? String(opacity) : '0';
+  el.hidden = !visible;
+  if (!visible) return;
+
+  if (!waterPowerLegendGradientReady) {
+    const bar = document.getElementById('waterPowerOverlayLegendBar');
+    if (bar) {
+      const stops = [];
+      for (let i = 0; i <= 20; i++) {
+        const t = i / 20;
+        stops.push(`${waterPowerOverlayRgba(t)} ${(t * 100).toFixed(0)}%`);
+      }
+      bar.style.background = `linear-gradient(90deg, ${stops})`;
+      waterPowerLegendGradientReady = true;
+    }
+  }
+
+  const min = gameState?.towerSystem?.waterPowerCoverageMin || 0;
+  const max = gameState?.towerSystem?.waterPowerCoverageMax || 0;
+  const minEl = document.getElementById('waterPowerOverlayLegendMin');
+  const maxEl = document.getElementById('waterPowerOverlayLegendMax');
+  if (!minEl || !maxEl) return;
+  if (!(max > 0)) {
+    minEl.textContent = 'none';
+    maxEl.textContent = '0 HP/s';
+    return;
+  }
+  const minLabel = `${formatWaterDamageRate(min)} HP/s`;
+  const maxLabel = `${formatWaterDamageRate(max)} HP/s`;
+  if (Math.abs(max - min) < 0.005) {
+    minEl.textContent = 'covered';
+    maxEl.textContent = maxLabel;
+  } else {
+    minEl.textContent = minLabel;
+    maxEl.textContent = maxLabel;
+  }
 }
 
 function _lerpColor(hexA, hexB, t) {
@@ -73,6 +145,10 @@ export class GameLoop {
     this.towerAlarmLoopHandle = null;
     // Single looped SFX while any active dig site hex is burning
     this.digSiteAlarmLoopHandle = null;
+    // Single looped SFX while any burning container is zapping a tower
+    this.burningZapLoopHandle = null;
+    // Single looped SFX while any sixagon is healing a tower
+    this.sixagonHealLoopHandle = null;
     
     // Track countdown sound (plays once when 10 seconds left)
     this.countdownPlayed = false;
@@ -265,7 +341,7 @@ export class GameLoop {
       }
       
       // Update wave timer for smooth countdown (only when not paused and not in upgrade mode)
-      const isEffectivelyPaused = this.isPaused || this.gameState.isUpgradeSelectionMode || this.gameState.isDungeonRewardMode || this.gameState.isRepairSelectionMode || this.gameState.isPartsRecycleMode;
+      const isEffectivelyPaused = this.isPaused || this.gameState.isUpgradeSelectionMode || this.gameState.isDungeonRewardMode || this.gameState.isBundleReceiptMode || this.gameState.isRepairSelectionMode || this.gameState.isPartsRecycleMode;
 
       // Town / grove: any town hex on fire (used by grove alarm + burn-start toasts).
       // Old code iterated all burning hexes (could be hundreds late wave) calling
@@ -303,6 +379,7 @@ export class GameLoop {
       
       if (this.gameState.waveSystem && this.gameState.wave.isActive && !isEffectivelyPaused) {
         this.gameState.waveSystem.update(frameDelta);
+        this.gameState.hexalonSampleSystem?.update?.(frameDelta);
       }
 
       // Survival hero rotation — transitions always tick; 30s slot only during active wave
@@ -359,7 +436,7 @@ export class GameLoop {
         }
         
         // Start looping alarm sound when grove is burning (but not after game over), and only when wave is not paused
-        if (isAnyTownHexBurning && !this.gameState.gameOver && !isEffectivelyPaused) {
+        if (isAnyTownHexBurning && !this.gameState.gameOver && !isEffectivelyPaused && CONFIG.AUDIO_ALARM_GROVE_ENABLED !== false) {
           if (!this.alarmLoopHandle) {
             this.alarmLoopHandle = AudioManager.playLoopingSFX('alarm');
           }
@@ -373,7 +450,7 @@ export class GameLoop {
       }
 
       // Loop tower alarm while any player tower sits on a burning hex (one loop total, not per tower)
-      if (isAnyPlayerTowerBurning && !this.gameState.gameOver && !isEffectivelyPaused) {
+      if (isAnyPlayerTowerBurning && !this.gameState.gameOver && !isEffectivelyPaused && CONFIG.AUDIO_ALARM_TOWER_ENABLED !== false) {
         if (!this.towerAlarmLoopHandle) {
           this.towerAlarmLoopHandle = AudioManager.playLoopingSFX('alarm_tower');
         }
@@ -383,7 +460,7 @@ export class GameLoop {
       }
 
       // Loop dig-site alarm while any active dig site sits on a burning hex (one loop total)
-      if (isAnyDigSiteBurning && !this.gameState.gameOver && !isEffectivelyPaused) {
+      if (isAnyDigSiteBurning && !this.gameState.gameOver && !isEffectivelyPaused && CONFIG.AUDIO_ALARM_DIG_SITE_ENABLED !== false) {
         if (!this.digSiteAlarmLoopHandle) {
           this.digSiteAlarmLoopHandle = AudioManager.playLoopingSFX('alarm_dig_site');
         }
@@ -391,6 +468,37 @@ export class GameLoop {
         this.digSiteAlarmLoopHandle.stop();
         this.digSiteAlarmLoopHandle = null;
       }
+
+      // One zap loop while any burning container is shocking a tower. Extra bolts do not stack another copy.
+      const burningZapActive = !this.gameState.gameOver
+        && !isEffectivelyPaused
+        && !!this.gameState.wave?.isActive
+        && (this.gameState.burningVaultSystem?.getActiveZapLinks?.().length || 0) > 0;
+      if (burningZapActive) {
+        if (!this.burningZapLoopHandle) {
+          this.burningZapLoopHandle = AudioManager.playLoopingSFX('burning_zap');
+        }
+      } else if (this.burningZapLoopHandle) {
+        this.burningZapLoopHandle.stop();
+        this.burningZapLoopHandle = null;
+      }
+
+      // Temporarily disabled: the heal loop was too distracting. Uncomment to restore.
+      // One heal loop while any sixagon vine is attached. Extra towers do not stack another copy.
+      /*
+      const sixagonHealActive = !this.gameState.gameOver
+        && !isEffectivelyPaused
+        && !!this.gameState.wave?.isActive
+        && !!this.gameState.sixagonSystem?.isAnyTowerReceivingHeal?.();
+      if (sixagonHealActive) {
+        if (!this.sixagonHealLoopHandle) {
+          this.sixagonHealLoopHandle = AudioManager.playLoopingSFX('sixagon_healing', { loopGap: 0.75 });
+        }
+      } else if (this.sixagonHealLoopHandle) {
+        this.sixagonHealLoopHandle.stop();
+        this.sixagonHealLoopHandle = null;
+      }
+      */
 
       // One-shot toasts when something protected catches fire (same pause/game-over rules as alarm SFX)
       const ns = this.gameState.notificationSystem;
@@ -436,6 +544,11 @@ export class GameLoop {
       this._burnToastPrevDigSiteIdsScratch = this._burnToastPrevDigSiteIds;
       this._burnToastPrevDigSiteIds = prevDigSiteIds;
       
+      // One water pass covers this frame's sprays and the pickups those sprays pop
+      // (gifts, burning containers). The pass ends before the next frame, so a later
+      // spray or a second bomb can still collect what was left behind.
+      beginWaterHitPass(this.gameState);
+      try {
       // Update tower system every frame for smooth extinguishing (only when not paused and not in upgrade mode)
       if (this.gameState.towerSystem && !isEffectivelyPaused) {
         const isWaveActive = this.gameState.wave?.isActive;
@@ -453,8 +566,13 @@ export class GameLoop {
           this.gameState.towerSystem.update(frameDelta);
         }
       } else if (isEffectivelyPaused) {
-        // Don't leave stale water-hit rates in tooltips while paused
-        this.gameState.gridSystem?.clearWaterHitRateDisplay?.();
+        // Coverage preview only — no damage. Lets dungeon (and other water-target)
+        // tooltips show extinguish ETA during placement / pause from the current layout.
+        if (this.gameState.towerSystem?.previewWaterHitRates) {
+          this.gameState.towerSystem.previewWaterHitRates();
+        } else {
+          this.gameState.gridSystem?.clearWaterHitRateDisplay?.();
+        }
       }
       
       // Update town health every frame for smooth animation (only when not paused and not in upgrade mode)
@@ -482,11 +600,27 @@ export class GameLoop {
         this.gameState.waterTankSystem?.updateHealth?.(frameDelta);
         this.gameState.digSiteSystem?.updateHealth?.(frameDelta);
         this.gameState.burningVaultSystem?.updateHealth?.(frameDelta);
+        this.gameState.sixagonSystem?.update?.(frameDelta);
         this.gameState.dungeonEntranceSystem?.updateHealth?.(frameDelta);
         this.gameState.tempPowerUpItemSystem?.updateHealth?.(frameDelta);
+        this.gameState.hexalonSampleSystem?.updateHealth?.(frameDelta);
         this.gameState.mysteryItemSystem?.updateHealth?.(frameDelta);
         this.gameState.artifactSystem?.updateHealth?.(frameDelta);
         this.gameState.currencyItemSystem?.updateHealth?.(frameDelta);
+      } else if (
+        (this.gameState.wave?.isActive && isEffectivelyPaused) ||
+        this.gameState.wave?.isPlacementPhase
+      ) {
+        // Aim still matters while paused or during placement: a rotation fades a
+        // vine or zap now, and turning onto a sixagon shows the vine immediately.
+        // These updates only rebuild the beams. They do not heal or deal zap damage.
+        this.gameState.burningVaultSystem?.updateZapLinksPaused?.(frameDelta);
+        this.gameState.sixagonSystem?.update?.(frameDelta, true);
+      } else if (!this.gameState.wave?.isActive) {
+        this.gameState.sixagonSystem?.clearHealLinks?.();
+      }
+      } finally {
+        endWaterHitPass(this.gameState);
       }
       
       // Update fire regrowth every frame for smooth animation (only when wave is active and not paused and not in upgrade mode)
@@ -504,6 +638,14 @@ export class GameLoop {
       if (this.gameState.bossSystem && this.gameState.wave.isActive && !isEffectivelyPaused) {
         this.gameState.bossSystem.update(frameDelta);
       }
+
+      if (this.gameState.heroAbilitySystem) {
+        if (this.gameState.wave.isActive && !isEffectivelyPaused) {
+          this.gameState.heroAbilitySystem.update(frameDelta);
+        } else if (this.gameState.heroAbilitySystem.castingState !== 'idle') {
+          this.gameState.heroAbilitySystem.resetCastingVisualState();
+        }
+      }
       
       // Update map scroll system every frame for smooth scrolling
       if (this.gameState.inputHandler) {
@@ -511,11 +653,14 @@ export class GameLoop {
         if (mapScrollSystem) {
           mapScrollSystem.update(frameDelta);
         }
+        this.gameState.inputHandler.syncDragGhostToHoveredHex?.();
       }
       // Update tutorial arrows when map scrolls so they stay fixed to hex targets
       if (this.gameState.tutorialMode && typeof this.gameState.updateTutorialArrow === 'function') {
         this.gameState.updateTutorialArrow();
       }
+      this.gameState.hintSystem?.tick(isEffectivelyPaused ? 0 : frameDelta);
+      this.gameState.hintSystem?.reposition();
     }
     
     // Update lastFrameTime for next frame
@@ -610,6 +755,10 @@ export class GameLoop {
     if (this.gameState.tempPowerUpItemSystem) {
       this.renderer.drawTempPowerUpItems(this.gameState.tempPowerUpItemSystem);
     }
+    if (this.gameState.hexalonSampleSystem) {
+      this.renderer.drawHexalonSampleDig(this.gameState.hexalonSampleSystem);
+      this.renderer.drawHexalonSamples(this.gameState.hexalonSampleSystem);
+    }
     
     // Draw mystery items
     if (this.gameState.mysteryItemSystem) {
@@ -627,15 +776,18 @@ export class GameLoop {
     if (this.gameState.dungeonEntranceSystem) {
       this.renderer.drawDungeonEntrances(this.gameState.dungeonEntranceSystem);
     }
-
-    if (this.gameState.vortexSystem) {
-      this.renderer.drawVortexes(this.gameState.vortexSystem);
-    }
     
     // Draw currency items
     if (this.gameState.currencyItemSystem) {
       this.renderer.drawCurrencyItems(this.gameState.currencyItemSystem);
     }
+
+    // Upgrade/sellback overlays skip combat FX (water, vines, zaps).
+    const skipCombatFxForSelection =
+      this.gameState.isUpgradeSelectionMode ||
+      this.gameState.isTowerSellbackMode ||
+      this.gameState.isRepairSelectionMode ||
+      this.gameState.isPartsRecycleMode;
     
     // Path hex borders are drawn in drawGrid() before towers to ensure path borders are above regular hex borders,
     // but towers (bases and turrets) are drawn after the grid to ensure they appear above path borders
@@ -664,11 +816,6 @@ export class GameLoop {
     // Skip during upgrade/sellback/etc. — combat is paused and rings are the focus;
     // avoiding N-tower spray draw calls keeps upgrade-mode FPS near the vsync cap.
     // Do NOT skip for dungeon flood/reward — geyser spray must stay visible while paused.
-    const skipCombatFxForSelection =
-      this.gameState.isUpgradeSelectionMode ||
-      this.gameState.isTowerSellbackMode ||
-      this.gameState.isRepairSelectionMode ||
-      this.gameState.isPartsRecycleMode;
     if (!skipCombatFxForSelection) {
       this.renderer.drawAllWaterParticles();
       // Soft mist / shear spray peeling off jet & spread streams (full visuals only)
@@ -677,11 +824,22 @@ export class GameLoop {
       this.renderer.drawPulseBursts();
       // Bomber-family impact sheets (hex wash + rings; dedicated FX, not the particle budget)
       this.renderer.drawBomberBlasts();
+      // Heal vines above water spray, still under the sixagon sigil and turrets.
+      this.renderer.drawSixagonHealVines();
+    }
+
+    if (this.gameState.sixagonSystem) {
+      this.renderer.drawSixagons(this.gameState.sixagonSystem);
     }
     
     // Draw all tower turrets (after water particles for proper z-index)
     if (this.gameState.towerSystem) {
       this.renderer.drawAllTowerTurrets(this.gameState.towerSystem);
+    }
+
+    // Vortexes above every other hex occupant (towers, tanks, pickups, spawners, etc.)
+    if (this.gameState.vortexSystem) {
+      this.renderer.drawVortexes(this.gameState.vortexSystem);
     }
 
     // Draw all fire particles (after water particles, before notifications)
@@ -710,6 +868,31 @@ export class GameLoop {
       this.renderer.drawAllChargeImpactOverlays(this.gameState.towerSystem);
     }
 
+    // Water bucket/tank/vat blast preview on hover (pause + active, placement + waves).
+    if (this.gameState.waterTankSystem) {
+      this.renderer.drawHoveredWaterTankExplosionOverlay(this.gameState.waterTankSystem);
+    }
+
+    // Water and temp power-ups tossed out of a burning vault, above turrets so the throw reads as its own burst.
+    if (this.gameState.waterTankSystem) {
+      this.renderer.drawVaultThrownWaterTanks(this.gameState.waterTankSystem);
+    }
+    if (this.gameState.tempPowerUpItemSystem) {
+      this.renderer.drawVaultThrownTempPowerUps(this.gameState.tempPowerUpItemSystem);
+    }
+    if (this.gameState.currencyItemSystem) {
+      this.renderer.drawVaultThrownCurrencyItems(this.gameState.currencyItemSystem);
+    }
+
+    // Water-power map: shade every covered hex (including occupied ones) above sprites,
+    // under HP bars so health readouts stay visible. Opacity eases in and out.
+    const waterPowerOverlayOpacityNow = updateWaterPowerOverlayFade(frameDelta);
+    if (waterPowerOverlayOpacityNow > 0.004 && this.gameState.towerSystem) {
+      this.gameState.towerSystem.rebuildWaterPowerCoverage();
+      this.renderer.drawWaterPowerOverlay(this.gameState.towerSystem, waterPowerOverlayOpacityNow);
+    }
+    syncWaterPowerOverlayLegend(this.gameState, waterPowerOverlayOpacityNow);
+
     // Map HP bars after water + fire FX so sprays/particles never obscure them
     this.renderer.drawAllWorldHealthBarsAfterParticles(this.gameState);
 
@@ -721,6 +904,9 @@ export class GameLoop {
     // Dungeon flood geyser: above tower streams, turrets, fire, and HP bars so the burst reads
     this.renderer.drawDungeonFloodGeysers();
 
+    // Grove seal-break pulse sits above hex art; the floating label is drawn with other map text.
+    this.renderer.drawGroveSealPulse?.();
+
     // Draw notifications (XP popups, etc) - after water particles so they appear on top
     if (this.gameState.notificationSystem) {
       this.renderer.drawNotifications(this.gameState.notificationSystem);
@@ -728,6 +914,7 @@ export class GameLoop {
     
     // Draw lightning strikes (before hex flashes)
     this.renderer.drawLightningStrikes();
+    this.renderer.drawHexalonIgnitionArcs();
     
     // Draw hex flash effects (high z-index)
     this.renderer.updateAndDrawHexFlashes();
@@ -776,11 +963,17 @@ export class GameLoop {
 
     // Boss-wave hero power portrait (bottom-left, under HP bars and DOM UI)
     this.renderer.drawHeroPowerPortrait();
-    
+    // Gifts tossed by a hero ability — screen space so they leave the portrait, then land on the map
+    this.renderer.drawHeroTossedTreeJuice(this.gameState.currencyItemSystem);
+    this.renderer.drawHeroTossedWaterTanks(this.gameState.waterTankSystem);
+    this.renderer.drawHeroTossedMysteryItems(this.gameState.mysteryItemSystem);
+    this.renderer.drawHeroTossedTempPowerUps(this.gameState.tempPowerUpItemSystem);
+
     // Draw boss image (high z-index, after everything else)
     // Boss ability text is drawn inside drawBossImage() so it appears above the creature
     if (this.renderer) {
       this.renderer.drawBossImage();
+      this.renderer.updateHeroPowerSpeechBubble();
     }
     
     // Draw minimap (separate canvas, always on top)

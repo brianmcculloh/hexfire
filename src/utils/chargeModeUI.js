@@ -1,8 +1,27 @@
 import { CONFIG, clampChargeTargetDistance, normalizeChargeMode, getChargeModeLabel } from '../config.js';
+import {
+  applySettingToTargets,
+  appendSetAllToggle,
+  bindSettingsDismiss,
+  hideAllTowerSettingsModals,
+  highlightedTowerSettingsId,
+  placeSettingsPanel,
+  readChargeDistance,
+  readChargeMode,
+  registerTowerSettingsHider,
+  placedTowerSettingsId,
+  setOpenTowerSettingsId,
+  writeChargeDistance,
+  writeChargeMode,
+} from './towerSettingsShared.js';
 
 let activeOverlay = null;
 /** @type {string|null} Tower id while its picker is open. */
 let activeChargeModeTowerId = null;
+/** @type {object|null} Tower whose picker is open (placed or inventory). */
+let activeChargeModeTower = null;
+/** @type {((e: MouseEvent) => void)|null} */
+let dismissListener = null;
 /** @type {number|null} Target distance highlighted on the map while hovering a picker button. */
 let activeChargeModePreviewDistance = null;
 /** @type {string|null} Impact mode highlighted on the map while hovering a mode button. */
@@ -10,6 +29,10 @@ let activeChargeModePreviewImpactMode = null;
 
 export function getChargeModeModalTowerId() {
   return activeChargeModeTowerId;
+}
+
+export function getChargeModeModalTower() {
+  return activeChargeModeTower;
 }
 
 /** Target distance hovered in the picker (null = show the tower's current target on the map). */
@@ -53,13 +76,19 @@ export function isChargeModePickerBlocked(gameState, inputHandler = null) {
 }
 
 function hideChargeModeModal() {
+  if (dismissListener) {
+    document.removeEventListener('mousedown', dismissListener, true);
+    dismissListener = null;
+  }
   if (activeOverlay) {
     activeOverlay.remove();
     activeOverlay = null;
   }
   activeChargeModeTowerId = null;
+  activeChargeModeTower = null;
   activeChargeModePreviewDistance = null;
   activeChargeModePreviewImpactMode = null;
+  setOpenTowerSettingsId(null);
 }
 
 function getChargeImpactModeTooltipHtml(mode) {
@@ -74,20 +103,28 @@ function getChargeImpactModeTooltipHtml(mode) {
  * @param {number} clientX
  * @param {number} clientY
  */
-export function showChargeModeModal(gameState, tower, clientX, clientY) {
+export function showChargeModeModal(gameState, tower, clientX, clientY, options = {}) {
   if (!tower || tower.type !== CONFIG.TOWER_TYPE_CHARGE) return;
   if (isChargeModePickerBlocked(gameState, gameState?.inputHandler)) return;
 
   gameState?.inputHandler?.tooltipSystem?.hide?.();
 
-  hideChargeModeModal();
-  activeChargeModeTowerId = tower.id;
+  hideAllTowerSettingsModals();
+  activeChargeModeTower = tower;
+  const placedTower = placedTowerSettingsId(gameState, tower)
+    ? gameState.towerSystem.getTower(tower.id)
+    : null;
+  activeChargeModeTowerId = placedTower ? tower.id : null;
+  const highlightId = highlightedTowerSettingsId(gameState, tower, options);
+  setOpenTowerSettingsId(highlightId);
 
-  const maxReach = gameState.towerSystem?.getMaxChargeStepsInDirection?.(
-    tower.q,
-    tower.r,
-    tower.direction
-  ) ?? CONFIG.CHARGE_TARGET_MAX;
+  const maxReach = placedTower
+    ? (gameState.towerSystem?.getMaxChargeStepsInDirection?.(
+      tower.q,
+      tower.r,
+      tower.direction
+    ) ?? CONFIG.CHARGE_TARGET_MAX)
+    : (CONFIG.CHARGE_TARGET_MAX ?? 20);
 
   const overlay = document.createElement('div');
   overlay.id = 'chargeModeOverlay';
@@ -100,11 +137,26 @@ export function showChargeModeModal(gameState, tower, clientX, clientY) {
   panel.setAttribute('aria-label', 'Charge tower settings');
 
   const tooltipSystem = gameState?.inputHandler?.tooltipSystem;
-  const currentMode = normalizeChargeMode(tower.chargeMode ?? CONFIG.CHARGE_MODE_DEFAULT);
-  const currentDistance = clampChargeTargetDistance(
-    tower.chargeTargetDistance ?? CONFIG.CHARGE_TARGET_DEFAULT,
-    maxReach
-  );
+  let selectedMode = readChargeMode(tower);
+  let selectedDistance = readChargeDistance(gameState, tower);
+  let setAll = { isOn: () => false };
+
+  const syncImpactButtons = () => {
+    impactButtonsWrap.querySelectorAll('.charge-mode-impact-btn').forEach((el) => {
+      const isActive = el.dataset.mode === selectedMode;
+      el.classList.toggle('charge-mode-impact-btn--active', isActive);
+      el.classList.toggle('charge-mode-impact-btn--inactive', !isActive);
+    });
+  };
+
+  const syncDistanceButtons = () => {
+    buttonsWrap.querySelectorAll('.charge-mode-btn').forEach((el) => {
+      if (el.classList.contains('charge-mode-btn--disabled')) return;
+      const isActive = Number(el.dataset.distance) === selectedDistance;
+      el.classList.toggle('charge-mode-btn--active', isActive);
+      el.classList.toggle('charge-mode-btn--inactive', !isActive);
+    });
+  };
 
   const impactTitle = document.createElement('div');
   impactTitle.className = 'charge-mode-title';
@@ -121,7 +173,7 @@ export function showChargeModeModal(gameState, tower, clientX, clientY) {
     btn.classList.add(`charge-mode-impact-btn--${mode.id}`);
     btn.dataset.mode = mode.id;
     btn.setAttribute('aria-label', mode.label);
-    if (mode.id === currentMode) {
+    if (mode.id === selectedMode) {
       btn.classList.add('charge-mode-impact-btn--active');
     } else {
       btn.classList.add('charge-mode-impact-btn--inactive');
@@ -146,25 +198,25 @@ export function showChargeModeModal(gameState, tower, clientX, clientY) {
 
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
+      const changed = applySettingToTargets(gameState, {
+        type: CONFIG.TOWER_TYPE_CHARGE,
+        tower,
+        setAllOn: setAll.isOn(),
+        getValue: readChargeMode,
+        setValue: (target) => writeChargeMode(gameState, target, mode.id),
+      });
+      selectedMode = readChargeMode(tower);
+      syncImpactButtons();
+      tooltipSystem?.hide?.();
+      if (!changed) return;
       if (typeof window !== 'undefined' && window.AudioManager) {
         window.AudioManager.playSFX('mode_selected');
       }
-      if (mode.id === currentMode) {
-        hideChargeModeModal();
-        tooltipSystem?.hide?.();
-        return;
-      }
-
-      const ok = gameState.towerSystem?.setChargeMode?.(tower.id, mode.id);
-      if (ok) {
-        gameState.notificationSystem?.showToast?.(
-          `Charge Tower now uses ${getChargeModeLabel(mode.id)} impact`,
-          3500,
-          'neutral'
-        );
-      }
-      hideChargeModeModal();
-      tooltipSystem?.hide?.();
+      const label = getChargeModeLabel(selectedMode);
+      const toast = setAll.isOn()
+        ? `All Charge Towers now use ${label} impact`
+        : `Charge Tower now uses ${label} impact`;
+      gameState.notificationSystem?.showToast?.(toast, 3500, 'neutral');
     });
 
     impactButtonsWrap.appendChild(btn);
@@ -202,7 +254,7 @@ export function showChargeModeModal(gameState, tower, clientX, clientY) {
     if (!isValid) {
       btn.setAttribute('aria-disabled', 'true');
     }
-    if (distance === currentDistance) {
+    if (distance === selectedDistance) {
       btn.classList.add('charge-mode-btn--active');
     } else if (isValid) {
       btn.classList.add('charge-mode-btn--inactive');
@@ -218,25 +270,24 @@ export function showChargeModeModal(gameState, tower, clientX, clientY) {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (!isValid) return;
+      const changed = applySettingToTargets(gameState, {
+        type: CONFIG.TOWER_TYPE_CHARGE,
+        tower,
+        setAllOn: setAll.isOn(),
+        getValue: (target) => readChargeDistance(gameState, target),
+        setValue: (target) => writeChargeDistance(gameState, target, distance),
+      });
+      selectedDistance = readChargeDistance(gameState, tower);
+      syncDistanceButtons();
+      tooltipSystem?.hide?.();
+      if (!changed) return;
       if (typeof window !== 'undefined' && window.AudioManager) {
         window.AudioManager.playSFX('mode_selected');
       }
-      if (distance === currentDistance) {
-        hideChargeModeModal();
-        tooltipSystem?.hide?.();
-        return;
-      }
-
-      const ok = gameState.towerSystem?.setChargeTargetDistance?.(tower.id, distance);
-      if (ok) {
-        gameState.notificationSystem?.showToast?.(
-          `Charge Tower now targets hex ${distance}`,
-          3500,
-          'neutral'
-        );
-      }
-      hideChargeModeModal();
-      tooltipSystem?.hide?.();
+      const toast = setAll.isOn()
+        ? `All Charge Towers now target hex ${selectedDistance}`
+        : `Charge Tower now targets hex ${selectedDistance}`;
+      gameState.notificationSystem?.showToast?.(toast, 3500, 'neutral');
     });
 
     buttonsWrap.appendChild(btn);
@@ -252,35 +303,27 @@ export function showChargeModeModal(gameState, tower, clientX, clientY) {
   });
 
   panel.appendChild(buttonsWrap);
+  setAll = appendSetAllToggle(panel, gameState, CONFIG.TOWER_TYPE_CHARGE);
   panel.style.position = 'fixed';
   overlay.appendChild(panel);
   document.body.appendChild(overlay);
 
-  const margin = 12;
-  const arrowClearance = 75; // Leave room to click the upward rotation arrow
-  const rect = panel.getBoundingClientRect();
-  let left = clientX - rect.width / 2;
-  let top = clientY - rect.height - margin - arrowClearance;
-  if (top < margin) top = clientY + margin;
-  left = Math.max(margin, Math.min(left, window.innerWidth - rect.width - margin));
-  top = Math.max(margin, Math.min(top, window.innerHeight - rect.height - margin));
-  panel.style.left = `${left}px`;
-  panel.style.top = `${top}px`;
-
-  const onDocClick = (e) => {
-    if (panel.contains(e.target)) return;
-    hideChargeModeModal();
-    tooltipSystem?.hide?.();
-    document.removeEventListener('mousedown', onDocClick, true);
-  };
-  setTimeout(() => document.addEventListener('mousedown', onDocClick, true), 0);
+  placeSettingsPanel(panel, clientX, clientY, {
+    anchorRect: options.anchorRect || null,
+    arrowClearance: options.anchorRect ? 0 : 12,
+    forceBelow: options.forceBelow === true,
+  });
+  dismissListener = bindSettingsDismiss(panel, hideChargeModeModal, tooltipSystem, highlightId);
 }
+
+registerTowerSettingsHider(hideChargeModeModal);
 
 export function initChargeModeUI(gameState) {
   if (typeof window !== 'undefined') {
-    window.showChargeModeModal = (tower, clientX, clientY) => {
-      showChargeModeModal(gameState, tower, clientX, clientY);
+    window.showChargeModeModal = (tower, clientX, clientY, options) => {
+      showChargeModeModal(gameState, tower, clientX, clientY, options);
     };
     window.hideChargeModeModal = hideChargeModeModal;
+    window.getChargeModeModalTower = getChargeModeModalTower;
   }
 }

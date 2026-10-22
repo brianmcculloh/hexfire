@@ -53,6 +53,7 @@ export class DigSiteSystem {
         
         // Can't spawn on existing temp power-up items
         if (hex.hasTempPowerUpItem) continue;
+        if (hex.hasHexalonSample || hex.pendingHexalonSample) continue;
         
         // Can't spawn on existing mystery items
         if (hex.hasMysteryItem) continue;
@@ -69,6 +70,8 @@ export class DigSiteSystem {
         
         // Can't spawn on fire spawners
         if (hex.hasFireSpawner) continue;
+
+        if (hex.hasSixagon) continue;
         
         // Can't spawn on town ring hexes
         if (this.gridSystem.isTownRingHex && this.gridSystem.isTownRingHex(q, r)) continue;
@@ -87,8 +90,50 @@ export class DigSiteSystem {
   }
 
   /**
-   * Generate dig sites for a wave (called at the start of each wave)
-   * Dig sites persist through the entire wave group and accumulate each wave
+   * Pick a random valid hex and spawn a dig site of `siteType`.
+   * @param {Array<{q: number, r: number}>} validLocations
+   * @param {number} siteType
+   * @returns {boolean}
+   */
+  _spawnDigSiteAtRandomLocation(validLocations, siteType) {
+    if (!validLocations.length) return false;
+    const randomIndex = rngLayout().int(validLocations.length);
+    const location = validLocations.splice(randomIndex, 1)[0];
+    const spawned = this.spawnDigSite(location.q, location.r, siteType);
+    if (!spawned) {
+      validLocations.push(location);
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Lowest-tier type that can spawn in this wave group (smallest startWaveGroup, then type id).
+   * @param {number} waveGroup
+   * @returns {number|null}
+   */
+  _getEarliestAvailableDigSiteType(waveGroup) {
+    let bestType = null;
+    let bestStart = Infinity;
+    Object.keys(CONFIG.DIG_SITE_TYPES).forEach((siteTypeKey) => {
+      const siteType = parseInt(siteTypeKey, 10);
+      const siteConfig = CONFIG.DIG_SITE_TYPES[siteType];
+      const start = Math.max(1, Math.floor(Number(siteConfig?.startWaveGroup) || 0));
+      if (waveGroup < start) return;
+      if (start < bestStart || (start === bestStart && (bestType == null || siteType < bestType))) {
+        bestStart = start;
+        bestType = siteType;
+      }
+    });
+    return bestType;
+  }
+
+  /**
+   * Generate dig sites for a wave (called at the start of each wave).
+   * Dig sites persist through the wave group and accumulate each wave.
+   * Wave 1 of a type's startWaveGroup always spawns 1 of that type (like dungeon entrances).
+   * Later waves roll spawnChance for additional sites of each available type.
+   * After the earliest startWaveGroup, every wave has at least one dig site.
    * @param {number} waveGroup - Current wave group number (1-indexed)
    */
   generateDigSites(waveGroup) {
@@ -96,51 +141,57 @@ export class DigSiteSystem {
 
     // No dig sites on the final untimed survival wave group (group 30).
     const survivalGroup = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP) || 30));
-    if (Math.max(1, Math.floor(Number(waveGroup) || 0)) >= survivalGroup) return;
+    const wg = Math.max(1, Math.floor(Number(waveGroup) || 0));
+    if (wg >= survivalGroup) return;
 
     // Don't clear existing dig sites - they persist through the wave group
     // Only clear at wave group boundaries (handled in completeWaveGroup)
-    
+
     const validLocations = this.getValidSpawnLocations();
     if (validLocations.length === 0) return;
-    
+
     const powerUps = this.gameState?.player?.powerUps || {};
     const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
     const rareChanceMult = getPowerUpMultiplier('rareChanceBonus', powerUps, tempPowerUps, this.gameState)
       * getHeroPowerRareSpawnMultiplier(this.gameState);
-    
-    // Process each dig site type
-    Object.keys(CONFIG.DIG_SITE_TYPES).forEach(siteTypeKey => {
-      const siteType = parseInt(siteTypeKey);
+
+    const wig = Math.max(0, Math.floor(Number(
+      this.gameState?.waveSystem?.waveInGroup ?? this.gameState?.wave?.waveInGroup ?? 1
+    ) || 0));
+    const isFirstWaveOfGroup = wig <= 1;
+
+    let earliestStartWaveGroup = Infinity;
+    Object.keys(CONFIG.DIG_SITE_TYPES).forEach((siteTypeKey) => {
+      const siteType = parseInt(siteTypeKey, 10);
       const siteConfig = CONFIG.DIG_SITE_TYPES[siteType];
-      
-      // Check if this type can spawn at this wave group
-      if (waveGroup < siteConfig.startWaveGroup) return;
-      
+      const start = Math.max(1, Math.floor(Number(siteConfig?.startWaveGroup) || 0));
+      if (start < earliestStartWaveGroup) earliestStartWaveGroup = start;
+
+      if (wg < start) return;
+
+      const isIntroWave = isFirstWaveOfGroup && wg === start;
+      if (isIntroWave) {
+        const alreadyHasType = this.getAllDigSites().some((site) => site.type === siteType && site.isActive);
+        if (!alreadyHasType) this._spawnDigSiteAtRandomLocation(validLocations, siteType);
+        return;
+      }
+
       // Ancient dig site (type 3): base spawn chance scales with increased rares (same M as mystery_rare / rare temp weights)
       let spawnChance = siteConfig.spawnChance;
       if (siteType === 3) {
         spawnChance *= rareChanceMult;
       }
-      
-      // Check spawn chance once per wave for this dig site type
-      // If chance succeeds, spawn 1 new dig site of this type
+
       if (rngLayout().nextFloat() <= spawnChance) {
-        // Find a valid location
-        if (validLocations.length > 0) {
-          const randomIndex = rngLayout().int(validLocations.length);
-          const location = validLocations.splice(randomIndex, 1)[0];
-          
-          // Spawn the dig site
-          const spawned = this.spawnDigSite(location.q, location.r, siteType);
-          
-          // If spawn failed (e.g., location became invalid), add location back to pool
-          if (!spawned) {
-            validLocations.push(location);
-          }
-        }
+        this._spawnDigSiteAtRandomLocation(validLocations, siteType);
       }
     });
+
+    // After dig sites can appear at all, every wave needs at least one (backfill if chance failed / all burned).
+    if (wg >= earliestStartWaveGroup && this.getAllDigSites().length === 0) {
+      const fallbackType = this._getEarliestAvailableDigSiteType(wg);
+      if (fallbackType != null) this._spawnDigSiteAtRandomLocation(validLocations, fallbackType);
+    }
   }
 
   /**
@@ -170,8 +221,8 @@ export class DigSiteSystem {
     // Double-check validity
     if (hex.isTown || hex.isPath || hex.hasTower || hex.isBurning || 
         hex.hasWaterTank || hex.hasSuppressionBomb || hex.hasDigSite || hex.hasFireSpawner ||
-        hex.hasTempPowerUpItem || hex.hasMysteryItem || hex.hasCurrencyItem || hex.hasBurningVault || hex.hasDungeonEntrance ||
-        hex.hasArtifactItem) {
+        hex.hasTempPowerUpItem || hex.hasHexalonSample || hex.pendingHexalonSample || hex.hasMysteryItem || hex.hasCurrencyItem || hex.hasBurningVault || hex.hasDungeonEntrance ||
+        hex.hasArtifactItem || hex.hasSixagon) {
       return null;
     }
     
@@ -203,6 +254,10 @@ export class DigSiteSystem {
         q,
         r
       );
+    }
+
+    if (!options.skipSpawnBounce) {
+      this.gameState.hintSystem?.notify?.('digSiteSpawned', { q, r, digSiteId: siteId });
     }
     
     return siteId;

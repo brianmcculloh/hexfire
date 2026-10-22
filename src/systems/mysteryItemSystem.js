@@ -1,7 +1,8 @@
 // Mystery Item System - Manages mystery items that spawn on the map
 
 import { CONFIG, getFireTypeConfig, addPlayerScore, getPowerUpMultiplier, getHeroPowerMysteryItemSpawnMultiplier, getHeroPowerFireDamageResistanceMultiplier } from '../config.js';
-import { isValidMysteryDropHex } from './currencyItemSystem.js';
+import { heroThrowSpecFromOptions, isHeroThrowInFlight, isValidMysteryDropHex } from './currencyItemSystem.js';
+import { isImmuneToActiveWaterHit, markSpawnedDuringWaterHit } from '../utils/waterHitPass.js';
 import { getNeighbors } from '../utils/hexMath.js';
 import { rngLoot, rngSim } from '../utils/rng.js';
 let mysteryItemIdCounter = 0;
@@ -19,7 +20,7 @@ export class MysteryItemSystem {
    * @param {number} q - Hex q coordinate
    * @param {number} r - Hex r coordinate
    * @param {string} itemId - Mystery item ID
-   * @param {{ skipSpawnBounce?: boolean }} [options]
+   * @param {{ skipSpawnBounce?: boolean, heroThrow?: { fromX: number, fromY: number, durationMs?: number, spin?: number, delayMs?: number } }} [options]
    * @returns {string|null} Item ID or null if spawn failed
    */
   spawnMysteryItem(q, r, itemId, options = {}) {
@@ -28,7 +29,7 @@ export class MysteryItemSystem {
     
     // Can't spawn on town, path, fire spawners, or if hex already has something
     if (hex.isTown || hex.isPath || hex.hasTower || hex.hasWaterTank || hex.isBurning || hex.hasFireSpawner ||
-        hex.hasTempPowerUpItem || hex.hasMysteryItem || hex.hasCurrencyItem || hex.hasBurningVault || hex.hasDungeonEntrance || hex.hasArtifactItem) {
+        hex.hasTempPowerUpItem || hex.hasHexalonSample || hex.pendingHexalonSample || hex.hasMysteryItem || hex.hasCurrencyItem || hex.hasBurningVault || hex.hasDungeonEntrance || hex.hasArtifactItem || hex.hasSixagon) {
       return null;
     }
     
@@ -50,12 +51,24 @@ export class MysteryItemSystem {
       maxHealth: itemConfig.health,
       isActive: true,
       mysteryLandDropAtMs:
-        options.skipSpawnBounce || typeof performance === 'undefined' ? undefined : performance.now(),
+        options.heroThrow || options.skipSpawnBounce || typeof performance === 'undefined'
+          ? undefined
+          : performance.now(),
+      heroThrow: heroThrowSpecFromOptions(options.heroThrow),
     };
     
+    markSpawnedDuringWaterHit(this.gameState, item);
     this.items.set(spawnedItemId, item);
     this.gridSystem.placeMysteryItem(q, r, spawnedItemId);
-    
+
+    if (!options.skipSpawnBounce) {
+      this.gameState.hintSystem?.notify?.('giftOfTheGroveSpawned', {
+        q,
+        r,
+        mysteryId: spawnedItemId,
+      });
+    }
+
     return spawnedItemId;
   }
 
@@ -175,8 +188,8 @@ export class MysteryItemSystem {
         
         // Can't spawn on town, path, fire spawners, towers, water tanks, fires, or existing items
         if (hex.isTown || hex.isPath || hex.hasTower || hex.hasWaterTank || hex.hasFireSpawner ||
-            hex.isBurning || hex.hasTempPowerUpItem || hex.hasMysteryItem || hex.hasCurrencyItem ||
-            hex.hasBurningVault || hex.hasDungeonEntrance || hex.hasArtifactItem ||
+            hex.isBurning || hex.hasTempPowerUpItem || hex.hasHexalonSample || hex.pendingHexalonSample || hex.hasMysteryItem || hex.hasCurrencyItem ||
+            hex.hasBurningVault || hex.hasDungeonEntrance || hex.hasArtifactItem || hex.hasSixagon ||
             this.gridSystem.isTownRingHex(q, r)) {
           continue;
         }
@@ -202,6 +215,7 @@ export class MysteryItemSystem {
     const itemId = hex.mysteryItemId;
     const item = this.items.get(itemId);
     if (!item || !item.isActive) return false;
+    if (isImmuneToActiveWaterHit(this.gameState, item)) return false;
     
     item.health -= damage;
     item.health = Math.max(0, item.health);
@@ -234,22 +248,22 @@ export class MysteryItemSystem {
     // Clear the gift first so the origin hex can receive a drop (same pool as its 6 neighbors).
     this.destroyItem(itemId);
     this.gridSystem.setHex(q, r, { isBeingSprayed: false });
-    
+
     // Get the 7 hexes: center + 6 neighbors
     const hexes = [{ q, r }, ...getNeighbors(q, r)];
-    
+
     const availableHexes = hexes.filter(({ q: hexQ, r: hexR }) =>
       isValidMysteryDropHex(this.gridSystem.getHex(hexQ, hexR), {
         ignoreMysteryItem: hexQ === q && hexR === r,
       })
     );
-    
+
     // Adjust max items based on available hexes
     const actualMaxItems = Math.min(maxItems, availableHexes.length);
-    
+
     // Randomly choose number of items between 1 and max
     const itemCount = rngLoot().int(actualMaxItems) + 1;
-    
+
     // Spawn bonus items in the cluster using weighted drop pool
     if (this.gameState.currencyItemSystem && itemConfig.dropPool) {
       this.gameState.currencyItemSystem.spawnCurrencyItemsInCluster(q, r, itemCount, itemConfig.dropPool);
@@ -291,6 +305,7 @@ export class MysteryItemSystem {
     const itemId = hex.mysteryItemId;
     const item = this.items.get(itemId);
     if (!item || !item.isActive) return;
+    if (isImmuneToActiveWaterHit(this.gameState, item)) return;
     
     // Collect when health reaches 0
     if (item.health <= 0) {
@@ -329,7 +344,7 @@ export class MysteryItemSystem {
     const itemsToRemove = [];
 
     this.items.forEach(item => {
-      if (!item.isActive) return;
+      if (!item.isActive || isHeroThrowInFlight(item)) return;
 
       const itemHex = this.gridSystem.getHex(item.q, item.r);
       const hasVortexThreat = !!(itemHex && itemHex.hasVortex);

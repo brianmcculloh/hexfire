@@ -3,11 +3,17 @@
 import { pixelToAxial, axialToPixel, getDirectionAngle, getDirectionAngle12 } from './hexMath.js';
 import { CONFIG, isTowerMovementAllowed, getBossPatternForWaveGroup, getHeroPatternForWaveGroup, getActiveHeroPowerPattern, getResolvedHeroPowers, getPlacementBossAbilityDescription, applyCurrencyGainBonuses, canTowerBeUpgraded, getUpgradePlanCostToReachLevel } from '../config.js';
 import { MapScrollSystem } from '../systems/mapScrollSystem.js';
+import { isHeroThrowInFlight } from '../systems/currencyItemSystem.js';
 import { TooltipSystem, getTooltipLevel } from './tooltip.js';
 import { showConfirmModal } from './modal.js';
-import { isHexUnderSentinelModeModal, isSentinelModePickerBlocked } from './sentinelModeUI.js';
-import { isHexUnderPerimeterModeModal, isPerimeterModePickerBlocked } from './perimeterModeUI.js';
-import { isHexUnderChargeModeModal, isChargeModePickerBlocked } from './chargeModeUI.js';
+import { assetUrl } from './assetUrl.js';
+import { isHexUnderSentinelModeModal } from './sentinelModeUI.js';
+import { isHexUnderPerimeterModeModal } from './perimeterModeUI.js';
+import { isHexUnderChargeModeModal } from './chargeModeUI.js';
+import {
+  hideAllTowerSettingsModals,
+  openPlacedTowerSettings,
+} from './towerSettingsShared.js';
 
 // Custom cursor URLs - use full path for reliable loading (hotspot 0 0 for consistent alignment across all cursors)
 function getCursorUrl(filename) {
@@ -74,6 +80,10 @@ export class InputHandler {
     this._towerDragGhost = null;
     /** @type {HTMLElement|null} */
     this._towerDragSourceEl = null;
+    /** Inventory card id whose icon is currently out of its frame. */
+    this._heldInventorySourceId = null;
+    /** Ignore the map contextmenu that follows a right-click cancel on the canvas. */
+    this._suppressMapRightClickUntil = 0;
     this._towerDragGrabOffsetX = 0;
     this._towerDragGrabOffsetY = 0;
     
@@ -113,7 +123,7 @@ export class InputHandler {
     this.canvas.addEventListener('mousedown', (e) => this.handleMouseDown(e));
     this.canvas.addEventListener('mouseup', (e) => this.handleMouseUp(e));
     this.canvas.addEventListener('contextmenu', (e) => this.handleRightClick(e));
-    this.canvas.addEventListener('mouseleave', () => this.handleMouseLeave());
+    this.canvas.addEventListener('mouseleave', (e) => this.handleMouseLeave(e));
     // Wheel on the full canvas container (HUD/minimap sit above the canvas) so trackpad
     // pans always reach us; passive:false is required for preventDefault on macOS swipe-back.
     this.canvasContainer = document.querySelector('.canvas-container');
@@ -194,19 +204,91 @@ export class InputHandler {
     return this.isDragging && this.dragType === 'suppression-bomb-new';
   }
 
+  /** @returns {boolean} */
+  isPlacingSixagonFromInventory() {
+    return this.isDragging && this.dragType === 'sixagon-new';
+  }
+
   /** Click-selected or drag-dropping a tower from inventory onto the map. */
   isPlacingTowerFromInventory() {
     if (this.selectedTowerForPlacement) return true;
     return this.isDragging && (this.dragType === 'tower-new' || this.dragType === 'tower-stored');
   }
 
+  /** Tower, shield, or suppression bomb picked up from an inventory frame. */
+  _isInventoryPlacementDrag() {
+    return this.isDragging && (
+      this.dragType === 'tower-new' ||
+      this.dragType === 'tower-stored' ||
+      this.dragType === 'suppression-bomb-new' ||
+      this.dragType === 'sixagon-new' ||
+      this.dragType === 'shield-new'
+    );
+  }
+
+  /** True while an inventory item is out of its frame (placement or live wave). */
+  isHoldingInventoryPlaceable() {
+    if (this.selectedShieldForPlacement) return true;
+    if (this.selectedTowerForPlacement) return true;
+    return this._isInventoryPlacementDrag();
+  }
+
+  /** Tutorial shield step: the shield must be applied, not cancelled. */
+  _isTutorialShieldApplyLocked() {
+    return !!(this.gameState.tutorialShieldApplyOnlyPathTower && this.selectedShieldForPlacement);
+  }
+
+  /**
+   * @param {Element|null} item
+   * @returns {boolean}
+   */
+  isHeldInventorySource(item) {
+    if (!item || !this.isHoldingInventoryPlaceable()) return false;
+    if (this._heldInventorySourceId && item.id === this._heldInventorySourceId) return true;
+    return !!(this._towerDragSourceEl && item === this._towerDragSourceEl);
+  }
+
+  /**
+   * Put a picked-up inventory item back in its frame.
+   * @param {{ playCancelSound?: boolean, refreshInventory?: boolean }} [options]
+   * @returns {boolean}
+   */
+  releaseHeldInventoryItem({ playCancelSound = true, refreshInventory = true } = {}) {
+    const hadShield = !!this.selectedShieldForPlacement;
+    const hadTowerSelect = !!this.selectedTowerForPlacement;
+    const hadDrag = this._isInventoryPlacementDrag();
+    if (!hadShield && !hadTowerSelect && !hadDrag) return false;
+
+    if (playCancelSound && typeof window !== 'undefined' && window.AudioManager) {
+      window.AudioManager.playSFX('tower_cancel');
+    }
+
+    this.selectedShieldForPlacement = null;
+    this.selectedTowerForPlacement = null;
+    this.gameState.placementPreview = null;
+    if (hadDrag) {
+      this.isDragging = false;
+      this.dragType = null;
+      this.dragData = null;
+      const sidePanel = document.querySelector('.side-panel');
+      if (sidePanel) sidePanel.classList.remove('side-panel-drop-zone');
+    }
+    this.clearShieldCardHighlight();
+    this.clearPlacingActiveHighlight();
+    this._heldInventorySourceId = null;
+    this._destroyTowerDragGhost();
+    setBodyCursor(CURSOR_DEFAULT);
+    this.setPlacingItemMode(false);
+    if (refreshInventory && hadShield && typeof window !== 'undefined' && window.updateInventory) {
+      window.updateInventory();
+    }
+    return true;
+  }
+
   /** Cancel inventory suppression-bomb placement (right-click, UI chrome, or another inventory item). */
   cancelSuppressionBombPlacement() {
     if (!this.isPlacingSuppressionBombFromInventory()) return;
-    if (typeof window !== 'undefined' && window.AudioManager) {
-      window.AudioManager.playSFX('tower_cancel');
-    }
-    this.stopDragging();
+    this.releaseHeldInventoryItem({ playCancelSound: true, refreshInventory: false });
   }
 
   _setupSuppressionBombPlacementCancelClicks() {
@@ -219,11 +301,12 @@ export class InputHandler {
       '#minimapCanvas',
     ].join(', ');
     const onUiCancel = (e) => {
-      if (!this.isPlacingSuppressionBombFromInventory() || e.button !== 0) return;
+      if (!this.isHoldingInventoryPlaceable() || e.button !== 0) return;
+      if (this._isTutorialShieldApplyLocked()) return;
       const target = e.target.closest(cancelSelector);
       if (!target) return;
       if (target.closest('#inventoryGrid, #inventoryGridArtifacts')) return;
-      this.cancelSuppressionBombPlacement();
+      this.releaseHeldInventoryItem({ playCancelSound: true, refreshInventory: true });
     };
     document.addEventListener('mousedown', onUiCancel, true);
     document.addEventListener('click', onUiCancel, true);
@@ -349,26 +432,37 @@ export class InputHandler {
     }
     
     // Use event delegation to handle dynamically created elements
-    inventoryGrid.addEventListener('mousedown', (e) => {
-      const item = e.target.closest('.inventory-item');
+    const onInventoryPointerDown = (e) => {
+      let item = e.target.closest('.inventory-item');
 
-      if (this.isPlacingSuppressionBombFromInventory()) {
-        if (!item?.id?.startsWith('suppression-bomb-to-place-')) {
-          this.cancelSuppressionBombPlacement();
-        } else {
-          const m = item.id.match(/^suppression-bomb-to-place-level-(\d+)$/);
-          const clickedLevel = m ? parseInt(m[1], 10) : NaN;
-          const currentLevel = this.dragData?.bomb?.level;
-          this.cancelSuppressionBombPlacement();
-          if (clickedLevel === currentLevel) {
-            e.preventDefault();
-            e.stopPropagation();
-            return;
+      // Right-click is handled globally so the picked-up item returns to its frame.
+      if (e.button === 2) return;
+
+      if (this.isHoldingInventoryPlaceable() && !this._isTutorialShieldApplyLocked()) {
+        const applyingShieldToTower = !!(
+          this.selectedShieldForPlacement &&
+          item?.id &&
+          (item.id.startsWith('tower-to-place-') || item.id.startsWith('stored-tower-'))
+        );
+        // Click the empty frame (or empty inventory space) to put the item back.
+        if (!item || this.isHeldInventorySource(item)) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.releaseHeldInventoryItem({ playCancelSound: true, refreshInventory: true });
+          return;
+        }
+        // Picking a different inventory item returns the first one immediately.
+        if (!applyingShieldToTower) {
+          const hadShield = !!this.selectedShieldForPlacement;
+          const nextId = item.id;
+          this.releaseHeldInventoryItem({ playCancelSound: false, refreshInventory: hadShield });
+          if (hadShield) {
+            item = nextId ? document.getElementById(nextId) : null;
+            if (!item) return;
           }
-          // Different bomb level: fall through to arm the newly clicked card
         }
       }
-      
+
       if (!item || item.classList.contains('locked')) return;
 
       // Movement-token phase: only session-stored (pink) towers are interactive in inventory.
@@ -424,11 +518,14 @@ export class InputHandler {
         }
       }
 
-      // Repair kit targeting: click a broken stored tower (handled here; onclick on items is disabled)
-      if (this.gameState.isRepairSelectionMode && item.id && item.id.startsWith('stored-tower-')) {
-        const index = parseInt(item.id.split('-')[2], 10);
-        const storedTower = this.gameState.player.inventory.storedTowers?.[index];
-        if (storedTower?.broken) {
+      // Repair kit targeting: click a broken inventory tower (handled here; onclick on items is disabled)
+      if (this.gameState.isRepairSelectionMode && item.id && (item.id.startsWith('stored-tower-') || item.id.startsWith('tower-to-place-'))) {
+        const isStored = item.id.startsWith('stored-tower-');
+        const index = isStored ? parseInt(item.id.split('-')[2], 10) : parseInt(item.id.split('-')[3], 10);
+        const repairTower = isStored
+          ? this.gameState.player.inventory.storedTowers?.[index]
+          : this.gameState.player.inventory.purchasedTowers?.[index];
+        if (repairTower?.broken) {
           e.preventDefault();
           e.stopPropagation();
           if (typeof window !== 'undefined' && window.AudioManager) {
@@ -437,9 +534,9 @@ export class InputHandler {
           (async () => {
             const towerIconHtml = (typeof window !== 'undefined' && window.createTowerIconHTML)
               ? window.createTowerIconHTML(
-                  storedTower.type || 'jet',
-                  storedTower.rangeLevel || 1,
-                  storedTower.powerLevel || 1
+                  repairTower.type || 'jet',
+                  repairTower.rangeLevel || 1,
+                  repairTower.powerLevel || 1
                 )
               : '';
             const confirmed = await showConfirmModal({
@@ -455,7 +552,7 @@ export class InputHandler {
               </div>`,
             });
             if (confirmed && typeof window !== 'undefined' && window.applyTowerRepairFromInventory) {
-              window.applyTowerRepairFromInventory(index);
+              window.applyTowerRepairFromInventory(isStored ? 'stored' : 'purchased', index);
             }
           })();
           return;
@@ -662,7 +759,17 @@ export class InputHandler {
         
         if (bomb) {
           this.setPlacingActiveItem(item);
-          this.startDraggingSuppressionBomb(e, bomb, bombIndex);
+          this.startDraggingSuppressionBomb(e, bomb, bombIndex, item);
+          e.preventDefault();
+        }
+        return;
+      }
+
+      if (item.id === 'sixagon-to-place') {
+        const count = Math.max(0, Math.floor(Number(this.gameState.player?.inventory?.sixagons) || 0));
+        if (count > 0) {
+          this.setPlacingActiveItem(item);
+          this.startDraggingSixagon(e, item);
           e.preventDefault();
         }
         return;
@@ -682,16 +789,30 @@ export class InputHandler {
           if (e.ctrlKey || e.metaKey) {
             // Ctrl/Cmd + click = drag mode
             this.setPlacingActiveItem(item);
-            this.startDraggingShield(e, shield, shieldIndex);
+            this.startDraggingShield(e, shield, shieldIndex, item);
           } else {
             // Regular click = placement mode (standard click to place) - shield-selected adds hover frame
-            this.selectShieldForPlacement(shield, shieldIndex);
+            this.selectShieldForPlacement(shield, shieldIndex, item, e);
           }
           e.preventDefault();
         }
         return;
       }
-    });
+    };
+
+    inventoryGrid.addEventListener('mousedown', onInventoryPointerDown);
+
+    const artifactsGrid = document.getElementById('inventoryGridArtifacts');
+    if (artifactsGrid) {
+      artifactsGrid.addEventListener('mousedown', (e) => {
+        if (e.button === 2) return;
+        if (!this.isHoldingInventoryPlaceable() || this._isTutorialShieldApplyLocked()) return;
+        const item = e.target.closest('.inventory-item');
+        if (!item) return;
+        e.preventDefault();
+        this.releaseHeldInventoryItem({ playCancelSound: false, refreshInventory: !!this.selectedShieldForPlacement });
+      });
+    }
   }
 
   /**
@@ -774,7 +895,7 @@ export class InputHandler {
    * @param {Object} bomb - Suppression bomb data
    * @param {number} index - Index in purchased suppression bombs array
    */
-  startDraggingSuppressionBomb(e, bomb, index) {
+  startDraggingSuppressionBomb(e, bomb, index, sourceEl = null) {
     if (this.gameState.gameOver) return;
     this.isDragging = true;
     this.dragType = 'suppression-bomb-new';
@@ -785,6 +906,62 @@ export class InputHandler {
     if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('tower_select');
     setBodyCursor(CURSOR_DRAG);
     this.setPlacingItemMode(true);
+    if (sourceEl) this._startTowerDragGhostFromInventory(e, sourceEl);
+  }
+
+  /**
+   * Start dragging a Sixagon from inventory. It cannot be picked back up once placed.
+   * @param {MouseEvent} e
+   * @param {HTMLElement|null} [sourceEl]
+   */
+  startDraggingSixagon(e, sourceEl = null) {
+    if (this.gameState.gameOver) return;
+    const count = Math.max(0, Math.floor(Number(this.gameState.player?.inventory?.sixagons) || 0));
+    if (count <= 0) return;
+    this.isDragging = true;
+    this.dragType = 'sixagon-new';
+    this.dragData = {};
+    if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('tower_select');
+    setBodyCursor(CURSOR_DRAG);
+    this.setPlacingItemMode(true);
+    if (sourceEl) this._startTowerDragGhostFromInventory(e, sourceEl);
+  }
+
+  /**
+   * Confirm a Sixagon drop, then place it. Cancel leaves it in inventory.
+   * @param {number} q
+   * @param {number} r
+   */
+  async _confirmSixagonPlacement(q, r) {
+    if (this._sixagonConfirmOpen) return;
+    this._sixagonConfirmOpen = true;
+    const wasPaused = !!window.gameLoop?.isPaused;
+    window.pauseGameWithAudio?.({ loop: 'upgrade' });
+    let confirmed = false;
+    try {
+      confirmed = await showConfirmModal({
+        title: 'Place Sixagon?',
+        message: 'This is permanent. It cannot be removed or moved once placed for the rest of the run.',
+        confirmText: 'Place',
+        cancelText: 'Cancel',
+        itemIcon: `<img src="${assetUrl('assets/images/items/sixagon.png')}" style="width: 72px; height: auto;" />`,
+      });
+    } finally {
+      this._sixagonConfirmOpen = false;
+      if (!wasPaused) window.resumeGameWithAudio?.();
+      else window.restoreActionPauseLoop?.();
+    }
+    if (!confirmed) return;
+
+    const count = Math.max(0, Math.floor(Number(this.gameState.player?.inventory?.sixagons) || 0));
+    const sixagonId = count > 0 ? this.gameState.sixagonSystem?.place(q, r) : null;
+    if (!sixagonId) return;
+    this.gameState.player.inventory.sixagons = count - 1;
+    if (typeof window !== 'undefined' && window.AudioManager) {
+      window.AudioManager.playSFX('sixagon_placed');
+    }
+    if (window.updateInventory) window.updateInventory();
+    if (window.updateUI) window.updateUI();
   }
 
   /**
@@ -792,7 +969,7 @@ export class InputHandler {
    * @param {Object} shield - Shield data
    * @param {number} index - Index in purchased shields array
    */
-  selectShieldForPlacement(shield, index) {
+  selectShieldForPlacement(shield, index, sourceEl = null, e = null) {
     // Remove highlight from any previously selected shield
     this.clearShieldCardHighlight();
     this.selectedShieldForPlacement = {
@@ -801,11 +978,18 @@ export class InputHandler {
     };
     this.gameState.selectedTowerId = null;
     // Keep the selected shield card highlighted so player knows which one they're applying
-    const shieldEl = document.getElementById(`shield-to-place-level-${shield.level}`);
-    if (shieldEl) shieldEl.classList.add('shield-selected');
+    const shieldEl = sourceEl || document.getElementById(`shield-to-place-level-${shield.level}`);
+    if (shieldEl) {
+      shieldEl.classList.add('shield-selected');
+      this.setPlacingActiveItem(shieldEl);
+    }
     if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('tower_select');
     setBodyCursor(CURSOR_DRAG); // Will switch to CURSOR_PLUS/x when hovering over map
     this.setPlacingItemMode(true);
+    if (shieldEl) {
+      const pointer = e || { clientX: this._lastMouseClientX, clientY: this._lastMouseClientY };
+      this._startTowerDragGhostFromInventory(pointer, shieldEl);
+    }
     // Tutorial: inventory shield uses mousedown + preventDefault — no reliable click; advance from here.
     this.gameState.advanceTutorialAfterInventoryShieldSelect?.();
     if (typeof window !== 'undefined' && window.requestAnimationFrame) {
@@ -825,7 +1009,11 @@ export class InputHandler {
     this.clearTowerRotationSelection();
     this.selectedTowerForPlacement = { tower, towerIndex };
     const towerEl = document.getElementById(`tower-to-place-${towerIndex}`);
-    if (towerEl) towerEl.classList.add('shield-selected'); // Reuse highlight style
+    if (towerEl) {
+      towerEl.classList.add('shield-selected'); // Reuse highlight style
+      this._towerDragSourceEl = towerEl;
+      this._heldInventorySourceId = towerEl.id || null;
+    }
     if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('tower_select');
     setBodyCursor(CURSOR_DRAG);
     this.setPlacingItemMode(true);
@@ -850,8 +1038,9 @@ export class InputHandler {
    * @param {Object} shield - Shield data
    * @param {number} index - Index in purchased shields array
    */
-  startDraggingShield(e, shield, index) {
+  startDraggingShield(e, shield, index, sourceEl = null) {
     if (this.gameState.gameOver) return;
+    this.selectedShieldForPlacement = null;
     this.isDragging = true;
     this.dragType = 'shield-new';
     this.dragData = {
@@ -861,6 +1050,7 @@ export class InputHandler {
     if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('tower_select');
     setBodyCursor(CURSOR_DRAG);
     this.setPlacingItemMode(true);
+    if (sourceEl) this._startTowerDragGhostFromInventory(e, sourceEl);
   }
 
   /**
@@ -890,6 +1080,7 @@ export class InputHandler {
     if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('tower_select');
     setBodyCursor(CURSOR_DRAG);
     this.setPlacingItemMode(true);
+    hideAllTowerSettingsModals();
     this._startTowerDragGhostFromMap(tower);
   }
 
@@ -950,8 +1141,15 @@ export class InputHandler {
    * except when the pointer is over the side panel (where canvas drawing sits underneath).
    */
   isTowerDragUsingDomGhost() {
+    if (this.selectedShieldForPlacement) return true;
     if (!this.isDragging) return false;
-    if (this.dragType === 'tower-new' || this.dragType === 'tower-stored') return true;
+    if (
+      this.dragType === 'tower-new' ||
+      this.dragType === 'tower-stored' ||
+      this.dragType === 'suppression-bomb-new' ||
+      this.dragType === 'sixagon-new' ||
+      this.dragType === 'shield-new'
+    ) return true;
     if (this.dragType === 'tower-existing') return this.isPointerOverSidePanel();
     return false;
   }
@@ -962,11 +1160,138 @@ export class InputHandler {
    */
   getTowerDragVisualCanvasPos() {
     if (!this.canvas) return null;
+    if (!this.isTowerDragUsingDomGhost()) {
+      const snapped = this._dragSnapCanvasPos();
+      if (snapped) return snapped;
+    }
     const rect = this.canvas.getBoundingClientRect();
     return {
       x: this._lastMouseClientX - this._towerDragGrabOffsetX - rect.left,
       y: this._lastMouseClientY - this._towerDragGrabOffsetY - rect.top,
     };
+  }
+
+  /**
+   * Hex the placement highlight is using, while the pointer is over the map.
+   * @returns {{q: number, r: number}|null}
+   */
+  _dragSnapHex() {
+    if (!this.canvas) return null;
+    if (this.isPointerOverSidePanel()) return null;
+    const x = this._lastMouseClientX;
+    const y = this._lastMouseClientY;
+    if (x == null || y == null) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null;
+    const preview = this.gameState?.placementPreview;
+    const hex = preview && preview.q != null && preview.r != null ? preview : this.hoveredHex;
+    if (!hex || hex.q == null || hex.r == null) return null;
+    return hex;
+  }
+
+  _hexCenterCanvasPos(q, r) {
+    const { x, y } = axialToPixel(q, r);
+    return this.renderer?.worldToScreen?.(x, y) || null;
+  }
+
+  _hexCenterClientPos(q, r) {
+    const screen = this._hexCenterCanvasPos(q, r);
+    if (!screen || !this.canvas) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    return { x: rect.left + screen.x, y: rect.top + screen.y };
+  }
+
+  _dragSnapClientPos() {
+    const hex = this._dragSnapHex();
+    if (!hex) return null;
+    return this._hexCenterClientPos(hex.q, hex.r);
+  }
+
+  _dragSnapCanvasPos() {
+    const hex = this._dragSnapHex();
+    if (!hex) return null;
+    return this._hexCenterCanvasPos(hex.q, hex.r);
+  }
+
+  _measureGhostTowerGraphicPx(ghost) {
+    if (!ghost) return 0;
+    let max = 0;
+    ghost.querySelectorAll('img').forEach((img) => {
+      const src = img.getAttribute('src') || '';
+      if (src && !src.includes('_range_')) return;
+      const w = parseFloat(img.style.width);
+      const h = parseFloat(img.style.height);
+      if (Number.isFinite(w) && w > 0) max = Math.max(max, w);
+      if (Number.isFinite(h) && h > 0) max = Math.max(max, h);
+    });
+    if (max > 0) return max;
+    ghost.querySelectorAll('img').forEach((img) => {
+      const w = parseFloat(img.style.width);
+      const h = parseFloat(img.style.height);
+      if (Number.isFinite(w) && w > 0) max = Math.max(max, w);
+      if (Number.isFinite(h) && h > 0) max = Math.max(max, h);
+    });
+    return max;
+  }
+
+  _getDraggedTowerVisual() {
+    if (this.dragType === 'tower-new') {
+      const towerIndex = Number.isInteger(this.dragData?.towerIndex) ? this.dragData.towerIndex : 0;
+      const towerData = this.gameState?.player?.inventory?.purchasedTowers?.[towerIndex];
+      return {
+        type: this.dragData?.towerType || towerData?.type || 'jet',
+        rangeLevel: towerData?.rangeLevel || 1,
+      };
+    }
+    if (this.dragType === 'tower-stored') {
+      const t = this.dragData?.storedTower;
+      return { type: t?.type || 'jet', rangeLevel: t?.rangeLevel || 1 };
+    }
+    if (this.dragType === 'tower-existing') {
+      const t = this.gameState?.towerSystem?.getTower(this.dragData?.towerId);
+      return { type: t?.type || 'jet', rangeLevel: t?.rangeLevel || 1 };
+    }
+    return { type: 'jet', rangeLevel: 1 };
+  }
+
+  /**
+   * Scale inventory-sized DOM ghost so the turret matches the map sprite at current zoom.
+   */
+  /**
+   * Cursor-follow scale. Towers match their map turret; shields and bombs match their map sprite.
+   */
+  _getDragGhostScale() {
+    const zoom = this.renderer?.getMapZoom?.() || 1;
+    const hexR = Number(CONFIG.HEX_RADIUS) || 40;
+    let mapWorldPx = null;
+    if (this.dragType === 'suppression-bomb-new') {
+      mapWorldPx = hexR * 1.2;
+    } else if (this.dragType === 'sixagon-new') {
+      mapWorldPx = hexR * 1.7;
+    } else if (this.selectedShieldForPlacement || this.dragType === 'shield-new') {
+      mapWorldPx = hexR * 1.7;
+    }
+    if (mapWorldPx != null) {
+      const invPx = this._measureGhostTowerGraphicPx(this._towerDragGhost);
+      const mapPx = mapWorldPx * zoom;
+      if (invPx > 1 && mapPx > 0) return mapPx / invPx;
+      return zoom;
+    }
+    return this._getTowerDragGhostScale();
+  }
+
+  _getTowerDragGhostScale() {
+    const zoom = this.renderer?.getMapZoom?.() || 1;
+    const ghost = this._towerDragGhost;
+    const { type, rangeLevel } = this._getDraggedTowerVisual();
+    const mapPx = this.renderer?.getTowerTurretCssHeight?.(type, rangeLevel);
+    const invPx = this._measureGhostTowerGraphicPx(ghost);
+    if (Number.isFinite(mapPx) && mapPx > 0 && invPx > 1) {
+      return mapPx / invPx;
+    }
+    const hexR = Number(CONFIG.HEX_RADIUS) || 40;
+    const mapScale = Number(CONFIG.MAP_TOWER_SPRITE_SCALE) || 1;
+    return (hexR * mapScale * zoom) / 48;
   }
 
   _ensureTowerDragGhost() {
@@ -1002,8 +1327,12 @@ export class InputHandler {
       ghost.appendChild(clone);
     }
     if (sourceEl) {
+      if (this._towerDragSourceEl && this._towerDragSourceEl !== sourceEl) {
+        this._towerDragSourceEl.classList.remove('tower-drag-source');
+      }
       sourceEl.classList.add('tower-drag-source');
       this._towerDragSourceEl = sourceEl;
+      this._heldInventorySourceId = sourceEl.id || null;
     }
     const rect = (icon || sourceEl)?.getBoundingClientRect();
     if (rect) {
@@ -1014,6 +1343,7 @@ export class InputHandler {
       this._towerDragGrabOffsetY = 0;
     }
     this._syncTowerDragGhostVisibility();
+    this._fitInventoryTowerDragGrabOffset();
     this._updateTowerDragGhostPosition(e.clientX, e.clientY);
   }
 
@@ -1044,17 +1374,49 @@ export class InputHandler {
     if (!ghost) return;
     const useDom = this.isTowerDragUsingDomGhost();
     ghost.classList.toggle('tower-drag-ghost--visible', useDom);
-    const zoom = this.renderer?.getMapZoom?.() || 1;
-    ghost.style.setProperty('--tower-drag-scale', this.dragType === 'tower-existing' ? String(zoom) : '1');
+    ghost.classList.toggle('sixagon-drag-ghost', this.dragType === 'sixagon-new');
+    const scale = this._getDragGhostScale();
+    ghost.style.setProperty('--tower-drag-scale', String(scale));
+  }
+
+  _fitInventoryTowerDragGrabOffset() {
+    const scale = this._getDragGhostScale();
+    if (!Number.isFinite(scale) || scale <= 0) return;
+    this._towerDragGrabOffsetX *= scale;
+    this._towerDragGrabOffsetY *= scale;
   }
 
   _updateTowerDragGhostPosition(clientX, clientY) {
     const ghost = this._towerDragGhost;
     if (!ghost) return;
-    const x = clientX - this._towerDragGrabOffsetX;
-    const y = clientY - this._towerDragGrabOffsetY;
+    const snap = this._dragSnapClientPos();
+    const x = snap ? snap.x : clientX - this._towerDragGrabOffsetX;
+    const y = snap ? snap.y : clientY - this._towerDragGrabOffsetY;
     const scale = ghost.style.getPropertyValue('--tower-drag-scale') || '1';
     ghost.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${scale})`;
+  }
+
+  /**
+   * Keep a held item centered on the highlighted hex while the map pans or zooms.
+   */
+  syncDragGhostToHoveredHex() {
+    if (!this._towerDragGhost) return;
+    if (!this.isDragging && !this.selectedShieldForPlacement) return;
+    if (this._lastMouseClientX == null || this._lastMouseClientY == null) return;
+    this._updateTowerDragGhostPosition(this._lastMouseClientX, this._lastMouseClientY);
+  }
+
+  /**
+   * Inventory rebuilds replace card nodes. Re-hide the icon on the new frame.
+   */
+  syncHeldInventorySourceFrame() {
+    if (!this._heldInventorySourceId || !this.isHoldingInventoryPlaceable()) return;
+    const el = document.getElementById(this._heldInventorySourceId);
+    if (!el) return;
+    el.classList.add('tower-drag-source');
+    if (this.selectedShieldForPlacement) el.classList.add('shield-selected');
+    else el.classList.add('placing-active');
+    this._towerDragSourceEl = el;
   }
 
   _destroyTowerDragGhost() {
@@ -1062,6 +1424,7 @@ export class InputHandler {
       this._towerDragSourceEl.classList.remove('tower-drag-source');
       this._towerDragSourceEl = null;
     }
+    this._heldInventorySourceId = null;
     if (this._towerDragGhost) {
       this._towerDragGhost.remove();
       this._towerDragGhost = null;
@@ -1116,7 +1479,7 @@ export class InputHandler {
     if (this.gameState.tutorialMode && this.selectedTowerForPlacement) {
       const placementHex = this.gameState.tutorialTowerPlacementHex;
       const progress = this.gameState.getTutorialProgress?.() ?? -1;
-      if (placementHex && (progress === 5 || progress === 8 || progress === 35)) {
+      if (placementHex && (progress === 5 || progress === 8)) {
         if (hexCoords && hexCoords.q === placementHex.q && hexCoords.r === placementHex.r &&
             this.gameState.gridSystem?.canPlaceTower(hexCoords.q, hexCoords.r)) {
           setBodyCursor(CURSOR_PLUS);
@@ -1183,11 +1546,13 @@ export class InputHandler {
           this.gameState.waterTankSystem?.getWaterTankAt(hexCoords.q, hexCoords.r) ||
           hex.hasMysteryItem ||
           hex.hasTempPowerUpItem ||
+          hex.hasHexalonSample ||
           hex.hasCurrencyItem ||
           hex.hasDigSite ||
           hex.hasBurningVault ||
           hex.hasDungeonEntrance ||
-          hex.hasArtifactItem
+          hex.hasArtifactItem ||
+          hex.hasSixagon
         );
         setBodyCursor(hasInvalidTarget ? CURSOR_X : CURSOR_DRAG);
       }
@@ -1204,11 +1569,13 @@ export class InputHandler {
           this.gameState.waterTankSystem?.getWaterTankAt(hexCoords.q, hexCoords.r) ||
           hex.hasMysteryItem ||
           hex.hasTempPowerUpItem ||
+          hex.hasHexalonSample ||
           hex.hasCurrencyItem ||
           hex.hasDigSite ||
           hex.hasBurningVault ||
           hex.hasDungeonEntrance ||
-          hex.hasArtifactItem
+          hex.hasArtifactItem ||
+          hex.hasSixagon
         );
         setBodyCursor(hasInvalidTarget ? CURSOR_X : CURSOR_DRAG);
       }
@@ -1226,11 +1593,13 @@ export class InputHandler {
           this.gameState.waterTankSystem?.getWaterTankAt(hexCoords.q, hexCoords.r) ||
           hex.hasMysteryItem ||
           hex.hasTempPowerUpItem ||
+          hex.hasHexalonSample ||
           hex.hasCurrencyItem ||
           hex.hasDigSite ||
           hex.hasBurningVault ||
           hex.hasDungeonEntrance ||
-          hex.hasArtifactItem
+          hex.hasArtifactItem ||
+          hex.hasSixagon
         );
         setBodyCursor(hasInvalidTarget ? CURSOR_X : CURSOR_DRAG);
       }
@@ -1355,7 +1724,7 @@ export class InputHandler {
     
     // Update placement preview when dragging or when tower selected for click-to-place (tutorial step 6)
     const progress = this.gameState.getTutorialProgress?.() ?? -1;
-    const isTutorialTowerStep = this.gameState.tutorialMode && (progress === 5 || progress === 8 || progress === 35);
+    const isTutorialTowerStep = this.gameState.tutorialMode && (progress === 5 || progress === 8);
     if (this.isDragging || (this.selectedTowerForPlacement && isTutorialTowerStep)) {
       this.updatePlacementPreview(hexCoords);
     } else if (this.selectedTowerForPlacement && !isTutorialTowerStep) {
@@ -1369,7 +1738,7 @@ export class InputHandler {
     }
 
     // Rotation-arrow hover must run before tooltips so arrow hexes can suppress grove/etc. tips.
-    if (!this.isPlacingSuppressionBombFromInventory()) {
+    if (!this.isPlacingSuppressionBombFromInventory() && !this.isPlacingSixagonFromInventory()) {
       this.updateTowerSelectionFromHover(hexCoords, canvasMouseX, canvasMouseY);
     }
     
@@ -1407,6 +1776,7 @@ export class InputHandler {
    */
   handleMouseDown(e) {
     if (this.gameState.gameOver) return;
+    if (this.gameState.progressionSystem?.isComboLevelUpRevealPending?.()) return;
     this._lastMouseClientX = e.clientX;
     this._lastMouseClientY = e.clientY;
     // Tutorial mode: block canvas unless step 6 (placement) or 7 (rotation)
@@ -1436,6 +1806,16 @@ export class InputHandler {
         return;
       }
       const { q, r } = this.hoveredHex;
+      // Tutorial grove move: only the jet at its home hex may be dragged, and it cannot be rotated first.
+      if (this.gameState.tutorialMode && this.gameState.tutorialTowerMoveFromHex) {
+        const from = this.gameState.tutorialTowerMoveFromHex;
+        const sourceTower = this.gameState.towerSystem?.getTowerAt(q, r);
+        if (sourceTower && sourceTower.q === from.q && sourceTower.r === from.r) {
+          this.gameState.selectedTowerId = sourceTower.id;
+          this.startDraggingExistingTower(sourceTower.id);
+        }
+        return;
+      }
       if (this.tryRotateTowerAtHex(q, r)) {
         return;
       }
@@ -1468,54 +1848,18 @@ export class InputHandler {
     }
     
     // Check if clicking on an existing tower
-    const tower = this.gameState.towerSystem?.getTowerAt(q, r);
-    if (tower) {
+      const tower = this.gameState.towerSystem?.getTowerAt(q, r);
+      if (tower) {
       if (this.selectedShieldForPlacement) {
         this.applyShieldToTower(tower.id, e);
         return;
       }
       if (
-        tower.type === CONFIG.TOWER_TYPE_SENTINEL &&
-        q === tower.q &&
-        r === tower.r &&
         !isTowerMovementAllowed(this.gameState) &&
-        !isSentinelModePickerBlocked(this.gameState, this)
+        openPlacedTowerSettings(this.gameState, tower, e.clientX, e.clientY)
       ) {
         if (this.isTowerSelectClickMode()) {
           this.selectTowerForRotationArrows(tower, { playSound: false });
-        }
-        if (typeof window !== 'undefined' && window.showSentinelModeModal) {
-          window.showSentinelModeModal(tower, e.clientX, e.clientY);
-        }
-        return;
-      }
-      if (
-        tower.type === CONFIG.TOWER_TYPE_PERIMETER &&
-        q === tower.q &&
-        r === tower.r &&
-        !isTowerMovementAllowed(this.gameState) &&
-        !isPerimeterModePickerBlocked(this.gameState, this)
-      ) {
-        if (this.isTowerSelectClickMode()) {
-          this.selectTowerForRotationArrows(tower, { playSound: false });
-        }
-        if (typeof window !== 'undefined' && window.showPerimeterModeModal) {
-          window.showPerimeterModeModal(tower, e.clientX, e.clientY);
-        }
-        return;
-      }
-      if (
-        tower.type === CONFIG.TOWER_TYPE_CHARGE &&
-        q === tower.q &&
-        r === tower.r &&
-        !isTowerMovementAllowed(this.gameState) &&
-        !isChargeModePickerBlocked(this.gameState, this)
-      ) {
-        if (this.isTowerSelectClickMode()) {
-          this.selectTowerForRotationArrows(tower, { playSound: false });
-        }
-        if (typeof window !== 'undefined' && window.showChargeModeModal) {
-          window.showChargeModeModal(tower, e.clientX, e.clientY);
         }
         return;
       }
@@ -1573,7 +1917,7 @@ export class InputHandler {
       const { tower: towerData, towerIndex } = this.selectedTowerForPlacement;
       const placementHex = this.gameState.tutorialTowerPlacementHex;
       const progress = this.gameState.getTutorialProgress?.() ?? -1;
-      const isTutorialPlacementStep = this.gameState.tutorialMode && placementHex && (progress === 5 || progress === 8 || progress === 35);
+      const isTutorialPlacementStep = this.gameState.tutorialMode && placementHex && (progress === 5 || progress === 8);
       const canPlace = isTutorialPlacementStep
         ? (q === placementHex.q && r === placementHex.r && this.gameState.gridSystem?.canPlaceTower(q, r))
         : this.gameState.gridSystem?.canPlaceTower(q, r);
@@ -1613,6 +1957,7 @@ export class InputHandler {
    */
   handleRightClick(e) {
     e.preventDefault(); // Prevent context menu from showing
+    if (this.gameState.progressionSystem?.isComboLevelUpRevealPending?.()) return;
 
     if (this.isPlacingSuppressionBombFromInventory()) {
       this.cancelSuppressionBombPlacement();
@@ -1644,6 +1989,10 @@ export class InputHandler {
     // Find tower at this location
     const tower = this.gameState.towerSystem?.getTowerAt(hexCoords.q, hexCoords.r);
     if (tower) {
+      // Tutorial grove move: right-click must not store the jet or any other tower.
+      if (this.gameState.tutorialMode && this.gameState.tutorialTowerMoveToHex) {
+        return;
+      }
       this.pinnedInspectHex = null;
       // Placement / movement-token: store in inventory. During waves: instant select.
       // Click-select mode: first right-click selects (so an adjacent tower isn't yanked
@@ -1721,33 +2070,38 @@ export class InputHandler {
    */
   handleMouseUp(e) {
     if (this.gameState.gameOver) return;
-    // Tutorial mode: block canvas unless step 6 (placement) or 7 (rotation)
-    if (this.gameState.tutorialMode && !this.gameState.tutorialCanvasInteractionAllowed?.()) return;
+    // Tutorial mode: block canvas unless this step allows it.
+    // A suppression-bomb drag may still drop on the scripted hex (mouseup is not capture-blocked).
+    const tutorialBombDrop =
+      this.isDragging &&
+      this.dragType === 'suppression-bomb-new' &&
+      this.gameState.tutorialBombPlacementHex;
+    if (this.gameState.tutorialMode && !this.gameState.tutorialCanvasInteractionAllowed?.() && !tutorialBombDrop) return;
     if (!this.isDragging) return;
     
     let placed = false;
     
-    // Check if right-click: cancel placement for towers from inventory or new suppression bomb from inventory
+    // Right-click puts a picked-up inventory item back. The following contextmenu is swallowed
+    // so this gesture does not also store or select a tower on the map.
     const isRightClick = e.button === 2 || e.which === 3;
-    if (isRightClick) {
-      if (this.isPlacingSuppressionBombFromInventory()) {
-        this.cancelSuppressionBombPlacement();
-        return;
-      }
-      if (this.dragType === 'tower-new' || this.dragType === 'tower-stored') {
-        if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('tower_cancel');
-        this.stopDragging();
-        return;
-      }
+    if (isRightClick && this._isInventoryPlacementDrag()) {
+      this._suppressMapRightClickUntil = performance.now() + 400;
+      this.releaseHeldInventoryItem({ playCancelSound: true, refreshInventory: true });
+      return;
     }
     
     // Side panel drop detection is now handled globally
     
-    // Tutorial: show notification when dropping tower on wrong hex (red X)
-    if (this.gameState.tutorialMode && this.dragType === 'tower-new' && this.hoveredHex &&
+    // Tutorial: show notification when dropping a tower or suppression bomb on the wrong hex
+    if (this.gameState.tutorialMode &&
+        (this.dragType === 'tower-new' || (this.dragType === 'suppression-bomb-new' && this.gameState.tutorialBombPlacementHex)) &&
+        this.hoveredHex &&
         this.gameState.placementPreview && !this.gameState.placementPreview.isValid &&
         this.gameState.showTutorialBlockedNotification) {
       this.gameState.showTutorialBlockedNotification(e.clientX, e.clientY);
+      if (this.dragType === 'suppression-bomb-new') {
+        this.gameState.tutorialJustAdvancedFromCanvas = true;
+      }
     }
     
     if (this.hoveredHex && this.gameState.placementPreview?.isValid) {
@@ -1757,7 +2111,7 @@ export class InputHandler {
         // Place new tower (tutorial step 9: only on placement hex)
         const placementHex = this.gameState.tutorialTowerPlacementHex;
         const progress = this.gameState.getTutorialProgress?.() ?? -1;
-        const isTutorialPlacementStep = this.gameState.tutorialMode && placementHex && (progress === 5 || progress === 8 || progress === 35);
+        const isTutorialPlacementStep = this.gameState.tutorialMode && placementHex && (progress === 5 || progress === 8);
         if (isTutorialPlacementStep && (q !== placementHex.q || r !== placementHex.r)) {
           // Don't place - wrong hex (notification shown above)
         } else {
@@ -1845,6 +2199,15 @@ export class InputHandler {
       } else if (this.dragType === 'water-tank-existing') {
         const moved = this.gameState.waterTankSystem?.moveWaterTank(this.dragData.tankId, q, r);
         if (moved) placed = true;
+      } else if (this.dragType === 'sixagon-new') {
+        if (e.button === 0) {
+          const count = Math.max(0, Math.floor(Number(this.gameState.player?.inventory?.sixagons) || 0));
+          if (count > 0 && this.gameState.sixagonSystem?.canPlace(q, r)) {
+            this.stopDragging();
+            this._confirmSixagonPlacement(q, r);
+            return;
+          }
+        }
       } else if (this.dragType === 'suppression-bomb-new') {
         // Place suppression bomb (left click only; right-click cancels earlier)
         if (e.button === 0) {
@@ -1857,6 +2220,7 @@ export class InputHandler {
           });
           if (bombId) {
             placed = true;
+            this.gameState.checkTutorialBombPlacementAdvance?.(q, r);
             this.gameState.runStats?.recordItemPlacedOnMap?.('suppression_bomb', { level: bomb.level, q, r });
             if (this.gameState.player.inventory.purchasedSuppressionBombs && this.gameState.player.inventory.purchasedSuppressionBombs.length > bombIndex) {
               this.gameState.player.inventory.purchasedSuppressionBombs.splice(bombIndex, 1);
@@ -1919,46 +2283,14 @@ export class InputHandler {
       const dy = e.clientY - (this._dragStartClientY ?? e.clientY);
       const minimalMove = dx * dx + dy * dy < 64;
       if (
-        sentinelTower?.type === CONFIG.TOWER_TYPE_SENTINEL &&
+        sentinelTower &&
         onSameHex &&
         minimalMove &&
-        !isSentinelModePickerBlocked(this.gameState, this) &&
-        typeof window.showSentinelModeModal === 'function'
+        openPlacedTowerSettings(this.gameState, sentinelTower, e.clientX, e.clientY)
       ) {
         if (this.isTowerSelectClickMode()) {
           this.selectTowerForRotationArrows(sentinelTower, { playSound: false });
         }
-        window.showSentinelModeModal(sentinelTower, e.clientX, e.clientY);
-        this.stopDragging();
-        return;
-      }
-      const perimeterTower = sentinelTower;
-      if (
-        perimeterTower?.type === CONFIG.TOWER_TYPE_PERIMETER &&
-        onSameHex &&
-        minimalMove &&
-        !isPerimeterModePickerBlocked(this.gameState, this) &&
-        typeof window.showPerimeterModeModal === 'function'
-      ) {
-        if (this.isTowerSelectClickMode()) {
-          this.selectTowerForRotationArrows(perimeterTower, { playSound: false });
-        }
-        window.showPerimeterModeModal(perimeterTower, e.clientX, e.clientY);
-        this.stopDragging();
-        return;
-      }
-      const chargeTower = perimeterTower;
-      if (
-        chargeTower?.type === CONFIG.TOWER_TYPE_CHARGE &&
-        onSameHex &&
-        minimalMove &&
-        !isChargeModePickerBlocked(this.gameState, this) &&
-        typeof window.showChargeModeModal === 'function'
-      ) {
-        if (this.isTowerSelectClickMode()) {
-          this.selectTowerForRotationArrows(chargeTower, { playSound: false });
-        }
-        window.showChargeModeModal(chargeTower, e.clientX, e.clientY);
         this.stopDragging();
         return;
       }
@@ -2005,6 +2337,20 @@ export class InputHandler {
     }
     
     const tower = this.gameState.towerSystem?.getTowerAt(hexCoords.q, hexCoords.r);
+
+    // Tutorial upgrade: only the scripted tower may be selected.
+    const onlyHex = this.gameState.tutorialUpgradeOnlyHex;
+    if (this.gameState.tutorialMode && onlyHex) {
+      const onlyType = this.gameState.tutorialUpgradeOnlyTowerType;
+      if (
+        !tower ||
+        hexCoords.q !== onlyHex.q ||
+        hexCoords.r !== onlyHex.r ||
+        (onlyType && tower.type !== onlyType)
+      ) {
+        return;
+      }
+    }
     
     if (tower) {
       // Show rotation arrows while the upgrade action is in progress.
@@ -2161,7 +2507,7 @@ export class InputHandler {
       <img src="assets/images/ui/trade-arrow.png" style="width: 30px; height: auto; image-rendering: pixelated;" />
       <div style="display:flex;align-items:center;justify-content:center;gap:2px;">
         <img src="assets/images/items/upgrade_token.png" style="width: 64px; height: auto; image-rendering: pixelated;" />
-        <span style="color:#ff67e7;font-size:32px;font-weight:700;line-height:1;">x${refundPlans}</span>
+        <span class="modal-luckiest-figure" style="color:#ff67e7;font-size:32px;line-height:1;">x${refundPlans}</span>
       </div>
     </div>`;
 
@@ -2219,7 +2565,7 @@ export class InputHandler {
       <img src="assets/images/ui/trade-arrow.png" style="width: 30px; height: auto; image-rendering: pixelated;" />
       <div style="display:flex;align-items:center;justify-content:center;gap:2px;">
         <img src="assets/images/items/upgrade_token.png" style="width: 64px; height: auto; image-rendering: pixelated;" />
-        <span style="color:#ff67e7;font-size:32px;font-weight:700;line-height:1;">x${refundPlans}</span>
+        <span class="modal-luckiest-figure" style="color:#ff67e7;font-size:32px;line-height:1;">x${refundPlans}</span>
       </div>
     </div>`;
 
@@ -2361,9 +2707,11 @@ export class InputHandler {
       heroPriorityHex.hasWaterTank ||
       heroPriorityHex.hasSuppressionBomb ||
       heroPriorityHex.hasTempPowerUpItem ||
+      heroPriorityHex.hasHexalonSample ||
       heroPriorityHex.hasMysteryItem ||
       heroPriorityHex.hasArtifactItem ||
-      heroPriorityHex.hasCurrencyItem
+      heroPriorityHex.hasCurrencyItem ||
+      heroPriorityHex.hasSixagon
     ));
 
     if (!heroHexHasMapObject && canvasMouseX != null && canvasMouseY != null) {
@@ -2417,7 +2765,7 @@ export class InputHandler {
       return;
     }
 
-    // Sentinel mode picker: suppress every map tooltip on that tower's hex (e.g. Ancient Grove combo).
+    // Settings pickers suppress the map tooltip on that tower's hex.
     if (isHexUnderSentinelModeModal(hexCoords.q, hexCoords.r, this.gameState)) {
       this.tooltipSystem.hide();
       return;
@@ -2486,6 +2834,17 @@ export class InputHandler {
         tooltipContents.push(content);
       }
     }
+
+    if (hex.pendingHexalonSample && !hex.hasHexalonSample) {
+      tooltipContents.push(this.tooltipSystem.getHexalonSampleUnearthingTooltipContent());
+    }
+
+    if (hex.hasHexalonSample) {
+      const sample = this.gameState.hexalonSampleSystem?.getItemAt(hexCoords.q, hexCoords.r);
+      if (sample) {
+        tooltipContents.push(this.tooltipSystem.getHexalonSampleTooltipContent(sample));
+      }
+    }
     
     // Check for mystery item
     if (hex.hasMysteryItem) {
@@ -2501,6 +2860,12 @@ export class InputHandler {
       if (art) {
         tooltipContents.push(this.tooltipSystem.getArtifactItemTooltipContent(art));
       }
+    } else if (hexCoords) {
+      const ghost = this.gameState.hintSystem?.hintedMapArtifact?.();
+      if (ghost && ghost.q === hexCoords.q && ghost.r === hexCoords.r) {
+        const content = this.tooltipSystem.getArtifactTooltipContentForInventory(ghost.artifactId, this.gameState);
+        if (content) tooltipContents.push(content);
+      }
     }
     
     // Check for currency / map bonus pickup (money, XP, shield token, etc.)
@@ -2510,7 +2875,7 @@ export class InputHandler {
         hex.currencyItemId && cis?.getItem
           ? cis.getItem(hex.currencyItemId)
           : cis?.getItemAt(hexCoords.q, hexCoords.r);
-      if (item?.isActive !== false) {
+      if (item?.isActive !== false && !isHeroThrowInFlight(item)) {
         const content = this.tooltipSystem.getCurrencyItemTooltipContent(item);
         tooltipContents.push(content);
       }
@@ -2527,6 +2892,10 @@ export class InputHandler {
       }
     }
     
+    if (hex.hasSixagon) {
+      tooltipContents.push(this.tooltipSystem.getSixagonTooltipContent({ placed: true }));
+    }
+
     // Check for dig site
     if (hex.hasDigSite) {
       const site = this.gameState.digSiteSystem?.getDigSiteAt(hexCoords.q, hexCoords.r);
@@ -2790,8 +3159,9 @@ export class InputHandler {
       setBodyCursor((this.selectedShieldForPlacement || this.selectedTowerForPlacement) ? CURSOR_DRAG : CURSOR_DEFAULT);
     }
     
-    // Keep inventory suppression-bomb placement when the pointer leaves the canvas (HUD, side panel, etc.)
-    if (this.isPlacingSuppressionBombFromInventory()) {
+    // Keep a picked-up inventory item armed when the pointer leaves the canvas
+    // (placement or a live wave). Right-click, the source frame, or another item puts it back.
+    if (this.isHoldingInventoryPlaceable() && !this.gameState.tutorialMode) {
       this.hoveredHex = null;
       this.gameState.placementPreview = null;
       return;
@@ -2813,7 +3183,7 @@ export class InputHandler {
   handleGlobalMouseMove(e) {
     this._lastMouseClientX = e.clientX;
     this._lastMouseClientY = e.clientY;
-    if (this.isDragging && this._towerDragGhost) {
+    if (this._towerDragGhost && (this.isDragging || this.selectedShieldForPlacement)) {
       this._syncTowerDragGhostVisibility();
       this._updateTowerDragGhostPosition(e.clientX, e.clientY);
     }
@@ -2829,7 +3199,7 @@ export class InputHandler {
     if (this.gameState.tutorialMode && this.selectedTowerForPlacement) {
       const placementHex = this.gameState.tutorialTowerPlacementHex;
       const progress = this.gameState.getTutorialProgress?.() ?? -1;
-      if (placementHex && (progress === 5 || progress === 8 || progress === 35)) {
+      if (placementHex && (progress === 5 || progress === 8)) {
         const canvasRect = this.canvas.getBoundingClientRect();
         const mouseX = e.clientX;
         const mouseY = e.clientY;
@@ -2925,23 +3295,17 @@ export class InputHandler {
    * Handle global right-click - cancel shield selection when shield is active
    */
   handleGlobalRightClick(e) {
-    if (this.isPlacingSuppressionBombFromInventory()) {
-      this.cancelSuppressionBombPlacement();
+    if (performance.now() < (this._suppressMapRightClickUntil || 0)) {
+      this._suppressMapRightClickUntil = 0;
       e.preventDefault();
+      e.stopPropagation();
       return;
     }
-    if (this.selectedShieldForPlacement) {
-      if (this.gameState.tutorialShieldApplyOnlyPathTower) {
-        e.preventDefault();
-        return; // No cancel in tutorial step 24
-      }
-      this.clearShieldSelection();
-      e.preventDefault();
-    }
-    if (this.selectedTowerForPlacement) {
-      this.clearTowerSelection();
-      e.preventDefault();
-    }
+    if (!this.isHoldingInventoryPlaceable()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (this._isTutorialShieldApplyLocked()) return;
+    this.releaseHeldInventoryItem({ playCancelSound: true, refreshInventory: true });
   }
 
   /**
@@ -2950,6 +3314,8 @@ export class InputHandler {
   handleGlobalMouseDown(e) {
     if (this.gameState.gameOver) return;
     if (this.gameState.tutorialMode) return;
+    // Minimap water-map toggle keeps the default cursor while it is clicked
+    if (e.target?.closest?.('#waterPowerToggleBtn')) return;
     // Skip when dragging or shield placement
     if (this.isDragging || this.selectedShieldForPlacement) return;
     // Skip when in upgrade mode selecting tower on map (we show plus/x/drag); allow when modal is open (we show default)
@@ -3112,14 +3478,8 @@ export class InputHandler {
       if (this.gameState.player.inventory.purchasedShields && this.gameState.player.inventory.purchasedShields.length > shieldIndex) {
         this.gameState.player.inventory.purchasedShields.splice(shieldIndex, 1);
       }
-      
-      // Update inventory UI
-      if (window.updateInventory) {
-        window.updateInventory();
-      }
-      
-      // Clear shield selection
-      this.clearShieldSelection();
+
+      this.releaseHeldInventoryItem({ playCancelSound: false, refreshInventory: true });
     }
   }
 
@@ -3155,7 +3515,7 @@ export class InputHandler {
         this.gameState.player.inventory.purchasedShields.splice(shieldIndex, 1);
       }
 
-      this.clearShieldSelection();
+      this.releaseHeldInventoryItem({ playCancelSound: false, refreshInventory: true });
     }
   }
 
@@ -3163,13 +3523,8 @@ export class InputHandler {
    * Clear shield selection
    */
   clearShieldSelection() {
-    if (this.selectedShieldForPlacement && typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('tower_cancel');
-    this.clearShieldCardHighlight();
-    this.clearPlacingActiveHighlight();
-    this.selectedShieldForPlacement = null;
-    setBodyCursor(CURSOR_DEFAULT);
-    this.setPlacingItemMode(false);
-    if (typeof window !== 'undefined' && window.updateInventory) window.updateInventory();
+    if (!this.selectedShieldForPlacement) return;
+    this.releaseHeldInventoryItem({ playCancelSound: true, refreshInventory: true });
   }
 
   /**
@@ -3215,7 +3570,7 @@ export class InputHandler {
     const progress = this.gameState.getTutorialProgress?.() ?? -1;
     const placementHex = this.gameState.tutorialTowerPlacementHex;
     const moveToHex = this.gameState.tutorialTowerMoveToHex;
-    const isTutorialTowerStep = this.gameState.tutorialMode && (progress === 5 || progress === 8 || progress === 35);
+    const isTutorialTowerStep = this.gameState.tutorialMode && (progress === 5 || progress === 8);
     if (isTutorialTowerStep && placementHex && (this.dragType === 'tower-new' || this.selectedTowerForPlacement)) {
       isValid = (q === placementHex.q && r === placementHex.r) && (this.gameState.gridSystem?.canPlaceTower(q, r) ?? false);
     } else if (moveToHex && this.dragType === 'tower-existing') {
@@ -3224,8 +3579,16 @@ export class InputHandler {
       const tower = this.gameState.towerSystem?.getTower(this.dragData.towerId);
       const isFromInitial = moveFromHex && tower && tower.q === moveFromHex.q && tower.r === moveFromHex.r;
       isValid = isFromInitial && q === moveToHex.q && r === moveToHex.r && (this.gameState.gridSystem?.canPlaceTower(q, r) ?? false);
+    } else if (this.dragType === 'sixagon-new') {
+      isValid = this.gameState.sixagonSystem?.canPlace(q, r) || false;
     } else if (this.dragType === 'suppression-bomb-new') {
-      isValid = this.gameState.gridSystem?.canPlaceSuppressionBomb(q, r) || false;
+      const bombHex = this.gameState.tutorialBombPlacementHex;
+      const canPlace = this.gameState.gridSystem?.canPlaceSuppressionBomb(q, r) || false;
+      if (this.gameState.tutorialMode && bombHex) {
+        isValid = canPlace && q === bombHex.q && r === bombHex.r;
+      } else {
+        isValid = canPlace;
+      }
     } else if (this.dragType === 'suppression-bomb-existing') {
       // For existing suppression bombs, allow moving to any valid hex (not the original position)
       isValid = this.gameState.gridSystem?.canPlaceSuppressionBomb(q, r) && 

@@ -7,11 +7,15 @@
 import {
   CONFIG,
   addPlayerScore,
+  getFireTypeDisplayColor,
   getVortexLevelForWaveGroup,
   getVortexLevelConfig,
   getVortexSpawnChancePerTick,
+  getRareVortexLevelForWaveGroup,
+  getRareVortexSpawnChancePerTick,
   getHeroPowerFireRegrowMultiplier,
   getHeroPowerVortexMoveSpeedMultiplier,
+  getHeroPowerVortexMoveDamageMultiplier,
   getHeroPowerVortexSpawnChanceMultiplier,
 } from '../config.js';
 import { getNeighbors, getHexesInRing } from '../utils/hexMath.js';
@@ -25,6 +29,164 @@ let vortexIdCounter = 0;
  */
 export function getGroveClockwiseFillOrder() {
   return [...getHexesInRing(0, 0, 1), { q: 0, r: 0 }];
+}
+
+/**
+ * Game ticks (1s each) until a move timer hits 0 and the vortex steps.
+ * A timer that is already 0 steps on the next tick. Matches VortexSystem.update,
+ * which subtracts `1 * speedMult` once per tick and moves in that same pass.
+ * @param {number} moveTimer
+ * @param {number} speedMult
+ * @returns {number}
+ */
+export function ticksUntilMoveTimer(moveTimer, speedMult) {
+  const speed = Number(speedMult);
+  const speedSafe = Number.isFinite(speed) && speed > 0 ? speed : 1;
+  const timer = Math.max(0, Number(moveTimer) || 0);
+  if (timer <= 1e-9) return 1;
+  return Math.max(1, Math.ceil(timer / speedSafe - 1e-9));
+}
+
+/**
+ * One step toward the grove. Mirrors {@link VortexSystem#tryMoveTowardGrove}
+ * for path travel only: standard vortexes wait, a fast vortex leaps exactly one
+ * standard vortex onto an empty hex (or into the grove from the path tip).
+ * Entering the grove always succeeds — vortexes already inside the grove do not
+ * delay this. A Sixagon on the next hex or the leap landing blocks the step.
+ * @param {object} agent
+ * @param {Map<number, object>} occupied
+ * @param {Set<number>} sixagons
+ * @param {number} pathLength
+ * @returns {boolean}
+ */
+function stepVortexTowardGrove(agent, occupied, sixagons, pathLength) {
+  if (agent.inGrove) return false;
+
+  const leave = () => {
+    if (occupied.get(agent.pathPosition) === agent) occupied.delete(agent.pathPosition);
+  };
+
+  if (agent.pathPosition <= 0) {
+    leave();
+    agent.inGrove = true;
+    agent.pathPosition = 0;
+    return true;
+  }
+
+  const nextPos = agent.pathPosition - 1;
+  if (nextPos < 0 || nextPos >= pathLength) return false;
+  if (sixagons.has(nextPos)) return false;
+
+  const blocker = occupied.get(nextPos);
+  if (!blocker || blocker === agent) {
+    leave();
+    agent.pathPosition = nextPos;
+    occupied.set(nextPos, agent);
+    return true;
+  }
+
+  // Occupied — only a fast vortex may leap one standard vortex.
+  if (!agent.isFast || blocker.isFast) return false;
+
+  const leapPos = agent.pathPosition - 2;
+  if (leapPos < 0 || leapPos >= pathLength) {
+    if (leapPos < 0 && nextPos === 0) {
+      leave();
+      agent.inGrove = true;
+      agent.pathPosition = 0;
+      return true;
+    }
+    return false;
+  }
+
+  if (sixagons.has(leapPos) || occupied.has(leapPos)) return false;
+
+  leave();
+  agent.pathPosition = leapPos;
+  occupied.set(leapPos, agent);
+  return true;
+}
+
+/**
+ * Seconds until `targetId` steps into the grove.
+ * Simulates every vortex on the path in map order, one game tick at a time,
+ * so a fast vortex leaps a hex only when that vortex is still standing on it.
+ * If the vortex ahead reaches the grove first, the hex is empty and is walked.
+ * Infinity when a Sixagon seals any hex still ahead of the target.
+ * @param {string} targetId
+ * @param {Array<{ id: string, pathPosition: number, isFast: boolean, moveTimer: number, moveInterval: number, inGrove?: boolean }>} agentsInMapOrder
+ * @param {Set<number>} sixagonPositions path indexes with a Sixagon
+ * @param {number} speedMult hero vortex move-speed multiplier (1 = normal)
+ * @param {number} pathLength
+ * @returns {number}
+ */
+export function simulateVortexSecondsUntilGrove(
+  targetId,
+  agentsInMapOrder,
+  sixagonPositions,
+  speedMult,
+  pathLength
+) {
+  const speed = Number(speedMult);
+  const speedSafe = Number.isFinite(speed) && speed > 0 ? speed : 1;
+  const length = Math.max(0, Math.floor(Number(pathLength) || 0));
+  const sixagons = sixagonPositions instanceof Set ? sixagonPositions : new Set(sixagonPositions || []);
+
+  const agents = (agentsInMapOrder || []).map((a) => {
+    const pathPosition = Math.max(0, Math.floor(Number(a.pathPosition) || 0));
+    const inGrove = !!a.inGrove;
+    return {
+      id: a.id,
+      pathPosition,
+      isFast: !!a.isFast,
+      moveInterval: Math.max(0.5, Number(a.moveInterval) || 10),
+      inGrove,
+      nextAttempt: inGrove ? Infinity : ticksUntilMoveTimer(a.moveTimer, speedSafe),
+    };
+  });
+
+  const target = agents.find((a) => a.id === targetId);
+  if (!target) return Infinity;
+  if (target.inGrove) return 0;
+
+  for (const pos of sixagons) {
+    if (pos < target.pathPosition) return Infinity;
+  }
+
+  const occupied = new Map();
+  for (const agent of agents) {
+    if (agent.inGrove) continue;
+    if (!occupied.has(agent.pathPosition)) occupied.set(agent.pathPosition, agent);
+  }
+
+  // Path length × queued vortexes × a slow interval, with headroom for 1s retries.
+  const maxTicks = Math.max(10000, length * Math.max(1, agents.length) * 64);
+  let guard = 0;
+
+  while (!target.inGrove && guard++ < maxTicks) {
+    let nextTime = Infinity;
+    for (const agent of agents) {
+      if (agent.inGrove) continue;
+      if (agent.nextAttempt < nextTime) nextTime = agent.nextAttempt;
+    }
+    if (!Number.isFinite(nextTime)) return Infinity;
+
+    for (const agent of agents) {
+      if (agent.inGrove || agent.nextAttempt !== nextTime) continue;
+      const moved = stepVortexTowardGrove(agent, occupied, sixagons, length);
+      if (!moved) {
+        agent.nextAttempt = nextTime + 1;
+        continue;
+      }
+      if (agent.inGrove) {
+        if (agent.id === targetId) return nextTime;
+        continue;
+      }
+      agent.nextAttempt = nextTime + ticksUntilMoveTimer(agent.moveInterval, speedSafe);
+    }
+  }
+
+  return target.inGrove ? 0 : Infinity;
 }
 
 export class VortexSystem {
@@ -63,16 +225,24 @@ export class VortexSystem {
       const path = paths[pathIndex];
       if (!path || path.length === 0) continue;
 
-      const end = path[path.length - 1];
-      const hex = this.gridSystem.getHex(end.q, end.r);
-      if (!hex) continue;
-      if (hex.hasVortex) continue;
+      // Spawn on the farthest path hex that is not a Sixagon. Seals block the hex
+      // itself; pathing still runs through them, so the vortex starts one step inward.
+      let spawnPos = -1;
+      for (let pos = path.length - 1; pos >= 0; pos--) {
+        const cell = path[pos];
+        const hex = this.gridSystem.getHex(cell.q, cell.r);
+        if (!hex || hex.hasSixagon || hex.hasVortex) continue;
+        spawnPos = pos;
+        break;
+      }
+      if (spawnPos < 0) continue;
+      const end = path[spawnPos];
 
       valid.push({
         q: end.q,
         r: end.r,
         pathIndex,
-        pathPosition: path.length - 1,
+        pathPosition: spawnPos,
       });
     }
 
@@ -80,7 +250,8 @@ export class VortexSystem {
   }
 
   /**
-   * Raw vortex DPS on a hex (0 if none). Caller applies fire-damage multipliers.
+   * Vortex DPS on a hex (0 if none). Caller applies fire-damage multipliers.
+   * Includes the active hero power's vortexMoveDamageMultiplier.
    * @param {number} q
    * @param {number} r
    * @returns {number}
@@ -88,7 +259,8 @@ export class VortexSystem {
   getDamagePerSecondAt(q, r) {
     const item = this.getItemAt(q, r);
     if (!item?.isActive) return 0;
-    return Math.max(0, Number(item.damagePerSecond) || 0);
+    const base = Math.max(0, Number(item.damagePerSecond) || 0);
+    return base * getHeroPowerVortexMoveDamageMultiplier(this.gameState);
   }
 
   /**
@@ -112,7 +284,7 @@ export class VortexSystem {
   spawnVortex(q, r, options = {}) {
     const hex = this.gridSystem.getHex(q, r);
     if (!hex) return null;
-    if (hex.hasVortex) return null;
+    if (hex.hasVortex || hex.hasSixagon) return null;
 
     const waveGroup = this.gameState.waveSystem?.currentWaveGroup || 1;
     const level = Math.max(
@@ -179,6 +351,9 @@ export class VortexSystem {
 
     this.items.set(id, item);
     this.gridSystem.placeVortex(q, r, id);
+    if (inGrove || this.gridSystem.isTownHex?.(q, r)) {
+      this.gridSystem.noteTownSpreadFireThisWave?.();
+    }
     this.waterPowerOnVortexes.set(id, 0);
 
     if (options.playSpawnSfx) {
@@ -205,7 +380,9 @@ export class VortexSystem {
       }
       // Full-canvas whirlwind wash tinted to this vortex type (not on load/restore)
       this.gameState?.renderer?.triggerMapBackgroundFx?.('vortex_spawn', {
-        color: levelCfg.color || CONFIG.COLOR_FIRE_FLAME || '#FF8C00',
+        color: levelCfg.blackfyreVisuals
+          ? getFireTypeDisplayColor(CONFIG.FIRE_TYPE_BLACKFYRE)
+          : (levelCfg.color || CONFIG.COLOR_FIRE_FLAME || '#FF8C00'),
       });
     }
 
@@ -216,6 +393,10 @@ export class VortexSystem {
         4500,
         'warning'
       );
+    }
+
+    if (options.playSpawnSfx || options.notifyAppear) {
+      this.gameState.hintSystem?.notify?.('vortexSpawned', { q, r, vortexId: id });
     }
 
     return id;
@@ -288,6 +469,26 @@ export class VortexSystem {
 
     if (fastAvailable && fastChance > 0 && rngSim().nextFloat() < fastChance) {
       this._spawnAtRandomValidLocation(level, true);
+    }
+
+    // Fire Abyss: own roll, only inside its wave-group band (wave group 30).
+    const rareLevel = getRareVortexLevelForWaveGroup(waveGroup);
+    if (rareLevel == null) return;
+    const rareChance = getRareVortexSpawnChancePerTick() * heroSpawnMult;
+    if (!(rareChance > 0)) return;
+    const rareFastMult = Number.isFinite(fastMult) ? fastMult : 0.1;
+    const rareFastChance = rareChance * rareFastMult;
+    const rareFastCfg = getVortexLevelConfig(rareLevel, { isFast: true });
+    const rareFastMin = Math.max(1, Math.floor(Number(rareFastCfg?.waveGroupMin) || 1));
+    const rareFastMax = Math.floor(Number(rareFastCfg?.waveGroupMax) || 9999);
+    const rareFastAvailable =
+      !!rareFastCfg && waveGroup >= rareFastMin && waveGroup <= rareFastMax;
+
+    if (rngSim().nextFloat() < rareChance) {
+      this._spawnAtRandomValidLocation(rareLevel, false);
+    }
+    if (rareFastAvailable && rareFastChance > 0 && rngSim().nextFloat() < rareFastChance) {
+      this._spawnAtRandomValidLocation(rareLevel, true);
     }
   }
 
@@ -372,6 +573,9 @@ export class VortexSystem {
     item.pathPosition = pathPosition;
     if (opts.inGrove != null) item.inGrove = !!opts.inGrove;
     this.gridSystem.placeVortex(item.q, item.r, item.id);
+    if (this.gridSystem.isTownHex?.(item.q, item.r)) {
+      this.gridSystem.noteTownSpreadFireThisWave?.();
+    }
 
     // Visual-only slide: gameplay hex is already at the destination above.
     // Renderer lerps the sprite/HP bar from the vacated hex toward the new one.
@@ -519,6 +723,10 @@ export class VortexSystem {
     const dest = this.gridSystem.getHex(nextHex.q, nextHex.r);
     if (!dest) return false;
 
+    // Sixagons seal the hex. Vortexes cannot step onto one or leap through it,
+    // so a seal on the grove ring stops that path short of the Ancient Grove.
+    if (dest.hasSixagon) return false;
+
     // Towers / map items do not block movement — only other vortexes do
     if (!dest.hasVortex) {
       this._commitMove(item, nextHex, nextPos, { inGrove: false });
@@ -547,7 +755,7 @@ export class VortexSystem {
 
     const leapHex = path[leapPos];
     const leapDest = this.gridSystem.getHex(leapHex.q, leapHex.r);
-    if (!leapDest || leapDest.hasVortex) return false;
+    if (!leapDest || leapDest.hasVortex || leapDest.hasSixagon) return false;
 
     this._commitMove(item, leapHex, leapPos, { inGrove: false });
     return true;
@@ -560,6 +768,8 @@ export class VortexSystem {
    * @returns {boolean}
    */
   _tryLeapIntoGroveOverPathEnd(item, pathStart) {
+    const startHex = this.gridSystem.getHex(pathStart.q, pathStart.r);
+    if (startHex?.hasSixagon) return false;
     const entries = this._getGroveEntryCandidates(pathStart);
     const order = getGroveClockwiseFillOrder();
     const startIdx =
@@ -698,6 +908,7 @@ export class VortexSystem {
       loop?.isPaused ||
       this.gameState?.isUpgradeSelectionMode ||
       this.gameState?.isDungeonRewardMode ||
+      this.gameState?.isBundleReceiptMode ||
       this.gameState?.isRepairSelectionMode ||
       this.gameState?.isPartsRecycleMode
     );
@@ -736,6 +947,7 @@ export class VortexSystem {
       waveActive &&
       !this.gameState?.gameOver &&
       !this._isAlarmEffectivelyPaused() &&
+      CONFIG.AUDIO_ALARM_VORTEX_ENABLED !== false &&
       this.hasVortexAdjacentToGrove();
 
     if (!shouldPlay) {
@@ -829,6 +1041,54 @@ export class VortexSystem {
     // Do NOT resetWaveTracking here — wave-complete clears leftover vortexes from the map
     // before the modal/PBs read this wave's extinguish count (same as fires: reset only at
     // next wave start via resetWaveTracking).
+  }
+
+  /**
+   * Seconds until this vortex steps into the grove, or Infinity if a Sixagon
+   * seals the path ahead. Accounts for every other vortex on the same path:
+   * standards wait, fast vortexes leap one standard only while it is still there.
+   * @param {object} item
+   * @returns {number|null}
+   */
+  getSecondsUntilGrove(item) {
+    if (!item) return null;
+    if (item.inGrove || this.gridSystem.isTownHex?.(item.q, item.r)) return 0;
+
+    const paths = this.gameState?.pathSystem?.currentPaths || [];
+    const pathIndex = item.pathIndex;
+    const path = paths[pathIndex];
+    if (!path || path.length === 0 || pathIndex == null) return null;
+
+    const pathPosition = Math.floor(Number(item.pathPosition));
+    if (!Number.isFinite(pathPosition)) return null;
+
+    const sixagons = new Set();
+    for (let i = 0; i < path.length; i++) {
+      const hex = path[i];
+      if (this.gridSystem.getHex(hex.q, hex.r)?.hasSixagon) sixagons.add(i);
+    }
+
+    const speedMult = getHeroPowerVortexMoveSpeedMultiplier(this.gameState);
+    const agents = [];
+    for (const other of this.items.values()) {
+      if (!other?.isActive || other.inGrove) continue;
+      if (other.pathIndex !== pathIndex) continue;
+      if (this.gridSystem.isTownHex?.(other.q, other.r)) continue;
+      const pos = Math.floor(Number(other.pathPosition));
+      if (!Number.isFinite(pos)) continue;
+      agents.push({
+        id: other.id,
+        pathPosition: pos,
+        isFast: !!other.isFast,
+        moveTimer: Math.max(0, Number(other.moveTimer) || 0),
+        moveInterval: Math.max(0.5, Number(other.moveIntervalSeconds) || 10),
+        inGrove: false,
+      });
+    }
+
+    if (!agents.some((a) => a.id === item.id)) return null;
+
+    return simulateVortexSecondsUntilGrove(item.id, agents, sixagons, speedMult, path.length);
   }
 
   getAllItems() {

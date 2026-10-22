@@ -4,6 +4,57 @@ import { CONFIG, getPathCountForWave } from '../config.js';
 import { getNeighbors, hexKey, hexDistance, isInBounds } from '../utils/hexMath.js';
 import { rngLayout } from '../utils/rng.js';
 
+/**
+ * Roll a target path length. The midpoint of [minLength, maxLength] is the most
+ * common outcome. Both ends are rarer, and lengths below the midpoint are slightly
+ * more likely than the longer length the same distance above it.
+ * @param {number} minLength
+ * @param {number} maxLength
+ * @returns {number}
+ */
+function rollPathTargetLength(minLength, maxLength) {
+  const lo = Math.floor(Number(minLength));
+  const hi = Math.floor(Number(maxLength));
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return 1;
+  if (hi <= lo) return Math.max(lo, 1);
+
+  const peakVsMax = Math.max(1, Number(CONFIG.PATH_LENGTH_PEAK_VS_MAX) || 2);
+  const minVsMax = Number(CONFIG.PATH_LENGTH_MIN_VS_MAX);
+  const maxWeight = 1;
+  const peakWeight = peakVsMax;
+  // Stay at or under the peak so the midpoint remains the most common length.
+  const minWeight = Math.min(
+    peakWeight,
+    Math.max(maxWeight, Number.isFinite(minVsMax) ? minVsMax : 1.125)
+  );
+
+  const center = (lo + hi) / 2;
+  const weights = [];
+  let total = 0;
+
+  for (let len = lo; len <= hi; len++) {
+    let weight;
+    if (len <= center) {
+      const span = center - lo;
+      const t = span <= 0 ? 1 : (len - lo) / span;
+      weight = minWeight + (peakWeight - minWeight) * t;
+    } else {
+      const span = hi - center;
+      const t = span <= 0 ? 1 : (hi - len) / span;
+      weight = maxWeight + (peakWeight - maxWeight) * t;
+    }
+    weights.push(weight);
+    total += weight;
+  }
+
+  let roll = rngLayout().next() * total;
+  for (let i = 0; i < weights.length; i++) {
+    roll -= weights[i];
+    if (roll < 0) return lo + i;
+  }
+  return hi;
+}
+
 export class PathSystem {
   constructor(gridSystem) {
     this.gridSystem = gridSystem;
@@ -64,6 +115,7 @@ export class PathSystem {
     usedHexes.add(hexKey(0, 0));
 
     // Dungeon entrances own their hex for the current wave group — paths must plan around them.
+    // Sixagons are ignored on purpose: a path may run straight through a seal.
     for (const hex of this.gridSystem.getAllHexes()) {
       if (hex?.hasDungeonEntrance) {
         usedHexes.add(hexKey(hex.q, hex.r));
@@ -162,7 +214,7 @@ export class PathSystem {
     const path = [{ ...startHex, pathColor: this.getPathColor(pathIndex) }];
     usedHexes.add(hexKey(startHex.q, startHex.r));
 
-    const length = rngLayout().intRange(CONFIG.PATH_MIN_LENGTH, CONFIG.PATH_MAX_LENGTH);
+    const length = rollPathTargetLength(CONFIG.PATH_MIN_LENGTH, CONFIG.PATH_MAX_LENGTH);
 
     let currentHex = startHex;
     let previousHex = null;
@@ -468,6 +520,34 @@ export class PathSystem {
   }
 
 
+
+  /**
+   * If (q, r) is part of a current path, ensure the hex has path art (`isPath`).
+   * Used after a dungeon on a path is flooded so the tile does not revert to a normal hex.
+   * @param {number} q
+   * @param {number} r
+   */
+  applyPathFlagAt(q, r) {
+    const hex = this.gridSystem.getHex(q, r);
+    if (!hex || hex.isTown) return;
+
+    const paths = this.currentPaths;
+    if (!Array.isArray(paths)) return;
+
+    for (let i = 0; i < paths.length; i++) {
+      const path = paths[i];
+      if (!Array.isArray(path)) continue;
+      for (let j = 0; j < path.length; j++) {
+        const step = path[j];
+        if (!step || step.q !== q || step.r !== r) continue;
+        const pathColor = this.getPathColor(i) || step.pathColor || '#1a1a1a';
+        if (!hex.isPath || hex.pathColor !== pathColor) {
+          this.gridSystem.setHex(q, r, { isPath: true, pathColor });
+        }
+        return;
+      }
+    }
+  }
 
   /**
    * Get all current path hexes

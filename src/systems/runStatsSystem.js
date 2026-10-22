@@ -6,17 +6,189 @@ import { emptyWaveStarTracking, normalizeStarsByWave, sumStarsEarned, countPerfe
 
 const HISTORY_KEY = 'hexfire_run_stats_history_v1';
 const HISTORY_MAX = 15;
-/** Cap per-array rows in archived run detail (full logs live in save runStats only). */
+/** Older archives kept only this many rows of each event list. */
 const HISTORY_DETAIL_ARRAY_CAP = 30;
 
 /**
+ * Whole-run shop totals by wave group and item. Much smaller than one row per purchase.
+ * @param {Array<object>|null|undefined} purchases
+ */
+function summarizeShopPurchases(purchases) {
+  if (!Array.isArray(purchases) || purchases.length === 0) return [];
+  const map = new Map();
+  for (const p of purchases) {
+    if (!p || typeof p !== 'object') continue;
+    const waveGroup = Math.max(1, Math.floor(Number(p.waveGroup)) || 1);
+    const category = p.category ? String(p.category) : '';
+    const towerType = p.towerType ? String(p.towerType) : '';
+    const levelNum = Math.floor(Number(p.level));
+    const level = p.level != null && p.level !== '' && Number.isFinite(levelNum) ? levelNum : null;
+    const powerUpId = p.powerUpId ? String(p.powerUpId) : '';
+    const key = `${waveGroup}|${category}|${towerType}|${level ?? ''}|${powerUpId}`;
+    let row = map.get(key);
+    if (!row) {
+      row = {
+        waveGroup,
+        category,
+        towerType: towerType || null,
+        level,
+        powerUpId: powerUpId || null,
+        count: 0,
+        currency: 0,
+      };
+      map.set(key, row);
+    }
+    row.count += 1;
+    row.currency += Math.max(0, Math.round(Number(p.currency)) || 0);
+  }
+  return [...map.values()].sort((a, b) => {
+    if (a.waveGroup !== b.waveGroup) return a.waveGroup - b.waveGroup;
+    return String(a.category).localeCompare(String(b.category))
+      || String(a.towerType || '').localeCompare(String(b.towerType || ''))
+      || (a.level || 0) - (b.level || 0);
+  });
+}
+
+/**
+ * One fire count per completed wave, plus any extinguishes on the wave that was still
+ * in progress when the run ended (those live on {@link firesExtinguishedByWaveGroup}).
+ * @param {object} data
+ */
+function buildFiresByWave(data) {
+  const per = Math.max(1, Math.floor(Number(CONFIG.WAVES_PER_GROUP)) || 5);
+  /** @type {Array<{ wave: number, waveGroup: number, waveInGroup: number, fires: number }>} */
+  const rows = [];
+  const summedByGroup = {};
+  for (const row of Array.isArray(data?.groveDamageByWave) ? data.groveDamageByWave : []) {
+    if (!row) continue;
+    const waveGroup = Math.max(1, Math.floor(Number(row.waveGroup)) || 1);
+    const waveInGroup = Math.max(1, Math.min(per, Math.floor(Number(row.waveInGroup)) || 1));
+    const fires = Math.max(0, Math.floor(Number(row.firesExtinguished)) || 0);
+    const wave = Math.max(1, Math.floor(Number(row.wave)) || ((waveGroup - 1) * per + waveInGroup));
+    const existing = rows.find((r) => r.waveGroup === waveGroup && r.waveInGroup === waveInGroup);
+    if (existing) existing.fires += fires;
+    else rows.push({ wave, waveGroup, waveInGroup, fires });
+    summedByGroup[waveGroup] = (summedByGroup[waveGroup] || 0) + fires;
+  }
+  const byGroup = data?.firesExtinguishedByWaveGroup;
+  if (byGroup && typeof byGroup === 'object') {
+    for (const [key, raw] of Object.entries(byGroup)) {
+      const waveGroup = Math.max(0, Math.floor(Number(key)) || 0);
+      if (!waveGroup) continue;
+      const total = Math.max(0, Math.floor(Number(raw)) || 0);
+      const extra = total - (summedByGroup[waveGroup] || 0);
+      if (extra <= 0) continue;
+      const inGroup = rows.filter((r) => r.waveGroup === waveGroup);
+      const last = inGroup.length ? inGroup[inGroup.length - 1] : null;
+      const nextInGroup = last ? last.waveInGroup + 1 : 1;
+      if (last && nextInGroup > per) {
+        last.fires += extra;
+      } else {
+        const waveInGroup = Math.max(1, Math.min(per, nextInGroup));
+        rows.push({
+          wave: (waveGroup - 1) * per + waveInGroup,
+          waveGroup,
+          waveInGroup,
+          fires: extra,
+        });
+      }
+    }
+  }
+  rows.sort((a, b) => a.wave - b.wave || a.waveInGroup - b.waveInGroup);
+  return rows;
+}
+
+/** Damage only — fire counts live on {@link buildFiresByWave}. */
+function compactGroveDamageByWave(rows) {
+  if (!Array.isArray(rows)) return [];
+  return rows.map((row) => ({
+    wave: row?.wave ?? null,
+    waveGroup: row?.waveGroup ?? null,
+    waveInGroup: row?.waveInGroup ?? null,
+    damage: typeof row?.damage === 'number' ? row.damage : 0,
+  }));
+}
+
+function compactTowerShopPurchases(rows) {
+  if (!Array.isArray(rows)) return [];
+  return rows.map((row) => ({
+    towerType: row?.towerType ?? null,
+    wave: row?.wave ?? null,
+    waveGroup: row?.waveGroup ?? null,
+    waveInGroup: row?.waveInGroup ?? null,
+    runStatsInstanceId: row?.runStatsInstanceId ?? null,
+  }));
+}
+
+/**
  * Small stats snapshot for run history UI — not a full {@link RunStatsTracker#toJSON}.
+ * Keeps whole-run totals that the history screen shows. Placement, upgrade, destruction,
+ * tower-damage, and dig-site logs stay on the live save only.
  * @param {object|null|undefined} data
  * @returns {object|null}
  */
 function compactStatsForHistory(data) {
   if (!data || typeof data !== 'object') return null;
-  const slice = (arr) => (Array.isArray(arr) ? arr.slice(-HISTORY_DETAIL_ARRAY_CAP) : []);
+  const live = data.runId != null;
+
+  let firesByWave;
+  let firesByWaveComplete;
+  if (Array.isArray(data.firesByWave)) {
+    firesByWave = data.firesByWave;
+    firesByWaveComplete = data.firesByWaveComplete !== false;
+  } else if (live) {
+    firesByWave = buildFiresByWave(data);
+    firesByWaveComplete = true;
+  } else {
+    firesByWave = buildFiresByWave(data);
+    const waves = Math.max(0, Math.floor(Number(data.wavesCompleted)) || 0);
+    const groveLen = Array.isArray(data.groveDamageByWave) ? data.groveDamageByWave.length : 0;
+    firesByWaveComplete = groveLen >= waves;
+  }
+
+  let shopPurchaseSummary;
+  let shopPurchaseSummaryComplete;
+  if (Array.isArray(data.shopPurchaseSummary)) {
+    shopPurchaseSummary = data.shopPurchaseSummary;
+    shopPurchaseSummaryComplete = data.shopPurchaseSummaryComplete !== false;
+  } else if (live) {
+    shopPurchaseSummary = summarizeShopPurchases(data.shopPurchases);
+    shopPurchaseSummaryComplete = true;
+  } else {
+    const raw = Array.isArray(data.shopPurchases) ? data.shopPurchases : [];
+    shopPurchaseSummary = summarizeShopPurchases(raw);
+    shopPurchaseSummaryComplete = raw.length < HISTORY_DETAIL_ARRAY_CAP;
+  }
+
+  let groveDamageByWave;
+  let groveDamageComplete;
+  if (data.groveDamageComplete === true && Array.isArray(data.groveDamageByWave)) {
+    groveDamageByWave = data.groveDamageByWave;
+    groveDamageComplete = true;
+  } else if (live) {
+    groveDamageByWave = compactGroveDamageByWave(data.groveDamageByWave);
+    groveDamageComplete = true;
+  } else {
+    const raw = Array.isArray(data.groveDamageByWave) ? data.groveDamageByWave : [];
+    groveDamageByWave = compactGroveDamageByWave(raw);
+    const waves = Math.max(0, Math.floor(Number(data.wavesCompleted)) || 0);
+    groveDamageComplete = raw.length >= waves;
+  }
+
+  let towerShopPurchases;
+  let towerShopPurchasesComplete;
+  if (data.towerShopPurchasesComplete === true && Array.isArray(data.towerShopPurchases)) {
+    towerShopPurchases = data.towerShopPurchases;
+    towerShopPurchasesComplete = true;
+  } else if (live) {
+    towerShopPurchases = compactTowerShopPurchases(data.towerShopPurchases);
+    towerShopPurchasesComplete = true;
+  } else {
+    const raw = Array.isArray(data.towerShopPurchases) ? data.towerShopPurchases : [];
+    towerShopPurchases = compactTowerShopPurchases(raw);
+    towerShopPurchasesComplete = raw.length < HISTORY_DETAIL_ARRAY_CAP;
+  }
+
   return {
     wavesCompleted: data.wavesCompleted,
     waveGroupsCompleted: data.waveGroupsCompleted,
@@ -40,32 +212,50 @@ function compactStatsForHistory(data) {
     waterTanksCollected: data.waterTanksCollected,
     waterTanksLostToFire: data.waterTanksLostToFire,
     firesExtinguishedByType: data.firesExtinguishedByType,
+    firesByWave,
+    firesByWaveComplete,
     powerUpsPurchased: data.powerUpsPurchased,
-    towersDestroyed: slice(data.towersDestroyed),
-    shopPurchases: slice(data.shopPurchases),
-    towerShopPurchases: slice(data.towerShopPurchases),
-    towerPlacements: slice(data.towerPlacements),
-    towerInventoryUpgrades: slice(data.towerInventoryUpgrades),
-    towerMapUpgrades: slice(data.towerMapUpgrades),
-    groveDamageByWave: slice(data.groveDamageByWave),
-    towerDamageByWave: slice(data.towerDamageByWave),
-    itemsPlacedOnMap: slice(data.itemsPlacedOnMap),
-    mapItemCollections: slice(data.mapItemCollections),
-    digSiteOutcomes: slice(data.digSiteOutcomes),
+    shopPurchaseSummary,
+    shopPurchaseSummaryComplete,
+    towerShopPurchases,
+    towerShopPurchasesComplete,
+    groveDamageByWave,
+    groveDamageComplete,
     combosByTier: data.combosByTier,
     comboXpTotal: data.comboXpTotal,
     highestComboHexCount: data.highestComboHexCount,
     highestComboTierId: data.highestComboTierId,
-    comboEvents: slice(data.comboEvents),
     vortexCombosByTier: data.vortexCombosByTier,
     vortexComboXpTotal: data.vortexComboXpTotal,
     highestVortexComboCount: data.highestVortexComboCount,
     highestVortexComboTierId: data.highestVortexComboTierId,
-    vortexComboEvents: slice(data.vortexComboEvents),
     debugModeUsed: !!data.debugModeUsed,
+    loadedAfterDeath: !!data.loadedAfterDeath,
     starsByWave: normalizeStarsByWave(data.starsByWave),
     starsEarned: sumStarsEarned(data.starsByWave),
     perfectWaves: countPerfectWaves(data.starsByWave),
+    playerLevel: positiveIntOrNull(data.playerLevel),
+    xpGained: nonNegativeIntOrNull(data.xpGained),
+  };
+}
+
+function positiveIntOrNull(value) {
+  const n = Math.floor(Number(value));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function nonNegativeIntOrNull(value) {
+  if (value == null || value === '') return null;
+  const n = Math.floor(Number(value));
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+/** Level and XP at the moment a run is archived. XP resets each run, so the total is XP gained. */
+function snapshotPlayerProgress(tracker, meta = {}) {
+  const player = tracker?.gameState?.player;
+  return {
+    playerLevel: positiveIntOrNull(meta.playerLevel ?? player?.level ?? tracker?.data?.playerLevel),
+    xpGained: nonNegativeIntOrNull(meta.xpGained ?? player?.xp ?? tracker?.data?.xpGained),
   };
 }
 
@@ -173,6 +363,8 @@ function emptyData() {
     vortexComboEvents: [],
     /** True if debugging was on at any point during this run (sticky). */
     debugModeUsed: false,
+    /** True if this run was continued from a save after a previous death (sticky). */
+    loadedAfterDeath: false,
     /** @type {Array<{ wave: number, waveGroup: number, waveInGroup: number, stars: number, perfect: boolean, criteria?: object }>} */
     starsByWave: [],
     /** Live per-wave counters used to score stars (reset at wave start; persisted mid-wave). */
@@ -562,8 +754,9 @@ export class RunStatsTracker {
     this.data.upgradePlansFromDigOrGroup++;
   }
 
-  recordUpgradePlanFromMapDrop() {
-    this.data.upgradePlansFromMapDrops++;
+  recordUpgradePlanFromMapDrop(count = 1) {
+    const n = Math.max(0, Math.floor(Number(count) || 0));
+    if (n > 0) this.data.upgradePlansFromMapDrops = (this.data.upgradePlansFromMapDrops || 0) + n;
   }
 
   recordUpgradePlansUsed(count) {
@@ -737,6 +930,7 @@ export class RunStatsTracker {
         Math.floor(Number(json.lastRunTotalFiresExtinguished)) || 0
       );
       merged.debugModeUsed = !!(json.debugModeUsed || merged.debugModeUsed);
+      merged.loadedAfterDeath = !!(json.loadedAfterDeath || historyContainsRunId(merged.runId));
       merged.starsByWave = normalizeStarsByWave(json.starsByWave);
       merged.waveStarTracking = emptyWaveStarTracking(json.waveStarTracking);
       t.data = merged;
@@ -756,10 +950,29 @@ export function appendRunToHistory(tracker, meta = {}) {
   try {
     tracker?.noteDebugModeIfOn?.();
     const debugModeUsed = !!tracker?.data?.debugModeUsed;
+    const runId = tracker?.data?.runId;
+    const raw = localStorage.getItem(HISTORY_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(list)) return;
+    const priorIdx = runId ? list.findIndex((e) => e && e.runId === runId) : -1;
+    const prior = priorIdx >= 0 ? list[priorIdx] : null;
+    if ((meta.outcome || 'unknown') === 'victory' && prior) return;
+    if (prior && prior.outcome === 'victory') list.splice(priorIdx, 1);
+    const loadedAfterDeath = !!(
+      tracker?.data?.loadedAfterDeath ||
+      (runId && list.some((e) => e && e.runId === runId && e.outcome !== 'victory'))
+    );
+    if (loadedAfterDeath && tracker?.data) tracker.data.loadedAfterDeath = true;
+    const progress = snapshotPlayerProgress(tracker, meta);
+    if (tracker?.data) {
+      tracker.data.playerLevel = progress.playerLevel;
+      tracker.data.xpGained = progress.xpGained;
+    }
     const entry = {
       savedAt: Date.now(),
       outcome: meta.outcome || 'unknown',
-      runId: tracker?.data?.runId,
+      runId,
+      loadedAfterDeath,
       summary: {
         wavesCompleted: tracker?.data?.wavesCompleted,
         waveGroupsCompleted: tracker?.data?.waveGroupsCompleted,
@@ -767,6 +980,8 @@ export function appendRunToHistory(tracker, meta = {}) {
         towersDestroyed: tracker?.data?.towersDestroyed?.length,
         finalScore: meta.finalScore,
         finalWave: meta.finalWave,
+        finalWaveGroup: Math.max(0, Math.floor(Number(meta.finalWaveGroup)) || 0) || null,
+        campaignVictory: !!tracker?.data?.campaignVictory,
         reachedWaveGroup30: !!tracker?.data?.reachedWaveGroup30,
         waveGroup30SurvivalSeconds: tracker?.data?.reachedWaveGroup30
           ? Math.max(0, Number(tracker?.data?.waveGroup30SurvivalSeconds) || 0)
@@ -779,14 +994,14 @@ export function appendRunToHistory(tracker, meta = {}) {
         ),
         highestVortexComboTierId: tracker?.data?.highestVortexComboTierId ?? null,
         debugModeUsed,
+        loadedAfterDeath,
         starsEarned: sumStarsEarned(tracker?.data?.starsByWave),
         perfectWaves: countPerfectWaves(tracker?.data?.starsByWave),
+        playerLevel: progress.playerLevel,
+        xpGained: progress.xpGained,
       },
       stats: compactStatsForHistory(tracker?.data),
     };
-    const raw = localStorage.getItem(HISTORY_KEY);
-    const list = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(list)) return;
     list.push(entry);
     while (list.length > HISTORY_MAX) list.shift();
     const payload = JSON.stringify(list);
@@ -810,6 +1025,13 @@ export function getRunHistoryFromStorage() {
   }
 }
 
+function historyContainsRunId(runId) {
+  if (!runId) return false;
+  return getRunHistoryFromStorage().some(
+    (entry) => entry && entry.runId === runId && entry.outcome !== 'victory'
+  );
+}
+
 /**
  * One-time shrink of bloated run history (legacy entries stored full runStats per run).
  * @returns {number} Bytes freed (approx), or 0
@@ -827,6 +1049,7 @@ export function migrateRunHistoryStorage() {
       savedAt: entry.savedAt,
       outcome: entry.outcome,
       runId: entry.runId,
+      loadedAfterDeath: !!entry.loadedAfterDeath,
       summary: entry.summary || {},
       stats: aggressive ? null : compactStatsForHistory(entry.stats),
     }));
@@ -846,6 +1069,28 @@ export function clearRunHistoryFromStorage() {
     localStorage.removeItem(HISTORY_KEY);
   } catch (e) {
     // ignore privacy mode failures
+  }
+}
+
+/**
+ * Remove one archived run by its storage index (oldest-first, same order as {@link getRunHistoryFromStorage}).
+ * @param {number} index
+ * @returns {boolean}
+ */
+export function deleteRunHistoryEntry(index) {
+  try {
+    const list = getRunHistoryFromStorage();
+    const i = Math.floor(Number(index));
+    if (!Number.isInteger(i) || i < 0 || i >= list.length) return false;
+    list.splice(i, 1);
+    if (list.length === 0) {
+      localStorage.removeItem(HISTORY_KEY);
+      return true;
+    }
+    const result = setLocalStorageItemWithRetry(HISTORY_KEY, JSON.stringify(list));
+    return !!result?.ok;
+  } catch (e) {
+    return false;
   }
 }
 

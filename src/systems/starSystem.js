@@ -1,14 +1,12 @@
 // Wave star ratings — 1/2/3 stars per wave, plus a Perfect center star.
 // Requirements (also in CONFIG.STAR_RATING and the top-left HUD tooltip):
 //   1 star  — complete the wave
-//   2 stars — grove ends at full HP, and no towers destroyed
-//   3 stars — 2-star plus no adjacent-hex fire spread onto/within the grove
+//   2 stars — grove readout ends at full HP, and no towers destroyed
+//   3 stars — 2-star plus no fire or vortex spread onto/within the grove
 //             (strikes do not disqualify)
-//   Perfect — 3-star plus no extra dig-site damage, and total grove HP lost this wave
-//             (strikes + spread + vortexes) ≤ STAR_RATING.PERFECT_GROVE_DAMAGE_FRACTION of max HP
-//             (regen does not erase that total)
+//   Perfect — 3-star plus fires extinguished this wave ≥ that wave's par
 
-import { CONFIG } from '../config.js';
+import { CONFIG, getWaveExtinguishPar, getPerfectWaveBonusCurrency } from '../config.js';
 import { assetUrl } from '../utils/assetUrl.js';
 import { prefersReducedModalMotion } from '../utils/modal.js';
 
@@ -17,12 +15,6 @@ export const STAR_FULL_SRC = 'assets/images/misc/star_full.png';
 export const STAR_PERFECT_SRC = 'assets/images/misc/star_perfect.png';
 export const STAR_SCORE_SRC = 'assets/images/misc/star_score.png';
 export const PERFECT_MEDAL_SRC = 'assets/images/misc/perfect.png';
-
-const GROVE_FULL_HEALTH_EPS = 0.05;
-
-function starCfg() {
-  return CONFIG.STAR_RATING || {};
-}
 
 function clampStars(n) {
   const v = Math.floor(Number(n) || 0);
@@ -79,12 +71,10 @@ export function evaluateWaveStars(criteria = {}) {
   const noGroveSpread = !!criteria.noGroveSpread;
   const vortexExtinguished = !!criteria.vortexExtinguished;
   const dungeonFlooded = !!criteria.dungeonFlooded;
-  const noDigSiteDamage = !!criteria.noDigSiteDamage;
-  const groveDamageUnderCap = !!criteria.groveDamageUnderCap;
-
+  const metExtinguishPar = !!criteria.metExtinguishPar;
   const twoStar = groveFullHealth && noTowersDestroyed;
   const threeStar = twoStar && noGroveSpread;
-  const perfect = threeStar && noDigSiteDamage && groveDamageUnderCap;
+  const perfect = threeStar && metExtinguishPar;
 
   let stars = 1;
   if (perfect || threeStar) stars = 3;
@@ -96,17 +86,18 @@ export function evaluateWaveStars(criteria = {}) {
     criteria: {
       groveFullHealth,
       noTowersDestroyed,
+      metExtinguishPar,
+      extinguishPar: Math.max(0, Math.floor(Number(criteria.extinguishPar)) || 0),
+      firesExtinguished: Math.max(0, Math.floor(Number(criteria.firesExtinguished)) || 0),
       noGroveSpread,
       vortexExtinguished,
       dungeonFlooded,
-      noDigSiteDamage,
-      groveDamageUnderCap,
     },
   };
 }
 
 /**
- * Group rating is the minimum across completed waves in that group.
+ * Group rating is the average of completed waves in that group, rounded to the nearest star.
  * Perfect only if every completed wave in the group is Perfect.
  * @param {Array<{ stars?: number, perfect?: boolean }>} waveResults
  * @returns {{ stars: number, perfect: boolean }}
@@ -114,9 +105,10 @@ export function evaluateWaveStars(criteria = {}) {
 export function evaluateGroupStars(waveResults) {
   const rows = Array.isArray(waveResults) ? waveResults.filter(Boolean) : [];
   if (rows.length === 0) return { stars: 0, perfect: false };
-  const minStars = Math.min(...rows.map((row) => clampStars(row.stars)));
+  const total = rows.reduce((sum, row) => sum + clampStars(row.stars), 0);
+  const stars = clampStars(Math.round(total / rows.length));
   const allPerfect = rows.every((row) => !!row.perfect && clampStars(row.stars) >= 3);
-  return { stars: minStars, perfect: allPerfect };
+  return { stars, perfect: allPerfect };
 }
 
 /**
@@ -124,8 +116,11 @@ export function evaluateGroupStars(waveResults) {
  * @returns {string} HTML
  */
 export function getStarRatingHudTooltipHtml() {
-  const frac = Number(starCfg().PERFECT_GROVE_DAMAGE_FRACTION);
-  const pct = Number.isFinite(frac) ? Math.round(frac * 100) : 10;
+  const waveNumber = Math.max(1, Math.floor(Number(window.gameState?.wave?.number)) || 1);
+  const par = getWaveExtinguishPar(waveNumber);
+  const perGroup = CONFIG.WAVES_PER_GROUP || 5;
+  const waveInGroup = ((waveNumber - 1) % perGroup) + 1;
+  const perfectPay = getPerfectWaveBonusCurrency(waveNumber, waveInGroup);
   const row = (label, text) =>
     `<div style="margin-top: 6px;"><span style="color: #FFD54A; font-weight: 700;">${label}</span> ${text}</div>`;
   return `<div style="color: #FFFFFF; font-size: 13px; line-height: 1.45;">
@@ -133,8 +128,8 @@ export function getStarRatingHudTooltipHtml() {
     <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.1); font-weight: 700;">Stars per wave</div>
     ${row('1', 'Complete the wave.')}
     ${row('2', 'Grove ends at full HP, and no towers destroyed.')}
-    ${row('3', 'Also no fire spread onto or within the grove (strikes do not count).')}
-    ${row('Perfect', `Also no dig site damage, and total grove HP lost this wave ≤ ${pct}% of max (strikes, spread, and vortexes count; healing does not undo it).`)}
+    ${row('3', 'Also no fire or vortex spread onto or within the grove (strikes do not count).')}
+    ${row('Perfect', `Also extinguish at least ${par.toLocaleString()} fires this wave. Pays $${par.toLocaleString()} × ${waveInGroup} = $${perfectPay.toLocaleString()}.`)}
   </div>`;
 }
 
@@ -196,6 +191,20 @@ export function getGroupStarResult(gameState, waveGroup) {
 }
 
 /**
+ * True when the grove HP readout shows full. The bar and tooltip draw
+ * Math.round(current) / Math.round(max), so 149.5 of 150 reads as 150/150.
+ * @param {number} currentHealth
+ * @param {number} maxHealth
+ * @returns {boolean}
+ */
+export function groveReadoutIsFull(currentHealth, maxHealth) {
+  const max = Math.max(1, Math.round(Number(maxHealth) || 0));
+  const raw = Number(currentHealth);
+  const clamped = Number.isFinite(raw) ? Math.min(max, Math.max(0, raw)) : 0;
+  return Math.round(clamped) >= max;
+}
+
+/**
  * Snapshot live wave performance and score it.
  * @param {object} gameState
  * @param {{
@@ -206,31 +215,40 @@ export function getGroupStarResult(gameState, waveGroup) {
  */
 export function collectWaveStarCriteria(gameState, live = {}) {
   const townCenter = gameState?.gridSystem?.getTownCenter?.();
-  const maxHealth = Math.max(1, Number(townCenter?.maxTownHealth) || CONFIG.TOWN_HEALTH_BASE || 1);
-  const currentHealth = Number(townCenter?.townHealth);
-  const groveHp = Number.isFinite(currentHealth) ? currentHealth : maxHealth;
-  const groveDamage = Math.max(0, Number(live.groveDamage ?? gameState?.gridSystem?.getTownDamageThisWave?.()) || 0);
+  const canonicalMax = gameState?.gridSystem?.getCanonicalTownMaxHealth?.(gameState?.townLevel);
+  const maxHealth = Math.max(
+    1,
+    Math.round(Number(canonicalMax) || Number(townCenter?.maxTownHealth) || CONFIG.TOWN_HEALTH_BASE || 1)
+  );
   const tracking = emptyWaveStarTracking(gameState?.runStats?.data?.waveStarTracking);
   const liveVortexes = Math.max(
     0,
     Math.floor(Number(live.vortexesExtinguished ?? gameState?.vortexSystem?.getTotalVortexesExtinguishedThisWave?.())) || 0
   );
   const vortexes = Math.max(liveVortexes, tracking.vortexesExtinguished);
-  const perfectFraction = Number(starCfg().PERFECT_GROVE_DAMAGE_FRACTION);
-  const damageCap = Number.isFinite(perfectFraction) ? perfectFraction : 0.1;
-  const groveEps = Number(starCfg().GROVE_FULL_HEALTH_EPSILON);
-  const hpEps = Number.isFinite(groveEps) ? groveEps : GROVE_FULL_HEALTH_EPS;
+  const waveNumber = Math.max(
+    1,
+    Math.floor(Number(live.completedWave ?? gameState?.wave?.number)) || 1
+  );
+  const firesExtinguished = Math.max(
+    0,
+    Math.floor(Number(live.firesExtinguished ?? gameState?.fireSystem?.getTotalFiresExtinguishedThisWave?.())) || 0
+  );
+  const extinguishPar = getWaveExtinguishPar(waveNumber);
+  // No town center: don't invent a grove-HP failure. Otherwise match the readout,
+  // including a missing health value (the bar shows 0, which is not full).
+  const groveFullHealth = !townCenter || groveReadoutIsFull(townCenter.townHealth, maxHealth);
 
   return {
-    groveFullHealth: groveHp >= maxHealth - hpEps,
+    groveFullHealth,
     noTowersDestroyed: tracking.towersDestroyed <= 0,
-    // 3-star: adjacent-hex spread onto/within the grove only (strikes do not count).
+    metExtinguishPar: firesExtinguished >= extinguishPar,
+    extinguishPar,
+    firesExtinguished,
+    // 3 stars: adjacent-hex fire spread or vortex onto/within the grove (strikes do not count).
     noGroveSpread: !gameState?.gridSystem?.hadTownSpreadFireThisWave?.(),
     vortexExtinguished: vortexes >= 1,
     dungeonFlooded: tracking.dungeonsFlooded >= 1,
-    noDigSiteDamage: tracking.digSiteDamage <= 1e-4,
-    // Perfect: cumulative HP lost from every fire source this wave (strikes + spread + vortexes).
-    groveDamageUnderCap: maxHealth > 0 ? groveDamage / maxHealth <= damageCap + 1e-9 : false,
   };
 }
 
@@ -258,11 +276,10 @@ export function evaluateAndRecordWaveStars(gameState, ctx) {
       criteria: {
         groveFullHealth: forceStars >= 2,
         noTowersDestroyed: forceStars >= 2,
+        metExtinguishPar: !!ctx.forcePerfect && forceStars >= 3,
         noGroveSpread: forceStars >= 3,
         vortexExtinguished: forceStars >= 3,
         dungeonFlooded: forceStars >= 3,
-        noDigSiteDamage: !!ctx.forcePerfect && forceStars >= 3,
-        groveDamageUnderCap: !!ctx.forcePerfect && forceStars >= 3,
       },
     }
     : evaluateWaveStars(collectWaveStarCriteria(gameState, ctx));
@@ -363,6 +380,61 @@ const STAR_SHOW_SEMITONE_CENTS = 100;
 
 let cinematicCleanup = null;
 let cinematicActive = false;
+let flyCueSkipTimer = 0;
+
+/** Fraction of the star flight (screen distance) at which the sample-set cue may fire. */
+const STAR_FLY_CUE_PROGRESS = 0.8;
+
+function queueFlyCueWithoutCinematic(onFlyMostlyDone) {
+  if (typeof onFlyMostlyDone !== 'function') return;
+  flyCueSkipTimer = window.setTimeout(() => {
+    flyCueSkipTimer = 0;
+    onFlyMostlyDone();
+  }, 0);
+}
+
+/**
+ * Fire once the flying star has covered `progress` of the path from its center pose to the header.
+ * @param {HTMLElement} slot
+ * @param {DOMRect} originRect
+ * @param {{ x: number, y: number }} destCenter
+ * @param {number} progress
+ * @param {() => void} onReach
+ * @returns {() => void}
+ */
+function watchFlyProgress(slot, originRect, destCenter, progress, onReach) {
+  const ox = originRect.left + originRect.width / 2;
+  const oy = originRect.top + originRect.height / 2;
+  const total = Math.hypot(destCenter.x - ox, destCenter.y - oy);
+  let raf = 0;
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+    if (raf) window.cancelAnimationFrame(raf);
+    raf = 0;
+  };
+  if (total < 8) {
+    onReach();
+    return stop;
+  }
+  const tick = () => {
+    raf = 0;
+    if (stopped || !slot.isConnected) return;
+    const now = slot.getBoundingClientRect();
+    if (now.width < 2) {
+      raf = window.requestAnimationFrame(tick);
+      return;
+    }
+    const traveled = Math.hypot((now.left + now.width / 2) - ox, (now.top + now.height / 2) - oy);
+    if (traveled / total >= progress) {
+      onReach();
+      return;
+    }
+    raf = window.requestAnimationFrame(tick);
+  };
+  raf = window.requestAnimationFrame(tick);
+  return stop;
+}
 
 /**
  * True while the wave-complete star showcase is on screen.
@@ -376,6 +448,10 @@ export function isStarCinematicActive() {
  * Tear down any in-flight wave-complete star showcase.
  */
 export function teardownStarCinematic() {
+  if (flyCueSkipTimer) {
+    window.clearTimeout(flyCueSkipTimer);
+    flyCueSkipTimer = 0;
+  }
   cinematicCleanup?.();
   cinematicCleanup = null;
   cinematicActive = false;
@@ -919,15 +995,20 @@ function placePerfectWord(overlay, midSlot) {
  * Full-screen star pops, then FLIP-fly each slot onto the header cluster.
  * @param {HTMLElement} headerCluster
  * @param {{ stars?: number, perfect?: boolean }} result
+ * @param {{ onFlyMostlyDone?: (() => void)|null }} [hooks]
  */
-async function playStarCinematic(headerCluster, result) {
+async function playStarCinematic(headerCluster, result, hooks = {}) {
+  const onFlyMostlyDone = typeof hooks.onFlyMostlyDone === 'function' ? hooks.onFlyMostlyDone : null;
   teardownStarCinematic();
   if (!headerCluster?.isConnected) {
     headerCluster?.classList.remove('is-cinematic-pending');
+    queueFlyCueWithoutCinematic(onFlyMostlyDone);
     return;
   }
 
   const timers = [];
+  let stopFlyWatch = () => {};
+  let flyCueFired = false;
   const flourish = flourishTier(result);
   const overlay = document.createElement('div');
   overlay.className = 'star-cinematic';
@@ -946,9 +1027,20 @@ async function playStarCinematic(headerCluster, result) {
   overlay.appendChild(cineCluster);
 
   let settled = false;
+  const fireFlyCue = () => {
+    if (flyCueFired || settled) return;
+    flyCueFired = true;
+    stopFlyWatch();
+    try {
+      onFlyMostlyDone?.();
+    } catch (err) {
+      console.error(err);
+    }
+  };
   const finish = () => {
     if (settled) return;
     settled = true;
+    stopFlyWatch();
     cinematicActive = false;
     fx.destroy();
     headerCluster.classList.remove('is-cinematic-pending');
@@ -956,6 +1048,8 @@ async function playStarCinematic(headerCluster, result) {
   };
 
   cinematicCleanup = () => {
+    flyCueFired = true;
+    stopFlyWatch();
     timers.forEach((id) => window.clearTimeout(id));
     finish();
   };
@@ -1017,6 +1111,7 @@ async function playStarCinematic(headerCluster, result) {
     const { tx, ty, sx: startSx, sy: startSy } = readSlotTransform(slot);
     return {
       slot,
+      destCenter: { x: to.left + to.width / 2, y: to.top + to.height / 2 },
       start: `translate(${tx}px, ${ty}px) scale(${startSx}, ${startSy})`,
       end: `translate(${tx + dx}px, ${ty + dy}px) scale(${startSx * (to.width / from.width)}, ${startSy * (to.height / from.height)})`,
     };
@@ -1030,12 +1125,28 @@ async function playStarCinematic(headerCluster, result) {
     slot.style.transform = start;
   });
   void cineCluster.offsetWidth;
+  const flyProbe = flights[0] || null;
+  const flyOrigin = flyProbe ? flyProbe.slot.getBoundingClientRect() : null;
   flights.forEach(({ slot, end }) => {
     slot.style.transition = `transform ${CINEMATIC_FLY_MS}ms cubic-bezier(0.22, 0.82, 0.28, 1)`;
     slot.style.transform = end;
   });
   fx.setOutro();
   overlay.classList.add('is-outro');
+  if (onFlyMostlyDone) {
+    if (flyProbe && flyOrigin) {
+      stopFlyWatch = watchFlyProgress(
+        flyProbe.slot,
+        flyOrigin,
+        flyProbe.destCenter,
+        STAR_FLY_CUE_PROGRESS,
+        fireFlyCue,
+      );
+    }
+    // Safety net if the flying slot's box can't be measured. Ease-out reaches
+    // 80% of the distance well before 80% of the clock, so this only wins if the watch stalls.
+    timers.push(window.setTimeout(fireFlyCue, Math.round(CINEMATIC_FLY_MS * STAR_FLY_CUE_PROGRESS)));
+  }
 
   await afterMs(CINEMATIC_FLY_MS + 40, timers);
   finish();
@@ -1046,13 +1157,19 @@ async function playStarCinematic(headerCluster, result) {
  * Overlay the 3-star cluster on a wave-complete header banner.
  * @param {HTMLElement} headerContainer
  * @param {{ stars?: number, perfect?: boolean }|null|undefined} result
- * @param {{ animate?: boolean }} [opts]
+ * @param {{ animate?: boolean, onFlyMostlyDone?: (() => void)|null }} [opts]
+ * `onFlyMostlyDone` runs when the showcase stars are about 80% of the way from the
+ * center pose to their header slots. If the showcase does not fly, it runs on the next turn.
  */
 export function attachStarRatingToHeader(headerContainer, result, opts = {}) {
   if (!headerContainer) return;
   teardownStarCinematic();
   headerContainer.querySelectorAll('.wave-complete-star-rating').forEach((el) => el.remove());
-  if (!result) return;
+  const onFlyMostlyDone = typeof opts.onFlyMostlyDone === 'function' ? opts.onFlyMostlyDone : null;
+  if (!result) {
+    queueFlyCueWithoutCinematic(onFlyMostlyDone);
+    return;
+  }
   const runCinematic = opts.animate !== false && clampStars(result.stars) > 0 && !prefersReducedModalMotion();
   const cluster = createStarRatingElement(result, {
     animate: !runCinematic && opts.animate !== false,
@@ -1061,14 +1178,17 @@ export function attachStarRatingToHeader(headerContainer, result, opts = {}) {
   cluster.classList.add('wave-complete-star-rating');
   if (runCinematic) cluster.classList.add('is-cinematic-pending');
   headerContainer.appendChild(cluster);
-  if (!runCinematic) return;
+  if (!runCinematic) {
+    queueFlyCueWithoutCinematic(onFlyMostlyDone);
+    return;
+  }
 
   const start = () => {
     if (!cluster.isConnected) {
       requestAnimationFrame(start);
       return;
     }
-    void playStarCinematic(cluster, result);
+    void playStarCinematic(cluster, result, { onFlyMostlyDone });
   };
   requestAnimationFrame(start);
 }

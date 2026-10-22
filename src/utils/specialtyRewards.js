@@ -153,6 +153,9 @@ export function getSpecialtyMilestoneRewardBundle(gameState, specialtyId, milest
     if (n > 0) bundle.push({ type: 'tree_juice', count: n });
   }
 
+  const sixagons = Math.max(0, Math.floor(Number(cfg.sixagon) || 0));
+  if (sixagons > 0) bundle.push({ type: 'sixagon', count: sixagons });
+
   const passes = Array.isArray(cfg.passes) ? cfg.passes : [];
   for (const passId of passes) {
     if (passId) bundle.push({ type: passId, count: 1 });
@@ -202,6 +205,10 @@ export function getSpecialtyMilestoneDescription(gameState, specialtyId, milesto
     if (n > 0) parts.push(`${n} tree juice${n === 1 ? '' : 's'}`);
   }
 
+  const sixagons = Math.max(0, Math.floor(Number(cfg.sixagon) || 0));
+  if (sixagons === 1) parts.push('a Sixagon');
+  else if (sixagons > 1) parts.push(`${sixagons} Sixagons`);
+
   const passes = Array.isArray(cfg.passes) ? cfg.passes : [];
   for (const passId of passes) {
     const name = CONFIG.SHOP_PRICE_PASSES?.[passId]?.name || passId;
@@ -239,7 +246,23 @@ export function getSpecialtyMilestoneTooltipHtml(gameState, specialtyId, milesto
 }
 
 const MILESTONE_OVERLAP_PX = 18;
+/** Power-up icons tuck this much less than other rewards so the xN labels underneath stay apart. */
+const POWER_UP_OVERLAP_RELIEF_PX = 10;
 const MILESTONE_WRAP_AT = 0;
+
+/**
+ * Power-up stacks keep the same tuck as other rewards, minus {@link POWER_UP_OVERLAP_RELIEF_PX}.
+ * @param {HTMLElement | null | undefined} row
+ */
+function loosenSpecialtyPowerUpOverlap(row) {
+  if (!row) return;
+  row.querySelectorAll('.artifact-trader-reward-unit').forEach((unit) => {
+    if (!unit.querySelector('[data-trader-reward="permanent_power_up"]')) return;
+    const margin = Number.parseFloat(unit.style.marginLeft);
+    if (!Number.isFinite(margin) || margin >= 0) return;
+    unit.style.marginLeft = `${margin + POWER_UP_OVERLAP_RELIEF_PX}px`;
+  });
+}
 
 /**
  * @param {import('../main.js').GameState | null | undefined} gameState
@@ -300,6 +323,7 @@ export function buildSpecialtyMilestonePreview(gameState, specialtyId, milestone
     overlapPx: MILESTONE_OVERLAP_PX,
     alwaysShowCount: specialtyId === 'power',
   });
+  loosenSpecialtyPowerUpOverlap(row);
   row.classList.add('specialty-milestone-reward-row');
   wrap.appendChild(row);
   return wrap;

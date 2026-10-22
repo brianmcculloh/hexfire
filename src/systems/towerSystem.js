@@ -5,6 +5,7 @@ import { getTowerRangeHexBonusForGameState } from '../utils/tempPowerUpClock.js'
 import { getHexLine, hexKey, getHexInDirection, getDirectionAngle, getSpreadTowerTargets, hexDistance, getHexesInRing, axialToPixel } from '../utils/hexMath.js';
 import { getTempPowerUpTimeReference } from '../utils/tempPowerUpClock.js';
 import { rngLoot, rngSim } from '../utils/rng.js';
+import { beginWaterHitPass, endWaterHitPass } from '../utils/waterHitPass.js';
 
 let towerIdCounter = 0;
 
@@ -14,6 +15,10 @@ export class TowerSystem {
     this.fireSystem = fireSystem;
     this.gameState = gameState;
     this.towers = new Map(); // Map<towerId, TowerData>
+    /** hexKey → sustained water HP/s covering that hex (water-power map). */
+    this.waterPowerCoverage = new Map();
+    this.waterPowerCoverageMin = 0;
+    this.waterPowerCoverageMax = 0;
   }
 
   /** Wall-clock reference for temp Tower Speed expiry (frozen while paused / between waves). */
@@ -472,6 +477,15 @@ export class TowerSystem {
    * @param {number} deltaTime - Time elapsed in seconds
    */
   update(deltaTime) {
+    beginWaterHitPass(this.gameState);
+    try {
+      this._updateTowers(deltaTime);
+    } finally {
+      endWaterHitPass(this.gameState);
+    }
+  }
+
+  _updateTowers(deltaTime) {
     const grid = this.gridSystem;
     grid.beginWaterHitRateFrame?.();
 
@@ -588,10 +602,8 @@ export class TowerSystem {
           damagePerSecond += (fireConfig ? fireConfig.damagePerSecond : 1) * fireDamageMult;
         }
         if (hasVortexThreat) {
-          const vortex = this.gameState.vortexSystem?.getItemAt(tower.q, tower.r);
-          if (vortex?.isActive) {
-            damagePerSecond += (Number(vortex.damagePerSecond) || 0) * fireDamageMult;
-          }
+          damagePerSecond +=
+            (this.gameState.vortexSystem?.getDamagePerSecondAt?.(tower.q, tower.r) || 0) * fireDamageMult;
         }
         const damageThisTick = deltaTime * damagePerSecond;
         
@@ -633,7 +645,8 @@ export class TowerSystem {
         }
       } else {
         // Tower not on fire - restore health slowly (shields don't regenerate)
-        const regrowRate = getEffectiveHealthRegrowRate(this.gameState);
+        let regrowRate = getEffectiveHealthRegrowRate(this.gameState);
+        regrowRate *= this.gameState.sixagonSystem?.getTowerRegrowMultiplier?.(tower.id) || 1;
         tower.health = Math.min(tower.maxHealth, tower.health + deltaTime * regrowRate);
       }
       
@@ -657,7 +670,7 @@ export class TowerSystem {
         tower.affectedHexes.forEach(hexCoord => {
           const hex = this.gridSystem.getHex(hexCoord.q, hexCoord.r);
           if (!hex) return;
-          const hasWaterTarget = hex.isBurning || hex.hasWaterTank || hex.hasTempPowerUpItem
+          const hasWaterTarget = hex.isBurning || hex.hasWaterTank || hex.hasTempPowerUpItem || hex.hasHexalonSample
             || hex.hasMysteryItem || hex.hasArtifactItem || hex.hasCurrencyItem
             || hex.hasBurningVault || hex.hasDungeonEntrance || hex.hasVortex;
           if (hasWaterTarget) {
@@ -714,6 +727,11 @@ export class TowerSystem {
               this.gameState.tempPowerUpItemSystem?.damageItem(hexCoord.q, hexCoord.r, attackPower);
               this.gameState.tempPowerUpItemSystem?.checkCollection(hexCoord.q, hexCoord.r);
             }
+            if (hex.hasHexalonSample) {
+              markHit();
+              this.gameState.hexalonSampleSystem?.damageItem(hexCoord.q, hexCoord.r, attackPower);
+              this.gameState.hexalonSampleSystem?.checkCollection(hexCoord.q, hexCoord.r);
+            }
             
             // Damage mystery items
             if (hex.hasMysteryItem) {
@@ -738,6 +756,9 @@ export class TowerSystem {
             if (hex.hasBurningVault) {
               markHit();
               this.gameState.burningVaultSystem?.addWaterPower(hexCoord.q, hexCoord.r, attackPower, tower.id);
+            }
+            if (hex.hasSixagon) {
+              this.gameState.sixagonSystem?.noteTargeted(hexCoord.q, hexCoord.r, tower.id);
             }
             if (hex.hasDungeonEntrance) {
               markHit();
@@ -800,6 +821,11 @@ export class TowerSystem {
             this.gameState.tempPowerUpItemSystem?.damageItem(hexCoord.q, hexCoord.r, extinguishAmount);
             this.gameState.tempPowerUpItemSystem?.checkCollection(hexCoord.q, hexCoord.r);
           }
+          if (hex.hasHexalonSample) {
+            markHit();
+            this.gameState.hexalonSampleSystem?.damageItem(hexCoord.q, hexCoord.r, extinguishAmount);
+            this.gameState.hexalonSampleSystem?.checkCollection(hexCoord.q, hexCoord.r);
+          }
           
           // Damage mystery items
           if (hex.hasMysteryItem) {
@@ -824,6 +850,9 @@ export class TowerSystem {
           if (hex.hasBurningVault) {
             markHit();
             this.gameState.burningVaultSystem?.addWaterPower(hexCoord.q, hexCoord.r, extinguishAmount, tower.id);
+          }
+          if (hex.hasSixagon) {
+            this.gameState.sixagonSystem?.noteTargeted(hexCoord.q, hexCoord.r, tower.id);
           }
           if (hex.hasDungeonEntrance) {
             markHit();
@@ -929,6 +958,12 @@ export class TowerSystem {
             this.gameState.tempPowerUpItemSystem?.damageItem(hexCoord.q, hexCoord.r, damageAmount);
             this.gameState.tempPowerUpItemSystem?.checkCollection(hexCoord.q, hexCoord.r);
           }
+          if (hex.hasHexalonSample) {
+            markHit();
+            const sampleDamage = power * deltaTime;
+            this.gameState.hexalonSampleSystem?.damageItem(hexCoord.q, hexCoord.r, sampleDamage);
+            this.gameState.hexalonSampleSystem?.checkCollection(hexCoord.q, hexCoord.r);
+          }
           
           if (hex.hasMysteryItem) {
             markHit();
@@ -967,6 +1002,9 @@ export class TowerSystem {
             markHit();
             this.gameState.burningVaultSystem?.addWaterPower(hexCoord.q, hexCoord.r, power * deltaTime, tower.id);
           }
+          if (hex.hasSixagon) {
+            this.gameState.sixagonSystem?.noteTargeted(hexCoord.q, hexCoord.r, tower.id);
+          }
           if (hex.hasDungeonEntrance) {
             markHit();
             this.gameState.dungeonEntranceSystem?.addWaterPower(hexCoord.q, hexCoord.r, power * deltaTime);
@@ -995,6 +1033,314 @@ export class TowerSystem {
    */
   _recordWaterHitRate(q, r, ratePerSecond) {
     this.gridSystem?.addWaterHitRate?.(q, r, ratePerSecond);
+  }
+
+  /**
+   * Whether a hex would show a water-hit-rate tooltip (same targets as live spray).
+   * @param {object|null|undefined} hex
+   * @param {{ includeDigSite?: boolean }} [opts]
+   * @returns {boolean}
+   */
+  _hexHasWaterHitRateTarget(hex, opts = {}) {
+    if (!hex) return false;
+    if (hex.isBurning || hex.hasWaterTank || hex.hasTempPowerUpItem || hex.hasHexalonSample
+      || hex.hasMysteryItem || hex.hasArtifactItem || hex.hasCurrencyItem
+      || hex.hasBurningVault || hex.hasDungeonEntrance || hex.hasVortex) {
+      return true;
+    }
+    return !!(opts.includeDigSite && hex.hasDigSite);
+  }
+
+  /**
+   * Publish current tower coverage as water HP/s without applying damage, firing,
+   * or advancing attack timers. Used while paused / during placement so dungeon
+   * (and other water-target) tooltips can show extinguish ETA from the current layout.
+   */
+  previewWaterHitRates() {
+    const grid = this.gridSystem;
+    if (!grid?.beginWaterHitRateFrame) return;
+
+    grid.beginWaterHitRateFrame();
+
+    const powerUps = this.gameState?.player?.powerUps || {};
+    const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
+    const waterPowerMultiplier = getPowerUpMultiplier('waterTowerPower', powerUps, tempPowerUps, this.gameState);
+    const heroJetPowerMultiplier = getHeroPowerJetMultiplier(this.gameState);
+    const heroSpreadPowerMultiplier = getHeroPowerSpreadMultiplier(this.gameState);
+    const heroRainPowerMultiplier = getHeroPowerRainTowerMultiplier(this.gameState);
+    const heroPulsingPowerMultiplier = getHeroPowerPulsingTowerMultiplier(this.gameState);
+
+    this.towers.forEach((tower) => {
+      if (!tower.isActive || !tower.affectedHexes?.length) return;
+
+      let ratePerSecond = 0;
+      let includeDigSite = false;
+
+      if (tower.type === CONFIG.TOWER_TYPE_PULSING) {
+        ratePerSecond = getPulsingPower(tower.powerLevel) * waterPowerMultiplier * heroPulsingPowerMultiplier
+          * getTowerSuperchargePowerMultiplier(this.gameState, CONFIG.TOWER_TYPE_PULSING);
+      } else if (tower.type === CONFIG.TOWER_TYPE_RAIN) {
+        ratePerSecond = getRainPower(tower.powerLevel) * waterPowerMultiplier * heroRainPowerMultiplier
+          * getTowerSuperchargePowerMultiplier(this.gameState, CONFIG.TOWER_TYPE_RAIN);
+      } else if (
+        tower.type === CONFIG.TOWER_TYPE_BOMBER
+        || tower.type === CONFIG.TOWER_TYPE_SENTINEL
+        || tower.type === CONFIG.TOWER_TYPE_PERIMETER
+        || tower.type === CONFIG.TOWER_TYPE_CHARGE
+      ) {
+        // Burst towers only register hit rate on impact during combat — skip here too.
+        return;
+      } else {
+        ratePerSecond = tower.type === CONFIG.TOWER_TYPE_SPREAD
+          ? getSpreadTowerPower(tower.powerLevel)
+          : getTowerPower(tower.powerLevel);
+        ratePerSecond *= waterPowerMultiplier;
+        if (tower.type === CONFIG.TOWER_TYPE_JET) {
+          ratePerSecond *= heroJetPowerMultiplier;
+        } else if (tower.type === CONFIG.TOWER_TYPE_SPREAD) {
+          ratePerSecond *= heroSpreadPowerMultiplier;
+        }
+        ratePerSecond *= getTowerSuperchargePowerMultiplier(this.gameState, tower.type);
+        includeDigSite = true;
+      }
+
+      if (!(ratePerSecond > 0)) return;
+
+      for (let i = 0; i < tower.affectedHexes.length; i++) {
+        const hexCoord = tower.affectedHexes[i];
+        const hex = grid.getHex(hexCoord.q, hexCoord.r);
+        if (this._hexHasWaterHitRateTarget(hex, { includeDigSite })) {
+          this._recordWaterHitRate(hexCoord.q, hexCoord.r, ratePerSecond);
+        }
+      }
+    });
+
+    grid.endWaterHitRateFrame?.();
+  }
+
+  /**
+   * Add sustained water HP/s onto a map hex for the water-power overlay.
+   * Off-map splash is ignored. Multiple towers sum.
+   * @param {number} q
+   * @param {number} r
+   * @param {number} ratePerSecond
+   */
+  _addWaterCoverage(q, r, ratePerSecond) {
+    const rate = Number(ratePerSecond);
+    if (!(rate > 0)) return;
+    if (!this.gridSystem.getHex(q, r)) return;
+    const key = hexKey(q, r);
+    const coverage = this.waterPowerCoverage;
+    coverage.set(key, (coverage.get(key) || 0) + rate);
+  }
+
+  /**
+   * Bomber landing-distance weights, matching {@link getWeightedBombDistance},
+   * with the same edge clamp as {@link createWaterBomb} (`min(wanted, maxReach)`).
+   * @param {number} maxReach
+   * @returns {{ mass: Map<number, number>, total: number }}
+   */
+  _bomberLandingWeightMass(maxReach) {
+    const minDistance = getBomberMinDistance();
+    const maxDistance = getBomberMaxDistance();
+    const distances = [];
+    for (let d = minDistance; d <= maxDistance; d++) distances.push(d);
+    const mid = distances.length / 2;
+    const mass = new Map();
+    let total = 0;
+    for (let i = 0; i < distances.length; i++) {
+      const weight = Math.max(1, Math.floor(mid + 1 - Math.abs(i - mid)));
+      total += weight;
+      const actual = Math.min(distances[i], maxReach);
+      if (actual >= 1) mass.set(actual, (mass.get(actual) || 0) + weight);
+    }
+    return { mass, total };
+  }
+
+  /**
+   * Sustained HP/s a tower contributes to each hex it covers.
+   * Continuous towers (jet, spread, rain, pulsing) use their live spray rate on every
+   * affected hex, empty or occupied. Burst towers use long-run average HP/s
+   * (damage per hit ÷ interval), including splash falloff.
+   * @param {object} tower
+   * @param {number} waterPowerMultiplier
+   */
+  _accumulateTowerWaterCoverage(tower, waterPowerMultiplier) {
+    const gs = this.gameState;
+    if (tower.type === CONFIG.TOWER_TYPE_PULSING) {
+      const rate = getPulsingPower(tower.powerLevel) * waterPowerMultiplier
+        * getHeroPowerPulsingTowerMultiplier(gs)
+        * getTowerSuperchargePowerMultiplier(gs, CONFIG.TOWER_TYPE_PULSING);
+      const hexes = tower.affectedHexes || [];
+      for (let i = 0; i < hexes.length; i++) {
+        this._addWaterCoverage(hexes[i].q, hexes[i].r, rate);
+      }
+      return;
+    }
+
+    if (tower.type === CONFIG.TOWER_TYPE_RAIN) {
+      const rate = getRainPower(tower.powerLevel) * waterPowerMultiplier
+        * getHeroPowerRainTowerMultiplier(gs)
+        * getTowerSuperchargePowerMultiplier(gs, CONFIG.TOWER_TYPE_RAIN);
+      const hexes = tower.affectedHexes || [];
+      for (let i = 0; i < hexes.length; i++) {
+        this._addWaterCoverage(hexes[i].q, hexes[i].r, rate);
+      }
+      return;
+    }
+
+    if (tower.type === CONFIG.TOWER_TYPE_BOMBER) {
+      const maxReach = this.getMaxBomberStepsInDirection(tower.q, tower.r, tower.direction);
+      if (maxReach <= 0) return;
+      const interval = this._effectiveDurationAttackInterval(
+        getBomberAttackInterval(tower.rangeLevel),
+        CONFIG.TOWER_TYPE_BOMBER
+      );
+      if (!(interval > 0)) return;
+      const burst = CONFIG.BOMBER_BASE_POWER
+        * getHeroPowerBomberDamageMultiplier(gs)
+        * getTowerSuperchargePowerMultiplier(gs, CONFIG.TOWER_TYPE_BOMBER)
+        * waterPowerMultiplier;
+      const { mass, total } = this._bomberLandingWeightMass(maxReach);
+      if (!(total > 0) || !(burst > 0)) return;
+      const rangeBonus = this._getRangeHexBonus(tower.type);
+      for (const [dist, weight] of mass) {
+        const target = getHexInDirection(tower.q, tower.r, tower.direction, dist);
+        const zone = getBomberImpactZone(target.q, target.r, tower.powerLevel, rangeBonus);
+        const scale = (weight / total) / interval;
+        for (let i = 0; i < zone.length; i++) {
+          const hex = zone[i];
+          this._addWaterCoverage(hex.q, hex.r, burst * (hex.powerMultiplier || 1) * scale);
+        }
+      }
+      return;
+    }
+
+    if (tower.type === CONFIG.TOWER_TYPE_SENTINEL) {
+      const interval = this._effectiveDurationAttackInterval(
+        getSentinelAttackInterval(tower.rangeLevel),
+        CONFIG.TOWER_TYPE_SENTINEL
+      );
+      if (!(interval > 0)) return;
+      const burst = getSentinelPower(tower.powerLevel)
+        * getHeroPowerPulsingTowerMultiplier(gs)
+        * getTowerSuperchargePowerMultiplier(gs, CONFIG.TOWER_TYPE_SENTINEL)
+        * waterPowerMultiplier;
+      if (!(burst > 0)) return;
+      const mode = tower.sentinelMode || CONFIG.SENTINEL_MODE_DEFAULT;
+      const paintTargets = (targets, share) => {
+        const scale = share / interval;
+        for (let i = 0; i < targets.length; i++) {
+          const target = targets[i];
+          const zone = getSentinelImpactZone(target.q, target.r);
+          for (let j = 0; j < zone.length; j++) {
+            const hex = zone[j];
+            this._addWaterCoverage(hex.q, hex.r, burst * (hex.powerMultiplier || 1) * scale);
+          }
+        }
+      };
+      if (mode === CONFIG.SENTINEL_MODE_RANDOM) {
+        const pool = this.getSentinelModesWithTargets(tower);
+        if (pool.length === 0) return;
+        const share = 1 / pool.length;
+        for (let i = 0; i < pool.length; i++) {
+          paintTargets(this.getSentinelTargets(tower, pool[i]), share);
+        }
+      } else {
+        paintTargets(this.getSentinelTargets(tower, mode), 1);
+      }
+      return;
+    }
+
+    if (tower.type === CONFIG.TOWER_TYPE_PERIMETER) {
+      const interval = this._getPerimeterAttackInterval(tower);
+      const ring = this.getPerimeterRingHexes(tower);
+      if (!(interval > 0) || ring.length === 0) return;
+      const burst = getPerimeterPower(tower.powerLevel)
+        * getHeroPowerPerimeterTowerMultiplier(gs)
+        * getTowerSuperchargePowerMultiplier(gs, CONFIG.TOWER_TYPE_PERIMETER)
+        * waterPowerMultiplier;
+      // One ring hex per shot, so each hex is hit once per full revolution.
+      const rate = burst / (interval * ring.length);
+      for (let i = 0; i < ring.length; i++) {
+        this._addWaterCoverage(ring[i].q, ring[i].r, rate);
+      }
+      return;
+    }
+
+    if (tower.type === CONFIG.TOWER_TYPE_CHARGE) {
+      const interval = this._effectiveDurationAttackInterval(
+        getChargeAttackInterval(tower.rangeLevel),
+        CONFIG.TOWER_TYPE_CHARGE
+      );
+      if (!(interval > 0)) return;
+      const target = this.getChargeTargetHex(tower);
+      if (!target) return;
+      const chargeMode = normalizeChargeMode(tower.chargeMode ?? CONFIG.CHARGE_MODE_DEFAULT);
+      const burst = getChargePerHexPower(tower.powerLevel, chargeMode)
+        * getHeroPowerBomberDamageMultiplier(gs)
+        * getHeroPowerChargeTowerMultiplier(gs)
+        * getTowerSuperchargePowerMultiplier(gs, CONFIG.TOWER_TYPE_CHARGE)
+        * waterPowerMultiplier;
+      const zone = getChargeImpactZone(target.q, target.r, chargeMode);
+      const scale = 1 / interval;
+      for (let i = 0; i < zone.length; i++) {
+        const hex = zone[i];
+        this._addWaterCoverage(hex.q, hex.r, burst * (hex.powerMultiplier || 1) * scale);
+      }
+      return;
+    }
+
+    // Jet and spread: constant spray on every hex in the stream, including the tower hex.
+    let rate = tower.type === CONFIG.TOWER_TYPE_SPREAD
+      ? getSpreadTowerPower(tower.powerLevel)
+      : getTowerPower(tower.powerLevel);
+    rate *= waterPowerMultiplier;
+    if (tower.type === CONFIG.TOWER_TYPE_JET) {
+      rate *= getHeroPowerJetMultiplier(gs);
+    } else if (tower.type === CONFIG.TOWER_TYPE_SPREAD) {
+      rate *= getHeroPowerSpreadMultiplier(gs);
+    }
+    rate *= getTowerSuperchargePowerMultiplier(gs, tower.type);
+    const hexes = tower.affectedHexes || [];
+    for (let i = 0; i < hexes.length; i++) {
+      this._addWaterCoverage(hexes[i].q, hexes[i].r, rate);
+    }
+  }
+
+  /**
+   * Rebuild the water-power map from the current tower layout.
+   * Safe during placement and pauses: no damage, timers, or projectiles.
+   * Rates are sustained HP/s (burst towers use their long-run average).
+   */
+  rebuildWaterPowerCoverage() {
+    const coverage = this.waterPowerCoverage;
+    coverage.clear();
+    this.waterPowerCoverageMin = 0;
+    this.waterPowerCoverageMax = 0;
+
+    const powerUps = this.gameState?.player?.powerUps || {};
+    const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
+    const waterPowerMultiplier = getPowerUpMultiplier(
+      'waterTowerPower',
+      powerUps,
+      tempPowerUps,
+      this.gameState
+    );
+
+    this.towers.forEach((tower) => {
+      if (!tower.isActive) return;
+      this._accumulateTowerWaterCoverage(tower, waterPowerMultiplier);
+    });
+
+    let max = 0;
+    let min = Infinity;
+    for (const rate of coverage.values()) {
+      if (rate > max) max = rate;
+      if (rate < min) min = rate;
+    }
+    this.waterPowerCoverageMax = max;
+    this.waterPowerCoverageMin = Number.isFinite(min) ? min : 0;
   }
 
   /**
@@ -1142,6 +1488,8 @@ export class TowerSystem {
       this.gameState.destroyedTowersThisWave = (this.gameState.destroyedTowersThisWave || 0) + 1;
       this.gameState.runStats?.recordTowerDestroyed?.({
         towerType: tower.type,
+        rangeLevel: tower.rangeLevel ?? null,
+        powerLevel: tower.powerLevel ?? null,
         q: tower.q,
         r: tower.r,
         runStatsInstanceId: tower.runStatsInstanceId ?? null,
@@ -1524,15 +1872,17 @@ export class TowerSystem {
     const hexes = this.gridSystem.getAllHexes?.() || [];
     hexes.forEach((hex) => {
       if (mode === CONFIG.SENTINEL_MODE_GIFTS) {
-        if (hex.hasMysteryItem || hex.hasCurrencyItem || hex.hasArtifactItem || hex.hasWaterTank) {
+        if (hex.hasMysteryItem || hex.hasCurrencyItem || hex.hasArtifactItem) {
           add(hex.q, hex.r);
         }
+      } else if (mode === CONFIG.SENTINEL_MODE_WATER) {
+        if (hex.hasWaterTank) add(hex.q, hex.r);
       } else if (mode === CONFIG.SENTINEL_MODE_BURNING_VAULTS) {
         if (hex.hasBurningVault) add(hex.q, hex.r);
       } else if (mode === CONFIG.SENTINEL_MODE_SPAWNERS) {
         if (hex.hasFireSpawner) add(hex.q, hex.r);
       } else if (mode === CONFIG.SENTINEL_MODE_POWER_UPS) {
-        if (hex.hasTempPowerUpItem) add(hex.q, hex.r);
+        if (hex.hasTempPowerUpItem || hex.hasHexalonSample) add(hex.q, hex.r);
       }
     });
 
@@ -1956,7 +2306,7 @@ export class TowerSystem {
       if (!hex) return;
 
       const finalPower = baseBombPower * (impactHex.powerMultiplier || 1);
-      const hitsSomething = hex.isBurning || hex.hasWaterTank || hex.hasTempPowerUpItem
+      const hitsSomething = hex.isBurning || hex.hasWaterTank || hex.hasTempPowerUpItem || hex.hasHexalonSample
         || hex.hasMysteryItem || hex.hasArtifactItem || hex.hasCurrencyItem
         || hex.hasBurningVault || hex.hasDungeonEntrance || hex.hasVortex;
       if (hitsSomething) {
@@ -1983,6 +2333,10 @@ export class TowerSystem {
         this.gameState.tempPowerUpItemSystem?.damageItem(impactHex.q, impactHex.r, finalPower);
         this.gameState.tempPowerUpItemSystem?.checkCollection(impactHex.q, impactHex.r);
       }
+      if (hex.hasHexalonSample) {
+        this.gameState.hexalonSampleSystem?.damageItem(impactHex.q, impactHex.r, finalPower);
+        this.gameState.hexalonSampleSystem?.checkCollection(impactHex.q, impactHex.r);
+      }
       
       if (hex.hasMysteryItem) {
         this.gameState.mysteryItemSystem?.damageItem(impactHex.q, impactHex.r, finalPower);
@@ -2001,6 +2355,9 @@ export class TowerSystem {
 
       if (hex.hasBurningVault) {
         this.gameState.burningVaultSystem?.addWaterPower(impactHex.q, impactHex.r, finalPower, bomb.towerId);
+      }
+      if (hex.hasSixagon) {
+        this.gameState.sixagonSystem?.noteTargeted(impactHex.q, impactHex.r, bomb.towerId);
       }
       if (hex.hasDungeonEntrance) {
         this.gameState.dungeonEntranceSystem?.addWaterPower(impactHex.q, impactHex.r, finalPower);

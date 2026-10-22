@@ -2,6 +2,7 @@
 
 import {
   CONFIG,
+  getWaveExtinguishPar,
   getWaveGroupName,
   getCampaignEndWaveGroup,
   getBossPatternForWaveGroup,
@@ -29,6 +30,57 @@ function buildTooltipStarIconsHtml(stars, perfect = false) {
   return `<span class="map-progression-tooltip-star-icons">${badge}${glyphs}</span>`;
 }
 
+const HEXALON_SAMPLE_SRC = 'assets/images/items/hexalon_sample.png';
+
+/**
+ * Samples collected in one wave group, from the run log. The live tally covers
+ * the group currently being played before those rows are the only record.
+ * @param {import('../main.js').GameState | null | undefined} gameState
+ * @param {number} waveGroup
+ * @returns {number}
+ */
+function countHexalonSamplesForGroup(gameState, waveGroup) {
+  const g = Math.max(1, Math.floor(Number(waveGroup)) || 1);
+  const needed = Math.max(1, Math.floor(Number(CONFIG.HEXALON_SAMPLE?.samplesPerGroup) || CONFIG.WAVES_PER_GROUP || 5));
+  const rows = gameState?.runStats?.data?.mapItemCollections;
+  let count = 0;
+  if (Array.isArray(rows)) {
+    for (const row of rows) {
+      if (!row || Number(row.waveGroup) !== g) continue;
+      const kind = row.kind || row.itemType || '';
+      if (kind === 'hexalon_sample') count += 1;
+    }
+  }
+  const currentGroup = Math.max(
+    1,
+    Math.floor(Number(gameState?.waveSystem?.currentWaveGroup ?? gameState?.wave?.currentGroup) || 1)
+  );
+  if (currentGroup === g) {
+    const live = Math.max(0, Math.floor(Number(gameState?.wave?.hexalonSamplesThisGroup) || 0));
+    count = Math.max(count, live);
+  }
+  return Math.max(0, Math.min(needed, count));
+}
+
+/**
+ * Five small sample slots. Filled icons are the ones collected; the rest are silhouettes.
+ * @param {number} collected
+ * @param {number} needed
+ * @returns {string}
+ */
+function buildHexalonSampleSlotsHtml(collected, needed) {
+  const src = assetUrl(HEXALON_SAMPLE_SRC);
+  const filled = Math.max(0, Math.min(needed, Math.floor(Number(collected) || 0)));
+  const slots = needed;
+  let html = `<span class="map-progression-tooltip-samples" title="${filled} / ${slots}">`;
+  for (let i = 0; i < slots; i++) {
+    const empty = i >= filled ? ' hexalon-sample-silhouette' : '';
+    html += `<img class="map-progression-tooltip-sample${empty}" src="${src}" alt="" />`;
+  }
+  html += '</span>';
+  return html;
+}
+
 /** Thumbnails for map progression only — see scripts/generate-map-progression-thumbs.sh */
 const MAP_PROGRESSION_BG_BASE = 'assets/images/map-progression/backgrounds/';
 const MAP_PROGRESSION_HERO_BASE = 'assets/images/map-progression/heroes/';
@@ -40,6 +92,8 @@ const MAP_PROGRESSION_BOSS_BASE = 'assets/images/map-progression/bosses/';
 let mapProgressionMode = 'review';
 /** @type {(() => void) | null} */
 let mapProgressionGateCallback = null;
+/** True when the review map opened over an already-paused game (between waves or manual pause). */
+let wasGamePausedBeforeMapReview = false;
 
 function escapeHtml(str) {
   if (str == null) return '';
@@ -113,19 +167,25 @@ function buildGroupStarBreakdownHtml(gameState, waveGroup, groupStars) {
   if (!rows.length && groupStars.stars <= 0 && !groupStars.perfect) return '';
 
   const parts = [
-    `<div class="map-progression-tooltip-row map-progression-tooltip-row--stars${groupStars.perfect ? ' map-progression-tooltip-row--perfect' : ''}"><span>Stars</span>${buildTooltipStarIconsHtml(groupStars.stars, groupStars.perfect)}</div>`,
+    `<div class="map-progression-tooltip-row map-progression-tooltip-row--stars${groupStars.perfect ? ' map-progression-tooltip-row--perfect' : ''}"><span>Group Stars (avg)</span>${buildTooltipStarIconsHtml(groupStars.stars, groupStars.perfect)}</div>`,
   ];
   if (rows.length) {
     const perfects = rows.reduce((n, row) => n + (row.perfect ? 1 : 0), 0);
     parts.push(
       `<div class="map-progression-tooltip-row map-progression-tooltip-row--sub"><span>Perfects</span><span>${perfects} / ${rows.length}</span></div>`,
-      '<p class="map-progression-tooltip-star-note">Group rating is the lowest wave</p>',
       '<div class="map-progression-tooltip-star-waves">',
     );
+    const wavesPerGroup = CONFIG.WAVES_PER_GROUP || 5;
+    const group = Math.max(1, Math.floor(Number(waveGroup)) || 1);
     for (const row of rows) {
       const cls = row.perfect ? ' map-progression-tooltip-row--perfect' : '';
+      const waveInGroup = Math.max(1, Math.floor(Number(row.waveInGroup)) || 1);
+      const par = getWaveExtinguishPar((group - 1) * wavesPerGroup + waveInGroup);
+      const fires = Math.max(0, Math.floor(Number(row.criteria?.firesExtinguished)) || 0);
+      const met = fires >= par;
+      const countClass = met ? ' map-progression-tooltip-par--met' : '';
       parts.push(
-        `<div class="map-progression-tooltip-row map-progression-tooltip-row--wave${cls}"><span>Wave ${row.waveInGroup}</span>${buildTooltipStarIconsHtml(row.stars, row.perfect)}</div>`
+        `<div class="map-progression-tooltip-row map-progression-tooltip-row--wave${cls}"><span>Wave ${waveInGroup} - <span class="map-progression-tooltip-par${countClass}">${fires.toLocaleString()}/${par.toLocaleString()}</span> (par)</span>${buildTooltipStarIconsHtml(row.stars, row.perfect)}</div>`
       );
     }
     parts.push('</div>');
@@ -166,7 +226,7 @@ function buildMapProgressionTooltipHtml(waveGroup, mapName, state, gameState) {
   if (!stats.hasData) {
     const foot =
       state === 'beaten'
-        ? '<p class="map-progression-tooltip-muted">No activity recorded on this map yet.</p>'
+        ? '<p class="map-progression-tooltip-muted">No activity recorded on this realm yet.</p>'
         : '';
     return `<div class="map-progression-tooltip">${title}${status}${characterBlock}${foot}</div>`;
   }
@@ -184,6 +244,11 @@ function buildMapProgressionTooltipHtml(waveGroup, mapName, state, gameState) {
   const groupStars = getGroupStarResult(gameState, waveGroup);
   const starBlock = buildGroupStarBreakdownHtml(gameState, waveGroup, groupStars);
   if (starBlock) lines.splice(1, 0, starBlock);
+
+  const samplesNeeded = Math.max(1, Math.floor(Number(CONFIG.HEXALON_SAMPLE?.samplesPerGroup) || wavesPerGroup));
+  const samplesCollected = countHexalonSamplesForGroup(gameState, waveGroup);
+  const sampleRow = `<div class="map-progression-tooltip-row map-progression-tooltip-row--samples"><span>Samples</span>${buildHexalonSampleSlotsHtml(samplesCollected, samplesNeeded)}</div>`;
+  lines.splice(starBlock ? 2 : 1, 0, sampleRow);
 
   if (stats.currencySpent > 0) {
     lines.push(
@@ -629,6 +694,39 @@ export function openMapProgressionModal(gameState, options = {}) {
   playModalEnterAnimation(modal);
   modal.style.pointerEvents = 'auto';
   modal.setAttribute('aria-hidden', 'false');
+  if (mode === 'review') {
+    wasGamePausedBeforeMapReview = !!(typeof window !== 'undefined' && window.gameLoop?.isPaused);
+    if (typeof window !== 'undefined' && window.pauseGameWithAudio) {
+      window.pauseGameWithAudio({ loop: 'ambient' });
+    }
+    if (typeof window !== 'undefined' && window.syncPauseButton) {
+      window.syncPauseButton();
+    }
+  } else if (typeof window !== 'undefined' && window.gameLoop?.isPaused && window.AudioManager?.setPauseLoop) {
+    window.AudioManager.setPauseLoop('ambient_loop');
+    window.AudioManager.playAmbient();
+  }
+}
+
+/**
+ * Review map stays paused when it opened over a pause. A wave it paused itself resumes on close.
+ */
+function resumeAfterMapReviewIfNeeded() {
+  if (wasGamePausedBeforeMapReview) {
+    window.restoreActionPauseLoop?.();
+    if (typeof window !== 'undefined' && window.syncPauseButton) {
+      window.syncPauseButton();
+    }
+    wasGamePausedBeforeMapReview = false;
+    return;
+  }
+  if (typeof window !== 'undefined' && window.resumeGameAfterModalClose) {
+    window.resumeGameAfterModalClose({ withAudio: false });
+  }
+  if (typeof window !== 'undefined' && window.syncPauseButton) {
+    window.syncPauseButton();
+  }
+  wasGamePausedBeforeMapReview = false;
 }
 
 /**
@@ -638,6 +736,8 @@ export function openMapProgressionModal(gameState, options = {}) {
  */
 export function openMapProgressionGateBeforePlacement(gameState, onConfirm) {
   openMapProgressionModal(gameState, { mode: 'gate', onGateConfirm: onConfirm });
+  const group = Math.max(1, Math.floor(Number(gameState?.waveSystem?.currentWaveGroup) || 1));
+  if (group === 1) gameState?.hintSystem?.notify?.('firstRealmMap');
 }
 
 /**
@@ -676,6 +776,7 @@ export function closeMapProgressionModal(onDone) {
     onDone?.();
     return;
   }
+  const closingReview = mapProgressionMode !== 'gate';
   const gs = window.gameState;
   gs?.inputHandler?.tooltipSystem?.hide?.();
   modal.querySelectorAll('.map-progression-cell.is-hovered').forEach(el => {
@@ -687,6 +788,11 @@ export function closeMapProgressionModal(onDone) {
       modal.setAttribute('aria-hidden', 'true');
       applyMapProgressionMode(modal, 'review');
       mapProgressionGateCallback = null;
+      if (closingReview) {
+        resumeAfterMapReviewIfNeeded();
+      } else if (typeof window !== 'undefined' && window.gameLoop?.isPaused) {
+        window.restoreActionPauseLoop?.();
+      }
       onDone?.();
     },
   });
@@ -748,7 +854,7 @@ export function wireMapProgressionModal(gameState, bindTooltip) {
     });
   }
 
-  const tooltipText = 'Click to view your map progression';
+  const tooltipText = 'Click to view your realm progression';
   const clickTarget = minimapContainer || minimapWrapper;
 
   if (clickTarget) {
@@ -757,8 +863,32 @@ export function wireMapProgressionModal(gameState, bindTooltip) {
     } else {
       clickTarget.setAttribute('data-tooltip', tooltipText);
     }
+    const notScaleEl = clickTarget.querySelector('.water-power-legend__not-scale');
+    if (notScaleEl && notScaleEl.dataset.notScaleTipBound !== '1') {
+      notScaleEl.dataset.notScaleTipBound = '1';
+      const notScaleHtml = '<div style="color: #FFFFFF; font-size: 13px; line-height: 1.5;">Not to scale</div>';
+      const progressionHtml = `<div style="color: #FFFFFF; font-size: 13px; line-height: 1.5;">${tooltipText}</div>`;
+      const tooltipSystem = () => (gameState || window.gameState)?.inputHandler?.tooltipSystem;
+      notScaleEl.addEventListener('mouseenter', (e) => {
+        tooltipSystem()?.show(notScaleHtml, e.clientX, e.clientY);
+      });
+      notScaleEl.addEventListener('mousemove', (e) => {
+        const ts = tooltipSystem();
+        if (ts?.currentContent) ts.updateMousePosition(e.clientX, e.clientY);
+      });
+      notScaleEl.addEventListener('mouseleave', (e) => {
+        const ts = tooltipSystem();
+        const next = e.relatedTarget;
+        if (next && clickTarget.contains(next) && next !== notScaleEl && !notScaleEl.contains(next)) {
+          ts?.show(progressionHtml, e.clientX, e.clientY);
+          return;
+        }
+        ts?.hide();
+      });
+    }
+
     clickTarget.addEventListener('click', (e) => {
-      if (e.target.closest?.('#minimapZoomControls')) return;
+      if (e.target.closest?.('#minimapZoomControls, #waterPowerToggleBtn, .water-power-legend__not-scale')) return;
       e.stopPropagation();
       const gs = gameState || window.gameState;
       if (!gs || gs.scenarioMode) return;

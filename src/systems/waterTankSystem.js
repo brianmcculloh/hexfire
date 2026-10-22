@@ -11,11 +11,29 @@ import {
   pickRandomWaterTankType,
   getHeroPowerFireDamageResistanceMultiplier,
 } from '../config.js';
-import { isValidMysteryDropHex } from './currencyItemSystem.js';
+import { heroThrowSpecFromOptions, isHeroThrowInFlight, isValidMysteryDropHex } from './currencyItemSystem.js';
+import { beginWaterHitPass, endWaterHitPass, isImmuneToActiveWaterHit, markSpawnedDuringWaterHit } from '../utils/waterHitPass.js';
 import { getNeighbors } from '../utils/hexMath.js';
 import { rngSim } from '../utils/rng.js';
 
 let waterTankIdCounter = 0;
+
+/**
+ * Burning-vault water rewards arc from the vault onto their hex.
+ * Natural spawns leave this unset and use the vertical land-drop instead.
+ * @param {{ fromQ?: number, fromR?: number, delayMs?: number, durationMs?: number, spin?: number }|null|undefined} spec
+ */
+function vaultThrowSpecFromOptions(spec) {
+  if (!spec || !Number.isFinite(spec.fromQ) || !Number.isFinite(spec.fromR)) return undefined;
+  return {
+    fromQ: spec.fromQ,
+    fromR: spec.fromR,
+    startMs: typeof performance !== 'undefined' ? performance.now() : 0,
+    delayMs: Math.max(0, Number(spec.delayMs) || 0),
+    durationMs: Math.max(160, Number(spec.durationMs) || 420),
+    spin: Number.isFinite(spec.spin) ? spec.spin : 1,
+  };
+}
 
 export class WaterTankSystem {
   constructor(gridSystem, fireSystem, gameState) {
@@ -101,6 +119,7 @@ export class WaterTankSystem {
         
         // Can't spawn on existing temp power-up items
         if (hex.hasTempPowerUpItem) continue;
+        if (hex.hasHexalonSample || hex.pendingHexalonSample) continue;
         
         // Can't spawn on existing mystery items
         if (hex.hasMysteryItem) continue;
@@ -114,6 +133,8 @@ export class WaterTankSystem {
         
         // Can't spawn on fire spawners
         if (hex.hasFireSpawner) continue;
+
+        if (hex.hasSixagon) continue;
         
         // Can't spawn on town ring hexes
         if (this.gridSystem.isTownRingHex && this.gridSystem.isTownRingHex(q, r)) continue;
@@ -130,7 +151,7 @@ export class WaterTankSystem {
    * Spawn a water tank at specific coordinates
    * @param {number} q - Hex q coordinate
    * @param {number} r - Hex r coordinate
-   * @param {{ skipSpawnBounce?: boolean }} [options] - skipSpawnBounce skips drop-in when restoring saves
+   * @param {{ skipSpawnBounce?: boolean, fromMystery?: boolean, typeId?: string, allowBurning?: boolean, allowOccupied?: boolean, vaultThrow?: { fromQ: number, fromR: number, delayMs?: number, durationMs?: number, spin?: number }, heroThrow?: { fromX: number, fromY: number, durationMs?: number, spin?: number, delayMs?: number } }} [options] - skipSpawnBounce skips drop-in when restoring saves. allowBurning lets the tank land on fire. allowOccupied lets it share a hex that already holds something else (never another tank). vaultThrow arcs the sprite from a burning vault. heroThrow arcs it from a hero portrait.
    * @returns {string|null} Tank ID or null if spawn failed
    */
   spawnWaterTank(q, r, options = {}) {
@@ -141,14 +162,17 @@ export class WaterTankSystem {
       if (!isValidMysteryDropHex(hex)) return null;
     } else if (
       hex.isTown ||
-      hex.hasTower ||
-      hex.isBurning ||
       hex.hasWaterTank ||
-      hex.hasSuppressionBomb ||
-      hex.hasFireSpawner ||
-      hex.hasBurningVault ||
-      hex.hasDungeonEntrance ||
-      hex.hasArtifactItem
+      (!options?.allowBurning && hex.isBurning) ||
+      (!options?.allowOccupied && (
+        hex.hasTower ||
+        hex.hasSuppressionBomb ||
+        hex.hasFireSpawner ||
+        hex.hasBurningVault ||
+        hex.hasDungeonEntrance ||
+        hex.hasArtifactItem ||
+        hex.hasSixagon
+      ))
     ) {
       return null;
     }
@@ -169,13 +193,19 @@ export class WaterTankSystem {
       isActive: true,
       spawnedFromMystery: !!options.fromMystery,
       mysteryLandDropAtMs:
-        options?.skipSpawnBounce || typeof performance === 'undefined'
+        options.vaultThrow || options.heroThrow || options?.skipSpawnBounce || typeof performance === 'undefined'
           ? undefined
           : performance.now(),
+      vaultThrow: vaultThrowSpecFromOptions(options.vaultThrow),
+      heroThrow: heroThrowSpecFromOptions(options.heroThrow),
     };
     
+    markSpawnedDuringWaterHit(this.gameState, tank);
     this.waterTanks.set(tankId, tank);
     this.gridSystem.placeWaterTank(q, r, tankId);
+    if (!options.skipSpawnBounce) {
+      this.gameState.burningVaultSystem?.considerReflectHazardHint?.({ tank });
+    }
     
     return tankId;
   }
@@ -218,7 +248,7 @@ export class WaterTankSystem {
     const tanksToRemove = [];
 
     this.waterTanks.forEach(tank => {
-      if (!tank.isActive) return;
+      if (!tank.isActive || isHeroThrowInFlight(tank)) return;
 
       const tankHex = this.gridSystem.getHex(tank.q, tank.r);
       const hasVortexThreat = !!(tankHex && tankHex.hasVortex);
@@ -281,7 +311,7 @@ export class WaterTankSystem {
       return false;
     }
     
-    if (!tank.isActive) {
+    if (!tank.isActive || isHeroThrowInFlight(tank) || isImmuneToActiveWaterHit(this.gameState, tank)) {
       return false;
     }
     
@@ -334,8 +364,17 @@ export class WaterTankSystem {
    * @param {string} tankId - Tank ID
    */
   explodeWaterTank(tankId) {
+    beginWaterHitPass(this.gameState);
+    try {
+      this._explodeWaterTank(tankId);
+    } finally {
+      endWaterHitPass(this.gameState);
+    }
+  }
+
+  _explodeWaterTank(tankId) {
     const tank = this.waterTanks.get(tankId);
-    if (!tank) return;
+    if (!tank || isImmuneToActiveWaterHit(this.gameState, tank)) return;
 
     const typeConfig = getWaterTankTypeConfig(tank.typeId);
 
@@ -390,7 +429,7 @@ export class WaterTankSystem {
       // Check if there are other water tanks that should chain-explode
       if (hex && hex.hasWaterTank) {
         const otherTank = this.getWaterTankAt(explosionHex.q, explosionHex.r);
-        if (otherTank && otherTank.isActive && otherTank.id !== tank.id) {
+        if (otherTank && otherTank.isActive && otherTank.id !== tank.id && !isImmuneToActiveWaterHit(this.gameState, otherTank)) {
           // Chain explosion - set health to 0 to trigger explosion
           otherTank.health = 0;
           // Recursively explode this tank
@@ -400,7 +439,7 @@ export class WaterTankSystem {
 
       // Map pickups / dig sites (same as suppression bomb / tower water)
       if (!hex) return;
-      const hitsPickup = hex.hasTempPowerUpItem || hex.hasMysteryItem || hex.hasArtifactItem
+      const hitsPickup = hex.hasTempPowerUpItem || hex.hasHexalonSample || hex.hasMysteryItem || hex.hasArtifactItem
         || hex.hasCurrencyItem || hex.hasDigSite || hex.hasBurningVault || hex.hasDungeonEntrance
         || hex.hasVortex || hex.isBurning;
       if (hitsPickup) {
@@ -409,6 +448,10 @@ export class WaterTankSystem {
       if (hex.hasTempPowerUpItem) {
         this.gameState.tempPowerUpItemSystem?.damageItem(explosionHex.q, explosionHex.r, itemWaterDamage);
         this.gameState.tempPowerUpItemSystem?.checkCollection(explosionHex.q, explosionHex.r);
+      }
+      if (hex.hasHexalonSample) {
+        this.gameState.hexalonSampleSystem?.damageItem(explosionHex.q, explosionHex.r, itemWaterDamage);
+        this.gameState.hexalonSampleSystem?.checkCollection(explosionHex.q, explosionHex.r);
       }
       if (hex.hasMysteryItem) {
         this.gameState.mysteryItemSystem?.damageItem(explosionHex.q, explosionHex.r, itemWaterDamage);
@@ -471,7 +514,9 @@ export class WaterTankSystem {
     // Can't place on center town hex (0, 0) or fire spawners
     if (q === 0 && r === 0) return false;
     if (hex.hasFireSpawner) return false;
+    if (hex.hasSixagon) return false;
     if (hex.hasDigSite) return false;
+    if (hex.hasHexalonSample || hex.pendingHexalonSample) return false;
     
     // Can't place on town or existing towers
     if (hex.isTown || hex.hasTower) {
@@ -525,6 +570,7 @@ export class WaterTankSystem {
     
     // Place at new position
     this.gridSystem.placeWaterTank(newQ, newR, tankId);
+    this.gameState.burningVaultSystem?.considerReflectHazardHint?.({ tank });
     
     return true;
   }

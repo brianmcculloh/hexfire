@@ -1,13 +1,34 @@
 import { CONFIG, clampPerimeterRing } from '../config.js';
+import {
+  applySettingToTargets,
+  appendSetAllToggle,
+  bindSettingsDismiss,
+  hideAllTowerSettingsModals,
+  highlightedTowerSettingsId,
+  placeSettingsPanel,
+  readPerimeterRing,
+  registerTowerSettingsHider,
+  placedTowerSettingsId,
+  setOpenTowerSettingsId,
+  writePerimeterRing,
+} from './towerSettingsShared.js';
 
 let activeOverlay = null;
 /** @type {string|null} Tower id while its ring picker is open (suppresses map tooltip for that tower). */
 let activePerimeterModeTowerId = null;
+/** @type {object|null} Tower whose ring picker is open (placed or inventory). */
+let activePerimeterModeTower = null;
 /** @type {number|null} Ring number highlighted on the map while hovering a picker button. */
 let activePerimeterModePreviewRing = null;
+/** @type {((e: MouseEvent) => void)|null} */
+let dismissListener = null;
 
 export function getPerimeterModeModalTowerId() {
   return activePerimeterModeTowerId;
+}
+
+export function getPerimeterModeModalTower() {
+  return activePerimeterModeTower;
 }
 
 /** Ring hovered in the picker (null = show the tower's current ring on the map). */
@@ -42,12 +63,18 @@ export function isPerimeterModePickerBlocked(gameState, inputHandler = null) {
 }
 
 function hidePerimeterModeModal() {
+  if (dismissListener) {
+    document.removeEventListener('mousedown', dismissListener, true);
+    dismissListener = null;
+  }
   if (activeOverlay) {
     activeOverlay.remove();
     activeOverlay = null;
   }
   activePerimeterModeTowerId = null;
+  activePerimeterModeTower = null;
   activePerimeterModePreviewRing = null;
+  setOpenTowerSettingsId(null);
 }
 
 /**
@@ -57,14 +84,17 @@ function hidePerimeterModeModal() {
  * @param {number} clientX
  * @param {number} clientY
  */
-export function showPerimeterModeModal(gameState, tower, clientX, clientY) {
+export function showPerimeterModeModal(gameState, tower, clientX, clientY, options = {}) {
   if (!tower || tower.type !== CONFIG.TOWER_TYPE_PERIMETER) return;
   if (isPerimeterModePickerBlocked(gameState, gameState?.inputHandler)) return;
 
   gameState?.inputHandler?.tooltipSystem?.hide?.();
 
-  hidePerimeterModeModal();
-  activePerimeterModeTowerId = tower.id;
+  hideAllTowerSettingsModals();
+  activePerimeterModeTower = tower;
+  activePerimeterModeTowerId = placedTowerSettingsId(gameState, tower);
+  const highlightId = highlightedTowerSettingsId(gameState, tower, options);
+  setOpenTowerSettingsId(highlightId);
 
   const overlay = document.createElement('div');
   overlay.id = 'perimeterModeOverlay';
@@ -85,9 +115,18 @@ export function showPerimeterModeModal(gameState, tower, clientX, clientY) {
   buttonsWrap.className = 'perimeter-mode-buttons';
 
   const tooltipSystem = gameState?.inputHandler?.tooltipSystem;
-  const currentRing = clampPerimeterRing(tower.perimeterRing ?? CONFIG.PERIMETER_RING_DEFAULT);
+  let selectedRing = readPerimeterRing(tower);
+  let setAll = { isOn: () => false };
   const minRing = CONFIG.PERIMETER_RING_MIN ?? 1;
   const maxRing = CONFIG.PERIMETER_RING_MAX ?? 10;
+
+  const syncRingButtons = () => {
+    buttonsWrap.querySelectorAll('.perimeter-mode-btn').forEach((el) => {
+      const isActive = Number(el.dataset.ring) === selectedRing;
+      el.classList.toggle('perimeter-mode-btn--active', isActive);
+      el.classList.toggle('perimeter-mode-btn--inactive', !isActive);
+    });
+  };
 
   for (let ring = minRing; ring <= maxRing; ring++) {
     const btn = document.createElement('button');
@@ -95,7 +134,7 @@ export function showPerimeterModeModal(gameState, tower, clientX, clientY) {
     btn.className = 'perimeter-mode-btn';
     btn.dataset.ring = String(ring);
     btn.setAttribute('aria-label', `Ring ${ring}`);
-    if (ring === currentRing) {
+    if (ring === selectedRing) {
       btn.classList.add('perimeter-mode-btn--active');
     } else {
       btn.classList.add('perimeter-mode-btn--inactive');
@@ -108,25 +147,24 @@ export function showPerimeterModeModal(gameState, tower, clientX, clientY) {
 
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
+      const changed = applySettingToTargets(gameState, {
+        type: CONFIG.TOWER_TYPE_PERIMETER,
+        tower,
+        setAllOn: setAll.isOn(),
+        getValue: readPerimeterRing,
+        setValue: (target) => writePerimeterRing(gameState, target, ring),
+      });
+      selectedRing = readPerimeterRing(tower);
+      syncRingButtons();
+      tooltipSystem?.hide?.();
+      if (!changed) return;
       if (typeof window !== 'undefined' && window.AudioManager) {
         window.AudioManager.playSFX('mode_selected');
       }
-      if (ring === currentRing) {
-        hidePerimeterModeModal();
-        tooltipSystem?.hide?.();
-        return;
-      }
-
-      const ok = gameState.towerSystem?.setPerimeterRing?.(tower.id, ring);
-      if (ok) {
-        gameState.notificationSystem?.showToast?.(
-          `Perimeter Tower now targets ring ${ring}`,
-          3500,
-          'neutral'
-        );
-      }
-      hidePerimeterModeModal();
-      tooltipSystem?.hide?.();
+      const toast = setAll.isOn()
+        ? `All Perimeter Towers now target ring ${selectedRing}`
+        : `Perimeter Tower now targets ring ${selectedRing}`;
+      gameState.notificationSystem?.showToast?.(toast, 3500, 'neutral');
     });
 
     buttonsWrap.appendChild(btn);
@@ -142,35 +180,27 @@ export function showPerimeterModeModal(gameState, tower, clientX, clientY) {
   });
 
   panel.appendChild(buttonsWrap);
+  setAll = appendSetAllToggle(panel, gameState, CONFIG.TOWER_TYPE_PERIMETER);
   panel.style.position = 'fixed';
   overlay.appendChild(panel);
   document.body.appendChild(overlay);
 
-  const margin = 12;
-  const arrowClearance = 50; // Leave room to click the upward rotation arrow
-  const rect = panel.getBoundingClientRect();
-  let left = clientX - rect.width / 2;
-  let top = clientY - rect.height - margin - arrowClearance;
-  if (top < margin) top = clientY + margin;
-  left = Math.max(margin, Math.min(left, window.innerWidth - rect.width - margin));
-  top = Math.max(margin, Math.min(top, window.innerHeight - rect.height - margin));
-  panel.style.left = `${left}px`;
-  panel.style.top = `${top}px`;
-
-  const onDocClick = (e) => {
-    if (panel.contains(e.target)) return;
-    hidePerimeterModeModal();
-    tooltipSystem?.hide?.();
-    document.removeEventListener('mousedown', onDocClick, true);
-  };
-  setTimeout(() => document.addEventListener('mousedown', onDocClick, true), 0);
+  placeSettingsPanel(panel, clientX, clientY, {
+    anchorRect: options.anchorRect || null,
+    arrowClearance: options.anchorRect ? 0 : 12,
+    forceBelow: options.forceBelow === true,
+  });
+  dismissListener = bindSettingsDismiss(panel, hidePerimeterModeModal, tooltipSystem, highlightId);
 }
+
+registerTowerSettingsHider(hidePerimeterModeModal);
 
 export function initPerimeterModeUI(gameState) {
   if (typeof window !== 'undefined') {
-    window.showPerimeterModeModal = (tower, clientX, clientY) => {
-      showPerimeterModeModal(gameState, tower, clientX, clientY);
+    window.showPerimeterModeModal = (tower, clientX, clientY, options) => {
+      showPerimeterModeModal(gameState, tower, clientX, clientY, options);
     };
     window.hidePerimeterModeModal = hidePerimeterModeModal;
+    window.getPerimeterModeModalTower = getPerimeterModeModalTower;
   }
 }

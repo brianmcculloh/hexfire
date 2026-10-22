@@ -3,6 +3,7 @@
 import { CONFIG, getFireTypeConfig, getPowerUpMultiplier, getHeroPowerFireDamageResistanceMultiplier } from '../config.js';
 import { isValidMysteryDropHex } from './currencyItemSystem.js';
 import { isMetaItemUnlocked } from '../utils/metaProgression.js';
+import { isImmuneToActiveWaterHit, markSpawnedDuringWaterHit } from '../utils/waterHitPass.js';
 import { rngLoot, rngSim } from '../utils/rng.js';
 
 let artifactInstanceIdCounter = 0;
@@ -75,12 +76,14 @@ export class ArtifactSystem {
       hex.isBurning ||
       hex.hasFireSpawner ||
       hex.hasTempPowerUpItem ||
+      hex.hasHexalonSample || hex.pendingHexalonSample ||
       hex.hasMysteryItem ||
       hex.hasCurrencyItem ||
       hex.hasDigSite ||
       hex.hasBurningVault ||
       hex.hasDungeonEntrance ||
-      hex.hasArtifactItem
+      hex.hasArtifactItem ||
+      hex.hasSixagon
     ) {
       return null;
     }
@@ -107,6 +110,7 @@ export class ArtifactSystem {
         options.skipSpawnBounce || typeof performance === 'undefined' ? undefined : performance.now(),
     };
 
+    markSpawnedDuringWaterHit(this.gameState, item);
     this.items.set(spawnedId, item);
     this.gridSystem.placeArtifact(q, r, spawnedId); // hex.artifactItemId = instance id
     if (typeof window !== 'undefined' && window.AudioManager) {
@@ -158,8 +162,9 @@ export class ArtifactSystem {
         if (!hex) continue;
 
         if (hex.isTown || hex.isPath || hex.hasTower || hex.hasWaterTank || hex.hasFireSpawner ||
-            hex.isBurning || hex.hasTempPowerUpItem || hex.hasMysteryItem || hex.hasCurrencyItem ||
+            hex.isBurning || hex.hasTempPowerUpItem || hex.hasHexalonSample || hex.pendingHexalonSample || hex.hasMysteryItem || hex.hasCurrencyItem ||
             hex.hasBurningVault || hex.hasDungeonEntrance || hex.hasDigSite || hex.hasArtifactItem ||
+            hex.hasSixagon ||
             this.gridSystem.isTownRingHex(q, r)) {
           continue;
         }
@@ -178,6 +183,7 @@ export class ArtifactSystem {
     const itemId = hex.artifactItemId;
     const item = this.items.get(itemId);
     if (!item || !item.isActive) return false;
+    if (isImmuneToActiveWaterHit(this.gameState, item)) return false;
 
     item.health -= damage;
     item.health = Math.max(0, item.health);
@@ -206,7 +212,8 @@ export class ArtifactSystem {
     if (!Array.isArray(this.gameState.player.inventory.collectedArtifactIds)) {
       this.gameState.player.inventory.collectedArtifactIds = [];
     }
-    if (!this.gameState.player.inventory.collectedArtifactIds.includes(item.artifactId)) {
+    const alreadyOwned = this.gameState.player.inventory.collectedArtifactIds.includes(item.artifactId);
+    if (!alreadyOwned) {
       this.gameState.player.inventory.collectedArtifactIds.push(item.artifactId);
     }
 
@@ -235,7 +242,17 @@ export class ArtifactSystem {
 
     this.gameState.bossSystem?.notifyMapItemCollected?.();
 
+    this.gameState.hintSystem?.notify?.('artifactCollected', {
+      q,
+      r,
+      artifactId: item.artifactId,
+    });
+
     if (window.updateInventory) window.updateInventory();
+
+    if (!alreadyOwned) {
+      this.gameState.waveSystem?.offerMidWaveArtifactTrade?.(item.artifactId);
+    }
 
     return true;
   }
@@ -247,6 +264,7 @@ export class ArtifactSystem {
     const itemId = hex.artifactItemId;
     const item = this.items.get(itemId);
     if (!item || !item.isActive) return;
+    if (isImmuneToActiveWaterHit(this.gameState, item)) return;
 
     if (item.health <= 0) {
       this.collectItem(q, r);

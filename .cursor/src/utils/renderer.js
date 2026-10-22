@@ -907,7 +907,7 @@ export class Renderer {
     /** @type {Record<number, { scaleMult?: number, offsetX?: number, offsetY?: number }>} */
     const byHero = {
       2: { scaleMult: 0.95 }, // Shylen — 5% smaller
-      3: { scaleMult: 0.6 }, // Roshka — 40% smaller
+      3: { scaleMult: 0.6 }, // Rashka — 40% smaller
       4: { scaleMult: 0.9 }, // Jawn Jarly — 10% smaller
       6: { scaleMult: 1.05 }, // Leelia — 5% larger
       7: { scaleMult: 1.15, offsetY: -20 }, // Rendwhisp — 15% larger, 20px up

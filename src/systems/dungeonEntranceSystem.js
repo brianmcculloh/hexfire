@@ -1,6 +1,7 @@
-// Dungeon Entrance — water floods it (fire ignored). Flooded → choose 1 of 3 reward bundles.
+// Dungeon Entrance — water floods it (fire ignored). Flooded → choose 1 of 3 reward bundles,
+// unless the level's empty chance comes up (then a sting plays and no treasure is granted).
 // One spawns at the start of each wave group. All remaining entrances expire at the group boundary.
-// After a flood claim: two new entrances spawn after 5s of unpaused wave time (each flood doubles).
+// After a flood claim or an empty flood: two new entrances spawn after 5s of unpaused wave time.
 // Pending 5s spawns persist into later waves of the same group; they are cleared at the group boundary.
 
 import {
@@ -8,8 +9,15 @@ import {
   addPlayerScore,
   getDungeonLevelForWaveGroup,
   getDungeonLevelConfig,
+  getDungeonEmptyChance,
 } from '../config.js';
-import { showDungeonRewardOverlay, beginDungeonRewardPause, isDungeonRewardPickerOpen } from '../utils/dungeonRewardUI.js';
+import {
+  showDungeonRewardOverlay,
+  showDungeonEmptyOverlay,
+  beginDungeonRewardPause,
+  endDungeonRewardPause,
+  isDungeonFloodResultOpen,
+} from '../utils/dungeonRewardUI.js';
 import { pickRandomUnlockedPermanentPowerUpId } from '../utils/rewardPoolUnlocks.js';
 import { rngLayout, rngLoot } from '../utils/rng.js';
 
@@ -88,6 +96,32 @@ export class DungeonEntranceSystem {
     return delayed || this.pendingStaggeredSpawns.length > 0 || this._floodCinematicRunning || this._floodCinematicQueue.length > 0;
   }
 
+  /**
+   * Dungeons can land on burning / path / grove hexes. Only occupancy blocks a spawn,
+   * so players cannot steer the next entrance by curating which tiles are on fire.
+   * @param {object|null} hex
+   * @returns {boolean}
+   */
+  isHexOccupiedForSpawn(hex) {
+    if (!hex) return true;
+    return !!(
+      hex.hasTower ||
+      hex.hasFireSpawner ||
+      hex.hasWaterTank ||
+      hex.hasTempPowerUpItem ||
+      hex.hasHexalonSample || hex.pendingHexalonSample ||
+      hex.hasMysteryItem ||
+      hex.hasCurrencyItem ||
+      hex.hasDigSite ||
+      hex.hasBurningVault ||
+      hex.hasDungeonEntrance ||
+      hex.hasArtifactItem ||
+      hex.hasSuppressionBomb ||
+      hex.hasVortex ||
+      hex.hasSixagon
+    );
+  }
+
   getValidSpawnLocations() {
     const validLocations = [];
     const halfSize = Math.floor(CONFIG.MAP_SIZE / 2);
@@ -95,27 +129,7 @@ export class DungeonEntranceSystem {
     for (let q = -halfSize; q <= halfSize; q++) {
       for (let r = -halfSize; r <= halfSize; r++) {
         const hex = this.gridSystem.getHex(q, r);
-        if (!hex) continue;
-
-        if (
-          hex.isTown ||
-          hex.isPath ||
-          hex.hasTower ||
-          hex.hasWaterTank ||
-          hex.hasFireSpawner ||
-          hex.isBurning ||
-          hex.hasTempPowerUpItem ||
-          hex.hasMysteryItem ||
-          hex.hasCurrencyItem ||
-          hex.hasDigSite ||
-          hex.hasBurningVault ||
-          hex.hasDungeonEntrance ||
-          hex.hasArtifactItem ||
-          this.gridSystem.isTownRingHex(q, r)
-        ) {
-          continue;
-        }
-
+        if (this.isHexOccupiedForSpawn(hex)) continue;
         validLocations.push({ q, r });
       }
     }
@@ -156,23 +170,7 @@ export class DungeonEntranceSystem {
     const hex = this.gridSystem.getHex(q, r);
     if (!hex) return null;
 
-    if (
-      hex.isTown ||
-      hex.isPath ||
-      hex.hasTower ||
-      hex.hasWaterTank ||
-      hex.hasFireSpawner ||
-      hex.isBurning ||
-      hex.hasTempPowerUpItem ||
-      hex.hasMysteryItem ||
-      hex.hasCurrencyItem ||
-      hex.hasDigSite ||
-      hex.hasBurningVault ||
-      hex.hasDungeonEntrance ||
-      hex.hasArtifactItem
-    ) {
-      return null;
-    }
+    if (this.isHexOccupiedForSpawn(hex)) return null;
 
     const waveGroup = this.gameState.waveSystem?.currentWaveGroup || 1;
     const level = Math.max(
@@ -219,6 +217,10 @@ export class DungeonEntranceSystem {
         4500,
         'warning'
       );
+    }
+
+    if (!options.skipSpawnBounce) {
+      this.gameState.hintSystem?.notify?.('dungeonEntranceSpawned', { q, r, dungeonId: id });
     }
 
     return id;
@@ -299,7 +301,7 @@ export class DungeonEntranceSystem {
   }
 
   /**
-   * After the player claims a flooded-dungeon reward, queue two mid-wave replacements (5s delay).
+   * After a flooded dungeon pays out or comes up empty, queue two mid-wave replacements (5s delay).
    * The countdown only ticks during unpaused wave time and persists into later waves of this group.
    * Group-boundary clear discards any unfinished queues.
    */
@@ -391,6 +393,19 @@ export class DungeonEntranceSystem {
   }
 
   /**
+   * Roll whether this flood returns no treasure. Level 5 (0%) does not consume loot RNG.
+   * @param {number} level
+   * @returns {boolean}
+   */
+  _rollCameUpEmpty(level) {
+    if (this.gameState?.wave?.forceDungeonEmpty) return true;
+    const chance = getDungeonEmptyChance(level);
+    if (chance <= 0) return false;
+    if (chance >= 1) return true;
+    return rngLoot().nextFloat() < chance;
+  }
+
+  /**
    * Pick `count` distinct weighted rows from a dungeon reward pool.
    * @param {number} level
    * @param {number} count
@@ -433,20 +448,23 @@ export class DungeonEntranceSystem {
     this.gameState.runStats?.recordDungeonFloodedThisWave?.();
     addPlayerScore(this.gameState, 25);
 
+    const dungeonLevel = level || 1;
+    const empty = this._rollCameUpEmpty(dungeonLevel);
     const choicesOffered = CONFIG.DUNGEON_ENTRANCE?.choicesOffered ?? 3;
-    const choices = this._rollRewardChoices(level || 1, choicesOffered);
-    const levelCfg = getDungeonLevelConfig(level || 1);
+    const choices = empty ? [] : this._rollRewardChoices(dungeonLevel, choicesOffered);
+    const levelCfg = getDungeonLevelConfig(dungeonLevel);
     const payload = {
       q,
       r,
       itemId: id,
-      level: level || 1,
+      level: dungeonLevel,
       levelName: levelCfg?.name || 'Dungeon Entrance',
       sprite: levelCfg?.sprite || 'dungeon_1.png',
+      empty,
       choices,
     };
 
-    if (this._floodCinematicRunning || isDungeonRewardPickerOpen()) {
+    if (this._floodCinematicRunning || isDungeonFloodResultOpen()) {
       this._floodCinematicQueue.push(payload);
       return;
     }
@@ -484,6 +502,17 @@ export class DungeonEntranceSystem {
 
       const rewardTimer = window.setTimeout(() => {
         this._floodCinematicRunning = false;
+        if (payload.empty) {
+          showDungeonEmptyOverlay(this.gameState, {
+            levelName: payload.levelName,
+            sprite: payload.sprite,
+          }, () => {
+            this.scheduleMidWaveSpawnAfterClaim();
+            if (this.startNextQueuedFloodCinematic()) return;
+            endDungeonRewardPause(this.gameState);
+          });
+          return;
+        }
         showDungeonRewardOverlay(this.gameState, {
           level: payload.level,
           levelName: payload.levelName,
@@ -499,7 +528,7 @@ export class DungeonEntranceSystem {
 
   /** After a reward picker closes, play the next queued flood cinematic if any. */
   startNextQueuedFloodCinematic() {
-    if (this._floodCinematicRunning || isDungeonRewardPickerOpen()) return false;
+    if (this._floodCinematicRunning || isDungeonFloodResultOpen()) return false;
     const next = this._floodCinematicQueue.shift();
     if (!next) return false;
     return this._startFloodCinematic(next);
@@ -583,6 +612,7 @@ export class DungeonEntranceSystem {
       this.gridSystem.setHex(item.q, item.r, { isBeingSprayed: false });
     }
     this.gridSystem.removeDungeonEntrance(item.q, item.r);
+    this.gameState?.pathSystem?.applyPathFlagAt?.(item.q, item.r);
     this.items.delete(itemId);
     this.waterPowerOnDungeons.delete(itemId);
   }
@@ -592,6 +622,7 @@ export class DungeonEntranceSystem {
     this.clearPendingMidWaveSpawns();
     this.items.forEach((item) => {
       this.gridSystem.removeDungeonEntrance(item.q, item.r);
+      this.gameState?.pathSystem?.applyPathFlagAt?.(item.q, item.r);
     });
     this.items.clear();
     this.waterPowerOnDungeons.clear();

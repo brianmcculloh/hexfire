@@ -4,9 +4,59 @@ import { CONFIG, getFireTypeConfig, addPlayerScore, getPowerUpMultiplier, resolv
 import { getNeighbors } from '../utils/hexMath.js';
 import { filterWeightedRewardPool, isWeightedRewardUnlockedInRun } from '../utils/rewardPoolUnlocks.js';
 import { grantTreeJuice } from '../utils/treeJuiceUI.js';
+import { maybeRevealItem } from '../utils/itemReveal.js';
+import { isImmuneToActiveWaterHit, markSpawnedDuringWaterHit } from '../utils/waterHitPass.js';
 import { rngLoot } from '../utils/rng.js';
 
 let currencyItemIdCounter = 0;
+
+/**
+ * Burning-vault multi rewards arc from the vault onto their hex.
+ * A single vault reward leaves this unset and drops on the vault hex.
+ * @param {{ fromQ?: number, fromR?: number, delayMs?: number, durationMs?: number, spin?: number }|null|undefined} spec
+ */
+function vaultThrowSpecFromOptions(spec) {
+  if (!spec || !Number.isFinite(spec.fromQ) || !Number.isFinite(spec.fromR)) return undefined;
+  return {
+    fromQ: spec.fromQ,
+    fromR: spec.fromR,
+    startMs: typeof performance !== 'undefined' ? performance.now() : 0,
+    delayMs: Math.max(0, Number(spec.delayMs) || 0),
+    durationMs: Math.max(160, Number(spec.durationMs) || 420),
+    spin: Number.isFinite(spec.spin) ? spec.spin : 1,
+  };
+}
+
+/** Damped hops after a hero toss lands. Amplitudes are world pixels. */
+const HERO_TOSS_BOUNCE_MS = [200, 160, 120];
+const HERO_TOSS_BOUNCE_AMPS = [28, 13, 5];
+
+/**
+ * Arc from a screen-fixed hero portrait (stored as world pixels) onto a hex.
+ * @param {{ fromX?: number, fromY?: number, durationMs?: number, spin?: number }|null|undefined} spec
+ */
+export function heroThrowSpecFromOptions(spec) {
+  if (!spec || !Number.isFinite(spec.fromX) || !Number.isFinite(spec.fromY)) return undefined;
+  return {
+    fromX: spec.fromX,
+    fromY: spec.fromY,
+    startMs: typeof performance !== 'undefined' ? performance.now() : 0,
+    delayMs: Math.max(0, Number(spec.delayMs) || 0),
+    durationMs: Math.max(520, Number(spec.durationMs) || 900),
+    spin: Number.isFinite(spec.spin) ? spec.spin : 1,
+    bounceDurationsMs: HERO_TOSS_BOUNCE_MS,
+    bounceAmpsPx: HERO_TOSS_BOUNCE_AMPS,
+  };
+}
+
+/** True while a hero-tossed pickup is still in the air or bouncing on its hex. */
+export function isHeroThrowInFlight(item, now = typeof performance !== 'undefined' ? performance.now() : 0) {
+  const flight = item?.heroThrow;
+  if (!flight || !Number.isFinite(flight.startMs)) return false;
+  const bounceMs = (flight.bounceDurationsMs || []).reduce((sum, ms) => sum + ms, 0);
+  const delayMs = Math.max(0, Number(flight.delayMs) || 0);
+  return now < flight.startMs + delayMs + (Number(flight.durationMs) || 0) + bounceMs;
+}
 
 /**
  * Hex eligible for items dropped when a mystery box opens.
@@ -16,17 +66,20 @@ let currencyItemIdCounter = 0;
  */
 export function isValidMysteryDropHex(hex, options = {}) {
   if (!hex) return false;
-  if (hex.isTown || hex.hasTower || hex.hasFireSpawner) return false;
+  // Paths and the grove are allowed. Block only towers, spawners, and hexes that already hold a spawned item.
+  if (hex.hasTower || hex.hasFireSpawner) return false;
   if (
     hex.hasWaterTank ||
     hex.hasTempPowerUpItem ||
+    hex.hasHexalonSample || hex.pendingHexalonSample ||
     (hex.hasMysteryItem && !options.ignoreMysteryItem) ||
     hex.hasCurrencyItem ||
     hex.hasBurningVault ||
     hex.hasDungeonEntrance ||
     hex.hasArtifactItem ||
     hex.hasDigSite ||
-    hex.hasSuppressionBomb
+    hex.hasSuppressionBomb ||
+    hex.hasSixagon
   ) {
     return false;
   }
@@ -91,9 +144,9 @@ export class CurrencyItemSystem {
    * @param {number} q - Hex q coordinate
    * @param {number} r - Hex r coordinate
    * @param {string} itemType - Type of item: 'currency', 'xp', 'movement_token', 'shield', 'suppression_bomb', 'upgrade_plans', 'tree_juice'
-   * @param {number} value - Value for currency/xp (amount), shield level (1-4), suppression_bomb level (1–max), or 1 for movement_token/upgrade_plans
+   * @param {number} value - Value for currency/xp (amount), shield level (1-4), suppression_bomb level (1–max), upgrade_plans/supercharger count, or 1 for movement_token
    * @param {boolean} fromMystery - True when spawned from a mystery box cluster (for boss triggers)
-   * @param {{ skipSpawnBounce?: boolean }} [spawnOptions] - Set skipSpawnBounce when restoring from save (no drop-in animation)
+   * @param {{ skipSpawnBounce?: boolean, allowPath?: boolean, allowBurning?: boolean, allowOccupied?: boolean, spawnedFromHero?: boolean, heroThrow?: { fromX: number, fromY: number, durationMs?: number, spin?: number, delayMs?: number } }} [spawnOptions] - Set skipSpawnBounce when restoring from save (no drop-in animation). allowPath lets a path hex hold the pickup. allowBurning lets it land on fire. allowOccupied lets it share a hex that already holds another map object (not another pickup). heroThrow arcs the sprite from a hero portrait. spawnedFromHero marks a restored hero toss so collecting it still provokes the boss.
    * @returns {string|null} Item ID or null if spawn failed
    */
   spawnCurrencyItem(q, r, itemType = 'currency', value = 1, fromMystery = false, spawnOptions = {}) {
@@ -104,17 +157,23 @@ export class CurrencyItemSystem {
       if (!isValidMysteryDropHex(hex)) return null;
     } else if (
       hex.isTown ||
-      hex.isPath ||
-      hex.hasTower ||
-      hex.hasWaterTank ||
-      hex.isBurning ||
-      hex.hasFireSpawner ||
-      hex.hasTempPowerUpItem ||
-      hex.hasMysteryItem ||
+      (hex.isPath && !spawnOptions?.allowPath) ||
       hex.hasCurrencyItem ||
-      hex.hasBurningVault ||
-      hex.hasDungeonEntrance ||
-      hex.hasArtifactItem
+      (!spawnOptions?.allowBurning && hex.isBurning) ||
+      (!spawnOptions?.allowOccupied && (
+        hex.hasTower ||
+        hex.hasWaterTank ||
+        hex.hasFireSpawner ||
+        hex.hasTempPowerUpItem ||
+        hex.hasHexalonSample || hex.pendingHexalonSample ||
+        hex.hasMysteryItem ||
+        hex.hasBurningVault ||
+        hex.hasDungeonEntrance ||
+        hex.hasArtifactItem ||
+        hex.hasDigSite ||
+        hex.hasSuppressionBomb ||
+        hex.hasSixagon
+      ))
     ) {
       return null;
     }
@@ -126,6 +185,7 @@ export class CurrencyItemSystem {
     const itemId = `currency_${currencyItemIdCounter++}`;
     
     const normalizedType = itemType === 'money' ? 'currency' : itemType;
+    const heroThrow = heroThrowSpecFromOptions(spawnOptions?.heroThrow);
     const item = {
       id: itemId,
       q,
@@ -133,17 +193,22 @@ export class CurrencyItemSystem {
       itemType: normalizedType, // 'currency', 'xp', 'movement_token', 'shield', 'suppression_bomb', 'upgrade_plans', 'tree_juice', 'tower'
       value: (normalizedType === 'currency' || normalizedType === 'xp'
         ? (value || 1)
-        : normalizedType === 'shield' || normalizedType === 'suppression_bomb' || normalizedType === 'supercharger'
-          ? (value || 1)
+        : normalizedType === 'shield' || normalizedType === 'suppression_bomb' || normalizedType === 'supercharger' || normalizedType === 'upgrade_plans'
+          ? Math.max(1, Math.floor(Number(value) || 1))
           : null),
       health: 4, // Same health as mystery boxes
       maxHealth: 4,
       isActive: true,
       spawnedFromMystery: !!fromMystery,
+      // Hero tosses (suppression bombs, shields, money, tree juice, and the rest) count as map pickups for Provoked Burn.
+      spawnedFromHero: !!(heroThrow || spawnOptions?.spawnedFromHero),
       mysteryLandDropAtMs:
-        spawnOptions?.skipSpawnBounce || typeof performance === 'undefined'
+        spawnOptions?.vaultThrow || heroThrow || spawnOptions?.skipSpawnBounce || typeof performance === 'undefined'
           ? undefined
           : performance.now(),
+      vaultThrow: vaultThrowSpecFromOptions(spawnOptions?.vaultThrow),
+      heroThrow,
+      spawnedFromBurningVault: !!spawnOptions?.fromBurningVault,
     };
     if (normalizedType === 'tower') {
       const rangeLevel = Math.min(4, Math.max(1, Math.floor(Number(spawnOptions?.rangeLevel) || 1)));
@@ -151,8 +216,10 @@ export class CurrencyItemSystem {
       item.towerType = spawnOptions?.towerType || 'jet';
       item.rangeLevel = rangeLevel;
       item.powerLevel = powerLevel;
+      item.arrivesBroken = !!spawnOptions?.arrivesBroken;
     }
     
+    markSpawnedDuringWaterHit(this.gameState, item);
     this.items.set(itemId, item);
     this.gridSystem.placeCurrencyItem(q, r, itemId);
     
@@ -274,7 +341,7 @@ export class CurrencyItemSystem {
           const minValue = selectedItem.minValue || 1;
           const maxValue = selectedItem.maxValue || 25;
           value = rngLoot().intRange(minValue, maxValue);
-        } else if (selectedItem.type === 'supercharger') {
+        } else if (selectedItem.type === 'supercharger' || selectedItem.type === 'upgrade_plans') {
           value = Math.max(1, Math.floor(Number(selectedItem.count) || 1));
         }
         const normalizedType = selectedItem.type === 'money' ? 'currency' : selectedItem.type;
@@ -302,6 +369,7 @@ export class CurrencyItemSystem {
     const itemId = hex.currencyItemId;
     const item = this.items.get(itemId);
     if (!item || !item.isActive) return false;
+    if (isImmuneToActiveWaterHit(this.gameState, item)) return false;
     
     item.health -= damage;
     item.health = Math.max(0, item.health);
@@ -310,57 +378,30 @@ export class CurrencyItemSystem {
   }
 
   /**
-   * Collect a bonus item (extinguished by water)
-   * @param {number} q - Hex q coordinate
-   * @param {number} r - Hex r coordinate
-   * @returns {boolean} True if item was collected
+   * Put a collected map bonus into the player's inventory / currencies.
+   * Burning vault rewards call this only after the pickup modal is dismissed.
+   * @param {object} item
+   * @returns {{ currencyValue: number, mapBonusXpGranted: number }}
    */
-  collectItem(q, r) {
-    const hex = this.gridSystem.getHex(q, r);
-    if (!hex || !hex.hasCurrencyItem) return false;
-    
-    const itemId = hex.currencyItemId;
-    const item = this.items.get(itemId);
-    if (!item || !item.isActive) return false;
-    
-    // Award score: 10 points per item collected
-    addPlayerScore(this.gameState, 10);
-    
-    // Play collect sound
-    if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('collect');
-    
+  _grantCollectedCurrencyItem(item) {
     let mapBonusXpGranted = 0;
     let currencyValue = item.value ?? 1;
     if (item.itemType === 'xp') {
       mapBonusXpGranted = this.gameState.progressionSystem?.awardBonusMapXP(item.value) ?? 0;
     }
-
-    const collectSpriteSpec = getCurrencyItemCollectSpriteSpec(item);
-    let floatSpec = collectSpriteSpec ? { ...collectSpriteSpec } : null;
-    if (floatSpec && (item.itemType === 'currency' || item.itemType === 'money')) {
+    if (item.itemType === 'currency' || item.itemType === 'money') {
       currencyValue = applyCurrencyGainBonuses(currencyValue, this.gameState);
-      floatSpec.valueText = `+$${currencyValue}`;
-      floatSpec.valueColor = '#00FF88';
-    } else if (floatSpec && item.itemType === 'xp') {
-      floatSpec.valueText = `+${mapBonusXpGranted} XP`;
-      floatSpec.valueColor = '#7DD3FC';
-    }
-    if (floatSpec && this.gameState.notificationSystem) {
-      this.gameState.notificationSystem.addMapCollectedSpriteFloat(q, r, floatSpec);
     }
 
-    // Award based on item type
     if (item.itemType === 'currency' || item.itemType === 'money') {
       this.gameState.player.currency = (this.gameState.player.currency || 0) + currencyValue;
     } else if (item.itemType === 'movement_token') {
-      // Award movement token
       if (!this.gameState.player.movementTokens) {
         this.gameState.player.movementTokens = 0;
       }
       this.gameState.player.movementTokens += 1;
       this.gameState.runStats?.recordMovementTokenFromMapDrop?.();
     } else if (item.itemType === 'shield') {
-      // Award shield (add to inventory like purchased shields)
       if (!this.gameState.player.inventory.purchasedShields) {
         this.gameState.player.inventory.purchasedShields = [];
       }
@@ -379,11 +420,12 @@ export class CurrencyItemSystem {
         usesRemaining: totalUses,
       });
     } else if (item.itemType === 'upgrade_plans') {
-      // Award upgrade plan
-      this.gameState.player.upgradePlans = (this.gameState.player.upgradePlans || 0) + 1;
-      this.gameState.runStats?.recordUpgradePlanFromMapDrop?.();
+      const planCount = Math.max(1, Math.floor(Number(item.value) || 1));
+      this.gameState.player.upgradePlans = (this.gameState.player.upgradePlans || 0) + planCount;
+      this.gameState.runStats?.recordUpgradePlanFromMapDrop?.(planCount);
     } else if (item.itemType === 'specialty_plans') {
       this.gameState.player.specialtyPlans = (this.gameState.player.specialtyPlans || 0) + 1;
+      maybeRevealItem(this.gameState, 'specialty_plans');
     } else if (item.itemType === 'supercharger') {
       const amount = Math.max(1, Math.floor(Number(item.value) || 1));
       this.gameState.player.superchargers = (this.gameState.player.superchargers || 0) + amount;
@@ -408,13 +450,59 @@ export class CurrencyItemSystem {
         type: towerType,
         rangeLevel,
         powerLevel,
+        ...(item.arrivesBroken ? { broken: true } : {}),
         ...(rid != null ? { runStatsInstanceId: rid } : {}),
       });
       if (typeof window !== 'undefined' && window.AudioManager) {
         window.AudioManager.playSFX('earn');
       }
     }
+
+    return { currencyValue, mapBonusXpGranted };
+  }
+
+  /**
+   * Collect a bonus item (extinguished by water)
+   * @param {number} q - Hex q coordinate
+   * @param {number} r - Hex r coordinate
+   * @returns {boolean} True if item was collected
+   */
+  collectItem(q, r) {
+    const hex = this.gridSystem.getHex(q, r);
+    if (!hex || !hex.hasCurrencyItem) return false;
     
+    const itemId = hex.currencyItemId;
+    const item = this.items.get(itemId);
+    if (!item || !item.isActive) return false;
+    if (isHeroThrowInFlight(item)) return false;
+    
+    // Award score: 10 points per item collected
+    addPlayerScore(this.gameState, 10);
+    
+    // Play collect sound
+    if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('collect');
+
+    const { currencyValue, mapBonusXpGranted } = this._grantCollectedCurrencyItem(item);
+
+    const collectSpriteSpec = getCurrencyItemCollectSpriteSpec(item);
+    let floatSpec = collectSpriteSpec ? { ...collectSpriteSpec } : null;
+    if (floatSpec && (item.itemType === 'currency' || item.itemType === 'money')) {
+      floatSpec.valueText = `+$${currencyValue}`;
+      floatSpec.valueColor = '#00FF88';
+    } else if (floatSpec && item.itemType === 'xp') {
+      floatSpec.valueText = `+${mapBonusXpGranted} XP`;
+      floatSpec.valueColor = '#7DD3FC';
+    } else if (floatSpec && item.itemType === 'upgrade_plans') {
+      const planCount = Math.max(1, Math.floor(Number(item.value) || 1));
+      if (planCount > 1) {
+        floatSpec.valueText = `x${planCount}`;
+        floatSpec.valueColor = '#ff67e7';
+      }
+    }
+    if (floatSpec && this.gameState.notificationSystem) {
+      this.gameState.notificationSystem.addMapCollectedSpriteFloat(q, r, floatSpec);
+    }
+
     // Bonus-item particle effect (non-player-placed: currency, movement tokens, etc.)
     if (this.gameState.renderer) {
       this.gameState.renderer.spawnBonusItemCollectionParticles(q, r);
@@ -445,7 +533,8 @@ export class CurrencyItemSystem {
       r,
     });
 
-    if (item.spawnedFromMystery) {
+    // Mystery drops and hero-tossed gifts provoke Mytherios. Player-placed pickups do not.
+    if (item.spawnedFromMystery || item.spawnedFromHero) {
       this.gameState.bossSystem?.notifyMapItemCollected?.();
     }
     
@@ -464,6 +553,8 @@ export class CurrencyItemSystem {
     const itemId = hex.currencyItemId;
     const item = this.items.get(itemId);
     if (!item || !item.isActive) return;
+    if (isHeroThrowInFlight(item)) return;
+    if (isImmuneToActiveWaterHit(this.gameState, item)) return;
     
     // Collect when health reaches 0
     if (item.health <= 0) {
@@ -503,6 +594,7 @@ export class CurrencyItemSystem {
 
     this.items.forEach(item => {
       if (!item.isActive) return;
+      if (isHeroThrowInFlight(item)) return;
 
       const itemHex = this.gridSystem.getHex(item.q, item.r);
       const hasVortexThreat = !!(itemHex && itemHex.hasVortex);

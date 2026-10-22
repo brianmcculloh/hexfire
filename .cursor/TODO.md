@@ -15,7 +15,7 @@ HERO POWERS
 
 Sir Wickworthy — The Knight's Blessing (jet towers +25%)
 Shylen — Fairydust (spread towers +25%)
-Roshka — Seek Water (water item spawns +25%)
+Rashka — Seek Water (water item spawns +25%)
 Jawn Jarly — Mirth (path fire spread −25%)
 Starseed — Seed Sower (grove fire damage −25%)
 Leelia — Twirling (rain towers +25%)

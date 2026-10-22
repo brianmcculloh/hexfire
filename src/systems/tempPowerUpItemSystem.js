@@ -1,12 +1,30 @@
 // Temporary Power-up Item System - Manages temporary power-up items that spawn on the map
 
 import { CONFIG, getFireTypeConfig, addPlayerScore, getPowerUpMultiplier, getPowerUpGraphicFilename, getTowerUnlockStatus, getHeroPowerRareSpawnMultiplier, getHeroPowerTempPowerUpSpawnMultiplier, getHeroPowerTempPowerUpBonusDurationSec, getHeroPowerFireDamageResistanceMultiplier, getSpecialtyTimeBonusSec } from '../config.js';
-import { isValidMysteryDropHex } from './currencyItemSystem.js';
+import { heroThrowSpecFromOptions, isHeroThrowInFlight, isValidMysteryDropHex } from './currencyItemSystem.js';
 import { getNeighbors } from '../utils/hexMath.js';
 import { isMetaItemUnlocked } from '../utils/metaProgression.js';
+import { isImmuneToActiveWaterHit, markSpawnedDuringWaterHit } from '../utils/waterHitPass.js';
 import { rngLoot, rngSim } from '../utils/rng.js';
 
 let tempPowerUpItemIdCounter = 0;
+
+/**
+ * Burning-vault cluster rewards arc from the vault onto their hex.
+ * Natural spawns leave this unset and use the vertical land-drop instead.
+ * @param {{ fromQ?: number, fromR?: number, delayMs?: number, durationMs?: number, spin?: number }|null|undefined} spec
+ */
+function vaultThrowSpecFromOptions(spec) {
+  if (!spec || !Number.isFinite(spec.fromQ) || !Number.isFinite(spec.fromR)) return undefined;
+  return {
+    fromQ: spec.fromQ,
+    fromR: spec.fromR,
+    startMs: typeof performance !== 'undefined' ? performance.now() : 0,
+    delayMs: Math.max(0, Number(spec.delayMs) || 0),
+    durationMs: Math.max(160, Number(spec.durationMs) || 420),
+    spin: Number.isFinite(spec.spin) ? spec.spin : 1,
+  };
+}
 
 export class TempPowerUpItemSystem {
   constructor(gridSystem, fireSystem, gameState) {
@@ -21,7 +39,7 @@ export class TempPowerUpItemSystem {
    * @param {number} q - Hex q coordinate
    * @param {number} r - Hex r coordinate
    * @param {string} powerUpId - Power-up ID to grant when collected
-   * @param {{ grantPermanent?: boolean, fromMystery?: boolean, skipSpawnBounce?: boolean }} [options] - fromMystery reserved for callers (e.g. mystery cluster); all spawns use the same drop-in bounce unless skipSpawnBounce
+   * @param {{ grantPermanent?: boolean, fromMystery?: boolean, skipSpawnBounce?: boolean, vaultThrow?: { fromQ: number, fromR: number, delayMs?: number, durationMs?: number, spin?: number }, heroThrow?: { fromX: number, fromY: number, durationMs?: number, spin?: number, delayMs?: number } }} [options] - fromMystery reserved for callers (e.g. mystery cluster); all spawns use the same drop-in bounce unless skipSpawnBounce. vaultThrow arcs the sprite from a burning vault. heroThrow arcs it from a hero portrait.
    * @returns {string|null} Item ID or null if spawn failed
    */
   spawnTempPowerUpItem(q, r, powerUpId, options = {}) {
@@ -47,7 +65,9 @@ export class TempPowerUpItemSystem {
       hex.hasDigSite ||
       hex.hasBurningVault ||
       hex.hasDungeonEntrance ||
-      hex.hasArtifactItem
+      hex.hasArtifactItem ||
+      hex.hasSixagon ||
+      hex.hasHexalonSample || hex.pendingHexalonSample
     ) {
       return null;
     }
@@ -78,12 +98,21 @@ export class TempPowerUpItemSystem {
       grantPermanent,
       spawnedFromMystery: !!options.fromMystery,
       mysteryLandDropAtMs:
-        skipSpawnBounce || typeof performance === 'undefined' ? undefined : performance.now(),
+        options.vaultThrow || options.heroThrow || skipSpawnBounce || typeof performance === 'undefined'
+          ? undefined
+          : performance.now(),
+      vaultThrow: vaultThrowSpecFromOptions(options.vaultThrow),
+      heroThrow: heroThrowSpecFromOptions(options.heroThrow),
     };
     
+    markSpawnedDuringWaterHit(this.gameState, item);
     this.items.set(itemId, item);
     this.gridSystem.placeTempPowerUpItem(q, r, itemId);
-    
+
+    if (!skipSpawnBounce && !grantPermanent && !options.vaultThrow) {
+      this.gameState.hintSystem?.notify?.('tempPowerUpSpawned', { q, r, tempPowerUpId: itemId });
+    }
+
     return itemId;
   }
 
@@ -247,8 +276,8 @@ export class TempPowerUpItemSystem {
         
         // Can't spawn on town, path, fire spawners, towers, water tanks, fires, or existing items
         if (hex.isTown || hex.isPath || hex.hasTower || hex.hasWaterTank || hex.hasFireSpawner ||
-            hex.isBurning || hex.hasTempPowerUpItem || hex.hasMysteryItem || hex.hasCurrencyItem ||
-            hex.hasBurningVault || hex.hasDungeonEntrance || hex.hasArtifactItem ||
+            hex.isBurning || hex.hasTempPowerUpItem || hex.hasHexalonSample || hex.pendingHexalonSample || hex.hasMysteryItem || hex.hasCurrencyItem ||
+            hex.hasBurningVault || hex.hasDungeonEntrance || hex.hasArtifactItem || hex.hasSixagon ||
             this.gridSystem.isTownRingHex(q, r)) {
           continue;
         }
@@ -274,6 +303,7 @@ export class TempPowerUpItemSystem {
     const itemId = hex.tempPowerUpItemId;
     const item = this.items.get(itemId);
     if (!item || !item.isActive) return false;
+    if (isImmuneToActiveWaterHit(this.gameState, item)) return false;
     
     item.health -= damage;
     item.health = Math.max(0, item.health);
@@ -455,6 +485,7 @@ export class TempPowerUpItemSystem {
     const itemId = hex.tempPowerUpItemId;
     const item = this.items.get(itemId);
     if (!item || !item.isActive) return;
+    if (isImmuneToActiveWaterHit(this.gameState, item)) return;
     
     // Collect when health reaches 0
     if (item.health <= 0) {
@@ -496,7 +527,7 @@ export class TempPowerUpItemSystem {
     const itemsToRemove = [];
 
     this.items.forEach(item => {
-      if (!item.isActive) return;
+      if (!item.isActive || isHeroThrowInFlight(item)) return;
 
       const itemHex = this.gridSystem.getHex(item.q, item.r);
       const hasVortexThreat = !!(itemHex && itemHex.hasVortex);

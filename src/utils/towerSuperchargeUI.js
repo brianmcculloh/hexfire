@@ -39,7 +39,7 @@ import {
   getHeroPowerPulsingTowerMultiplier,
   getHeroPowerPerimeterTowerMultiplier,
   getHeroPowerChargeTowerMultiplier,
-  getBomberImpactZone,
+  getBomberImpactSplashLabel,
   TOWER_UPGRADE_BASE_MAX_LEVEL,
   TOWER_UPGRADE_SUPERCHARGE_MAX_LEVEL,
   getUpgradePlanCostForStep,
@@ -303,10 +303,10 @@ function getPowerPreview(gameState, towerType) {
   const tempPowerUps = gameState?.player?.tempPowerUps || [];
   const water = getPowerUpMultiplier('waterTowerPower', powerUps, tempPowerUps);
   if (towerType === 'bomber') {
-    const currentHexes = getBomberImpactZone(0, 0, MAX_LEVEL, 0).length;
-    const nextHexes = getBomberImpactZone(0, 0, SUPER_LEVEL, 0).length;
-    const fmt = (n) => `${n} hex${n === 1 ? '' : 'es'}`;
-    return { currentText: fmt(currentHexes), nextText: fmt(nextHexes) };
+    return {
+      currentText: getBomberImpactSplashLabel(MAX_LEVEL),
+      nextText: getBomberImpactSplashLabel(SUPER_LEVEL),
+    };
   }
   let currentBase = 0;
   let nextBase = 0;
@@ -533,7 +533,7 @@ export function openSuperchargeModal(gameState, options = {}) {
   wasGamePausedBeforeSuperchargeModal = !!(typeof window !== 'undefined' && window.gameLoop?.isPaused);
   forceResumeAfterSuperchargeModalClose = options.forceResumeOnClose === true;
   if (typeof window !== 'undefined' && window.pauseGameWithAudio) {
-    window.pauseGameWithAudio();
+    window.pauseGameWithAudio({ loop: 'upgrade' });
   }
   if (typeof window !== 'undefined' && window.syncPauseButton) {
     window.syncPauseButton();
@@ -550,7 +550,15 @@ export function openSuperchargeModal(gameState, options = {}) {
 }
 
 function resumeAfterSuperchargeModalIfNeeded() {
-  if (wasGamePausedBeforeSuperchargeModal && !forceResumeAfterSuperchargeModalClose) return;
+  if (wasGamePausedBeforeSuperchargeModal && !forceResumeAfterSuperchargeModalClose) {
+    window.restoreActionPauseLoop?.();
+    if (typeof window !== 'undefined' && window.syncPauseButton) {
+      window.syncPauseButton();
+    }
+    wasGamePausedBeforeSuperchargeModal = false;
+    forceResumeAfterSuperchargeModalClose = false;
+    return;
+  }
   if (typeof window !== 'undefined' && window.resumeGameAfterModalClose) {
     window.resumeGameAfterModalClose({ withAudio: false });
   }

@@ -1,0 +1,27 @@
+---
+description: Mute all game audio when testing Hexfire in the Cursor browser
+alwaysApply: true
+---
+
+# Mute audio during browser testing
+
+Whenever you open Hexfire in the Cursor browser to test or simulate the game, silence all audio before interacting. Do not leave music or sound effects playing.
+
+As soon as `window.AudioManager` exists, run:
+
+```js
+const am = window.AudioManager;
+am.setSFXEnabled(false);
+am.setMusicEnabled(false);
+am.setSFXVolume(0);
+am.setMusicVolume(0);
+am.stopMusic?.();
+am.stopAmbient?.();
+document.querySelectorAll('audio').forEach((el) => {
+  el.muted = true;
+  el.volume = 0;
+  el.pause();
+});
+```
+
+Re-apply this after any reload. Do not change the player's saved audio settings to do it.

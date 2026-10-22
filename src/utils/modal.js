@@ -213,7 +213,18 @@ export function showConfirmModal({
   extraConfirmText = null,
   extraConfirmButtonClass = 'cta-lime',
   extraConfirmButtonContent = null,
+  extraConfirmButtonIcon = null,
   extraConfirmValue = 'extra',
+  /** Place the extra button before the primary confirm (Cancel | Extra | Confirm). */
+  extraConfirmBeforePrimary = false,
+  /** Stack Cancel full-width under the action buttons (Repair | Destroy, then Cancel). */
+  cancelBelowActions = false,
+  /** Stack primary confirm full-width above Cancel (both 100% width). */
+  stackChoicesVertical = false,
+  /** Skip the red −$ / green +$ confirm float (caller will float later, e.g. bundle receipts). */
+  skipCurrencyFloat = false,
+  /** Extra class on the overlay (removed when the modal closes). */
+  overlayClass = null,
 } = {}) {
   return new Promise((resolve) => {
     const overlay = document.getElementById('confirmModal');
@@ -233,7 +244,12 @@ export function showConfirmModal({
     titleEl.textContent = title;
     titleEl.style.color = titleColor || '';
     choicesRow?.querySelectorAll('.modal-extra-confirm-btn').forEach((el) => el.remove());
-    if (choicesRow) choicesRow.classList.remove('modal-choices-triple');
+    if (choicesRow) {
+      choicesRow.classList.remove('modal-choices-triple');
+      choicesRow.classList.remove('modal-choices-cancel-below');
+      choicesRow.classList.remove('modal-choices-stacked');
+    }
+    overlay.classList.remove('confirm-modal-compact');
 
     titleEl.parentNode.querySelectorAll('.modal-item-icon').forEach((el) => el.remove());
     msgEl.parentNode.querySelector('.modal-purchase-item-row')?.remove();
@@ -607,10 +623,11 @@ export function showConfirmModal({
       okBtn.textContent = confirmText;
     }
     
+    const extraLabel = extraConfirmText != null ? String(extraConfirmText).trim() : '';
     cancelBtn.textContent = cancelText;
     if (hideCancel) {
       cancelBtn.style.display = 'none';
-      if (choicesRow) choicesRow.classList.add('modal-choices-single');
+      if (choicesRow && !extraLabel) choicesRow.classList.add('modal-choices-single');
     } else {
       cancelBtn.style.display = '';
       if (choicesRow) choicesRow.classList.remove('modal-choices-single');
@@ -633,7 +650,6 @@ export function showConfirmModal({
       okBtn.style.pointerEvents = '';
     }
 
-    const extraLabel = extraConfirmText != null ? String(extraConfirmText).trim() : '';
     let extraBtn = null;
     if (extraLabel && choicesRow) {
       extraBtn = document.createElement('button');
@@ -642,11 +658,35 @@ export function showConfirmModal({
       extraBtn.className = `choice-btn cta-button ${extraConfirmButtonClass} modal-extra-confirm-btn`;
       if (extraConfirmButtonContent instanceof Node) {
         extraBtn.replaceChildren(extraConfirmButtonContent);
+      } else if (extraConfirmButtonIcon) {
+        extraBtn.innerHTML = '';
+        const img = document.createElement('img');
+        img.src = extraConfirmButtonIcon;
+        img.alt = '';
+        img.style.cssText = 'margin-right: 8px; width: 28px; height: 28px; object-fit: contain; image-rendering: pixelated;';
+        extraBtn.appendChild(img);
+        const textSpan = document.createElement('span');
+        textSpan.textContent = extraLabel;
+        extraBtn.appendChild(textSpan);
       } else {
         extraBtn.textContent = extraLabel;
       }
-      choicesRow.appendChild(extraBtn);
-      choicesRow.classList.add('modal-choices-triple');
+      if (extraConfirmBeforePrimary) {
+        choicesRow.insertBefore(extraBtn, okBtn);
+      } else {
+        choicesRow.appendChild(extraBtn);
+      }
+      if (cancelBelowActions) {
+        choicesRow.classList.add('modal-choices-cancel-below');
+        overlay.classList.add('confirm-modal-compact');
+      } else {
+        choicesRow.classList.remove('modal-choices-single');
+        choicesRow.classList.add('modal-choices-triple');
+      }
+    }
+    if (stackChoicesVertical && choicesRow) {
+      choicesRow.classList.add('modal-choices-stacked');
+      overlay.classList.add('confirm-modal-compact');
     }
     
     // Set dark overlay background and pointer events like other modals
@@ -670,9 +710,10 @@ export function showConfirmModal({
     }
 
     // Show modal (CSS centers via flex when 'active')
-    openModalOverlay(overlay, {
-      extraAdd: aboveTutorial ? ['confirm-modal-above-tutorial'] : [],
-    });
+    const extraAdd = [];
+    if (aboveTutorial) extraAdd.push('confirm-modal-above-tutorial');
+    if (overlayClass) extraAdd.push(overlayClass);
+    openModalOverlay(overlay, { extraAdd });
 
     let settled = false;
 
@@ -686,8 +727,10 @@ export function showConfirmModal({
 
     /** Await close animation so a follow-up showConfirmModal on the same overlay is not dismissed by this close. */
     const cleanup = async () => {
+      const extraRemove = ['confirm-modal-above-tutorial', 'confirm-modal-purchase', 'confirm-modal-compact'];
+      if (overlayClass) extraRemove.push(overlayClass);
       await closeModalOverlay(overlay, {
-        extraRemove: ['confirm-modal-above-tutorial', 'confirm-modal-purchase'],
+        extraRemove,
         onDone: () => {
           delete overlay.dataset.confirmModalKind;
           cancelBtn.removeAttribute('data-no-click-sfx');
@@ -704,6 +747,8 @@ export function showConfirmModal({
           if (choicesRow) {
             choicesRow.classList.remove('modal-choices-single');
             choicesRow.classList.remove('modal-choices-triple');
+            choicesRow.classList.remove('modal-choices-cancel-below');
+            choicesRow.classList.remove('modal-choices-stacked');
           }
           if (messageIsHtml) {
             msgEl.innerHTML = '';
@@ -749,15 +794,15 @@ export function showConfirmModal({
         }
       }
       
-      if (isCostedAction) {
+      if (isCostedAction && !skipCurrencyFloat) {
         const costContainer = msgEl.parentNode.querySelector('.modal-cost-display');
-        if (costContainer) {
-          const floatAmount = enableQuantity ? currentTotalCost : cost;
-          if (currencyFloatDirection === 'gain') {
+        const floatAmount = enableQuantity ? currentTotalCost : cost;
+        if (currencyFloatDirection === 'gain') {
+          if (costContainer) {
             createModalFloatingText(costContainer, `+$${floatAmount}`, '#00FF88', 48, 1.6875, 40, -45);
-          } else {
-            createModalFloatingText(costContainer, `-$${floatAmount}`, '#FF3963', 32, 1.5, 50, -20);
           }
+        } else {
+          floatCurrencySpend(floatAmount, costContainer);
         }
       }
       
@@ -931,6 +976,26 @@ export function showRenameModal(currentName = '', title = RENAME_MODAL_DEFAULTS.
   });
 }
 
+/** Red spend-float color (shop confirms, bundle receipts, HUD spends). */
+export const CURRENCY_SPEND_FLOAT_COLOR = '#FF3963';
+
+/**
+ * Red −$N float for money leaving the player. Prefers the given anchor, then HUD currency.
+ * @param {number} amount
+ * @param {HTMLElement|null} [targetElement]
+ */
+export function floatCurrencySpend(amount, targetElement = null) {
+  const n = Math.max(0, Math.floor(Number(amount) || 0));
+  if (n <= 0) return;
+  const target =
+    targetElement ||
+    document.getElementById('overlayCurrency') ||
+    document.getElementById('floatingCurrency') ||
+    document.getElementById('playerCurrency');
+  if (!target) return;
+  createModalFloatingText(target, `-$${n}`, CURRENCY_SPEND_FLOAT_COLOR, 32, 1.5, 50, -20);
+}
+
 /**
  * Create a floating text animation in a modal (similar to XP notifications on canvas)
  * @param {HTMLElement} targetElement - Element to position the floating text above
@@ -961,6 +1026,7 @@ export function createModalFloatingText(targetElement, text, color, fontSize = 1
   // Calculate timing: opacity stays at 1 for first half, fades in second half
   const fadeStartDelay = duration / 2; // Start fading at halfway point
   const fadeDuration = duration / 2; // Fade duration is second half
+  const strokePx = Math.max(2, Math.round(Number(fontSize) * 0.1));
   
   floatingText.style.cssText = `
     position: fixed;
@@ -968,9 +1034,13 @@ export function createModalFloatingText(targetElement, text, color, fontSize = 1
     top: ${startY}px;
     color: ${color};
     font-size: ${fontSize}px;
-    font-weight: bold;
-    font-family: 'Exo 2', sans-serif;
-    text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
+    font-weight: 400;
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    line-height: 1;
+    letter-spacing: 0.03em;
+    -webkit-text-stroke: ${strokePx}px rgba(0, 0, 0, 0.9);
+    paint-order: stroke fill;
+    text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55);
     pointer-events: none;
     white-space: nowrap;
     z-index: 100500;

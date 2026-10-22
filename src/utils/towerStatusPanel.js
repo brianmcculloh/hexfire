@@ -2,9 +2,12 @@
 
 import { CONFIG } from '../config.js';
 import { isHealthBarDamageSimActive } from './tempPowerUpClock.js';
+import { getOpenTowerSettingsId, makeTowerSettingsGearButton, towerTypeHasSettings } from './towerSettingsShared.js';
 
 let lastTowerSignature = '';
 let hoveredTowerId = null;
+/** Avoid retoggling the open-settings highlight every frame. */
+let lastOpenSettingsId = undefined;
 let hoverPointer = { x: 0, y: 0 };
 
 /**
@@ -109,9 +112,12 @@ function rebuildList(towers, gameState) {
   list.replaceChildren();
   cardRefsByTowerId.clear();
   hoveredTowerId = null;
+  lastOpenSettingsId = undefined;
   gameState.inputHandler?.tooltipSystem?.hide?.();
 
   for (const tower of towers) {
+    const row = document.createElement('div');
+    row.className = 'tower-status-row';
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'tower-status-card';
@@ -119,7 +125,19 @@ function rebuildList(towers, gameState) {
     btn.setAttribute('aria-label', `Tower ${tower.type}`);
     btn.innerHTML = buildTowerCardInnerHtml(tower);
     wireCard(btn, tower, gameState);
-    list.appendChild(btn);
+    row.appendChild(btn);
+    if (towerTypeHasSettings(tower.type)) {
+      const gear = makeTowerSettingsGearButton(
+        gameState,
+        tower,
+        (gearBtn) => gearBtn.getBoundingClientRect()
+      );
+      if (gear) {
+        gear.classList.add('tower-settings-gear--status');
+        row.appendChild(gear);
+      }
+    }
+    list.appendChild(row);
     cardRefsByTowerId.set(tower.id, {
       card: btn,
       hpFill: btn.querySelector('.tower-status-bar-fill--health'),
@@ -232,6 +250,24 @@ function updateBarFills(tower, gameState) {
   }
 }
 
+function syncOpenSettingsHighlight() {
+  const openId = getOpenTowerSettingsId();
+  const want = openId == null || openId === '' ? '' : String(openId);
+  if (want === lastOpenSettingsId && want !== '') {
+    const stillOn = [...cardRefsByTowerId.values()].some((refs) =>
+      refs.card.classList.contains('tower-status-card--settings-open')
+    );
+    if (stillOn) return;
+  }
+  lastOpenSettingsId = want;
+  for (const [id, refs] of cardRefsByTowerId) {
+    const open = want !== '' && String(id) === want;
+    refs.card.classList.toggle('tower-status-card--settings-open', open);
+    const row = refs.card.closest('.tower-status-row') || refs.card.parentElement;
+    row?.classList.toggle('tower-status-row--settings-open', open);
+  }
+}
+
 function refreshHoverTooltip(gameState) {
   if (!hoveredTowerId) return;
   const tooltip = gameState.inputHandler?.tooltipSystem;
@@ -280,6 +316,7 @@ export function updateTowerStatusPanel(gameState) {
     if (listClear?.childNodes?.length) listClear.replaceChildren();
     cardRefsByTowerId.clear();
     hoveredTowerId = null;
+    lastOpenSettingsId = undefined;
     gameState.inputHandler?.tooltipSystem?.hide?.();
     return;
   }
@@ -299,6 +336,7 @@ export function updateTowerStatusPanel(gameState) {
       if (list) list.replaceChildren();
       cardRefsByTowerId.clear();
       hoveredTowerId = null;
+      lastOpenSettingsId = undefined;
       gameState.inputHandler?.tooltipSystem?.hide?.();
     } else {
       rebuildList(towers, gameState);
@@ -313,5 +351,6 @@ export function updateTowerStatusPanel(gameState) {
     }
   }
 
+  syncOpenSettingsHighlight();
   refreshHoverTooltip(gameState);
 }

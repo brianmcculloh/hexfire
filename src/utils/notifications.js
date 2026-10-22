@@ -1,6 +1,13 @@
 // Notification System - Floating XP text and visual effects
 
 import { CONFIG, getFireTypeDisplayColor } from '../config.js';
+import { createComboBurst } from './comboFloatFx.js';
+
+const MAP_FLOAT_FONT = '"Luckiest Guy", Impact, sans-serif';
+if (typeof document !== 'undefined' && document.fonts?.load) {
+  document.fonts.load(`400 26px ${MAP_FLOAT_FONT}`).catch(() => {});
+  document.fonts.load(`400 20px ${MAP_FLOAT_FONT}`).catch(() => {});
+}
 
 /**
  * @param {unknown} value
@@ -17,6 +24,18 @@ export function normalizeNotificationLevel(value, legacyDisabled = false) {
  */
 export function getNotificationLevel() {
   return normalizeNotificationLevel(CONFIG.NOTIFICATION_LEVEL, CONFIG.DISABLE_NOTIFICATIONS === true);
+}
+
+/**
+ * Confirm a debug, reset, or clear action. Marked critical so it still shows
+ * when notifications are set to Critical.
+ * @param {string} message
+ * @param {'negative'|'positive'|'neutral'|'warning'} [tone='positive']
+ * @param {number} [displayDurationMs=2500]
+ */
+export function showActionToast(message, tone = 'positive', displayDurationMs = 2500) {
+  const ns = typeof window !== 'undefined' ? window.gameState?.notificationSystem : null;
+  ns?.showToast?.(message, displayDurationMs, tone, { critical: true });
 }
 
 export class NotificationSystem {
@@ -190,20 +209,45 @@ export class NotificationSystem {
    * @param {string} text - Combo phrase
    * @param {string} color - Hex color for the phrase and bonus XP line
    * @param {number} [xp] - Boosted combo XP awarded (shown under the phrase)
+   * @param {'fire'|'vortex'} [comboKind] - Which combo icon floats above the phrase
    */
-  addComboNotification(q, r, text, color, xp = 0) {
-    const displayText = String(text || '').replace(/\b\w/g, (c) => c.toUpperCase());
+  addComboNotification(q, r, text, color, xp = 0, comboKind = 'fire') {
+    const displayText = String(text || '').toUpperCase();
     const xpAmount = Math.max(0, Math.round(Number(xp)) || 0);
+    const tint = color || '#00F0FF';
+    const kind = comboKind === 'vortex' ? 'vortex' : 'fire';
     this.notifications.push({
       id: this.nextId++,
       q,
       r,
       text: displayText,
-      color: color || '#00F0FF',
+      color: tint,
       life: 0,
       maxLife: CONFIG.COMBO_FLOAT_DURATION_SEC ?? 2.0,
       isCombo: true,
+      comboKind: kind,
       comboXpText: xpAmount > 0 ? `+${xpAmount.toLocaleString()} XP` : '',
+      comboBurst: createComboBurst(this.nextId, tint),
+    });
+  }
+
+  /**
+   * First fire spread onto the grove this wave. Same motion as XP text, gone after 2 seconds.
+   * @param {number} q
+   * @param {number} r
+   * @param {string} [color]
+   */
+  addGroveSealBrokenNotification(q, r, color = '#FF7373') {
+    this.notifications.push({
+      id: this.nextId++,
+      q,
+      r,
+      text: 'Grove seal broken!',
+      lines: ['Grove', 'seal', 'broken!'],
+      color,
+      life: 0,
+      maxLife: 2,
+      isGroveSeal: true,
     });
   }
 

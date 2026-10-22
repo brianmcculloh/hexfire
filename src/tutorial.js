@@ -37,7 +37,7 @@ export const TUTORIAL_CONFIG = {
     storedTowers: []
   },
   currency: CONFIG.DEBUG_MODE ? 99999 : CONFIG.STARTING_CURRENCY,
-  unlockedItems: ['jet', 'spread', 'rain', 'shield_1'],
+  unlockedItems: ['jet', 'spread', 'shield_1', 'movement_token', 'suppression_bomb_1', 'upgrade_plan', 'water_pressure'],
   townHealth: CONFIG.TOWN_HEALTH_BASE
 };
 
@@ -93,8 +93,33 @@ export const TUTORIAL_STEP27_SPAWNER_RING_FIRE_HEXES = [
 export const TUTORIAL_GROVE_PATH_FIRE_HEX = { q: 2, r: 0 };
 /** Step 30: eastern grove hex — fire spreads here from the path (not the center) */
 export const TUTORIAL_GROVE_FIRE_HEX = { q: 1, r: 0 };
-/** Step 36: Ancient Grove center — rain tower is placed here */
+/** Ancient Grove center */
 export const TUTORIAL_GROVE_HEX = { q: 0, r: 0 };
+/** Leftmost Ancient Grove hex — the jet is moved here */
+export const TUTORIAL_GROVE_LEFT_HEX = { q: -1, r: 0 };
+/** Direction 0 is east: from the leftmost grove hex, range 2 reaches the burning grove hex */
+export const TUTORIAL_GROVE_JET_DIRECTION = 0;
+
+/**
+ * Step 47: upper-left patch. Positions are fixed (scattered on purpose) so the
+ * scripted bomb hex always hits the gift and leaves two fires outside the blast.
+ * Level-1 bombs use a radius of 3. All of these sit within 5 rings of the center.
+ */
+export const TUTORIAL_BOMB_CLUSTER_CENTER = { q: -5, r: -4 };
+/** Only valid drop. Adjacent to a fire, and one hex from the gift. */
+export const TUTORIAL_BOMB_PLACEMENT_HEX = { q: -5, r: -3 };
+/** Common Gift of the Grove. Not a burning hex. */
+export const TUTORIAL_BOMB_GIFT_HEX = { q: -4, r: -3 };
+/** First four are inside the blast; the last two are outside it. */
+export const TUTORIAL_BOMB_FIRE_HEXES = [
+  { q: -5, r: -4 },
+  { q: -4, r: -5 },
+  { q: -6, r: -2 },
+  { q: -3, r: -5 },
+  { q: -9, r: -1 },
+  { q: -2, r: -7 },
+];
+export const TUTORIAL_BOMB_FIRE_HEXES_IN_BLAST = TUTORIAL_BOMB_FIRE_HEXES.slice(0, 4);
 
 /**
  * Tutorial step definition.
@@ -122,13 +147,13 @@ export const TUTORIAL_STEPS = [
   // Step 1: Centered intro bubble with "let's go!" button
   {
     centered: true,
-    message: 'Welcome to Hexfire! We\'ll cover the basics in this quick tutorial. Exit anytime and resume from the main menu.',
+    message: 'Hi, I\'m Cheebry, and welcome to Hexalon! I\'m here to show you the ropes. Exit anytime and resume from the main menu.',
     buttonText: "let's go!"
   },
   // Step 2: Arrow points at the Ancient Grove from above, with Next button (arrow under bubble)
   {
     targetHex: { q: 0, r: 0 },
-    message: 'The Ancient Grove—every map has one in the center. It\'s of utmost importance. Protect it with water at all costs!',
+    message: 'The Ancient Grove—every realm has one in the center. It\'s of utmost importance. Protect it with water at all costs!',
     buttonText: 'Next',
     arrowSide: 'top'
   },
@@ -145,7 +170,7 @@ export const TUTORIAL_STEPS = [
     message: 'A FIRE SPAWNER! These are indestructible, infinite sources of fire. Keep an eye on these!',
     buttonText: 'Next',
     arrowSide: 'left',
-    offsetX: -60  // Shift bubble left of spawner
+    offsetX: 0  // One hex closer than the old -60, so the arrow sits just left of the spawner
   },
   // Step 5: Arrow points at sidebar toggle (clicking it advances to step 6)
   {
@@ -158,7 +183,7 @@ export const TUTORIAL_STEPS = [
   {
     target: '#tower-to-place-0',
     placementHex: TUTORIAL_TOWER_PLACEMENT_HEX,
-    message: 'This is everything you own. Click or drag this jet tower onto the map tile marked with an arrow.',
+    message: 'This is everything you own. Click or drag this Jet Tower onto the map tile marked with an arrow.',
     arrowSide: 'left',
     offsetX: -10 // Shift 50px right from -60
   },
@@ -197,8 +222,8 @@ export const TUTORIAL_STEPS = [
   // Message is resolved at display time for hover vs click tower-select mode (see updateTutorialArrow).
   {
     targetHex: TUTORIAL_STEP9_PLACEMENT_HEX,
-    message: "Rotate it toward the fire spawner. Hover to see rotation arrows.",
-    messageClickMode: "Rotate it toward the fire spawner. Click to see rotation arrows.",
+    message: "Rotate it toward the Fire Spawner. Hover to see rotation arrows.",
+    messageClickMode: "Rotate it toward the Fire Spawner. Click to see rotation arrows.",
     arrowSide: 'bottom',
     bubbleBelowArrow: true
   },
@@ -247,7 +272,7 @@ export const TUTORIAL_STEPS = [
   // Step 18: Point at currency - explain starting money and earning (Next button to advance)
   {
     target: '#overlayCurrencyRow',
-    message: `You start the game with $${CONFIG.STARTING_CURRENCY}, which you can spend at any time. Earn more by completing waves.`,
+    message: `You start the game with $${Number(CONFIG.STARTING_CURRENCY).toLocaleString('en-US')}, which you can spend at any time. Earn more by completing waves.`,
     buttonText: 'Next',
     arrowSide: 'right'
   },
@@ -265,28 +290,21 @@ export const TUTORIAL_STEPS = [
     arrowSide: 'left',
     offsetX: -70  // Shift 10px left from -60
   },
-  // Step 21: Point at shop sub-tabs - navigate to Power-ups (advance when Power-ups clicked)
+  // Step 21: Point at shop sub-tabs - click Items (advance on Items click; then disable Towers and Power-ups)
   {
     target: '.shop-sub-tabs',
-    message: "The SHOP has three sections: TOWERS, ITEMS, and POWER-UPS. First, click POWER-UPS.",
+    message: "The SHOP has three sections: TOWERS, ITEMS, and POWER-UPS. First, click ITEMS.",
     arrowSide: 'left',
-    offsetX: -10  // Shift 20px left from 10
+    offsetX: 40
   },
-  // Step 22: Point at shop sub-tabs - tell user to click Items (advance on Items click; then disable Towers and Power-ups)
-  {
-    target: '.shop-sub-tabs',
-    message: "We haven\'t unlocked any POWER-UPS yet. No worries, now let's click ITEMS, which is where we'll find our newly unlocked item.",
-    arrowSide: 'left',
-    offsetX: 40  // Shift 10px left from 50
-  },
-  // Step 23: Point at shield level 1 - tell user to purchase it (advance when clicked; modal opens)
+  // Step 22: Point at shield level 1 - tell user to purchase it (advance when clicked; modal opens)
   {
     target: '#shield-1-shop',
-    message: "Woot! We can easily afford this shield! Shields protect towers from fire damage. Click to purchase.",
+    message: "Woot! We can easily afford this Shield! Shields protect towers from fire damage. Click to purchase.",
     arrowSide: 'left',
     offsetX: -60
   },
-  // Step 24: Point at confirm button - centered under Purchase button (modal is open)
+  // Step 23: Point at confirm button - centered under Purchase button (modal is open)
   {
     target: '#confirmOkBtn',
     message: 'Click PURCHASE to confirm.',
@@ -294,29 +312,29 @@ export const TUTORIAL_STEPS = [
     offsetX: 0,
     offsetY: -30
   },
-  // Step 25: Point at inventory tab - shield is now in inventory
+  // Step 24: Point at inventory tab - shield is now in inventory
   {
     target: '.tab-button[data-tab="inventory"]',
-    message: "You're the owner of a shiny new shield! Click INVENTORY to see it.",
+    message: "You're the owner of a shiny new Shield! Click INVENTORY to see it.",
     arrowSide: 'left',
     offsetX: 5  // Shift 20px left from 25
   },
-  // Step 26: Point at shield in inventory - tell user to click it
+  // Step 25: Point at shield in inventory - tell user to click it
   {
     target: '#shield-to-place-level-1',
-    message: "Click the shield to select it.",
+    message: "Click the Shield to select it.",
     arrowSide: 'left',
     offsetX: 0  // Shift 40px right from -40
   },
-  // Step 26 (continued): Point at tower on path - apply shield to it
+  // Step 26: Point at tower on path - apply shield to it
   {
     targetHex: TUTORIAL_STEP9_PLACEMENT_HEX,
-    message: "Click this tower to apply the shield.",
+    message: "Click this tower to apply the Shield.",
     arrowSide: 'bottom',
     bubbleBelowArrow: true,
     offsetX: 5
   },
-  // Step 27: Water bucket adjacent to path tower - rotate tower to hit it (advance when tank explodes)
+  // Step 27: Water bucket adjacent to path tower - rotate tower to hit it (advance when facing the bucket)
   {
     targetHex: TUTORIAL_WATER_TANK_HEX,
     message: "Nice job! Hey look, a WATER BUCKET randomly spawned! Rotate the tower on the path to target it.",
@@ -324,42 +342,51 @@ export const TUTORIAL_STEPS = [
     offsetX: -20,
     offsetY: 8
   },
-  // Step 29: Point at Resume button - tell user to resume (water tank bubble; then grove-fire sequence)
+  // Step 28: Point at Resume button - tell user to resume (water tank bubble; then grove-fire sequence)
   {
     target: '#pauseBtn',
-    message: "Click RESUME to see what happens when the tower hits the water tank!",
+    message: "Click RESUME to see what happens when the tower hits the Water Bucket!",
     arrowSide: 'top',
     offsetY: 22
   },
-  // Step 30: Lightning hits path east of grove, spreads into grove; click Pause
+  // Lightning strikes the shielded path tower, then the grove sequence
+  {
+    targetHex: TUTORIAL_STEP9_PLACEMENT_HEX,
+    message: 'Check it out, Shields drain first before your tower loses health. Stack as many Shields on a tower as you want.',
+    buttonText: 'Next',
+    arrowSide: 'bottom',
+    bubbleBelowArrow: true,
+    offsetX: 5
+  },
+  // Lightning hits path east of grove, spreads into grove; click Pause
   {
     target: '#pauseBtn',
-    message: 'Uh oh, The Ancient Grove burns! We must put it out! Click pause.',
+    message: 'Uh oh, The Ancient Grove burns! We must put it out! Click PAUSE.',
     arrowSide: 'top',
     offsetY: 22
   },
-  // Step 31: Open shop
+  // Step 30: Open shop for a movement token
   {
     target: '#shopTabBtn',
-    message: "Quick—open the SHOP. We'll need to buy another tower!",
+    message: "Your Jet Tower can't reach the Grove from over there. Open the SHOP.",
     arrowSide: 'left',
-    offsetX: -60 // Shifted ~40px left from -20
+    offsetX: -60
   },
-  // Step 32: Towers sub-tab
+  // Step 31: Items sub-tab
   {
     target: '.shop-sub-tabs',
-    message: 'Click TOWERS.',
+    message: 'Click ITEMS.',
     arrowSide: 'left',
-    offsetX: 40 // Shifted ~50px right toward sidebar
+    offsetX: 120
   },
-  // Step 33: Purchase rain tower
+  // Step 32: Purchase one movement token
   {
-    target: '#rain-tower-shop',
-    message: 'Let\'s go with a RAIN tower. Click to purchase.',
+    target: '#movement-token-shop',
+    message: 'A Movement Token lets you reposition a tower during a wave. Click to purchase one.',
     arrowSide: 'left',
-    offsetX: -10 // Shifted ~50px right toward sidebar
+    offsetX: -10
   },
-  // Step 34: Confirm rain purchase
+  // Step 33: Confirm the token purchase
   {
     target: '#confirmOkBtn',
     message: 'Click PURCHASE to confirm.',
@@ -367,29 +394,248 @@ export const TUTORIAL_STEPS = [
     offsetX: 0,
     offsetY: -30
   },
-  // Step 35: Point at inventory tab — rain tower is now in inventory
+  // Step 34: Inventory
   {
     target: '.tab-button[data-tab="inventory"]',
-    message: "Nice! Your rain tower is in INVENTORY. Click INVENTORY to grab it.",
+    message: 'Your Movement Token is in INVENTORY. Click INVENTORY.',
     arrowSide: 'left',
     offsetX: 5
   },
-  // Step 36: Place rain tower on grove center
+  // Step 35: Use the movement token
   {
-    target: '#tower-to-place-0',
-    placementHex: TUTORIAL_GROVE_HEX,
-    message: 'Place this rain tower right on the Ancient Grove.',
+    target: '#movement-token-inventory',
+    message: 'Click the Movement Token.',
     arrowSide: 'left',
-    offsetX: -10
+    offsetX: 0
   },
-  // Step 37: Resume to extinguish grove fire
+  // Step 36: Continue on the movement-token dialog
   {
-    target: '#pauseBtn',
-    message: 'Click RESUME and watch the rain put out that grove fire!',
+    target: '#confirmOkBtn',
+    message: 'This pauses the wave so you can drag towers. Click CONTINUE.',
+    arrowSide: 'bottom',
+    offsetX: 0,
+    offsetY: -30
+  },
+  // Step 37: Drag the jet
+  {
+    targetHex: TUTORIAL_TOWER_PLACEMENT_HEX,
+    message: 'Click your Jet Tower.',
+    arrowSide: 'bottom',
+    bubbleBelowArrow: true,
+    offsetX: 5
+  },
+  // Step 38: Drop it on the leftmost grove hex
+  {
+    targetHex: TUTORIAL_GROVE_LEFT_HEX,
+    message: 'Click and drag it onto the hex.',
+    arrowSide: 'bottom',
+    bubbleBelowArrow: true,
+    offsetX: 5
+  },
+  // Step 39: Confirm the reposition and spend the token
+  {
+    target: '#doneMovementModalBtn',
+    message: 'Click CONFIRM to spend the Movement Token and lock the Jet Tower in place.',
     arrowSide: 'top',
     offsetY: 22
   },
-  // Step 38: Tutorial complete
+  // Step 40: Aim the jet east at the burning grove hex
+  {
+    targetHex: TUTORIAL_GROVE_FIRE_HEX,
+    message: 'The Jet Tower still faces the old fire. Rotate it so it points at the burning Grove hex.',
+    arrowSide: 'bottom',
+    bubbleBelowArrow: true,
+    offsetX: 5
+  },
+  // Step 41: Open the shop to extend the jet's range
+  {
+    target: '#shopTabBtn',
+    message: "It's still one hex short of the fire. Open the SHOP to extend its range.",
+    arrowSide: 'left',
+    offsetX: -60
+  },
+  // Step 42: Items tab
+  {
+    target: '.shop-sub-tabs',
+    message: 'Click ITEMS.',
+    arrowSide: 'left',
+    offsetX: 120
+  },
+  // Step 43: Purchase one upgrade plan
+  {
+    target: '#upgrade-token-shop',
+    message: 'Upgrade Plans boost a tower. Click to purchase one.',
+    arrowSide: 'left',
+    offsetX: -60
+  },
+  // Step 44: Confirm upgrade-plan purchase
+  {
+    target: '#confirmOkBtn',
+    message: 'Click PURCHASE to confirm.',
+    arrowSide: 'bottom',
+    offsetX: 0,
+    offsetY: -30
+  },
+  // Step 45: Inventory
+  {
+    target: '.tab-button[data-tab="inventory"]',
+    message: 'Your Upgrade Plan is in INVENTORY. Click INVENTORY.',
+    arrowSide: 'left',
+    offsetX: 5
+  },
+  // Step 46: Click the upgrade plan
+  {
+    target: '#upgrade-plan-inventory',
+    message: 'Click the Upgrade Plan.',
+    arrowSide: 'left',
+    offsetX: 0
+  },
+  // Step 47: Select tower
+  {
+    target: '#upgradeSelectTowerBtn',
+    message: 'Click SELECT TOWER.',
+    arrowSide: 'bottom',
+    offsetY: -20
+  },
+  // Step 48: Click the jet on the leftmost grove hex
+  {
+    targetHex: TUTORIAL_GROVE_LEFT_HEX,
+    message: 'Click the Jet Tower on the Ancient Grove.',
+    arrowSide: 'bottom',
+    bubbleBelowArrow: true,
+    offsetX: 5
+  },
+  // Step 49: Range only
+  {
+    target: '#upgrade-choice-range',
+    message: 'Upgrade its RANGE so the Jet Tower reaches the burning hex.',
+    arrowSide: 'right',
+    offsetX: -60
+  },
+  // Step 50: Confirm the range upgrade
+  {
+    target: '#upgradeConfirmBtn',
+    message: 'Click UPGRADE to confirm.',
+    arrowSide: 'bottom',
+    offsetY: -20
+  },
+  // Step 51: Resume to extinguish grove fire
+  {
+    target: '#pauseBtn',
+    message: 'Click RESUME and watch the Jet Tower put out that Grove fire!',
+    arrowSide: 'top',
+    offsetY: 22
+  },
+  // Step 47: Upper-left lightning patch, then pause
+  {
+    target: '#pauseBtn',
+    message: 'Lightning struck a patch of fires, and a Gift of the Grove is among them. Click PAUSE.',
+    arrowSide: 'top',
+    offsetY: 22
+  },
+  // Step 48: Open the shop for a suppression bomb
+  {
+    target: '#shopTabBtn',
+    message: 'A Suppression Bomb can clear a big patch of fire. Open the SHOP.',
+    arrowSide: 'left',
+    offsetX: -60
+  },
+  // Step 49: Items tab
+  {
+    target: '.shop-sub-tabs',
+    message: 'Click ITEMS.',
+    arrowSide: 'left',
+    offsetX: 120
+  },
+  // Step 50: Purchase one level-1 suppression bomb
+  {
+    target: '#suppression-bomb-1-shop',
+    message: 'Suppression Bombs explode when fire is next to them. Click to purchase one.',
+    arrowSide: 'left',
+    offsetX: 0
+  },
+  // Step 51: Confirm suppression-bomb purchase
+  {
+    target: '#confirmOkBtn',
+    message: 'Click PURCHASE to confirm.',
+    arrowSide: 'bottom',
+    offsetX: 0,
+    offsetY: -30
+  },
+  // Step 52: Inventory
+  {
+    target: '.tab-button[data-tab="inventory"]',
+    message: 'Your Suppression Bomb is in INVENTORY. Click INVENTORY.',
+    arrowSide: 'left',
+    offsetX: 5
+  },
+  // Step 53: Pick up the bomb (drag starts here)
+  {
+    target: '#suppression-bomb-to-place-level-1',
+    message: 'Click the Suppression Bomb.',
+    arrowSide: 'left',
+    offsetX: 0
+  },
+  // Step 54: Place it beside a fire so the blast also hits the gift
+  {
+    targetHex: TUTORIAL_BOMB_PLACEMENT_HEX,
+    message: 'Place it on this hex, next to the fire. The blast will hit the Gift of the Grove.',
+    arrowSide: 'bottom',
+    bubbleBelowArrow: true,
+    offsetX: 5
+  },
+  // Step 55: Resume and watch the bomb
+  {
+    target: '#pauseBtn',
+    message: 'Click RESUME and watch the Suppression Bomb explode!',
+    arrowSide: 'top',
+    offsetY: 22
+  },
+  // Step 56: Pause after the blast, before the power-up shop
+  {
+    target: '#pauseBtn',
+    message: 'The Suppression Bomb cleared the fire and opened the Gift of the Grove. Click PAUSE.',
+    arrowSide: 'top',
+    offsetY: 22
+  },
+  // Step 57: Open the shop for a power-up
+  {
+    target: '#shopTabBtn',
+    message: 'The Jet Tower can reach farther now, but let\'s buy a Power Up that will make ALL of our towers more powerful! Click SHOP.',
+    arrowSide: 'left',
+    offsetX: -60
+  },
+  // Step 58: Power-ups tab
+  {
+    target: '#shopTab .shop-sub-tab-button[data-shop-sub-tab="powerups"]',
+    message: 'Click POWER-UPS.',
+    arrowSide: 'left',
+    offsetX: 0
+  },
+  // Step 59: Purchase Water Pressure
+  {
+    target: '#powerup-water_pressure-shop',
+    message: 'Water Pressure powers up every tower. Click to purchase it.',
+    arrowSide: 'left',
+    offsetX: 0
+  },
+  // Step 60: Confirm the power-up purchase
+  {
+    target: '#confirmOkBtn',
+    message: 'Click PURCHASE to confirm.',
+    arrowSide: 'bottom',
+    offsetX: 0,
+    offsetY: -30
+  },
+  // Step 61: The owned power-up at the bottom of the screen
+  {
+    target: '#power-up-indicator-water_pressure',
+    message: 'Your POWER UPS will appear down here. Stack as many as you want!',
+    buttonText: 'Next',
+    arrowSide: 'top',
+    offsetY: 8
+  },
+  // Step 62: Tutorial complete (map recenters on the grove)
   {
     centered: true,
     message: 'You\'re ready to defend the Ancient Grove. There\'s so much more to discover. Good luck, water wielder!',
@@ -402,6 +648,90 @@ export const TUTORIAL_STEPS = [
  * @param {number} stepIndex - 0-based step index
  * @returns {TutorialStep|null}
  */
+/** Dark, saturated fills so bold terms stay readable on the white speech bubble. */
+const TUTORIAL_SPEECH_TERMS = [
+  ['Gift of the Grove', 'gift'],
+  ['Ancient Grove', 'grove'],
+  ['Fire Spawner', 'fire'],
+  ['FIRE SPAWNER', 'fire'],
+  ['Water Pressure', 'water'],
+  ['Water Bucket', 'water'],
+  ['WATER BUCKET', 'water'],
+  ['Water Tank', 'water'],
+  ['Movement Token', 'token'],
+  ['Suppression Bombs', 'bomb'],
+  ['Suppression Bomb', 'bomb'],
+  ['Upgrade Plans', 'upgrade'],
+  ['Upgrade Plan', 'upgrade'],
+  ['Jet Tower', 'jet'],
+  ['Power-Ups', 'power'],
+  ['POWER-UPS', 'power'],
+  ['POWER UPS', 'power'],
+  ['Power Up', 'power'],
+  ['+2XP', 'xp'],
+  ['START WAVE', 'wave'],
+  ['SELECT TOWER', 'towers'],
+  ['Hexalon', 'place'],
+  ['Cheebry', 'cheebry'],
+  ['Shields', 'shield'],
+  ['Shield', 'shield'],
+  ['Grove', 'grove'],
+  ['PAUSE', 'pause'],
+  ['RESUME', 'resume'],
+  ['INVENTORY', 'inventory'],
+  ['SHOP', 'shop'],
+  ['TOWERS', 'towers'],
+  ['ITEMS', 'items'],
+  ['PURCHASE', 'confirm'],
+  ['CONTINUE', 'confirm'],
+  ['CONFIRM', 'confirm'],
+  ['UPGRADE', 'upgrade'],
+  ['RANGE', 'range'],
+];
+
+function escapeTutorialHtml(text) {
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function escapeTutorialRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Bold and color item names and all-caps labels in a tutorial speech bubble.
+ * @param {string} text
+ * @returns {string} HTML safe to assign to a bubble's innerHTML
+ */
+export function formatTutorialSpeechHtml(text) {
+  if (!text) return '';
+  const terms = [...TUTORIAL_SPEECH_TERMS].sort((a, b) => b[0].length - a[0].length);
+  const tokens = [];
+  let working = escapeTutorialHtml(text);
+  for (const [phrase, kind] of terms) {
+    const safe = escapeTutorialHtml(phrase);
+    const re = new RegExp(escapeTutorialRegExp(safe), 'g');
+    working = working.replace(re, () => {
+      const id = tokens.length;
+      tokens.push(`<strong class="tutorial-term tutorial-term-${kind}">${safe}</strong>`);
+      return `\u0000${id}\u0000`;
+    });
+  }
+  working = working.replace(/\$\d{1,3}(?:,\d{3})*(?:\.\d+)?/g, (money) => {
+    const id = tokens.length;
+    tokens.push(`<strong class="tutorial-term tutorial-term-currency">${money}</strong>`);
+    return `\u0000${id}\u0000`;
+  });
+  working = working.replace(/\b[A-Z]{2,}(?:-[A-Z]{2,})?\b/g, (word) => {
+    const id = tokens.length;
+    tokens.push(`<strong class="tutorial-term tutorial-term-emphasis">${word}</strong>`);
+    return `\u0000${id}\u0000`;
+  });
+  return working.replace(/\u0000(\d+)\u0000/g, (_, id) => tokens[Number(id)]);
+}
+
 export function getTutorialStep(stepIndex) {
   if (stepIndex < 0 || stepIndex >= TUTORIAL_STEPS.length) {
     return null;

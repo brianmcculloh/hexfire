@@ -1,7 +1,7 @@
 // Save/Load System - Serializes game state to localStorage
 
 import { getScenarioByName } from '../scenarios.js';
-import { CONFIG, getExpectedTownMaxHealth, getPlayerLevel, normalizeWaveGroupIndex, clampPerimeterRing, clampChargeTargetDistance, normalizeChargeMode, isFinalSurvivalBossWaveGroup } from '../config.js';
+import { CONFIG, getExpectedTownMaxHealth, getPlayerLevel, normalizeWaveGroupIndex, clampPerimeterRing, clampChargeTargetDistance, normalizeChargeMode, isFinalSurvivalBossWaveGroup, normalizeTowerPurchasesByType, normalizeTowerPriceLocks } from '../config.js';
 import { RunStatsTracker, getTotalRunFiresExtinguished } from '../systems/runStatsSystem.js';
 import { normalizeMetaProgression, snapshotLoadedSaveMetaProgression } from './metaProgression.js';
 import { migrateSeenShopItems, syncNewlyUnlockedFromSeen, seedAnnouncedUnlocksFromPlayerLevel } from './shopSeenItems.js';
@@ -12,12 +12,15 @@ import {
 import { setLocalStorageItemWithRetry } from './localStorageQuota.js';
 import { artifactTraderWantsAreRevealed } from './artifactTrader.js';
 import { ensureSpecialtyMilestoneRewards } from './specialtyRewards.js';
+import { forceCloseItemReveal, seedLegacyItemReveals } from './itemReveal.js';
 import { getTempPowerUpTimeReference } from './tempPowerUpClock.js';
 import { restoreRngState, initRunRng, serializeRngState } from './rng.js';
 
 const SAVE_KEY_PREFIX = 'hexfire_save_';
 const AUTOSAVE_KEY = 'hexfire_autosave';
 const SAVE_NAME_KEY_PREFIX = 'hexfire_save_name_';
+const SAVE_SUMMARY_KEY_PREFIX = 'hexfire_save_summary_';
+const AUTOSAVE_SUMMARY_KEY = 'hexfire_autosave_summary';
 const TUTORIAL_STATE_KEY = 'hexfire_tutorial_state';
 const MAX_SAVE_SLOTS = 10;
 
@@ -165,6 +168,7 @@ export async function saveGame(gameState, slot = null, customName = null) {
       if (result.recovered) {
         gameState._lastSaveRecovered = { kind: 'autosave', actions: result.actions };
       }
+      writeSaveListSummary(null, buildSaveListSummary(saveData, null, 'Autosave'));
       return true;
     }
 
@@ -188,6 +192,7 @@ export async function saveGame(gameState, slot = null, customName = null) {
     const existingName = localStorage.getItem(saveNameKey);
     const saveName = customName || existingName || formatTimestamp(timestamp);
     setLocalStorageItemWithRetry(saveNameKey, saveName, writeOptions);
+    writeSaveListSummary(slot, buildSaveListSummary(saveData, slot, saveName));
 
     return true;
   } catch (error) {
@@ -244,12 +249,108 @@ export function hasSaveData(slot = 0) {
   return localStorage.getItem(saveKey) !== null;
 }
 
+function saveSummaryKey(slot) {
+  return slot === null ? AUTOSAVE_SUMMARY_KEY : `${SAVE_SUMMARY_KEY_PREFIX}${slot}`;
+}
+
+function slotInfoKey(slot) {
+  return slot === null ? 'autosave' : String(slot);
+}
+
 /**
- * Get save data info for a slot
- * @param {number|null} slot - Save slot number (0-9), or null for autosave
- * @returns {Promise<Object|null>} Save info or null
+ * Compact slot-list fields. Avoids gzip-decoding the full save just to draw a row.
+ * @param {object} saveData
+ * @param {number|null} slot
+ * @param {string} saveName
  */
-export async function getSaveInfo(slot = 0) {
+function buildSaveListSummary(saveData, slot, saveName) {
+  const wavesPerGroup = 5; // CONFIG.WAVES_PER_GROUP
+  const overallWave = saveData.wave?.number || 1;
+  const waveGroup = saveData.wave?.currentGroup || 1;
+  const waveInGroup = saveData.wave?.waveInGroup || (((overallWave - 1) % wavesPerGroup) + 1);
+  return {
+    slot,
+    name: saveName || formatTimestamp(saveData.timestamp || Date.now()),
+    wave: overallWave,
+    waveGroup,
+    waveInGroup,
+    level: saveData.player?.level || 1,
+    xp: saveData.player?.xp || 0,
+    currency: saveData.player?.currency || 0,
+    timestamp: saveData.timestamp || Date.now(),
+    isAutosave: slot === null,
+  };
+}
+
+function writeSaveListSummary(slot, summary) {
+  try {
+    localStorage.setItem(saveSummaryKey(slot), JSON.stringify(summary));
+  } catch {
+    // The list can still be built by decoding the full save.
+  }
+}
+
+function clearSaveListSummary(slot) {
+  try {
+    localStorage.removeItem(saveSummaryKey(slot));
+  } catch {
+    /* ignore */
+  }
+}
+
+function applyLiveSaveName(slot, summary) {
+  if (!summary) return summary;
+  if (slot === null) {
+    summary.name = 'Autosave';
+    return summary;
+  }
+  const liveName = localStorage.getItem(`${SAVE_NAME_KEY_PREFIX}${slot}`);
+  if (liveName) summary.name = liveName;
+  return summary;
+}
+
+function readSaveListSummary(slot) {
+  try {
+    const raw = localStorage.getItem(saveSummaryKey(slot));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.name !== 'string') return null;
+    if (!Number.isFinite(Number(parsed.waveGroup))) return null;
+    return applyLiveSaveName(slot, {
+      slot,
+      name: parsed.name,
+      wave: Number(parsed.wave) || 1,
+      waveGroup: Number(parsed.waveGroup) || 1,
+      waveInGroup: Number(parsed.waveInGroup) || 1,
+      level: Number(parsed.level) || 1,
+      xp: Number(parsed.xp) || 0,
+      currency: Number(parsed.currency) || 0,
+      timestamp: Number(parsed.timestamp) || Date.now(),
+      isAutosave: slot === null,
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Synchronous slot-list lookup.
+ * `null` = empty slot. `undefined` = a save exists but its summary is not cached yet.
+ * @param {number|null} slot
+ * @returns {object|null|undefined}
+ */
+function peekSaveListInfo(slot) {
+  if (!hasSaveData(slot)) {
+    clearSaveListSummary(slot);
+    return null;
+  }
+  return readSaveListSummary(slot) ?? undefined;
+}
+
+/** @type {Map<string, Promise<object|null>>} */
+const saveInfoInflight = new Map();
+
+async function readSaveInfoFromBlob(slot) {
   try {
     let saveDataStr;
     let saveName = null;
@@ -258,37 +359,57 @@ export async function getSaveInfo(slot = 0) {
       saveDataStr = localStorage.getItem(AUTOSAVE_KEY);
       saveName = 'Autosave';
     } else {
-      const saveKey = `${SAVE_KEY_PREFIX}${slot}`;
-      saveDataStr = localStorage.getItem(saveKey);
-      const saveNameKey = `${SAVE_NAME_KEY_PREFIX}${slot}`;
-      saveName = localStorage.getItem(saveNameKey);
+      saveDataStr = localStorage.getItem(`${SAVE_KEY_PREFIX}${slot}`);
+      saveName = localStorage.getItem(`${SAVE_NAME_KEY_PREFIX}${slot}`);
     }
 
-    if (!saveDataStr) return null;
+    if (!saveDataStr) {
+      clearSaveListSummary(slot);
+      return null;
+    }
 
     const saveData = await parseSaveFromStorageString(saveDataStr);
-    
-    // Calculate wave number within group (1-5)
-    const wavesPerGroup = 5; // CONFIG.WAVES_PER_GROUP
-    const overallWave = saveData.wave?.number || 1;
-    const waveGroup = saveData.wave?.currentGroup || 1;
-    const waveInGroup = saveData.wave?.waveInGroup || (((overallWave - 1) % wavesPerGroup) + 1);
-    
-    return {
+    const summary = buildSaveListSummary(
+      saveData,
       slot,
-      name: saveName || formatTimestamp(saveData.timestamp || Date.now()),
-      wave: overallWave,
-      waveGroup: waveGroup,
-      waveInGroup: waveInGroup,
-      level: saveData.player?.level || 1,
-      xp: saveData.player?.xp || 0,
-      currency: saveData.player?.currency || 0,
-      timestamp: saveData.timestamp || Date.now(),
-      isAutosave: slot === null,
-    };
-  } catch (error) {
+      saveName || formatTimestamp(saveData.timestamp || Date.now())
+    );
+    writeSaveListSummary(slot, summary);
+    return summary;
+  } catch {
     return null;
   }
+}
+
+/**
+ * Get save data info for a slot
+ * @param {number|null} slot - Save slot number (0-9), or null for autosave
+ * @returns {Promise<Object|null>} Save info or null
+ */
+export async function getSaveInfo(slot = 0) {
+  const peeked = peekSaveListInfo(slot);
+  if (peeked !== undefined) return peeked;
+
+  const key = slotInfoKey(slot);
+  const pending = saveInfoInflight.get(key);
+  if (pending) return pending;
+
+  const promise = readSaveInfoFromBlob(slot).finally(() => {
+    if (saveInfoInflight.get(key) === promise) saveInfoInflight.delete(key);
+  });
+  saveInfoInflight.set(key, promise);
+  return promise;
+}
+
+/**
+ * Decode any uncached saves in the background so the save/load list can paint at once.
+ */
+let saveListSummaryWarmStarted = false;
+export function warmSaveListSummaries() {
+  if (saveListSummaryWarmStarted) return;
+  saveListSummaryWarmStarted = true;
+  const slots = [null, ...Array.from({ length: MAX_SAVE_SLOTS }, (_, i) => i)];
+  void Promise.all(slots.map((slot) => getSaveInfo(slot)));
 }
 
 /**
@@ -296,21 +417,9 @@ export async function getSaveInfo(slot = 0) {
  * @returns {Promise<Array>} Array of save info objects
  */
 export async function getAllSaveInfos() {
-  const saves = [];
-
-  const autosaveInfo = await getSaveInfo(null);
-  if (autosaveInfo) {
-    saves.push(autosaveInfo);
-  }
-
-  for (let i = 0; i < MAX_SAVE_SLOTS; i++) {
-    const saveInfo = await getSaveInfo(i);
-    if (saveInfo) {
-      saves.push(saveInfo);
-    }
-  }
-
-  return saves;
+  const slots = [null, ...Array.from({ length: MAX_SAVE_SLOTS }, (_, i) => i)];
+  const infos = await Promise.all(slots.map((slot) => getSaveInfo(slot)));
+  return infos.filter(Boolean);
 }
 
 /**
@@ -331,6 +440,11 @@ export function renameSave(slot, newName) {
   
   const saveNameKey = `${SAVE_NAME_KEY_PREFIX}${slot}`;
   localStorage.setItem(saveNameKey, newName);
+  const cached = readSaveListSummary(slot);
+  if (cached) {
+    cached.name = newName;
+    writeSaveListSummary(slot, cached);
+  }
   return true;
 }
 
@@ -342,12 +456,14 @@ export function renameSave(slot, newName) {
 export function deleteSave(slot = 0) {
   if (slot === null) {
     localStorage.removeItem(AUTOSAVE_KEY);
+    clearSaveListSummary(null);
     return true;
   }
   const saveKey = `${SAVE_KEY_PREFIX}${slot}`;
   const saveNameKey = `${SAVE_NAME_KEY_PREFIX}${slot}`;
   localStorage.removeItem(saveKey);
   localStorage.removeItem(saveNameKey);
+  clearSaveListSummary(slot);
   return true;
 }
 
@@ -458,8 +574,15 @@ function serializeGameState(gameState) {
 
     vortexes: serializeVortexes(gameState.vortexSystem),
     vortexWave: serializeVortexWaveTracking(gameState.vortexSystem),
+    fireWave: serializeFireWaveTracking(gameState.fireSystem),
 
     artifacts: serializeArtifacts(gameState.artifactSystem),
+
+    sixagons: gameState.sixagonSystem
+      ? gameState.sixagonSystem.getAll().map((item) => ({ q: item.q, r: item.r }))
+      : [],
+
+    hexalonSampleState: gameState.hexalonSampleSystem?.serializeState?.() || null,
     
     // Bonus pickups on the map (money, XP orbs, tokens, shields, upgrade plans from mystery clusters, etc.)
     currencyItems: serializeCurrencyItems(gameState.currencyItemSystem),
@@ -489,10 +612,12 @@ function serializeGameState(gameState) {
           : null,
       movementTokens: gameState.player.movementTokens || 0,
       movementTokensPurchased: gameState.player.movementTokensPurchased || 0,
+      partsVouchersPurchased: gameState.player.partsVouchersPurchased || 0,
       upgradePlansPurchased: gameState.player.upgradePlansPurchased || 0,
       townHealthUpgradesPurchased: gameState.player.townHealthUpgradesPurchased || 0,
       treeJuice: gameState.player.treeJuice || 0,
       towerRepairsPurchased: gameState.player.towerRepairsPurchased || 0,
+      towerSellbacksPurchased: gameState.player.towerSellbacksPurchased || 0,
       shieldPurchasesByLevel: {
         1: Math.max(0, Math.floor(Number(gameState.player.shieldPurchasesByLevel?.[1]) || 0)),
         2: Math.max(0, Math.floor(Number(gameState.player.shieldPurchasesByLevel?.[2]) || 0)),
@@ -523,15 +648,22 @@ function serializeGameState(gameState) {
       powerUpPriceLockedById: gameState.player.powerUpPriceLockedById
         ? { ...gameState.player.powerUpPriceLockedById }
         : null,
+      powerUpPriceLockCountById: gameState.player.powerUpPriceLockCountById
+        ? { ...gameState.player.powerUpPriceLockCountById }
+        : null,
+      towerPurchasesByType: normalizeTowerPurchasesByType(gameState.player.towerPurchasesByType),
+      towerPriceLockedByType: normalizeTowerPriceLocks(gameState.player.towerPriceLockedByType),
       towerSellbacks: gameState.player.towerSellbacks || 0,
       towerRepairs: gameState.player.towerRepairs || 0,
       partsVouchers: gameState.player.partsVouchers || 0,
       tokenVouchers: gameState.player.tokenVouchers || 0,
       inventory: serializeInventory(gameState.player.inventory),
       powerUps: { ...(gameState.player.powerUps || {}) },
+      powerUpsPurchased: { ...(gameState.player.powerUpsPurchased || {}) },
       tempPowerUps: playerTempPowerUps,
       seenShopItems: Array.from(gameState.player.seenShopItems || []),
       announcedUnlocks: Array.from(gameState.player.announcedUnlocks || []),
+      itemRevealsSeen: Array.from(gameState.player.itemRevealsSeen || []),
     },
     // Redundant copy for older readers / migration; always mirrors player.tempPowerUps
     tempPowerUps: playerTempPowerUps,
@@ -555,10 +687,26 @@ function serializeGameState(gameState) {
       isScenario: gameState.wave.isScenario || false,
       scenarioNumber: gameState.wave.scenarioNumber || null,
       scenarioName: gameState.wave.scenarioName || null,
+      forceDungeonEmpty: !!gameState.wave.forceDungeonEmpty,
       scenarioWaveDuration: gameState.wave.scenarioWaveDuration || null,
       tempPowerUpMessageShown: gameState.waveSystem?.tempPowerUpMessageShown || false,
       townBonusAward: gameState.wave.townBonusAward ?? 0,
+      hexalonSamplesThisGroup: Math.max(0, Math.floor(Number(gameState.wave.hexalonSamplesThisGroup) || 0)),
       townNoSpreadBonusAward: gameState.wave.townNoSpreadBonusAward ?? 0,
+      perfectBonusAward: gameState.wave.perfectBonusAward ?? 0,
+      vortexPersonalBestBonusAward: gameState.wave.vortexPersonalBestBonusAward ?? 0,
+      statsCompletedWave: Math.max(0, Math.floor(Number(gameState.wave.statsCompletedWave)) || 0) || null,
+      statsWaveGroup: Math.max(0, Math.floor(Number(gameState.wave.statsWaveGroup)) || 0) || null,
+      vortexesExtinguishedCount: Number.isFinite(Number(gameState.wave.vortexesExtinguishedCount))
+        ? Math.max(0, Math.floor(Number(gameState.wave.vortexesExtinguishedCount)))
+        : null,
+      firesExtinguishedCount: Number.isFinite(Number(gameState.wave.firesExtinguishedCount))
+        ? Math.max(0, Math.floor(Number(gameState.wave.firesExtinguishedCount)))
+        : null,
+      firesExtinguishedHighScoreBanner: !!gameState.wave.firesExtinguishedHighScoreBanner,
+      firesExtinguishedSubtext: serializeExtinguishPersonalBest(gameState.wave.firesExtinguishedSubtext),
+      vortexesExtinguishedHighScoreBanner: !!gameState.wave.vortexesExtinguishedHighScoreBanner,
+      vortexesExtinguishedSubtext: serializeExtinguishPersonalBest(gameState.wave.vortexesExtinguishedSubtext),
       lastStarResult: gameState.wave.lastStarResult
         ? {
             wave: gameState.wave.lastStarResult.wave,
@@ -583,6 +731,14 @@ function serializeGameState(gameState) {
     // Wave group 30: rotating hero allies (portrait + active power slot)
     survivalHero: isFinalSurvivalBossWaveGroup(gameState)
       ? (gameState.survivalHeroSystem?.serializeState?.() ?? null)
+      : null,
+
+    // Mid-wave boss and hero pattern clocks (null between waves).
+    bossPatternClock: gameState.wave?.isActive
+      ? (gameState.bossSystem?.serializePatternState?.() ?? null)
+      : null,
+    heroAbilityClock: gameState.wave?.isActive
+      ? (gameState.heroAbilitySystem?.serializeState?.() ?? null)
       : null,
     
     // Town level
@@ -671,6 +827,7 @@ function serializeTown(gridSystem) {
     townDamageThisWave: gridSystem.townDamageThisWave || 0,
     townSpreadDamageThisWave: gridSystem.townSpreadDamageThisWave || 0,
     townReceivedSpreadFireThisWave: !!gridSystem.townReceivedSpreadFireThisWave,
+    townGroveSealBreakAnnouncedThisWave: !!gridSystem.groveSealBreakAnnouncedThisWave,
   };
 }
 
@@ -792,6 +949,10 @@ function applyTownHealthFromSave(gameState, loadedData) {
       gameState.gridSystem.townDamageThisWave = Math.max(0, Number(patched.town.townDamageThisWave) || 0);
       gameState.gridSystem.townSpreadDamageThisWave = Math.max(0, Number(patched.town.townSpreadDamageThisWave) || 0);
       gameState.gridSystem.townReceivedSpreadFireThisWave = !!patched.town.townReceivedSpreadFireThisWave;
+      gameState.gridSystem.groveSealBreakAnnouncedThisWave =
+        typeof patched.town.townGroveSealBreakAnnouncedThisWave === 'boolean'
+          ? patched.town.townGroveSealBreakAnnouncedThisWave
+          : !!patched.town.townReceivedSpreadFireThisWave;
     } else {
       gameState.gridSystem.resetTownDamageThisWave?.();
     }
@@ -943,6 +1104,7 @@ function serializeBurningVaults(burningVaultSystem) {
     r: item.r,
     health: item.health,
     maxHealth: item.maxHealth,
+    kind: item.kind === 'crate' || item.kind === 'chest' ? item.kind : 'vault',
   }));
 }
 
@@ -991,6 +1153,22 @@ function serializeVortexes(vortexSystem) {
   }));
 }
 
+function serializeExtinguishPersonalBest(sub) {
+  if (!sub || typeof sub !== 'object') return null;
+  const personalBestAfter = Math.floor(Number(sub.personalBestAfter));
+  if (!Number.isFinite(personalBestAfter)) return null;
+  const previousRaw = Math.floor(Number(sub.previousBest));
+  return {
+    isNewHigh: !!sub.isNewHigh,
+    equaledBest: !!sub.equaledBest,
+    firstRecord: !!sub.firstRecord,
+    hadPrior: !!sub.hadPrior,
+    previousBest: Number.isFinite(previousRaw) ? previousRaw : null,
+    personalBestAfter,
+    thisRunCount: Math.max(0, Math.floor(Number(sub.thisRunCount)) || 0),
+  };
+}
+
 function serializeVortexWaveTracking(vortexSystem) {
   if (!vortexSystem) return null;
   return {
@@ -999,13 +1177,45 @@ function serializeVortexWaveTracking(vortexSystem) {
   };
 }
 
+const FIRE_WAVE_KEYS = ['cinder', 'flame', 'blaze', 'firestorm', 'inferno', 'cataclysm', 'blackfyre'];
+
+function serializeFireWaveTracking(fireSystem) {
+  const counts = fireSystem?.firesExtinguishedThisWave;
+  if (!counts || typeof counts !== 'object') return null;
+  const out = {};
+  for (const key of FIRE_WAVE_KEYS) {
+    out[key] = Math.max(0, Math.floor(Number(counts[key])) || 0);
+  }
+  return out;
+}
+
+function restoreFireWaveTracking(gameState, loadedData) {
+  const fs = gameState?.fireSystem;
+  if (!fs) return;
+  const fromBlob = loadedData?.fireWave && typeof loadedData.fireWave === 'object' ? loadedData.fireWave : null;
+  if (!fromBlob) {
+    const fromStar = Math.floor(Number(loadedData?.wave?.lastStarResult?.criteria?.firesExtinguished));
+    const snap = Math.floor(Number(loadedData?.wave?.firesExtinguishedCount));
+    const total = Math.max(0, Number.isFinite(snap) ? snap : 0, Number.isFinite(fromStar) ? fromStar : 0);
+    if (total > 0 && fs.firesExtinguishedThisWave) {
+      fs.firesExtinguishedThisWave.cinder = total;
+    }
+    return;
+  }
+  if (!fs.firesExtinguishedThisWave || typeof fs.firesExtinguishedThisWave !== 'object') {
+    fs.resetWaveTracking?.();
+  }
+  for (const key of FIRE_WAVE_KEYS) {
+    if (!fs.firesExtinguishedThisWave) break;
+    fs.firesExtinguishedThisWave[key] = Math.max(0, Math.floor(Number(fromBlob[key])) || 0);
+  }
+}
+
 function restoreVortexWaveTracking(gameState, loadedData) {
   const vs = gameState?.vortexSystem;
   if (!vs) return;
-  if (!loadedData?.wave?.isActive) {
-    vs.resetWaveTracking?.();
-    return;
-  }
+  // Keep the completed-wave count when the save is between waves (complete modal still open).
+  // The next wave start clears it. Older saves only have the live counter while a wave is active.
   const fromBlob = loadedData.vortexWave && typeof loadedData.vortexWave === 'object'
     ? loadedData.vortexWave
     : {};
@@ -1051,9 +1261,12 @@ function serializeCurrencyItems(currencyItemSystem) {
     health: item.health,
     maxHealth: item.maxHealth,
     spawnedFromMystery: !!item.spawnedFromMystery,
+    spawnedFromHero: !!item.spawnedFromHero,
+    spawnedFromBurningVault: !!item.spawnedFromBurningVault,
     towerType: item.towerType || null,
     rangeLevel: item.rangeLevel || null,
     powerLevel: item.powerLevel || null,
+    arrivesBroken: !!item.arrivesBroken,
   }));
 }
 
@@ -1161,6 +1374,7 @@ function restoreLoadedTempPowerUps(gameState, loadedData) {
  * @param {Object} loadedData - Loaded save data
  */
 export function applyLoadedState(gameState, loadedData) {
+  forceCloseItemReveal();
   // Avoid a stale pause timestamp from the pre-load session affecting temp power-up expiry / UI
   gameState.pauseStartTime = null;
 
@@ -1207,6 +1421,10 @@ export function applyLoadedState(gameState, loadedData) {
     0,
     Math.floor(Number(loadedData.player.movementTokensPurchased) || 0)
   );
+  gameState.player.partsVouchersPurchased = Math.max(
+    0,
+    Math.floor(Number(loadedData.player.partsVouchersPurchased) || 0)
+  );
   gameState.player.upgradePlansPurchased = Math.max(
     0,
     Math.floor(Number(loadedData.player.upgradePlansPurchased) || 0)
@@ -1222,6 +1440,10 @@ export function applyLoadedState(gameState, loadedData) {
   gameState.player.towerRepairsPurchased = Math.max(
     0,
     Math.floor(Number(loadedData.player.towerRepairsPurchased) || 0)
+  );
+  gameState.player.towerSellbacksPurchased = Math.max(
+    0,
+    Math.floor(Number(loadedData.player.towerSellbacksPurchased) || 0)
   );
   const loadedShieldPurchases = loadedData.player.shieldPurchasesByLevel;
   gameState.player.shieldPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0 };
@@ -1317,17 +1539,55 @@ export function applyLoadedState(gameState, loadedData) {
   } else {
     gameState.player.powerUpPriceLockedById = null;
   }
+  const loadedPowerUpLockCounts = loadedData.player.powerUpPriceLockCountById;
+  if (loadedPowerUpLockCounts && typeof loadedPowerUpLockCounts === 'object' && !Array.isArray(loadedPowerUpLockCounts)) {
+    const counts = {};
+    let anyCount = false;
+    for (const [id, raw] of Object.entries(loadedPowerUpLockCounts)) {
+      const n = Math.floor(Number(raw));
+      if (id && Number.isFinite(n) && n >= 0) {
+        counts[id] = n;
+        anyCount = true;
+      }
+    }
+    gameState.player.powerUpPriceLockCountById = anyCount ? counts : null;
+  } else {
+    gameState.player.powerUpPriceLockCountById = null;
+  }
+  gameState.player.towerPurchasesByType = normalizeTowerPurchasesByType(
+    loadedData.player.towerPurchasesByType
+  );
+  gameState.player.towerPriceLockedByType = normalizeTowerPriceLocks(
+    loadedData.player.towerPriceLockedByType
+  );
   gameState.player.towerSellbacks = loadedData.player.towerSellbacks || 0;
   gameState.player.towerRepairs = loadedData.player.towerRepairs || 0;
   gameState.player.partsVouchers = loadedData.player.partsVouchers || 0;
   gameState.player.tokenVouchers = loadedData.player.tokenVouchers || 0;
   gameState.player.inventory = loadedData.player.inventory || {};
+  gameState.player.inventory.sixagons = Math.max(
+    0,
+    Math.floor(Number(gameState.player.inventory.sixagons) || 0)
+  );
+  gameState.player.inventory.hexalonSamples = Math.max(
+    0,
+    Math.floor(Number(gameState.player.inventory.hexalonSamples) || 0)
+  );
   if (!Array.isArray(gameState.player.inventory.collectedArtifactIds)) {
     gameState.player.inventory.collectedArtifactIds = [];
   }
   if (!Array.isArray(gameState.player.inventory.loanedArtifactIds)) {
     gameState.player.inventory.loanedArtifactIds = [];
   }
+  const rawLoanFees = gameState.player.inventory.artifactMuseumLoanFees;
+  const loanFees = {};
+  if (rawLoanFees && typeof rawLoanFees === 'object' && !Array.isArray(rawLoanFees)) {
+    for (const [id, raw] of Object.entries(rawLoanFees)) {
+      const n = Math.floor(Number(raw));
+      if (id && Number.isFinite(n) && n >= 0) loanFees[String(id)] = n;
+    }
+  }
+  gameState.player.inventory.artifactMuseumLoanFees = loanFees;
   if (!Array.isArray(gameState.player.inventory.seenCollectedArtifactIds)) {
     // Saves from before this field: treat existing artifacts as already viewed (no false "new" badges).
     gameState.player.inventory.seenCollectedArtifactIds = [...gameState.player.inventory.collectedArtifactIds];
@@ -1343,20 +1603,28 @@ export function applyLoadedState(gameState, loadedData) {
     gameState.player.inventory.artifactTraderWants = null;
   }
   if (!artifactTraderWantsAreRevealed(gameState)) {
-    const w = gameState.player.inventory.artifactTraderWants;
-    const hasLockedWants =
-      w &&
-      typeof w === 'object' &&
-      Array.isArray(w.individuals) &&
-      w.individuals.length >= 5 &&
-      Array.isArray(w.pairs) &&
-      w.pairs.length === 3;
-    if (hasLockedWants) {
+    // Wants are rolled before the trader screen is shown. Only a visit (acknowledged
+    // artifacts or a completed trade) means the player has already seen the board.
+    const ack = gameState.player.inventory.artifactTraderAcknowledgedIds;
+    const trades = gameState.player.inventory.artifactTraderCompletedTrades;
+    const sawTrader =
+      (Array.isArray(ack) && ack.length > 0) ||
+      (Array.isArray(trades) && trades.length > 0);
+    if (sawTrader) {
       gameState.player.inventory.artifactTraderWantsRevealed = true;
     }
   }
   gameState.player.powerUps = loadedData.player.powerUps || {};
   migrateLegacyResistancePowerUpIds(gameState.player.powerUps);
+  const loadedPowerUpPurchases = loadedData.player.powerUpsPurchased;
+  gameState.player.powerUpsPurchased = {};
+  if (loadedPowerUpPurchases && typeof loadedPowerUpPurchases === 'object' && !Array.isArray(loadedPowerUpPurchases)) {
+    migrateLegacyResistancePowerUpIds(loadedPowerUpPurchases);
+    for (const [id, raw] of Object.entries(loadedPowerUpPurchases)) {
+      const n = Math.max(0, Math.floor(Number(raw) || 0));
+      if (id && n > 0) gameState.player.powerUpsPurchased[id] = n;
+    }
+  }
   gameState._tempPowerUpUiHoldAtMs = null;
   gameState.player.tempPowerUps = [];
   gameState.player.seenShopItems = new Set(
@@ -1374,6 +1642,15 @@ export function applyLoadedState(gameState, loadedData) {
     // so wave-end fallbacks cannot resurrect old discoveries.
     gameState.player.announcedUnlocks = new Set();
     seedAnnouncedUnlocksFromPlayerLevel(gameState);
+  }
+  if (Array.isArray(loadedData.player.itemRevealsSeen)) {
+    gameState.player.itemRevealsSeen = new Set(
+      loadedData.player.itemRevealsSeen.filter((id) => typeof id === 'string')
+    );
+    gameState._itemRevealsLegacySeed = false;
+  } else {
+    gameState.player.itemRevealsSeen = new Set();
+    gameState._itemRevealsLegacySeed = true;
   }
   migrateSeenShopItems(gameState);
   syncNewlyUnlockedFromSeen(gameState);
@@ -1438,8 +1715,33 @@ export function applyLoadedState(gameState, loadedData) {
   gameState.wave.scenarioNumber = loadedData.wave.scenarioNumber || null;
   restoreLoadedTempPowerUps(gameState, loadedData);
   gameState.wave.scenarioName = loadedData.wave.scenarioName || null;
+  gameState.wave.forceDungeonEmpty = !!loadedData.wave.forceDungeonEmpty;
   gameState.wave.townBonusAward = loadedData.wave.townBonusAward ?? 0;
+  gameState.wave.hexalonSamplesThisGroup = Math.max(0, Math.floor(Number(loadedData.wave.hexalonSamplesThisGroup) || 0));
   gameState.wave.townNoSpreadBonusAward = loadedData.wave.townNoSpreadBonusAward ?? 0;
+  gameState.wave.perfectBonusAward = loadedData.wave.perfectBonusAward ?? 0;
+  gameState.wave.vortexPersonalBestBonusAward = loadedData.wave.vortexPersonalBestBonusAward ?? 0;
+  const savedCompletedWave = Math.floor(Number(loadedData.wave.statsCompletedWave));
+  gameState.wave.statsCompletedWave = savedCompletedWave > 0
+    ? savedCompletedWave
+    : (Math.floor(Number(loadedData.wave.lastStarResult?.wave)) || null);
+  const savedStatsGroup = Math.floor(Number(loadedData.wave.statsWaveGroup));
+  gameState.wave.statsWaveGroup = savedStatsGroup > 0
+    ? savedStatsGroup
+    : (Math.floor(Number(loadedData.wave.lastStarResult?.waveGroup)) || null);
+  const savedVortexCount = Number(loadedData.wave.vortexesExtinguishedCount);
+  gameState.wave.vortexesExtinguishedCount = Number.isFinite(savedVortexCount)
+    ? Math.max(0, Math.floor(savedVortexCount))
+    : null;
+  const savedFireCount = Number(loadedData.wave.firesExtinguishedCount);
+  const starFires = Math.floor(Number(loadedData.wave.lastStarResult?.criteria?.firesExtinguished));
+  gameState.wave.firesExtinguishedCount = Number.isFinite(savedFireCount)
+    ? Math.max(0, Math.floor(savedFireCount))
+    : (starFires > 0 ? starFires : null);
+  gameState.wave.firesExtinguishedHighScoreBanner = !!loadedData.wave.firesExtinguishedHighScoreBanner;
+  gameState.wave.firesExtinguishedSubtext = serializeExtinguishPersonalBest(loadedData.wave.firesExtinguishedSubtext);
+  gameState.wave.vortexesExtinguishedHighScoreBanner = !!loadedData.wave.vortexesExtinguishedHighScoreBanner;
+  gameState.wave.vortexesExtinguishedSubtext = serializeExtinguishPersonalBest(loadedData.wave.vortexesExtinguishedSubtext);
   gameState.wave.lastStarResult =
     loadedData.wave.lastStarResult && typeof loadedData.wave.lastStarResult === 'object'
       ? loadedData.wave.lastStarResult
@@ -1601,7 +1903,9 @@ export function applyLoadedState(gameState, loadedData) {
     gameState._townSaveRepairedOnLoad = true;
   }
   
-  // Restore grid (fires) - clear first
+  // Restore grid (fires) - clear first. Seals are reapplied after fires so a
+  // leftover in-memory Sixagon cannot block igniteHex during this pass.
+  if (gameState.sixagonSystem) gameState.sixagonSystem.clearAll();
   gameState.gridSystem.reset();
   if (loadedData.grid && Array.isArray(loadedData.grid)) {
     loadedData.grid.forEach(hexData => {
@@ -1611,6 +1915,8 @@ export function applyLoadedState(gameState, loadedData) {
         hexData.r,
         hexData.fireType,
         !!hexData.fireIgnitedBySpawn,
+        false,
+        { skipGroveSeal: true },
       );
       // Restore fire progress
       gameState.gridSystem.setHex(hexData.q, hexData.r, {
@@ -1621,6 +1927,16 @@ export function applyLoadedState(gameState, loadedData) {
       });
     });
   }
+
+  if (gameState.sixagonSystem && Array.isArray(loadedData.sixagons)) {
+    loadedData.sixagons.forEach((row) => {
+      if (row == null || row.q == null || row.r == null) return;
+      gameState.sixagonSystem.restore(row.q, row.r);
+    });
+  }
+  seedLegacyItemReveals(gameState);
+
+  gameState.hexalonSampleSystem?.restoreState?.(loadedData.hexalonSampleState);
 
   // Dungeon entrances before paths/spawners/dig sites — they own their hex until flooded or the group ends.
   // Vacate leftover ambient flags on the target hex so restore can succeed over a prior in-memory map;
@@ -1633,8 +1949,6 @@ export function applyLoadedState(gameState, loadedData) {
         const hex = gameState.gridSystem.getHex(row.q, row.r);
         if (hex && !hex.isTown && !hex.hasTower) {
           gameState.gridSystem.setHex(row.q, row.r, {
-            isPath: false,
-            pathColor: null,
             hasFireSpawner: false,
             fireSpawnerType: null,
             fireSpawnerColor: null,
@@ -1644,6 +1958,8 @@ export function applyLoadedState(gameState, loadedData) {
             waterTankId: null,
             hasTempPowerUpItem: false,
             tempPowerUpItemId: null,
+            hasHexalonSample: false,
+            hexalonSampleId: null,
             hasMysteryItem: false,
             mysteryItemId: null,
             hasCurrencyItem: false,
@@ -1729,7 +2045,7 @@ export function applyLoadedState(gameState, loadedData) {
   }
   
   // Restore paths (use saved paths if available, otherwise generate new ones).
-  // setPathHexes / generatePaths both yield to dungeon entrance hexes.
+  // Path tiles stay paths even when a dungeon entrance is sitting on them.
   if (loadedData.paths && Array.isArray(loadedData.paths) && loadedData.paths.length > 0) {
     // Restore saved paths
     gameState.pathSystem.currentPaths = loadedData.paths;
@@ -1784,7 +2100,7 @@ export function applyLoadedState(gameState, loadedData) {
       }
     }
   }
-  
+
   // Restore towers
   gameState.suppressRunStatsHooks = true;
   gameState.towerSystem.clearAllTowers();
@@ -1847,6 +2163,7 @@ export function applyLoadedState(gameState, loadedData) {
       gameState.suppressionBombSystem.placeSuppressionBomb(bombData.q, bombData.r, bombData.level, {
         totalUses: bombData.totalUses,
         usesRemaining: bombData.usesRemaining,
+        skipReflectHint: true,
       });
     });
   }
@@ -1954,6 +2271,7 @@ export function applyLoadedState(gameState, loadedData) {
         if (row == null || row.q == null || row.r == null) return;
         const spawnedId = gameState.burningVaultSystem.spawnBurningVault(row.q, row.r, {
           skipSpawnBounce: true,
+          kind: row.kind === 'crate' || row.kind === 'chest' ? row.kind : 'vault',
         });
         if (spawnedId && row.health !== undefined) {
           const item = gameState.burningVaultSystem.getItem(spawnedId);
@@ -1999,6 +2317,11 @@ export function applyLoadedState(gameState, loadedData) {
       });
     }
     restoreVortexWaveTracking(gameState, loadedData);
+    restoreFireWaveTracking(gameState, loadedData);
+    if (gameState.wave && gameState.wave.vortexesExtinguishedCount == null) {
+      const restored = gameState.vortexSystem.getTotalVortexesExtinguishedThisWave?.() || 0;
+      if (restored > 0) gameState.wave.vortexesExtinguishedCount = restored;
+    }
   }
 
   if (gameState.artifactSystem) {
@@ -2036,15 +2359,20 @@ export function applyLoadedState(gameState, loadedData) {
         const value =
           itemType === 'currency' || itemType === 'xp'
             ? (row.value != null && Number.isFinite(Number(row.value)) ? Number(row.value) : 1)
-            : itemType === 'shield' || itemType === 'suppression_bomb' || itemType === 'supercharger'
+            : itemType === 'shield' || itemType === 'suppression_bomb' || itemType === 'supercharger' || itemType === 'upgrade_plans'
               ? (row.value != null && Number.isFinite(Number(row.value)) ? Number(row.value) : 1)
               : 1;
         const fromMystery = !!row.spawnedFromMystery;
-        const spawnOpts = { skipSpawnBounce: true };
+        const spawnOpts = {
+          skipSpawnBounce: true,
+          fromBurningVault: !!row.spawnedFromBurningVault,
+          spawnedFromHero: !!row.spawnedFromHero,
+        };
         if (itemType === 'tower') {
           spawnOpts.towerType = row.towerType || 'jet';
           spawnOpts.rangeLevel = row.rangeLevel || 1;
           spawnOpts.powerLevel = row.powerLevel || 1;
+          spawnOpts.arrivesBroken = !!row.arrivesBroken;
         }
         const spawnedId = gameState.currencyItemSystem.spawnCurrencyItem(row.q, row.r, itemType, value, fromMystery, spawnOpts);
         if (spawnedId && row.health !== undefined) {
@@ -2083,14 +2411,24 @@ export function applyLoadedState(gameState, loadedData) {
   gameState.towerSystem?.refreshAllTowerAffectedHexes?.();
   gameState.towerSystem?.refreshAllTowerMaxHealth?.();
 
-  gameState.bossSystem?.resetBossWaveForLoadOrRetry?.();
+  if (gameState.wave?.isActive) {
+    const restoredBossClock = gameState.bossSystem?.restorePatternState?.(loadedData.bossPatternClock) === true;
+    if (!restoredBossClock) {
+      gameState.bossSystem?.adoptClocksFromWaveElapsed?.();
+    }
+    gameState.heroAbilitySystem?.restoreState?.(loadedData.heroAbilityClock ?? null);
+  } else {
+    gameState.bossSystem?.resetBossWaveForLoadOrRetry?.();
+    gameState.heroAbilitySystem?.resetForLoadOrRetry?.();
+  }
 
   if (gameState._townSaveRepairedOnLoad) {
     void saveGame(gameState, null);
     delete gameState._townSaveRepairedOnLoad;
   }
 
-  // Mid-wave saves: always enter paused so the player must hit Resume (never unpause via splash close).
+  // Mid-wave saves stay paused until the player clicks Resume.
+  // loadedWithActiveWave blocks splash-close and tool auto-resume (repair, etc.) until then.
   gameState.loadedWithActiveWave = !!loadedData.wave?.isActive;
   if (gameState.loadedWithActiveWave) {
     gameState.isPaused = true;

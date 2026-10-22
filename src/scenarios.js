@@ -9,7 +9,9 @@ import { CONFIG } from './config.js';
  *   name: string,                    // Display name
  *   description: string,              // Scenario description
  *   paths: Array<Array<{q, r}>>,    // Array of path arrays (each path is array of hex coords)
- *   waterTanks: Array<{q, r}>,      // Array of water tank positions
+ *   waterTanks: Array<{q, r, type?}>, // Map water items. type: 'water_bucket' | 'water_tank' | 'water_vat' (default bucket)
+ *   vortexes: Array<{q, r, level?}>, // Starting vortexes (level defaults to the current wave group's vortex)
+ *   placedTowers: Array<{q, r, direction?, type?, rangeLevel?, powerLevel?}>, // Towers already on the map
  *   fires: Array<{q, r, fireType}>, // Array of starting fires with types
  *   fireSpawners: Array<{q, r, spawnerType}>, // Array of fire spawner positions with types (e.g., 'cinder', 'flame', 'blaze')
  *   inventory: {                     // Player starting inventory
@@ -26,7 +28,9 @@ import { CONFIG } from './config.js';
  *                                     // 'suppression_bomb_1', 'suppression_bomb_2', … 'suppression_bomb_5'
  *                                     // 'shield_1', 'shield_2', 'shield_3', 'shield_4'
  *                                     // Or use 'suppression_bomb'/'shield' to unlock all levels (backward compatibility)
- *   townHealth: number                // Optional: Starting town health (defaults to CONFIG.TOWN_HEALTH_BASE)
+ *   townHealth: number,               // Optional: Starting town health (defaults to CONFIG.TOWN_HEALTH_BASE)
+ *   dungeonEntrances: Array<{q, r, level?, health?, maxHealth?}>, // Entrances already on the map
+ *   forceDungeonEmpty: boolean       // Optional: every flood in this scenario returns no treasure
  * }
  */
 
@@ -128,6 +132,150 @@ export const SCENARIOS = [
     startingLevel: 5, // Player starts at level 3
     unlockedItems: ['jet', 'rain', 'spread', 'suppression_bomb_1'], // More items unlocked (level 1 suppression bomb only)
     townHealth: CONFIG.TOWN_HEALTH_BASE * 2 // Default town health
+  },
+  {
+    number: 3,
+    name: "Vortex Combo",
+    description: "Debug simultaneous vortex combos. Paths run east, west, north, and south with 3, 2, 4, and 5 vortexes. Each cluster has a water vat and a max-power jet, so all four vats pop together. You start at level 33 so the combined extinguish XP stays in-level and a combo is what levels you up.",
+    paths: [
+      // East. Grove includes q:1; path starts on the ring outside it.
+      [
+        { q: 2, r: 0 },
+        { q: 3, r: 0 },
+        { q: 4, r: 0 },
+        { q: 5, r: 0 },
+        { q: 6, r: 0 },
+        { q: 7, r: 0 },
+        { q: 8, r: 0 },
+        { q: 9, r: 0 },
+        { q: 10, r: 0 }
+      ],
+      // West
+      [
+        { q: -2, r: 0 },
+        { q: -3, r: 0 },
+        { q: -4, r: 0 },
+        { q: -5, r: 0 },
+        { q: -6, r: 0 },
+        { q: -7, r: 0 },
+        { q: -8, r: 0 },
+        { q: -9, r: 0 },
+        { q: -10, r: 0 }
+      ],
+      // North (straight hex line; pointy-top, so this is the northward column)
+      [
+        { q: 0, r: -2 },
+        { q: 0, r: -3 },
+        { q: 0, r: -4 },
+        { q: 0, r: -5 },
+        { q: 0, r: -6 },
+        { q: 0, r: -7 },
+        { q: 0, r: -8 },
+        { q: 0, r: -9 },
+        { q: 0, r: -10 }
+      ],
+      // South
+      [
+        { q: 0, r: 2 },
+        { q: 0, r: 3 },
+        { q: 0, r: 4 },
+        { q: 0, r: 5 },
+        { q: 0, r: 6 },
+        { q: 0, r: 7 },
+        { q: 0, r: 8 },
+        { q: 0, r: 9 },
+        { q: 0, r: 10 }
+      ]
+    ],
+    // Vats sit beside each cluster. A 5-ring blast covers every vortex on that path.
+    waterTanks: [
+      { q: 9, r: 1, type: 'water_vat' },
+      { q: -10, r: 1, type: 'water_vat' },
+      { q: 1, r: -9, type: 'water_vat' },
+      { q: 1, r: 9, type: 'water_vat' }
+    ],
+    vortexes: [
+      // East — 3 vortexes
+      { q: 8, r: 0, level: 1 },
+      { q: 9, r: 0, level: 1 },
+      { q: 10, r: 0, level: 1 },
+      // West — 2 vortexes
+      { q: -9, r: 0, level: 1 },
+      { q: -10, r: 0, level: 1 },
+      // North — 4 vortexes
+      { q: 0, r: -7, level: 1 },
+      { q: 0, r: -8, level: 1 },
+      { q: 0, r: -9, level: 1 },
+      { q: 0, r: -10, level: 1 },
+      // South — 5 vortexes
+      { q: 0, r: 6, level: 1 },
+      { q: 0, r: 7, level: 1 },
+      { q: 0, r: 8, level: 1 },
+      { q: 0, r: 9, level: 1 },
+      { q: 0, r: 10, level: 1 }
+    ],
+    // Each jet's line reaches its vat and misses the vortex hexes.
+    placedTowers: [
+      { q: 5, r: 1, direction: 0, type: 'jet', rangeLevel: 4, powerLevel: 4 },
+      { q: -6, r: 1, direction: 3, type: 'jet', rangeLevel: 4, powerLevel: 4 },
+      { q: 1, r: -5, direction: 2, type: 'jet', rangeLevel: 4, powerLevel: 4 },
+      { q: 1, r: 5, direction: 5, type: 'jet', rangeLevel: 4, powerLevel: 4 }
+    ],
+    fires: [],
+    fireSpawners: [],
+    inventory: {
+      towers: [],
+      suppressionBombs: [],
+      shields: []
+    },
+    currency: 500,
+    waveDuration: 180,
+    // Level 33's gap (34182) stays above the 31500 XP from extinguishing all 14
+    // vortexes in one moment. A combo award is still what crosses the next level.
+    startingLevel: 33,
+    unlockedItems: ['jet'],
+    townHealth: CONFIG.TOWN_HEALTH_BASE
+  },
+  {
+    number: 4,
+    name: "Empty Dungeon",
+    description: "Visual test for a dungeon that comes up empty. A level 1 entrance sits just north of the east path with 1% health. Place the max jet on the path hex beside it, aim at the entrance, and start the wave. Every flood in this scenario returns no treasure, and two new entrances still appear.",
+    paths: [
+      [
+        { q: 2, r: 0 },
+        { q: 3, r: 0 },
+        { q: 4, r: 0 },
+        { q: 5, r: 0 },
+        { q: 6, r: 0 },
+        { q: 7, r: 0 },
+        { q: 8, r: 0 }
+      ]
+    ],
+    waterTanks: [],
+    fires: [],
+    fireSpawners: [],
+    dungeonEntrances: [
+      {
+        q: 5,
+        r: -1,
+        level: 1,
+        maxHealth: CONFIG.DUNGEON_ENTRANCE.levels[1].maxHealth,
+        health: Math.max(1, Math.round(CONFIG.DUNGEON_ENTRANCE.levels[1].maxHealth * 0.01)),
+      }
+    ],
+    forceDungeonEmpty: true,
+    inventory: {
+      towers: [
+        { type: 'jet', rangeLevel: 4, powerLevel: 4 }
+      ],
+      suppressionBombs: [],
+      shields: []
+    },
+    currency: 0,
+    waveDuration: 180,
+    startingLevel: 1,
+    unlockedItems: ['jet'],
+    townHealth: CONFIG.TOWN_HEALTH_BASE
   }
 ];
 

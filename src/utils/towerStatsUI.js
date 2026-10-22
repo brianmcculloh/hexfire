@@ -681,6 +681,8 @@ export function attachTowerDetailsButton(cardEl, gameState) {
 
   btn.addEventListener('mouseenter', (e) => {
     e.stopPropagation();
+    const gs = gameState || window.gameState;
+    if (gs?.tutorialMode) return;
     showDetailsTooltip(e.clientX, e.clientY);
   });
   btn.addEventListener('mouseleave', (e) => {
@@ -689,6 +691,8 @@ export function attachTowerDetailsButton(cardEl, gameState) {
   });
   btn.addEventListener('mousemove', (e) => {
     e.stopPropagation();
+    const gs = gameState || window.gameState;
+    if (gs?.tutorialMode) return;
     showDetailsTooltip(e.clientX, e.clientY);
   });
 
@@ -702,7 +706,7 @@ export function attachTowerDetailsButton(cardEl, gameState) {
     e.stopPropagation();
     e.preventDefault();
     const gs = gameState || window.gameState;
-    if (!gs || gs.scenarioMode) return;
+    if (!gs || gs.scenarioMode || gs.tutorialMode) return;
     if (typeof window !== 'undefined' && window.AudioManager) {
       window.AudioManager.playSFX('button1');
     }

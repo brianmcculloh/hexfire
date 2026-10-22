@@ -28,6 +28,17 @@ body.tutorial-mode .tutorial-allowed * {
     cursor: var(--cursor-default) !important;
     pointer-events: auto !important;
 }
+/* Tower statistics glass and settings gear stay blocked for the whole tutorial, even on an allowed card */
+body.tutorial-mode .tower-details-btn,
+body.tutorial-mode .tower-details-btn *,
+body.tutorial-mode .tutorial-allowed .tower-details-btn,
+body.tutorial-mode .tutorial-allowed .tower-details-btn *,
+body.tutorial-mode .tower-settings-gear,
+body.tutorial-mode .tower-settings-gear *,
+body.tutorial-mode .tutorial-allowed .tower-settings-gear,
+body.tutorial-mode .tutorial-allowed .tower-settings-gear * {
+    cursor: var(--cursor-x) !important;
+}
 /* When placing tower/item during tutorial, canvas must inherit body cursor (red X / green +) - overrides tutorial-allowed */
 body.tutorial-mode.placing-item #gameCanvas {
     cursor: inherit !important;
@@ -36,6 +47,22 @@ body.tutorial-mode.placing-item #gameCanvas {
 body.tutorial-mode .modal-overlay.active,
 body.tutorial-mode .modal-overlay.active * {
     cursor: var(--cursor-default) !important;
+}
+/* Movement-token Continue step: Cancel is not part of the lesson */
+body.tutorial-mode.tutorial-movement-continue #confirmCancelBtn,
+body.tutorial-mode.tutorial-movement-continue #confirmCancelBtn * {
+    cursor: var(--cursor-x) !important;
+}
+/* Upgrade lesson: only the current control stays clickable (power, not range or max) */
+body.tutorial-mode.tutorial-upgrade-select .modal-overlay.active button:not(.tutorial-allowed),
+body.tutorial-mode.tutorial-upgrade-select .modal-overlay.active button:not(.tutorial-allowed) *,
+body.tutorial-mode.tutorial-upgrade-power .modal-overlay.active button:not(.tutorial-allowed),
+body.tutorial-mode.tutorial-upgrade-power .modal-overlay.active button:not(.tutorial-allowed) *,
+body.tutorial-mode.tutorial-upgrade-range .modal-overlay.active button:not(.tutorial-allowed),
+body.tutorial-mode.tutorial-upgrade-range .modal-overlay.active button:not(.tutorial-allowed) *,
+body.tutorial-mode.tutorial-upgrade-confirm .modal-overlay.active button:not(.tutorial-allowed),
+body.tutorial-mode.tutorial-upgrade-confirm .modal-overlay.active button:not(.tutorial-allowed) * {
+    cursor: var(--cursor-x) !important;
 }
 /* Step 21: invisible overlay over shield - guarantees click is received */
 .tutorial-shield-overlay {
@@ -65,7 +92,7 @@ body.tutorial-mode .modal-overlay.active * {
 .tutorial-water-tank-bubble .tutorial-speech-bubble-text {
     display: block;
 }
-/* Tutorial step 21: shield must be clickable with default cursor (override .inventory-item red X) */
+/* Shield purchase step: shield must be clickable with default cursor (override .inventory-item red X) */
 body.tutorial-mode.tutorial-step-21 #shield-1-shop,
 body.tutorial-mode.tutorial-step-21 #shield-1-shop * {
     cursor: var(--cursor-default) !important;
@@ -80,6 +107,68 @@ body.tutorial-mode .tutorial-disabled {
 /* Step 20: Towers is the active tab (viewing Towers content) but not clickable - keep full opacity so it looks active */
 body.tutorial-mode.tutorial-step-20 #shopTab .shop-sub-tab-button[data-shop-sub-tab="towers"].tutorial-disabled {
     opacity: 1 !important;
+}
+
+/* Step 21: Items is the click target. Keep the bright purple art and pulse its size. */
+@keyframes tutorialItemsTabPulse {
+    0%, 100% {
+        transform: scale(1);
+    }
+    50% {
+        transform: scale(1.1);
+    }
+}
+
+body.tutorial-mode.tutorial-step-20 #shopTab .shop-sub-tab-button[data-shop-sub-tab="items"] {
+    position: relative;
+    z-index: 2;
+    background-image: url('assets/images/ui/button_purple_middle.png');
+    animation: tutorialItemsTabPulse 1.15s ease-in-out infinite;
+}
+
+body.tutorial-mode.tutorial-step-20 #shopTab .shop-sub-tab-button[data-shop-sub-tab="items"]::before {
+    background-image: url('assets/images/ui/button_purple_left.png');
+}
+
+body.tutorial-mode.tutorial-step-20 #shopTab .shop-sub-tab-button[data-shop-sub-tab="items"]::after {
+    background-image: url('assets/images/ui/button_purple_right.png');
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body.tutorial-mode.tutorial-step-20 #shopTab .shop-sub-tab-button[data-shop-sub-tab="items"] {
+        animation: none;
+    }
+}
+
+/* Power-ups lesson: Towers stays the visible tab, and only POWER-UPS pulses. */
+body.tutorial-mode.tutorial-step-powerups #shopTab .shop-sub-tab-button[data-shop-sub-tab="towers"].tutorial-disabled {
+    opacity: 1 !important;
+}
+
+body.tutorial-mode.tutorial-step-powerups #shopTab .shop-sub-tab-button[data-shop-sub-tab="powerups"] {
+    position: relative;
+    z-index: 2;
+    background-image: url('assets/images/ui/button_red_middle.png');
+    animation: tutorialItemsTabPulse 1.15s ease-in-out infinite;
+}
+
+body.tutorial-mode.tutorial-step-powerups #shopTab .shop-sub-tab-button[data-shop-sub-tab="powerups"]::before {
+    background-image: url('assets/images/ui/button_red_left.png');
+}
+
+body.tutorial-mode.tutorial-step-powerups #shopTab .shop-sub-tab-button[data-shop-sub-tab="powerups"]::after {
+    background-image: url('assets/images/ui/button_red_right.png');
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body.tutorial-mode.tutorial-step-powerups #shopTab .shop-sub-tab-button[data-shop-sub-tab="powerups"] {
+        animation: none;
+    }
+}
+
+/* Bottom power-up lesson: keep Restart/Exit above the indicator they would cover. */
+body.tutorial-mode.tutorial-step-bottom-powerup .tutorial-buttons-container {
+    bottom: 120px;
 }
 /* Tutorial blocked click notification - floats up and fades near click position */
 .tutorial-blocked-notification {
@@ -116,6 +205,58 @@ body.tutorial-mode.tutorial-steps-complete .scenario-dropdown-option,
 body.tutorial-mode.tutorial-steps-complete .scenario-dropdown-selected,
 body.tutorial-mode.tutorial-steps-complete .inventory-item {
     cursor: var(--cursor-default) !important;
+}
+
+/* Gameplay tips: same blocked-click cursor as the tutorial. Only the current action is allowed. */
+body.hint-active button,
+body.hint-active a[href],
+body.hint-active [role="button"],
+body.hint-active .cta-button,
+body.hint-active .tab-button,
+body.hint-active .scenario-dropdown-option,
+body.hint-active .scenario-dropdown-selected,
+body.hint-active .inventory-item {
+    cursor: var(--cursor-x) !important;
+}
+body.hint-active .hint-allowed,
+body.hint-active .hint-allowed * {
+    cursor: var(--cursor-default) !important;
+    pointer-events: auto !important;
+}
+
+/* Click-to-advance tips: pulse the control brighter so it reads as the next action. */
+@keyframes hintClickTargetBrighten {
+    0%, 100% {
+        filter: brightness(0.82) saturate(1);
+    }
+    50% {
+        filter: brightness(1.45) saturate(1.15);
+    }
+}
+
+body.hint-active .hint-click-target {
+    position: relative;
+    z-index: 3;
+    animation: hintClickTargetBrighten 1.05s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body.hint-active .hint-click-target {
+        animation: none;
+        filter: brightness(1.25) saturate(1.1);
+    }
+}
+.hint-artifact-preview {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 10px;
+    pointer-events: auto;
+    cursor: var(--cursor-default);
+}
+.hint-artifact-preview img {
+    width: 64px;
+    height: auto;
+    image-rendering: auto;
 }
 
 * {
@@ -397,6 +538,27 @@ body {
     display: flex; /* Use flex to center content */
     align-items: center; /* Center content vertically */
     justify-content: center; /* Center content horizontally */
+}
+
+/* No browser focus ring on buttons. Keyboard and mouse should look the same. */
+button,
+[role="button"] {
+    outline: none;
+}
+
+button::-moz-focus-inner,
+[role="button"]::-moz-focus-inner {
+    border: 0;
+}
+
+button:focus,
+button:focus-visible,
+button:active,
+[role="button"]:focus,
+[role="button"]:focus-visible,
+[role="button"]:active {
+    outline: none;
+    outline-offset: 0;
 }
 
 /* ============================================
@@ -1400,16 +1562,16 @@ body.placing-item #inventoryGrid .inventory-item.shield-mode-blocked {
 }
 
 .inventory-item.artifact .icon {
-    width: 70px;
-    height: 70px;
+    width: 90px;
+    height: 90px;
     margin: 0;
     flex-shrink: 0;
 }
 
 .inventory-item.artifact .icon .icon-inner img {
     display: block;
-    max-width: 62px;
-    max-height: 62px;
+    max-width: 82px;
+    max-height: 82px;
     width: auto;
     height: auto;
     object-fit: contain;
@@ -1493,6 +1655,16 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     overflow: visible;
 }
 
+/* Sixagon art is a tight hex. 25% larger than the 64px item icons, nudged down to sit in the frame like upgrade plans. */
+.inventory-item.sixagon-inventory-card .icon {
+    margin-top: 11px;
+}
+
+.inventory-item.sixagon-inventory-card .icon .icon-inner img {
+    height: 80px;
+    width: auto;
+}
+
 .inventory-item .icon .icon-inner {
     position: absolute;
     top: 50%;
@@ -1502,6 +1674,11 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     align-items: center;
     justify-content: center;
     pointer-events: none;
+}
+
+.inventory-item.powerup .icon {
+    width:60px;
+    height:60px;
 }
 
 /* Allow sprite graphics to exceed the icon box when needed */
@@ -1543,12 +1720,34 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     bottom: 20px;
     right: 17px;
     text-align:right;
+    font-family: "Luckiest Guy", Impact, sans-serif;
     font-size: 18px;
-    font-weight: bold;
+    font-weight: 400;
     line-height: 1;
     text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.85), -1px -1px 2px rgba(0, 0, 0, 0.5);
     z-index: 1000;
     pointer-events: none;
+}
+
+.inventory-item .inventory-card-level,
+.shop-owned-count {
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-weight: 400;
+}
+
+/* Luckiest Guy's baseline sits high in the em box. Nudge inventory figures back to the Exo 2 ink position. */
+.inventory-item .inventory-card-level,
+.inventory-item .inventory-stack-count {
+    transform: translateY(0.21em);
+}
+
+.shop-item-cost,
+.shop-item-cost span {
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-weight: 400;
+    font-size: 20px;
+    letter-spacing: 0.5px;
+    line-height: 1;
 }
 
 /* Inventory tab only: shift upgrade plan scroll art down (shop unchanged) */
@@ -2524,11 +2723,12 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 
 .wave-complete-high-score {
     position: absolute;
-    top: 10px;
-    right: -22px;
+    top: 8px;
+    right: 0;
     font-size: 13px;
     line-height: 13px;
-    width: 60px;
+    width: auto;
+    white-space: nowrap;
     text-align: center;
     font-weight: bold;
     color: #FFD700;
@@ -2538,6 +2738,26 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     letter-spacing: 0;
     font-family: "Exo 2", sans-serif;
 }
+
+.wave-complete-par-label {
+    position: relative;
+    display: inline-block;
+}
+
+.wave-complete-par-word {
+    position: absolute;
+    top: calc(100% + 1px);
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(148, 163, 184, 0.92);
+    font-size: 11px;
+    font-weight: normal;
+    font-family: "Exo 2", sans-serif;
+    line-height: 1;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
 
 .wave-complete-hero-graphic img {
     position: absolute;
@@ -2796,9 +3016,17 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     margin-left: -20px;
 }
 
-/* Group 30 rotating allies: stay below hero portrait tooltips */
+/* Group 30 rotating allies: in-world (body-level) bubbles stay below sidebar/modals */
 .survival-hero-speech-bubble {
-    z-index: 9000;
+    z-index: 50;
+}
+
+/*
+ * Gameplay speech bubbles appended to body (boss power, wave intros, survival heroes).
+ * Above the canvas, below sidebar (100), HUD overlays, and modal overlays (1000+).
+ */
+body > .character-speech-bubble {
+    z-index: 50;
 }
 
 /* Boss speech bubble: shrinks to fit content, black text (story classes can override for effects) */
@@ -2816,8 +3044,8 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     margin-left: -10px;
 }
 
-/* Speech bubbles: desaturate story color classes by 15% (brightness unchanged) */
-.character-speech-bubble :is(
+/* Speech bubbles and the lore screen: desaturate story color classes by 15% (brightness unchanged) */
+:is(.character-speech-bubble, .lore-speech) :is(
     .text-grove,
     .text-water,
     .text-fire,
@@ -2839,39 +3067,39 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
  * Gradient / cycle text: filter does not reliably affect background-clip gradients.
  * Override color tokens only (never the background shorthand) so clipping stays intact.
  */
-.character-speech-bubble .text-gradient-fire {
+:is(.character-speech-bubble, .lore-speech) .text-gradient-fire {
     --text-grad-fire-a: #f28a60;
     --text-grad-fire-b: #ee2828;
     --text-grad-fire-c: #ecaf14;
     --text-grad-fire-d: #e81313;
 }
-.character-speech-bubble .text-gradient-grove {
+:is(.character-speech-bubble, .lore-speech) .text-gradient-grove {
     --text-grad-grove-a: #27eabd;
     --text-grad-grove-b: #52ef33;
     --text-grad-grove-c: #baf36b;
     --text-grad-grove-d: #33ef8a;
 }
-.character-speech-bubble .text-gradient-water {
+:is(.character-speech-bubble, .lore-speech) .text-gradient-water {
     --text-grad-water-a: #3362ef;
     --text-grad-water-b: #3b99ef;
     --text-grad-water-c: #528ff1;
     --text-grad-water-d: #4b88f1;
     --text-grad-water-e: #4051f0;
 }
-.character-speech-bubble .text-gradient-upgrade {
+:is(.character-speech-bubble, .lore-speech) .text-gradient-upgrade {
     --text-grad-upgrade-a: #c946ea;
     --text-grad-upgrade-b: #f473df;
     --text-grad-upgrade-c: #ee2593;
     --text-grad-upgrade-d: #d633ef;
 }
-.character-speech-bubble .text-gradient-hexalon {
+:is(.character-speech-bubble, .lore-speech) .text-gradient-hexalon {
     --text-grad-hexalon-a: #a75f26;
     --text-grad-hexalon-b: #ec9913;
     --text-grad-hexalon-c: #b6681e;
     --text-grad-hexalon-d: #ed5a23;
 }
 /* Rainbow spans many hues — ~65% saturation in bubbles (solids use filter 85% on one color) */
-.character-speech-bubble .text-gradient-rainbow {
+:is(.character-speech-bubble, .lore-speech) .text-gradient-rainbow {
     --text-grad-rainbow-a: #df2020;
     --text-grad-rainbow-b: #df8620;
     --text-grad-rainbow-c: #dfdf20;
@@ -2880,32 +3108,32 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     --text-grad-rainbow-f: #2086df;
     --text-grad-rainbow-g: #df20df;
 }
-.character-speech-bubble .text-cycle-fire {
+:is(.character-speech-bubble, .lore-speech) .text-cycle-fire {
     --text-cycle-fire-a: #ec1313;
     --text-cycle-fire-b: #ecba13;
     --text-cycle-fire-c: #ec6d13;
 }
-.character-speech-bubble .text-cycle-grove {
+:is(.character-speech-bubble, .lore-speech) .text-cycle-grove {
     --text-cycle-grove-a: #27ea72;
     --text-cycle-grove-b: #b0ef33;
     --text-cycle-grove-c: #33ef68;
 }
-.character-speech-bubble .text-cycle-water {
+:is(.character-speech-bubble, .lore-speech) .text-cycle-water {
     --text-cycle-water-a: #337bef;
     --text-cycle-water-b: #17d7ec;
     --text-cycle-water-c: #39acef;
 }
-.character-speech-bubble .text-cycle-upgrade {
+:is(.character-speech-bubble, .lore-speech) .text-cycle-upgrade {
     --text-cycle-upgrade-a: #c946ea;
     --text-cycle-upgrade-b: #f473df;
     --text-cycle-upgrade-c: #d633ef;
 }
-.character-speech-bubble .text-cycle-hexalon {
+:is(.character-speech-bubble, .lore-speech) .text-cycle-hexalon {
     --text-cycle-hexalon-a: #a75f26;
     --text-cycle-hexalon-b: #ec9913;
     --text-cycle-hexalon-c: #ed5a23;
 }
-.character-speech-bubble .text-cycle-rainbow {
+:is(.character-speech-bubble, .lore-speech) .text-cycle-rainbow {
     --text-cycle-rainbow-a: #df2020;
     --text-cycle-rainbow-b: #df8620;
     --text-cycle-rainbow-c: #dfdf20;
@@ -2920,68 +3148,461 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     position: fixed;
     width: fit-content;
     min-width: 150px;
-    max-width: 340px;
+    max-width: none;
     margin: 0;
     padding: 15px 20px;
     font-size: 50px;
     font-weight:bold;
     pointer-events: none;
-    z-index: 100001;
+    z-index: 50;
     box-sizing: border-box;
     transform-origin: bottom center;
     word-break: normal;
     overflow-wrap: normal;
+    white-space: nowrap;
 }
 
-/* Large floating boss ability name (e.g. PURIFY) — black halo + orange glow for legibility */
+/* Hero ability cast speech — same timing as bosses, grove glow instead of fire */
+.hero-ability-speech-bubble {
+    position: fixed;
+    width: fit-content;
+    min-width: 150px;
+    max-width: none;
+    margin: 0;
+    padding: 15px 20px;
+    font-size: 50px;
+    font-weight: bold;
+    pointer-events: none;
+    z-index: 50;
+    box-sizing: border-box;
+    transform-origin: bottom center;
+    word-break: normal;
+    overflow-wrap: normal;
+    white-space: nowrap;
+}
+
+/* Large floating boss ability name — Luckiest Guy slam + 3D extrude + jitter + embers */
 .boss-ability-float-text {
-    display: inline-block;
-    font-weight: 700;
-    animation: bossAbilityFloatText 0.15s ease-in-out infinite alternate;
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-end;
+    pointer-events: none;
+    line-height: 1;
+    overflow: visible;
 }
 
-@keyframes bossAbilityFloatText {
+.boss-ability-float-jitter {
+    position: relative;
+    display: inline-block;
+    transform-origin: right bottom;
+    animation: bossAbilityJitter 0.15s linear 0.48s infinite;
+}
+
+.boss-ability-float-word {
+    position: relative;
+    z-index: 2;
+    display: inline-block;
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-weight: 400;
+    letter-spacing: 0.06em;
+    line-height: 0.95;
+    white-space: nowrap;
+    transform-origin: right bottom;
+    -webkit-text-stroke: 2px #140200;
+    paint-order: stroke fill;
+    text-shadow:
+        0 3px 0 #3a0800,
+        0 6px 0 #1c0400,
+        0 9px 0 #090100,
+        0 12px 0 #000,
+        0 16px 18px rgba(0, 0, 0, 0.62),
+        0 0 10px currentColor,
+        0 0 22px currentColor,
+        0 0 44px currentColor;
+    animation:
+        bossAbilityWordPop 0.62s cubic-bezier(0.16, 1.55, 0.32, 1) both,
+        bossAbilityWordGlow 0.9s ease-in-out 0.55s infinite alternate;
+}
+
+.boss-ability-float-ghost {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 1;
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-weight: 400;
+    letter-spacing: 0.06em;
+    line-height: 0.95;
+    white-space: nowrap;
+    color: #ff2a00;
+    opacity: 0.28;
+    pointer-events: none;
+    mix-blend-mode: screen;
+    animation: bossAbilityGhost 0.13s linear 0.48s infinite;
+}
+
+.boss-ability-float-word::before {
+    content: '';
+    position: absolute;
+    left: -10%;
+    right: -6%;
+    top: 46%;
+    height: 5px;
+    pointer-events: none;
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        currentColor 18%,
+        #fff6d2 50%,
+        currentColor 82%,
+        transparent 100%
+    );
+    filter: blur(0.4px);
+    transform: scaleX(0);
+    transform-origin: right center;
+    animation: bossAbilitySlash 0.42s cubic-bezier(0.16, 0.84, 0.32, 1) 0.08s both;
+}
+
+.boss-ability-float-ring {
+    position: absolute;
+    right: 8%;
+    bottom: 16%;
+    width: 22px;
+    height: 22px;
+    border: 3px solid currentColor;
+    border-radius: 50%;
+    opacity: 0;
+    pointer-events: none;
+    box-shadow: 0 0 12px currentColor;
+    animation: bossAbilityRing 0.72s ease-out forwards;
+}
+
+.boss-ability-float-spark {
+    position: absolute;
+    right: 12%;
+    bottom: 30%;
+    width: 6px;
+    height: 6px;
+    margin: -3px 0 0 -3px;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 0 8px currentColor;
+    pointer-events: none;
+    animation: bossAbilitySpark 0.64s ease-out forwards;
+    animation-delay: var(--delay, 0s);
+}
+
+.boss-ability-float-spark--hot {
+    background: #fff6d2;
+    box-shadow: 0 0 10px #fff6d2, 0 0 4px currentColor;
+}
+
+.boss-ability-float-ember {
+    position: absolute;
+    right: var(--origin-x, 20%);
+    bottom: 18%;
+    width: 3px;
+    height: 5px;
+    border-radius: 60% 60% 40% 40%;
+    background: currentColor;
+    box-shadow: 0 0 5px currentColor;
+    pointer-events: none;
+    opacity: 0;
+    animation: bossAbilityEmber var(--dur, 1.3s) linear var(--delay, 0s) infinite;
+}
+
+/* Hero casts: same slam, grove green, anchored on the left so the name grows out from the portrait */
+.boss-ability-float-text--grove {
+    color: #8dff45;
+    justify-content: flex-start;
+}
+
+.boss-ability-float-text--grove .boss-ability-float-jitter,
+.boss-ability-float-text--grove .boss-ability-float-word {
+    transform-origin: left bottom;
+}
+
+.boss-ability-float-text--grove .boss-ability-float-ghost {
+    color: #d6ff9a;
+}
+
+.boss-ability-float-text--grove .boss-ability-float-word {
+    -webkit-text-stroke: 2px #062006;
+    text-shadow:
+        0 3px 0 #0d3d0a,
+        0 6px 0 #072806,
+        0 9px 0 #031403,
+        0 12px 0 #000,
+        0 16px 18px rgba(0, 0, 0, 0.62),
+        0 0 10px currentColor,
+        0 0 22px currentColor,
+        0 0 44px currentColor;
+    animation:
+        bossAbilityWordPop 0.62s cubic-bezier(0.16, 1.55, 0.32, 1) both,
+        bossAbilityWordGlowGrove 0.9s ease-in-out 0.55s infinite alternate;
+}
+
+.boss-ability-float-text--grove .boss-ability-float-word::before {
+    transform-origin: left center;
+}
+
+.boss-ability-float-text--grove .boss-ability-float-ring {
+    right: auto;
+    left: 8%;
+}
+
+.boss-ability-float-text--grove .boss-ability-float-spark {
+    right: auto;
+    left: 12%;
+}
+
+.boss-ability-float-text--grove .boss-ability-float-ember {
+    right: auto;
+    left: var(--origin-x, 20%);
+}
+
+/* Green hero names, including Ancient Blessing: no boss shake, no fire sparks. */
+.boss-ability-float-text--grove .boss-ability-float-jitter,
+.boss-ability-float-text--hero .boss-ability-float-jitter {
+    animation: none;
+}
+
+.boss-ability-float-text--grove .boss-ability-float-ghost,
+.boss-ability-float-text--grove .boss-ability-float-ring,
+.boss-ability-float-text--grove .boss-ability-float-spark,
+.boss-ability-float-text--grove .boss-ability-float-ember,
+.boss-ability-float-text--hero .boss-ability-float-ghost {
+    display: none;
+}
+
+/* Soft mend halo and rising light. Transform/opacity only, each plays once. */
+.boss-ability-float-mend {
+    position: absolute;
+    left: 22%;
+    bottom: 18%;
+    width: 42px;
+    height: 42px;
+    border: 3px solid #d6ff9a;
+    border-radius: 50%;
+    opacity: 0;
+    pointer-events: none;
+    box-shadow: 0 0 14px rgba(198, 255, 130, 0.95);
+    animation: bossAbilityMendRing 1.9s ease-out forwards;
+}
+
+.boss-ability-float-mend--gold {
+    border-color: #ffe7a8;
+    box-shadow: 0 0 14px rgba(255, 220, 130, 0.9);
+}
+
+.boss-ability-float-mote {
+    position: absolute;
+    left: var(--origin-x, 20%);
+    bottom: 28%;
+    width: 12px;
+    height: 12px;
+    margin: -6px 0 0 -6px;
+    border-radius: 50%;
+    background: #d4ff8a;
+    box-shadow: 0 0 10px #e8ffb0, 0 0 3px #ffffff;
+    pointer-events: none;
+    opacity: 0;
+    animation: bossAbilityMendRise var(--dur, 1.5s) ease-out var(--delay, 0s) forwards;
+}
+
+.boss-ability-float-mote--gold {
+    width: 11px;
+    height: 11px;
+    background: #fff6c2;
+    box-shadow: 0 0 12px #ffe9a4, 0 0 3px #ffffff;
+}
+
+.boss-ability-float-mote--plus {
+    width: 22px;
+    height: 22px;
+    margin: -11px 0 0 -11px;
+    background: transparent;
+    box-shadow: none;
+    animation-name: bossAbilityMendRiseSpin;
+}
+
+.boss-ability-float-mote--plus::before,
+.boss-ability-float-mote--plus::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    background: #f8ffd8;
+    border-radius: 1px;
+    box-shadow: 0 0 8px #f4ffc0, 0 0 2px #ffffff;
+}
+
+.boss-ability-float-mote--plus::before {
+    width: 22px;
+    height: 4px;
+    margin: -2px 0 0 -11px;
+}
+
+.boss-ability-float-mote--plus::after {
+    width: 4px;
+    height: 22px;
+    margin: -11px 0 0 -2px;
+}
+
+.boss-ability-float-mote--leaf {
+    width: 16px;
+    height: 26px;
+    margin: -13px 0 0 -8px;
+    border-radius: 80% 0 80% 0;
+    background: #5ae06a;
+    box-shadow: 0 0 8px rgba(120, 255, 140, 0.85);
+    animation-name: bossAbilityMendRiseSpin;
+}
+
+.boss-ability-float-ember--ash {
+    width: 2px;
+    height: 2px;
+    border-radius: 50%;
+    background: #fff1c2;
+    box-shadow: 0 0 4px #fff1c2;
+}
+
+@keyframes bossAbilityWordPop {
+    0% { transform: scale(0.22) rotate(-8deg); }
+    58% { transform: scale(1.18) rotate(2deg); }
+    100% { transform: scale(1) rotate(0deg); }
+}
+
+@keyframes bossAbilityWordGlowGrove {
     0% {
-        transform: scale(1) translateY(0);
         text-shadow:
-            0 2px 4px rgba(0, 0, 0, 1),
-            0 0 10px rgba(0, 0, 0, 0.95),
-            0 0 22px rgba(0, 0, 0, 0.85),
-            -2px -2px 0 rgba(0, 0, 0, 0.9),
-            2px -2px 0 rgba(0, 0, 0, 0.9),
-            -2px 2px 0 rgba(0, 0, 0, 0.9),
-            2px 2px 0 rgba(0, 0, 0, 0.9),
+            0 3px 0 #0d3d0a,
+            0 6px 0 #072806,
+            0 9px 0 #031403,
+            0 12px 0 #000,
+            0 16px 18px rgba(0, 0, 0, 0.62),
             0 0 8px currentColor,
             0 0 18px currentColor,
-            0 0 36px currentColor;
-    }
-    50% {
-        transform: scale(1.015) translateY(-0.75px);
-        text-shadow:
-            0 2px 5px rgba(0, 0, 0, 1),
-            0 0 12px rgba(0, 0, 0, 0.95),
-            0 0 26px rgba(0, 0, 0, 0.85),
-            -2px -2px 0 rgba(0, 0, 0, 0.95),
-            2px -2px 0 rgba(0, 0, 0, 0.95),
-            -2px 2px 0 rgba(0, 0, 0, 0.95),
-            2px 2px 0 rgba(0, 0, 0, 0.95),
-            0 0 10px currentColor,
-            0 0 24px currentColor,
-            0 0 48px currentColor;
+            0 0 34px currentColor;
     }
     100% {
-        transform: scale(1.0075) translateY(-0.4px);
         text-shadow:
-            0 2px 4px rgba(0, 0, 0, 1),
-            0 0 10px rgba(0, 0, 0, 0.95),
-            0 0 22px rgba(0, 0, 0, 0.85),
-            -2px -2px 0 rgba(0, 0, 0, 0.9),
-            2px -2px 0 rgba(0, 0, 0, 0.9),
-            -2px 2px 0 rgba(0, 0, 0, 0.9),
-            2px 2px 0 rgba(0, 0, 0, 0.9),
+            0 3px 0 #0d3d0a,
+            0 6px 0 #072806,
+            0 9px 0 #031403,
+            0 12px 0 #000,
+            0 16px 18px rgba(0, 0, 0, 0.62),
+            0 0 14px currentColor,
+            0 0 30px currentColor,
+            0 0 56px currentColor;
+    }
+}
+
+@keyframes bossAbilityWordGlow {
+    0% {
+        text-shadow:
+            0 3px 0 #3a0800,
+            0 6px 0 #1c0400,
+            0 9px 0 #090100,
+            0 12px 0 #000,
+            0 16px 18px rgba(0, 0, 0, 0.62),
             0 0 8px currentColor,
             0 0 18px currentColor,
-            0 0 36px currentColor;
+            0 0 34px currentColor;
+    }
+    100% {
+        text-shadow:
+            0 3px 0 #3a0800,
+            0 6px 0 #1c0400,
+            0 9px 0 #090100,
+            0 12px 0 #000,
+            0 16px 18px rgba(0, 0, 0, 0.62),
+            0 0 14px currentColor,
+            0 0 30px currentColor,
+            0 0 56px currentColor;
+    }
+}
+
+@keyframes bossAbilityJitter {
+    0% { transform: translate(0, 0) rotate(0deg); }
+    11% { transform: translate(1.7px, -1.3px) rotate(-0.55deg); }
+    23% { transform: translate(-1.9px, 0.8px) rotate(0.5deg); }
+    35% { transform: translate(1.2px, 1.6px) rotate(0.2deg); }
+    48% { transform: translate(-1.5px, -1.1px) rotate(-0.45deg); }
+    61% { transform: translate(2px, 0.5px) rotate(0.6deg); }
+    74% { transform: translate(-0.9px, 1.4px) rotate(-0.2deg); }
+    87% { transform: translate(1px, -1.5px) rotate(0.35deg); }
+    100% { transform: translate(0, 0) rotate(0deg); }
+}
+
+@keyframes bossAbilityGhost {
+    0% { transform: translate(0, 0); opacity: 0.12; }
+    25% { transform: translate(2px, -1px); opacity: 0.4; }
+    50% { transform: translate(-2.2px, 0.7px); opacity: 0.16; }
+    75% { transform: translate(1.1px, 1.4px); opacity: 0.34; }
+    100% { transform: translate(0, 0); opacity: 0.12; }
+}
+
+@keyframes bossAbilitySlash {
+    0% { opacity: 0; transform: scaleX(0); }
+    35% { opacity: 1; transform: scaleX(1); }
+    100% { opacity: 0; transform: scaleX(1.08); }
+}
+
+@keyframes bossAbilityRing {
+    0% { opacity: 0.9; transform: scale(0.35); }
+    100% { opacity: 0; transform: scale(4.2); }
+}
+
+@keyframes bossAbilitySpark {
+    0% { opacity: 1; transform: translate(0, 0) scale(1); }
+    100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.15); }
+}
+
+@keyframes bossAbilityEmber {
+    0% { opacity: 0; transform: translate(0, 6px) scale(0.55); }
+    12% { opacity: 0.9; }
+    100% { opacity: 0; transform: translate(var(--drift, 8px), -78px) scale(0.2); }
+}
+
+@keyframes bossAbilityMendRing {
+    0% { opacity: 1; transform: scale(0.5); }
+    40% { opacity: 0.9; }
+    100% { opacity: 0; transform: scale(3.8); }
+}
+
+@keyframes bossAbilityMendRise {
+    0% { opacity: 0; transform: translate(0, 8px) scale(0.55); }
+    8% { opacity: 1; }
+    62% { opacity: 1; }
+    100% { opacity: 0; transform: translate(var(--drift, 10px), -110px) scale(1.05); }
+}
+
+@keyframes bossAbilityMendRiseSpin {
+    0% { opacity: 0; transform: translate(0, 6px) scale(0.6) rotate(-16deg); }
+    10% { opacity: 1; }
+    62% { opacity: 1; }
+    100% { opacity: 0; transform: translate(var(--drift, 10px), -120px) scale(1.1) rotate(22deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .boss-ability-float-word {
+        animation: none;
+        transform: none;
+    }
+    .boss-ability-float-jitter {
+        animation: none;
+        transform: none;
+    }
+    .boss-ability-float-word::before,
+    .boss-ability-float-ghost,
+    .boss-ability-float-ring,
+    .boss-ability-float-spark,
+    .boss-ability-float-ember,
+    .boss-ability-float-mend,
+    .boss-ability-float-mote {
+        animation: none;
+        display: none;
     }
 }
 
@@ -3311,14 +3932,17 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     100% { transform: scale(1.0075) translateY(-0.4px); text-shadow: 0 0 5px currentColor, 0 0 8px currentColor, 0 0 22px currentColor, 0 0 45px currentColor; }
 }
 
-/* Breathe: letter-spacing pulse */
+/* Breathe: letter-spacing pulse (nowrap so the extra spacing cannot wrap the phrase) */
 .text-breathe {
+    --text-breathe-min: 0.02em;
+    --text-breathe-max: 0.12em;
     display: inline-block;
+    white-space: nowrap;
     animation: textLetterSpacingPulse 2s ease-in-out infinite;
 }
 @keyframes textLetterSpacingPulse {
-    0%, 100% { letter-spacing: 0.02em; }
-    50% { letter-spacing: 0.12em; }
+    0%, 100% { letter-spacing: var(--text-breathe-min, 0.02em); }
+    50% { letter-spacing: var(--text-breathe-max, 0.12em); }
 }
 
 /* Jitter: rapid flicker (from legacy text-fire) */
@@ -3388,6 +4012,11 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     overflow: visible;
 }
 
+/* Don't let the generic modal fade sit on Close; spacing is handled by .splash-content padding */
+#settingsModal.splash-screen .splash-modal.modal-frame-9patch .modal-frame-content::after {
+    display: none;
+}
+
 .splash-menu-corner {
     position: absolute;
     top: 12px;
@@ -3430,11 +4059,6 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     transform: scale(1.04);
 }
 
-.splash-feedback-btn:focus-visible {
-    outline: 2px solid rgba(120, 180, 255, 0.65);
-    outline-offset: 3px;
-}
-
 .splash-feedback-btn img {
     display: block;
     width: auto;
@@ -3450,7 +4074,9 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     flex-direction: column;
     align-items: center;
     gap: 30px;
-    padding: 20px;
+    /* Pull the menu up into the frame and leave more room above Close */
+    margin-top: -24px;
+    padding: 0 20px 48px;
 }
 
 .splash-title {
@@ -3463,6 +4089,7 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     display: flex;
     align-items: center;
     gap: 20px;
+    line-height: 1;
 }
 
 .splash-description {
@@ -3593,8 +4220,85 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     align-items: center;
 }
 
+/* Same 90px slot as a single unlock icon, so the card text starts where it did. */
+.meta-burning-pair {
+    position: relative;
+    width: 90px;
+    height: 90px;
+    flex-shrink: 0;
+}
+
+.meta-burning-pair img {
+    position: absolute;
+    width: 62px;
+    height: auto;
+    object-fit: contain;
+    image-rendering: auto;
+}
+
+.meta-burning-pair-back {
+    left: 1px;
+    top: 7px;
+    z-index: 0;
+}
+
+.meta-burning-pair-front {
+    left: 33px;
+    top: 27px;
+    z-index: 1;
+}
+
+/* Crate top-left, chest up to the right, vault along the bottom — a triangle, 50% larger than the old stack. */
+.meta-burning-stack {
+    position: relative;
+    width: 126px;
+    height: 126px;
+    flex-shrink: 0;
+}
+
+.meta-progression-gallery-icon-wrap:has(.meta-burning-stack) {
+    width: 126px;
+    min-width: 126px;
+}
+
+.meta-burning-stack img {
+    position: absolute;
+    width: 78px;
+    height: auto;
+    object-fit: contain;
+    image-rendering: auto;
+    filter: drop-shadow(3px 4px 2px rgba(0, 0, 0, 0.55));
+}
+
+.meta-burning-stack-back {
+    left: 0;
+    top: 0;
+    z-index: 0;
+}
+
+.meta-burning-stack-mid {
+    left: 48px;
+    top: 8px;
+    z-index: 1;
+}
+
+.meta-burning-stack-front {
+    left: 8px;
+    top: 48px;
+    z-index: 2;
+}
+
 .meta-progression-gallery-card.is-locked .meta-progression-gallery-icon-wrap > :not(.meta-progression-gallery-lock) {
     filter: brightness(0) saturate(0);
+}
+
+/* Keep each container's own shadow after the silhouette, so the three stay separate. */
+.meta-progression-gallery-card.is-locked .meta-progression-gallery-icon-wrap > .meta-burning-stack {
+    filter: none;
+}
+
+.meta-progression-gallery-card.is-locked .meta-burning-stack img {
+    filter: brightness(0) saturate(0) drop-shadow(2px 3px 1px rgba(0, 0, 0, 0.85)) drop-shadow(-1px -1px 0 rgba(168, 198, 230, 0.45));
 }
 
 .meta-progression-gallery-card.is-locked .placement-new-item-name {
@@ -3610,7 +4314,7 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     top: 50%;
     transform: translate(-50%, -50%);
     filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.75));
-    z-index: 2;
+    z-index: 5;
 }
 
 .meta-progression-gallery-empty {
@@ -3702,6 +4406,15 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     font-size: 0.95rem;
 }
 
+.run-history-intro .run-history-muted {
+    display: inline-block;
+    margin: 4px 0 0;
+}
+
+.run-history-intro .run-history-resume-asterisk {
+    margin-left: 0;
+}
+
 .run-history-layout {
     display: flex;
     gap: 16px;
@@ -3765,11 +4478,24 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     margin-left: 2px;
 }
 
+.run-history-resume-asterisk {
+    color: #d7e3ff;
+    font-weight: 800;
+    margin-left: 2px;
+}
+
 .run-history-debug-note {
     margin: 0 0 14px;
     font-size: 0.85rem;
     line-height: 1.4;
     color: #ffb347;
+}
+
+.run-history-resume-note {
+    margin: 0 0 14px;
+    font-size: 0.85rem;
+    line-height: 1.4;
+    color: #c5d4f5;
 }
 
 .run-history-list-meta {
@@ -3820,6 +4546,63 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     gap: 10px;
 }
 
+.run-history-delete-btn {
+    margin-left: auto;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 120, 130, 0.45);
+    background: rgba(255, 80, 100, 0.16);
+    color: #ffb4bf;
+    font-family: inherit;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    cursor: var(--cursor-default);
+}
+
+.run-history-delete-btn:hover {
+    background: rgba(255, 80, 100, 0.28);
+}
+
+.run-history-accordion {
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.run-history-accordion-summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 2px;
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: #8ec5ff;
+    cursor: var(--cursor-default);
+    list-style: none;
+}
+
+.run-history-accordion-summary::-webkit-details-marker {
+    display: none;
+}
+
+.run-history-accordion-summary::before {
+    content: '';
+    width: 0;
+    height: 0;
+    border-top: 5px solid transparent;
+    border-bottom: 5px solid transparent;
+    border-left: 6px solid #8ec5ff;
+    flex: 0 0 auto;
+}
+
+.run-history-accordion[open] > .run-history-accordion-summary::before {
+    transform: rotate(90deg);
+}
+
+.run-history-accordion-body {
+    padding: 0 2px 8px 16px;
+}
+
 .run-history-detail-date {
     font-size: 1.05rem;
     font-weight: 700;
@@ -3842,6 +4625,7 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     color: #ffb4bf;
 }
 
+.run-history-outcome--no_further,
 .run-history-outcome--victory {
     background: rgba(76, 175, 80, 0.22);
     color: #b9f6b0;
@@ -4185,6 +4969,9 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     flex: 1 1 0;
     min-width: 0;
     width: auto !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
 }
 
 #confirmModal .modal-choices.modal-choices-single {
@@ -4206,12 +4993,155 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 }
 
 #confirmModal .modal-choices.modal-choices-triple {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
 }
 
 #confirmModal .modal-choices.modal-choices-triple .choice-btn {
-    flex: 1 1 auto;
-    min-width: 140px;
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+/* Repair | Destroy on one row, Cancel full-width underneath */
+#confirmModal .modal-choices.modal-choices-cancel-below {
+    flex-wrap: wrap;
+    row-gap: 12px;
+}
+
+#confirmModal .modal-choices.modal-choices-cancel-below #confirmExtraBtn,
+#confirmModal .modal-choices.modal-choices-cancel-below #confirmOkBtn {
+    flex: 1 1 calc(50% - 6px);
+    width: auto !important;
+    min-width: 0;
+}
+
+#confirmModal .modal-choices.modal-choices-cancel-below #confirmOkBtn {
+    order: 1;
+}
+
+#confirmModal .modal-choices.modal-choices-cancel-below #confirmExtraBtn {
+    order: 2;
+}
+
+#confirmModal .modal-choices.modal-choices-cancel-below #confirmExtraBtn:has(.repair-all-btn-content) {
+    flex: 1.55 1 auto;
+    white-space: nowrap;
+}
+
+#confirmModal .modal-choices.modal-choices-cancel-below:has(.repair-all-btn-content) #confirmOkBtn {
+    flex: 0.85 1 auto;
+}
+
+#confirmModal .modal-choices.modal-choices-cancel-below #confirmCancelBtn {
+    flex: 1 1 100%;
+    width: 100% !important;
+    order: 3;
+}
+
+#confirmModal.modal-overlay.confirm-modal-compact.active > .modal.modal-frame-9patch {
+    width: 500px;
+    max-width: min(500px, calc(100vw - 70px));
+}
+
+/* Repair-all confirm is wider so Cancel and the tower grid both fit */
+#confirmModal.modal-overlay:has(.repair-all-confirm-btn) > .modal.modal-frame-9patch {
+    width: 640px;
+    min-width: 640px;
+    max-width: min(640px, calc(100vw - 40px));
+}
+
+#confirmModal .modal-choices:has(.repair-all-confirm-btn) #confirmCancelBtn {
+    flex: 0 0 auto;
+    min-width: max-content;
+    width: auto !important;
+    white-space: nowrap;
+}
+
+/* Repair-all confirm: extra inset so the icons aren't flush with the button caps */
+#confirmModal #confirmOkBtn.repair-all-confirm-btn {
+    flex: 1 0 auto;
+    min-width: max-content;
+}
+
+#confirmModal #confirmOkBtn.repair-all-confirm-btn .repair-all-btn-content {
+    padding-left: 16px;
+    padding-right: 16px;
+}
+
+#confirmModal .modal-item-icon:has(.repair-all-exchange) {
+    margin: 0 0 30px;
+    overflow: visible;
+    align-items: center;
+    justify-content: center;
+}
+
+#confirmModal .repair-all-exchange {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    width: max-content;
+    max-width: 100%;
+}
+
+#confirmModal .repair-all-exchange-supplies {
+    width: 64px;
+    height: auto;
+    image-rendering: pixelated;
+    object-fit: contain;
+    flex: 0 0 auto;
+}
+
+#confirmModal .repair-all-exchange-arrow {
+    width: 30px;
+    height: auto;
+    image-rendering: pixelated;
+    object-fit: contain;
+    flex: 0 0 auto;
+}
+
+#confirmModal .repair-all-tower-grid {
+    display: grid;
+    align-items: center;
+    justify-items: center;
+    align-content: center;
+}
+
+#confirmModal .repair-all-tower {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    overflow: visible;
+}
+
+#confirmModal .repair-all-tower-art {
+    width: 48px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transform-origin: center center;
+    pointer-events: none;
+}
+
+#confirmModal .modal-choices.modal-choices-stacked {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+}
+
+#confirmModal .modal-choices.modal-choices-stacked .choice-btn {
+    width: 100% !important;
+    flex: 0 0 auto;
+    min-width: 0;
+}
+
+#confirmModal .modal-choices.modal-choices-stacked #confirmOkBtn {
+    order: 1;
+}
+
+#confirmModal .modal-choices.modal-choices-stacked #confirmCancelBtn {
+    order: 2;
 }
 
 /* Shop purchase confirm — item icon × quantity stepper */
@@ -4253,16 +5183,24 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 #confirmModal .modal-item-icon .artifact-trader-reward-stack {
     display: inline-flex;
     flex-direction: row;
-    align-items: center;
+    flex-wrap: nowrap;
+    align-items: flex-start;
     justify-content: center;
     gap: 10px;
 }
 
+#confirmModal .modal-item-icon .artifact-trader-reward-row--overlap .artifact-trader-reward-stack {
+    gap: 0;
+}
+
 #confirmModal .modal-item-icon .artifact-trader-reward-row {
     display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 0;
+    white-space: nowrap;
 }
 
 #confirmModal .artifact-trader-reward-count {
@@ -4413,6 +5351,24 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     text-align: center;
     max-width: 100%;
     line-height: 1.15;
+}
+
+/* Dollar amounts and x-multiples in confirm / upgrade modals.
+   Luckiest Guy's baseline sits high, so nudge the ink down to match Exo 2. */
+.modal-luckiest-figure,
+.modal-cost-amount,
+#confirmModal .modal-quantity-value,
+#confirmModal .modal-quantity-btn-step-label,
+#confirmModal .modal-quantity-max-count,
+#confirmModal .dungeon-reward-shop-value-amount,
+#confirmModal .token-voucher-bundle-qty,
+#confirmModal .token-voucher-bundle-payout,
+#confirmModal .auto-shields-confirm-count,
+#confirmModal .artifact-trader-reward-count {
+    font-family: "Luckiest Guy", Impact, sans-serif !important;
+    font-weight: 400 !important;
+    text-transform: none;
+    transform: translateY(0.21em);
 }
 
 /* Leaderboard: keep a stable frame width across Today / Yesterday / All Time */
@@ -4633,18 +5589,25 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 .modal-overlay.game-modal-enter > .splash-modal,
 .modal-overlay.game-modal-enter > .story-screen-container,
 .modal-overlay.game-modal-enter .map-progression-screen,
+.modal-overlay.game-modal-enter .beta-analysis-screen,
 .modal-overlay.game-modal-enter .specialty-screen,
 .modal-overlay.game-modal-enter .supercharge-screen,
 .modal-overlay.game-modal-enter .supercharge-options-screen {
     animation: gameModalContentFadeIn 0.338s ease-out forwards;
 }
 
-/* Game over: match hex-map reveal (~3s ease-out) */
-#gameOverModal.game-over-slow-enter.game-modal-enter {
-    animation-duration: 3s;
+/* Ending screens share one 5s fade. Hero casts begin only after it finishes. */
+#gameOverModal.game-over-slow-enter.game-modal-enter,
+#waveCompleteModal.victory-modal.victory-slow-enter.game-modal-enter,
+#waveCompleteModal.victory-modal--final-stand.final-stand-slow-enter.game-modal-enter {
+    animation-duration: 5s;
+    animation-timing-function: ease-in-out;
 }
-#gameOverModal.game-over-slow-enter.game-modal-enter > .modal {
-    animation-duration: 3s;
+#gameOverModal.game-over-slow-enter.game-modal-enter > .modal,
+#waveCompleteModal.victory-modal.victory-slow-enter.game-modal-enter > .modal,
+#waveCompleteModal.victory-modal--final-stand.final-stand-slow-enter.game-modal-enter > .modal {
+    animation-duration: 5s;
+    animation-timing-function: ease-in-out;
 }
 
 .modal-overlay.game-modal-exit {
@@ -4656,6 +5619,7 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 .modal-overlay.game-modal-exit > .splash-modal,
 .modal-overlay.game-modal-exit > .story-screen-container,
 .modal-overlay.game-modal-exit .map-progression-screen,
+.modal-overlay.game-modal-exit .beta-analysis-screen,
 .modal-overlay.game-modal-exit .specialty-screen,
 .modal-overlay.game-modal-exit .supercharge-screen,
 .modal-overlay.game-modal-exit .supercharge-options-screen {
@@ -4685,15 +5649,21 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     .modal-overlay.game-modal-enter > .splash-modal,
     .modal-overlay.game-modal-enter > .story-screen-container,
     .modal-overlay.game-modal-enter .map-progression-screen,
+    .modal-overlay.game-modal-enter .beta-analysis-screen,
     .modal-overlay.game-modal-enter .specialty-screen,
     .modal-overlay.game-modal-enter .supercharge-screen,
     .modal-overlay.game-modal-enter .supercharge-options-screen,
     #gameOverModal.game-over-slow-enter.game-modal-enter,
     #gameOverModal.game-over-slow-enter.game-modal-enter > .modal,
+    #waveCompleteModal.victory-modal.victory-slow-enter.game-modal-enter,
+    #waveCompleteModal.victory-modal.victory-slow-enter.game-modal-enter > .modal,
+    #waveCompleteModal.victory-modal--final-stand.final-stand-slow-enter.game-modal-enter,
+    #waveCompleteModal.victory-modal--final-stand.final-stand-slow-enter.game-modal-enter > .modal,
     .modal-overlay.game-modal-exit > .modal,
     .modal-overlay.game-modal-exit > .splash-modal,
     .modal-overlay.game-modal-exit > .story-screen-container,
     .modal-overlay.game-modal-exit .map-progression-screen,
+    .modal-overlay.game-modal-exit .beta-analysis-screen,
     .modal-overlay.game-modal-exit .specialty-screen,
     .modal-overlay.game-modal-exit .supercharge-screen,
     .modal-overlay.game-modal-exit .supercharge-options-screen,
@@ -4991,9 +5961,10 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     opacity: 0.92;
 }
 
-/* Reward icon(s) above Claim, centered */
+/* Reward icon(s) above Claim, centered as a tight group */
 .modal-overlay.artifact-trader-modal .artifact-trader-reward-row {
-    width: 100%;
+    width: auto;
+    max-width: 100%;
     margin-bottom: 0;
 }
 
@@ -5001,10 +5972,14 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 .modal-overlay.artifact-trader-modal .artifact-trader-reward-stack {
     display: inline-flex;
     flex-direction: row;
-    align-items: center;
+    align-items: flex-start;
     justify-content: center;
     gap: 10px;
     overflow: visible;
+}
+
+.modal-overlay.artifact-trader-modal .artifact-trader-reward-row--overlap .artifact-trader-reward-stack {
+    gap: 0;
 }
 
 .modal-overlay.artifact-trader-modal .artifact-trader-reward-stack img {
@@ -5013,9 +5988,10 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 
 .artifact-trader-reward-unit {
     display: inline-flex;
-    flex-direction: row;
+    flex-direction: column;
     align-items: center;
-    gap: 3px;
+    justify-content: flex-start;
+    gap: 2px;
     flex-shrink: 0;
 }
 
@@ -5028,6 +6004,7 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     white-space: nowrap;
     letter-spacing: 0.02em;
     pointer-events: none;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
 }
 
 .modal-overlay.artifact-trader-modal .artifact-trader-reward-part {
@@ -5051,6 +6028,10 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     font-family: "Exo 2", sans-serif;
     line-height: 1;
     text-shadow: 0 0 8px rgba(0, 255, 136, 0.35);
+}
+
+.modal-overlay.artifact-trader-modal .artifact-trader-reward-col {
+    overflow: visible;
 }
 
 /* Align completed checkmark with reward column (scroll) center line */
@@ -5303,6 +6284,16 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     border: 2px solid rgba(85, 255, 95, 0.72);
     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55), 0 0 18px rgba(55, 255, 70, 0.28);
     cursor: var(--cursor-default);
+}
+
+.sentinel-mode-panel,
+.perimeter-mode-panel,
+.charge-mode-panel {
+    transition: opacity 1s ease;
+}
+
+.tower-settings-panel--fading {
+    opacity: 0;
 }
 
 .charge-mode-title {
@@ -5745,20 +6736,240 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     font-weight: 700;
 }
 
+.dungeon-reward-stack-wrap .artifact-trader-reward-row {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 0;
+    max-width: none;
+    white-space: nowrap;
+}
+
 .dungeon-reward-stack-wrap .artifact-trader-reward-stack {
     display: inline-flex;
     flex-direction: row;
-    align-items: center;
+    flex-wrap: nowrap;
+    align-items: flex-start;
     justify-content: center;
     gap: 10px;
     overflow: visible;
     position: relative;
+    white-space: nowrap;
+}
+
+.dungeon-reward-stack-wrap .artifact-trader-reward-row--overlap .artifact-trader-reward-stack {
+    gap: 0;
 }
 
 .dungeon-reward-claim-btn.choice-btn.cta-button {
     width: auto;
     min-width: 110px;
     margin: 0;
+}
+
+/* Dungeon came up empty — stays up until Continue is clicked */
+.dungeon-empty-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 26000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(0, 0, 0, 0.88);
+    background-image: radial-gradient(ellipse at 50% 42%, rgba(176, 24, 40, 0.5), transparent 58%);
+    pointer-events: auto;
+    cursor: var(--cursor-default);
+    animation: gameModalBackdropFadeIn 0.28s ease-out forwards;
+}
+
+.dungeon-empty-overlay,
+.dungeon-empty-overlay * {
+    cursor: var(--cursor-default) !important;
+}
+
+.dungeon-empty-overlay.is-out {
+    animation: dungeonEmptyOverlayOut 0.42s ease forwards;
+}
+
+.dungeon-empty-content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    max-width: min(860px, 96vw);
+    padding: 12px 16px 8px;
+    pointer-events: none;
+}
+
+.dungeon-empty-stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 210px;
+    margin-top: 8px;
+}
+
+.dungeon-empty-sprite {
+    width: 108px;
+    height: auto;
+    image-rendering: auto;
+    filter: grayscale(1) brightness(0.5) sepia(0.7) hue-rotate(-15deg) saturate(3.2)
+        drop-shadow(0 10px 0 rgba(0, 0, 0, 0.35))
+        drop-shadow(0 0 18px rgba(255, 36, 56, 0.65));
+    animation: dungeonEmptySpriteIn 0.55s cubic-bezier(0.18, 1.4, 0.32, 1) both;
+}
+
+.dungeon-empty-burst {
+    position: absolute;
+    inset: -20px;
+    pointer-events: none;
+}
+
+.dungeon-empty-spark {
+    position: absolute;
+    left: 50%;
+    top: 42%;
+    width: 8px;
+    height: 8px;
+    margin: -4px 0 0 -4px;
+    border-radius: 50%;
+    background: #ff5c6a;
+    box-shadow: 0 0 10px #ff3044, 0 0 2px #fff;
+    opacity: 0;
+    animation: dungeonEmptySpark 0.9s ease-out forwards;
+}
+
+.dungeon-empty-spark:nth-child(3n) {
+    background: #ffd0a8;
+    box-shadow: 0 0 10px #ff8a5c;
+    width: 6px;
+    height: 6px;
+}
+
+.dungeon-empty-spark:nth-child(4n) {
+    background: #8b1530;
+    width: 5px;
+    height: 11px;
+    border-radius: 2px;
+}
+
+.dungeon-empty-word {
+    position: relative;
+    z-index: 2;
+    margin-top: -18px;
+    font-family: "Luckiest Guy", "Lilita One", Impact, sans-serif;
+    font-size: clamp(50px, 8.4vw, 84px);
+    font-weight: 400;
+    letter-spacing: 0.06em;
+    line-height: 0.85;
+    color: #ff4b5c;
+    text-shadow:
+        0 0 12px rgba(255, 70, 90, 0.95),
+        0 0 36px rgba(180, 16, 36, 0.65),
+        0 4px 0 #7a1024,
+        0 8px 0 #3d0814,
+        0 14px 22px rgba(0, 0, 0, 0.55);
+    animation: dungeonEmptyWordIn 0.62s cubic-bezier(0.16, 1.55, 0.32, 1) both;
+}
+
+.dungeon-empty-blurb {
+    color: #fecdd3;
+    font-size: 16px;
+    line-height: 1.45;
+    margin: 10px auto 0;
+    max-width: 640px;
+    text-align: center;
+    font-family: "Exo 2", sans-serif;
+}
+
+.dungeon-empty-follow {
+    color: #fda4af;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    margin: 8px auto 0;
+    text-align: center;
+    font-family: "Exo 2", sans-serif;
+}
+
+.dungeon-empty-continue.choice-btn.cta-button {
+    pointer-events: auto;
+    width: auto;
+    min-width: 200px;
+    margin: 22px 0 0;
+    color: #fff;
+    animation: dungeonEmptySkipIn 0.4s ease 0.45s both;
+}
+
+@keyframes dungeonEmptyOverlayOut {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
+
+@keyframes dungeonEmptyWordIn {
+    0% {
+        opacity: 0;
+        transform: scale(0.28) rotate(-6deg);
+    }
+    58% {
+        opacity: 1;
+        transform: scale(1.14) rotate(1.5deg);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1) rotate(0deg);
+    }
+}
+
+@keyframes dungeonEmptySpriteIn {
+    0% {
+        opacity: 0;
+        transform: translateY(16px) scale(0.7) rotate(-8deg);
+    }
+    60% {
+        opacity: 1;
+        transform: translateY(-4px) scale(1.06) rotate(3deg);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(0) scale(1) rotate(0deg);
+    }
+}
+
+@keyframes dungeonEmptySpark {
+    0% {
+        opacity: 0;
+        transform: rotate(var(--a)) translateY(0) scale(0.3);
+    }
+    18% {
+        opacity: 1;
+    }
+    100% {
+        opacity: 0;
+        transform: rotate(var(--a)) translateY(calc(var(--d) * -1)) scale(0.15);
+    }
+}
+
+@keyframes dungeonEmptySkipIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dungeon-empty-word,
+    .dungeon-empty-sprite,
+    .dungeon-empty-continue {
+        animation: none;
+        opacity: 1;
+        transform: none;
+    }
+    .dungeon-empty-spark {
+        display: none;
+    }
 }
 
 /* Token Voucher — movement token sellback picker (inventory) */
@@ -5959,6 +7170,87 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     pointer-events: none;
 }
 
+/* Tower settings gear — inventory bottom-left, map-towers list to the right of the card */
+.tower-settings-gear {
+    padding: 0;
+    border: none;
+    background: transparent;
+    cursor: var(--cursor-default);
+    line-height: 0;
+    z-index: 36;
+}
+
+.tower-settings-gear img {
+    width: 100%;
+    height: auto;
+    display: block;
+    pointer-events: none;
+}
+
+.tower-settings-gear--inventory {
+    position: absolute;
+    bottom: 17px;
+    left: 15px;
+    width: 34px;
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.inventory-item.tower:hover .tower-settings-gear--inventory {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.inventory-item.tower:hover .tower-settings-gear--inventory:hover {
+    opacity: 0.85;
+    transform: translateY(-3px);
+}
+
+.tower-settings-set-all {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.tower-settings-set-all-label {
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: var(--cursor-default);
+    user-select: none;
+}
+
+.tower-settings-set-all .toggle-switch {
+    width: 36px;
+    height: 18px;
+    flex-shrink: 0;
+}
+
+.tower-settings-set-all .toggle-slider:before {
+    height: 14px;
+    width: 14px;
+    left: 2px;
+    bottom: 2px;
+}
+
+.tower-settings-set-all .toggle-switch input:checked + .toggle-slider {
+    background-color: var(--set-all-color, #4CAF50);
+}
+
+.tower-settings-set-all .toggle-switch input:checked + .toggle-slider:before {
+    transform: translateX(18px);
+}
+
+.tower-settings-set-all .toggle-switch input:hover + .toggle-slider {
+    box-shadow: 0 0 6px var(--set-all-color, #4CAF50);
+}
+
 .token-voucher-bundle-icon {
     width: 34px;
     height: auto;
@@ -6103,6 +7395,34 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 
 .modal-overlay.wave-group-complete:not(.victory-modal) #continueBtn.choice-btn {
     margin: -24px auto 0 auto !important; /* +10px gap below total earned vs prior -34px; victory modal unchanged */
+}
+
+/* Per-wave complete: raise the total-earned banner and sit Collect just under it */
+#waveCompleteModal.modal-overlay:not(.wave-group-complete) .wave-complete-total-earned {
+    margin-top: -20px;
+}
+
+/* Only while Collect sits directly under the total-earned banner. Placement reuses #continueBtn. */
+#waveCompleteModal.modal-overlay:not(.wave-group-complete) .wave-complete-total-earned + #continueBtn.choice-btn {
+    margin: -62px auto 0 auto !important;
+}
+
+.wave-complete-total-earned--clickable {
+    cursor: var(--cursor-default);
+}
+
+.wave-complete-total-earned--clickable:hover {
+    filter: brightness(1.08);
+}
+
+.wave-complete-total-earned--clickable:active {
+    transform: translateY(2px);
+}
+
+.wave-complete-total-earned--clickable[aria-disabled="true"] {
+    pointer-events: none;
+    filter: none;
+    transform: none;
 }
 
 #waveCompleteModal.modal-overlay.victory-modal .modal {
@@ -6716,6 +8036,14 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     z-index: 1;
 }
 
+/* Settings frame is wide enough for five footer buttons on one row */
+#settingsModalInner > .modal.settings-modal-panel {
+    box-sizing: border-box;
+    width: min(1240px, calc(100vw - 32px));
+    max-width: min(1240px, calc(100vw - 32px));
+    max-height: 90vh;
+}
+
 /* Settings: pin footer buttons; settings grid scrolls with bottom fade */
 #settingsModalInner .modal-frame-content {
     display: flex;
@@ -6804,6 +8132,7 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 #settingsModalInner .modal-choices-settings-footer-row .choice-btn {
     flex: 1 1 0;
     min-width: 0;
+    white-space: nowrap;
 }
 
 /* Advanced settings: full-width Done only */
@@ -6816,8 +8145,8 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 }
 
 #advancedSettingsModal .modal-choices-advanced-footer .choice-btn {
-    flex: 1 1 100%;
-    width: 100%;
+    flex: 1 1 0;
+    width: auto;
     min-width: 0;
 }
 
@@ -6836,8 +8165,46 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     border-radius: 8px;
 }
 
-.setting-item.setting-item-display-name {
+.setting-item.setting-item-display-name,
+.setting-item.setting-item-alarms {
     grid-column: 1 / -1;
+}
+
+.setting-alarms-heading {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+    color: #fff;
+    font-weight: bold;
+}
+
+.setting-alarms-hint {
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 13px;
+    font-weight: normal;
+}
+
+.setting-alarms-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 24px;
+}
+
+.setting-alarms-grid > label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: #fff;
+    margin: 0;
+    cursor: var(--cursor-default);
+}
+
+@media (max-width: 560px) {
+    .setting-alarms-grid {
+        grid-template-columns: 1fr;
+    }
 }
 
 .setting-display-name-heading {
@@ -7003,6 +8370,32 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 /* Upgrade modal buttons - match hover behavior used elsewhere */
 .upgrade-modal-btn {
     transition: all 0.3s;
+}
+
+.upgrade-preview-value {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    margin-bottom: 5px;
+    font-size: 14px;
+    white-space: nowrap;
+}
+
+/* Bomber impact phrases are too long for one line inside the upgrade hex. */
+.upgrade-preview-value--wrap {
+    flex-wrap: wrap;
+    column-gap: 4px;
+    row-gap: 0;
+    max-width: 200px;
+    margin-bottom: 2px;
+    line-height: 1.15;
+    white-space: normal;
+    text-align: center;
+}
+
+.upgrade-preview-value--wrap .upgrade-preview-value-next {
+    flex-basis: 100%;
 }
 
 /* Hover effect for upgrade choice buttons (not CTA buttons) */
@@ -7232,6 +8625,142 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     height: auto;
 }
 
+/* Wave group 30 death: victory cast + the same game-over stats frame */
+#waveCompleteModal.victory-modal--final-stand .modal:has(.game-over-columns--has-unlocks) {
+    max-width: min(980px, calc(100vw - 40px));
+    width: min(980px, calc(100vw - 40px));
+}
+
+#waveCompleteModal.victory-modal--final-stand #waveStats {
+    min-width: 0;
+    width: 100%;
+    margin-bottom: 0;
+}
+
+#waveCompleteModal.victory-modal--final-stand .game-over-columns {
+    display: flex;
+    gap: 18px;
+    align-items: flex-start;
+    width: 100%;
+}
+
+#waveCompleteModal.victory-modal--final-stand .game-over-columns--has-unlocks {
+    gap: 28px;
+}
+
+#waveCompleteModal.victory-modal--final-stand .game-over-column {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+#waveCompleteModal.victory-modal--final-stand .game-over-column-stats {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+#waveCompleteModal.victory-modal--final-stand .game-over-stats-frame {
+    text-align: left;
+    background-image: url('assets/images/ui/frame-boss-info.png');
+    background-size: 100% 100%;
+    background-position: center;
+    background-repeat: no-repeat;
+    box-sizing: border-box;
+    padding: 54px 46px 70px 46px;
+    font-size: 20px;
+    min-width: 0;
+    width: 100%;
+    text-shadow:
+        0 0 4px rgba(0, 0, 0, 1),
+        0 0 10px rgba(0, 0, 0, 1),
+        0 4px 10px rgba(0, 0, 0, 1),
+        0 0 28px rgba(0, 0, 0, 1),
+        0 8px 48px rgba(0, 0, 0, 1);
+}
+
+#waveCompleteModal.victory-modal--final-stand .game-over-stat-value {
+    color: #00FF88;
+    font-weight: bold;
+}
+
+#waveCompleteModal.victory-modal--final-stand .game-over-stat-value-icons {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    vertical-align: middle;
+}
+
+#waveCompleteModal.victory-modal--final-stand .game-over-stat-icon {
+    width: 28px;
+    height: 28px;
+    object-fit: contain;
+    image-rendering: auto;
+    flex-shrink: 0;
+}
+
+#waveCompleteModal.victory-modal--final-stand .game-over-stat-icon--perfect {
+    width: 26px;
+    height: 26px;
+}
+
+#waveCompleteModal.victory-modal--final-stand .game-over-stats-actions {
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 10px;
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0;
+}
+
+#waveCompleteModal.victory-modal--final-stand .game-over-stats-actions-row {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 10px;
+    width: 100%;
+}
+
+#waveCompleteModal.victory-modal--final-stand .game-over-stats-actions-row .choice-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    width: auto !important;
+    white-space: nowrap;
+}
+
+#waveCompleteModal.victory-modal--final-stand .game-over-stats-actions > .game-over-main-menu-btn {
+    flex: 0 0 auto;
+    width: 100% !important;
+    white-space: nowrap;
+}
+
+#waveCompleteModal.victory-modal--final-stand .game-over-columns--has-unlocks .game-over-column-stats {
+    flex: 0 0 530px;
+    width: 530px;
+    max-width: 530px;
+}
+
+#waveCompleteModal.victory-modal--final-stand .game-over-columns--has-unlocks .game-over-column-unlock {
+    flex: 1 1 0;
+    min-width: 260px;
+    max-width: 360px;
+}
+
+#waveCompleteModal.victory-modal--final-stand .game-over-column-unlock .meta-progression-unlocks {
+    margin-top: 0;
+}
+
+#waveCompleteModal.victory-modal--final-stand .game-over-column-unlock .placement-new-items-container {
+    max-width: none;
+}
+
+#waveCompleteModal.victory-modal--final-stand .game-over-column-unlock .placement-new-item-frame {
+    width: 100%;
+    min-height: 166.5px;
+    height: auto;
+}
+
 .game-over-return-btn {
     position: fixed;
     left: 50%;
@@ -7413,6 +8942,18 @@ body.game-over-map-locked #sidePanelToggle {
     pointer-events: none;
     -webkit-user-drag: none;
     user-select: none;
+}
+
+/* Inventory icon-inner centering does not apply once the node is cloned into the ghost.
+   Without this, the sixagon image hangs off the top-left of the 48px box. */
+.tower-drag-ghost.sixagon-drag-ghost .icon-inner {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
 .inventory-item.tower-drag-source .icon {
@@ -7913,7 +9454,11 @@ body.game-not-started .overlay-top-stats {
     text-shadow: 0 0 2px rgba(0, 0, 0, 0.6), 0 1px 4px rgba(0, 0, 0, 0.7), 0 0 10px rgba(0, 0, 0, 0.5);
 }
 .overlay-top-stats .floating-stat-timer {
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-weight: 400;
     font-size: 22px;
+    /* Luckiest Guy's baseline sits high in the em box. */
+    transform: translateY(0.22em);
 }
 .overlay-top-stats .floating-stat-currency {
     color: #00FF88;
@@ -7948,9 +9493,10 @@ body.game-not-started .overlay-top-stats {
     position: absolute;
     left: 50%;
     top: 50%;
-    transform: translate(-50%, -67%);
+    transform: translate(-50%, calc(-67% + 0.21em));
+    font-family: "Luckiest Guy", Impact, sans-serif;
     font-size: 14px;
-    font-weight: 700;
+    font-weight: 400;
     color: #ffc654;
     line-height: 1;
     pointer-events: none;
@@ -7984,6 +9530,137 @@ body.game-not-started .overlay-top-stats {
     display: none !important;
 }
 
+/* Shared hotkey keycap. Use <kbd class="hotkey">W</kbd> wherever a shortcut is shown.
+   Height stays the same; width follows the label, with the same side padding on every key. */
+.hotkey {
+    --hotkey-size: 18px;
+    --hotkey-ink: #8d9bab;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    height: var(--hotkey-size);
+    width: auto;
+    margin: 0;
+    padding: 0 5px;
+    white-space: nowrap;
+    border: 1px solid rgba(141, 155, 171, 0.42);
+    border-radius: 3px;
+    background: linear-gradient(180deg, rgba(160, 172, 186, 0.14) 0%, rgba(141, 155, 171, 0.05) 46%, rgba(0, 0, 0, 0.28) 100%);
+    box-shadow:
+        inset 0 1px 0 rgba(180, 190, 200, 0.12),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.4);
+    font-family: ui-monospace, "SF Mono", "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas, monospace;
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-ligatures: none;
+    line-height: 1;
+    letter-spacing: 0;
+    color: var(--hotkey-ink);
+    text-transform: uppercase;
+    vertical-align: middle;
+}
+
+/* Keycap in the top-right of a reference screen. No caption. */
+.screen-hotkey-host {
+    position: relative;
+}
+
+.screen-hotkey {
+    position: absolute;
+    top: 2px;
+    right: 8px;
+    z-index: 4;
+    pointer-events: none;
+}
+
+/* Full-screen boards keep the key beside the title so it stays off the minimap and menu. */
+.screen-title-with-hotkey {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    flex-shrink: 0;
+    width: 100%;
+    margin-bottom: 6px;
+}
+
+.screen-title-with-hotkey .map-progression-title {
+    width: auto;
+    margin-bottom: 0;
+}
+
+.specialty-title-hotkey {
+    flex: 0 0 auto;
+    transform: translateY(-4px);
+}
+
+/* Water-power heatmap scale. Shown only while the overlay is on.
+   Sits just under the minimap hex, right edge lined up with the zoom pill. */
+.water-power-legend {
+    position: absolute;
+    top: calc(100% - 20px);
+    right: -5px;
+    z-index: 60;
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 210px;
+    padding: 8px 12px 9px;
+    background: rgba(8, 12, 18, 0.88);
+    border-radius: 10px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+    font-family: "Exo 2", sans-serif;
+    color: #fff;
+}
+
+.water-power-legend[hidden] {
+    display: none !important;
+}
+
+body.game-not-started .water-power-legend {
+    display: none !important;
+}
+
+.water-power-legend__title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+.water-power-legend__bar {
+    height: 10px;
+    border-radius: 5px;
+    overflow: hidden;
+    background: linear-gradient(90deg, #38d6cc 0%, #3068ff 20%, #8c38ff 40%, #e828bc 60%, #e62a36 80%, #ff4e2e 100%);
+}
+
+.water-power-legend__scale {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: #d5e6f5;
+}
+
+.water-power-legend__not-scale {
+    flex: 0 0 auto;
+    color: rgba(213, 230, 245, 0.72);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1;
+    pointer-events: auto;
+    cursor: var(--cursor-default);
+}
+
 /* Tower Status list (under FPS) — no outer frame; cards use tooltip-style blur */
 .tower-status-panel {
     position: relative;
@@ -7994,6 +9671,11 @@ body.game-not-started .overlay-top-stats {
     padding: 4px 0 0 8px;
     pointer-events: auto;
     margin-top: -13px;
+}
+
+/* Room for the settings gear that sits just to the right of a card */
+.tower-status-panel:has(.tower-settings-gear) {
+    max-width: 210px;
 }
 
 .tower-status-header-row {
@@ -8032,11 +9714,58 @@ body.game-not-started .overlay-top-stats {
     border-radius: 4px;
 }
 
+.tower-status-scroll-area:has(.tower-settings-gear) {
+    padding-right: 48px;
+}
+
 .tower-status-list {
     display: flex;
     flex-direction: column;
     gap: 5px;
     align-items: stretch;
+}
+
+.tower-status-row {
+    position: relative;
+}
+
+/* Keeps the pointer "on" the row while crossing the gap onto the gear. */
+.tower-status-row::after {
+    content: '';
+    position: absolute;
+    left: 100%;
+    top: 0;
+    bottom: 0;
+    width: 44px;
+    pointer-events: none;
+}
+
+.tower-status-row:hover::after,
+.tower-status-row--settings-open::after {
+    pointer-events: auto;
+}
+
+.tower-settings-gear--status {
+    position: absolute;
+    left: calc(100% + 5px);
+    top: 50%;
+    width: 28px;
+    transform: translateY(-50%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.tower-status-row:hover .tower-settings-gear--status,
+.tower-status-row--settings-open .tower-settings-gear--status {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.tower-status-row:hover .tower-settings-gear--status:hover,
+.tower-status-row--settings-open .tower-settings-gear--status:hover {
+    opacity: 0.85;
+    transform: translateY(calc(-50% - 2px));
 }
 
 .tower-status-card {
@@ -8116,12 +9845,15 @@ body.game-not-started .overlay-top-stats {
     }
 }
 
-.tower-status-card:hover::after {
+.tower-status-card:hover::after,
+.tower-status-card.tower-status-card--settings-open::after {
     border-color: rgba(255, 255, 255, 0.92);
+    border-width: 1px;
     animation: none;
 }
 
-.tower-status-card.tower-status-card--burning:hover::before {
+.tower-status-card.tower-status-card--burning:hover::before,
+.tower-status-card.tower-status-card--burning.tower-status-card--settings-open::before {
     animation: none;
     background: rgba(58, 18, 18, 0.72);
 }
@@ -8522,10 +10254,15 @@ body.left-overlays-collapsed .overlay-debug-selector {
 .overlay-value#overlayCurrency,
 .overlay-value.upgrade-tokens,
 .overlay-value.movement-tokens {
-    font-size: 21px;
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-weight: 400;
+    font-size: 27px;
+    letter-spacing:.5px;
     flex: 0 0 auto;
     margin-left: 0;
     text-align: left;
+    /* Luckiest Guy's baseline sits high in the em box. */
+    transform: translateY(0.21em);
 }
 
 /* Ensure overlay-label in currency/upgrade/movement rows matches progress label width */
@@ -8541,6 +10278,15 @@ body.left-overlays-collapsed .overlay-debug-selector {
     flex-wrap: wrap;
     gap: 0;
 }
+/* Plans + movement tokens stay on one line; icon and count never split. */
+.overlay-row-plans-tokens {
+    flex-wrap: nowrap;
+}
+.overlay-row-plans-tokens .overlay-resource-pair {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    white-space: nowrap;
+}
 .overlay-label-compact {
     margin-left: 0;
 }
@@ -8550,20 +10296,21 @@ body.left-overlays-collapsed .overlay-debug-selector {
     align-items: center;
 }
 .overlay-resource-pair-movement {
-    margin-left: 23px;
+    margin-left: 10px;
 }
 
 /* Color for fire-count, overlayPlacedTowers, and overlayPlacedItems is now set dynamically in updateUI() */
 
 .overlay-timer {
+    font-family: "Luckiest Guy", Impact, sans-serif;
     font-size: 46px;
     line-height:40px;
-    font-weight: bold;
+    font-weight: 400;
     color: white;
     text-align: center;
     margin: 0px 0;
     text-shadow: 0 0 10px rgba(255, 107, 53, 0.5);
-    transform:translateY(-5px);
+    transform: translateY(calc(-5px + 0.22em));
 }
 
 /* Progress Bar Container - matches reference UI kit design */
@@ -8606,9 +10353,10 @@ body.left-overlays-collapsed .overlay-debug-selector {
     position: absolute;
     left: 50%;
     top: 50%;
-    transform: translate(-50%, -65%);
+    transform: translate(-50%, calc(-65% + 0.21em));
+    font-family: "Luckiest Guy", Impact, sans-serif;
     font-size: 19px;
-    font-weight: bold;
+    font-weight: 400;
     color: #ffc654;
     pointer-events: none;
     text-align: center;
@@ -8776,6 +10524,7 @@ body.left-overlays-collapsed .overlay-debug-selector {
     margin-left: 0;
     flex: 1 1 auto;
     min-width: 0;
+    font-variant-numeric: tabular-nums;
 }
 .overlay-score-value.is-compact {
     font-size: 15px;
@@ -8806,7 +10555,7 @@ body.left-overlays-collapsed .overlay-debug-selector {
     top: 50%;
     transform: translate(-50%, -52%);
     margin-top:1px;
-    font-size: 20px !important;
+    font-size: 16px !important;
     font-weight: 800;
     font-family: "Exo 2", sans-serif;
     color: white;
@@ -9128,6 +10877,57 @@ body.left-overlays-collapsed .toast-notification-container {
     pointer-events: none;
 }
 
+/* Water power map toggle — flat-top hex under the zoom stack, lower-right of the minimap */
+.water-power-toggle {
+    position: absolute;
+    right: -23px;
+    bottom: 12px;
+    transform: translate(-50%, -50%);
+    z-index: 56;
+    width: 42px;
+    height: 36px;
+    padding: 4px 6px 3px;
+    box-sizing: border-box;
+    border: none;
+    background-color: #000;
+    clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
+    cursor: var(--cursor-default) !important;
+    line-height: 0;
+    transition: background-color 0.22s ease;
+}
+
+.water-power-toggle.is-on {
+    background-color: #fff;
+}
+
+.water-power-toggle img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: contain;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-drag: none;
+}
+
+.water-power-toggle:active {
+    transform: translate(-50%, -50%) scale(0.96);
+}
+
+.water-power-toggle:focus,
+.water-power-toggle:focus-visible {
+    outline: none;
+}
+
+body.cursor-click-feedback .water-power-toggle,
+body.cursor-click-feedback .water-power-toggle *,
+body.tutorial-mode .water-power-toggle,
+body.tutorial-mode .water-power-toggle *,
+body.hint-active .water-power-toggle,
+body.hint-active .water-power-toggle * {
+    cursor: var(--cursor-default) !important;
+}
+
 /* Tooltip Styles - match modal pattern exactly */
 #game-tooltip {
     position: fixed !important; /* Fixed positioning to appear above sidebar (which is also fixed) */
@@ -9136,8 +10936,8 @@ body.left-overlays-collapsed .toast-notification-container {
     border: none; /* Border is in ::after */
     max-width: 320px;
     text-wrap: pretty;
-    /* Ensure tooltip is above canvas and sidebar (sidebar z-index: 100) */
-    z-index: 99999 !important;
+    /* Above gameplay hints (#hintArrow is 200000). Hero-portrait tooltips stay higher. */
+    z-index: 210000 !important;
 }
 
 #game-tooltip.game-tooltip--hero-portrait {
@@ -9195,6 +10995,19 @@ body.left-overlays-collapsed .toast-notification-container {
 #game-tooltip .game-tooltip-header-line,
 #game-tooltip .game-tooltip-power-line {
     hyphens: auto;
+}
+
+/* Item, tower, and similar names at the top of a tooltip.
+   The universal font rule sets Exo 2 on every element, so inner spans need the face too. */
+#game-tooltip .tooltip-item-name,
+#game-tooltip .tooltip-item-name * {
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-weight: 400 !important;
+}
+
+#game-tooltip .tooltip-item-name {
+    letter-spacing: 0.5px;
+    transform: translateY(0.21em);
 }
 
 /* Blackfyre spawner: stats row stays on one line (tooltip widened in JS) */
@@ -9457,25 +11270,49 @@ body.left-overlays-collapsed .toast-notification-container {
     }
 }
 
-/* Save Game modal: title + fixed Close; only .save-slots-scroll scrolls */
-#saveGameModal .save-game-modal-content {
+/* Save/Load modals: title + fixed Close; only .save-slots-scroll scrolls */
+#saveGameModal .save-game-modal-content,
+#loadGameModal .save-game-modal-content {
     display: flex;
     flex-direction: column;
     overflow: hidden;
     min-height: 0;
 }
 
-#saveGameModal .save-game-modal-content::after {
+#saveGameModal .save-game-modal-content::after,
+#loadGameModal .save-game-modal-content::after {
     display: none;
 }
 
-#saveGameModal .save-game-modal-title {
+#saveGameModal .save-game-modal-title,
+#loadGameModal .save-game-modal-title {
+    position: relative;
     margin-bottom: 8px;
     flex-shrink: 0;
 }
 
+#saveGameModal .save-game-modal-shortcut,
+#loadGameModal .save-game-modal-shortcut {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    --hotkey-ink: #8d9bab;
+    font-family: "Exo 2", sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--hotkey-ink, #8d9bab);
+}
+
 /* Flex + min-height on wrapper so ::after gradient is anchored to the visible list viewport */
-#saveGameModal .save-slots-scroll-wrap {
+#saveGameModal .save-slots-scroll-wrap,
+#loadGameModal .save-slots-scroll-wrap {
     position: relative;
     flex: 1 1 auto;
     min-height: 0;
@@ -9484,7 +11321,8 @@ body.left-overlays-collapsed .toast-notification-container {
 }
 
 /* Fade at bottom of list (scroll hint); same colors as .modal-frame-9patch .modal-frame-content::after */
-#saveGameModal .save-slots-scroll-wrap::after {
+#saveGameModal .save-slots-scroll-wrap::after,
+#loadGameModal .save-slots-scroll-wrap::after {
     content: '';
     position: absolute;
     left: 0;
@@ -9496,36 +11334,44 @@ body.left-overlays-collapsed .toast-notification-container {
     z-index: 2;
 }
 
-#saveGameModal .save-slots-scroll {
+#saveGameModal .save-slots-scroll,
+#loadGameModal .save-slots-scroll {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
     overflow-x: hidden;
+    /* Clear the 36px bottom fade so the last slot isn't covered when fully scrolled */
+    padding-bottom: 40px;
     scrollbar-width: thin;
     scrollbar-color: rgba(34, 45, 75, 0.8) rgba(22, 33, 62, 0.3);
     -ms-overflow-style: -ms-autohiding-scrollbar;
 }
 
-#saveGameModal .save-slots-scroll::-webkit-scrollbar {
+#saveGameModal .save-slots-scroll::-webkit-scrollbar,
+#loadGameModal .save-slots-scroll::-webkit-scrollbar {
     width: 10px;
 }
 
-#saveGameModal .save-slots-scroll::-webkit-scrollbar-track {
+#saveGameModal .save-slots-scroll::-webkit-scrollbar-track,
+#loadGameModal .save-slots-scroll::-webkit-scrollbar-track {
     background: rgba(22, 33, 62, 0.3);
     border-radius: 5px;
 }
 
-#saveGameModal .save-slots-scroll::-webkit-scrollbar-thumb {
+#saveGameModal .save-slots-scroll::-webkit-scrollbar-thumb,
+#loadGameModal .save-slots-scroll::-webkit-scrollbar-thumb {
     background: rgba(34, 45, 75, 0.8);
     border-radius: 5px;
     border: 1px solid rgba(22, 33, 62, 0.5);
 }
 
-#saveGameModal .save-slots-scroll::-webkit-scrollbar-thumb:hover {
+#saveGameModal .save-slots-scroll::-webkit-scrollbar-thumb:hover,
+#loadGameModal .save-slots-scroll::-webkit-scrollbar-thumb:hover {
     background: rgba(40, 52, 85, 0.9);
 }
 
-#saveGameModal .save-game-modal-footer {
+#saveGameModal .save-game-modal-footer,
+#loadGameModal .save-game-modal-footer {
     flex-shrink: 0;
     margin-top: 12px;
     padding-top: 4px;
@@ -9533,11 +11379,12 @@ body.left-overlays-collapsed .toast-notification-container {
     box-sizing: border-box;
 }
 
-#saveGameModal .save-slots-container {
+#saveGameModal .save-slots-container,
+#loadGameModal .save-slots-container {
     margin: 0;
 }
 
-/* Load modal + default: slot list margins (Save modal overrides above) */
+/* Default slot list margins (Save/Load modals override above) */
 .save-slots-container {
     display: flex;
     flex-direction: column;
@@ -10299,6 +12146,85 @@ body.left-overlays-collapsed .toast-notification-container {
     gap: 16px;
 }
 
+.story-tutorial-cluster {
+    position: relative;
+    flex-shrink: 0;
+}
+
+.story-tutorial-toggle {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: var(--cursor-default);
+}
+
+.story-tutorial-toggle-label {
+    font-weight: bold;
+    color: #fff;
+    white-space: nowrap;
+}
+
+/* Callout under the quick-tutorial toggle. Tilted bottom-left → top-right, bobbing toward the switch. */
+#storyPanel5.story-tutorial-callout-visible .story-text {
+    padding-bottom: 124px;
+}
+
+.story-tutorial-flourish {
+    position: absolute;
+    top: calc(100% + 5px);
+    right: -16px;
+    display: none;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
+    pointer-events: none;
+    transform-origin: right top;
+    animation: storyTutorialFlourishBob 1.7s ease-in-out infinite;
+}
+
+.story-tutorial-flourish-arrow {
+    width: 34px;
+    height: 34px;
+    margin-right: 18px;
+    margin-bottom: 2px;
+    object-fit: contain;
+    image-rendering: crisp-edges;
+    transform: rotate(180deg);
+    filter: drop-shadow(0 0 6px rgba(110, 255, 190, 0.85)) drop-shadow(0 2px 2px rgba(0, 0, 0, 0.65));
+}
+
+.story-tutorial-flourish-text {
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-size: 20px;
+    font-weight: 400;
+    line-height: 1.05;
+    letter-spacing: 0.4px;
+    text-align: left;
+    white-space: normal;
+    background: linear-gradient(100deg, #c8ff5a 0%, #fff36a 42%, #5dfff2 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 2px 0 #102018) drop-shadow(0 0 10px rgba(130, 255, 170, 0.55));
+}
+
+#storyPanel5.story-tutorial-callout-visible .story-tutorial-flourish {
+    display: flex;
+}
+
+@keyframes storyTutorialFlourishBob {
+    0%, 100% { transform: translateY(0) rotate(-9deg); }
+    50% { transform: translateY(6px) rotate(-9deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .story-tutorial-flourish {
+        animation: none;
+        transform: rotate(-9deg);
+    }
+}
+
 .story-next-btn {
     /* padding-left and padding-right come from .cta-button (28px each) */
     /* font-size, font-weight, letter-spacing, and text-transform come from .cta-button */
@@ -10306,6 +12232,26 @@ body.left-overlays-collapsed .toast-notification-container {
     color: #fff;
     flex-shrink: 0;
     width: auto; /* Auto width based on content, respecting .cta-button padding */
+}
+
+@keyframes storyStartPulse {
+    0%, 100% {
+        transform: scale(1);
+    }
+    50% {
+        transform: scale(1.045);
+    }
+}
+
+.story-start-btn {
+    transform-origin: center center;
+    animation: storyStartPulse 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .story-start-btn {
+        animation: none;
+    }
 }
 
 /* Tutorial buttons container - bottom right, fixed position; right value updated by JS based on sidebar state */
@@ -10337,6 +12283,7 @@ body.left-overlays-collapsed .toast-notification-container {
 }
 
 .tutorial-centered-bubble-inner {
+    position: relative;
     background: #fff;
     color: #000;
     padding: 28px 32px;
@@ -10384,9 +12331,52 @@ body.left-overlays-collapsed .toast-notification-container {
     width: 100%;
     gap: 16px;
 }
+
+/* Step text stays in the DOM for internal checks. Never paint tutorial step numbers. */
+.tutorial-step-indicator:not(.hint-step-indicator) {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    margin: -1px !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    clip-path: inset(50%) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+    pointer-events: none;
+}
+
+/* The counter is out of the row, so the step's blue button stays centered. */
+#tutorialCenteredBubble .tutorial-bubble-footer,
+#tutorialArrow .tutorial-bubble-footer {
+    justify-content: center;
+}
+
+#tutorialCenteredBubble .tutorial-continue-btn,
+#tutorialArrow .tutorial-speech-bubble-btn {
+    width: auto;
+}
+
+/* No button on this step: don't leave an empty footer under the copy. */
+#tutorialArrow .tutorial-bubble-footer:not(:has(#tutorialArrowContinueBtn:not([style*="display: none"]))) {
+    display: none;
+}
 .tutorial-bubble-footer .tutorial-step-indicator {
     margin-top: 0;
     margin-bottom: 0;
+}
+.tutorial-bubble-footer .hint-step-indicator {
+    flex: 0 1 auto;
+    min-width: 0;
+    text-transform: none;
+    letter-spacing: 0;
+    line-height: 1.25;
+    text-align: left;
+    align-self: flex-end;
+    /* Sit on the bubble's bottom padding instead of the button's vertical center. */
+    margin-bottom: -9px;
+    color: rgba(0, 0, 0, 0.48);
 }
 
 /* Tutorial arrow - points at current step target (animation on icon only) */
@@ -10397,6 +12387,19 @@ body.left-overlays-collapsed .toast-notification-container {
     display: flex;
     align-items: center;
     gap: 12px;
+}
+
+/* Above game modals (placement, realm map, confirms). Tooltips stay higher (#game-tooltip is 210000). */
+#hintArrow.tutorial-arrow,
+.hint-arrow.tutorial-arrow {
+    z-index: 200000;
+    opacity: 0;
+    transition: opacity 0.24s ease;
+}
+
+#hintArrow.tutorial-arrow.hint-visible,
+.hint-arrow.tutorial-arrow.hint-visible {
+    opacity: 1;
 }
 
 /* Default: arrow from left, pointing right. [bubble] [arrow] -> target (arrow between bubble and target) */
@@ -10474,6 +12477,166 @@ body.left-overlays-collapsed .toast-notification-container {
     flex-shrink: 0;
 }
 
+/* Cheebry — helper on tutorial and tip bubbles. Smaller than hero/boss portraits.
+   Once every 5s he plays a 1s speaking gesture (grow 10%, lean right, lean left, settle), then rests. */
+.cheebry-helper {
+    position: absolute;
+    right: -8px;
+    bottom: -18px;
+    height: 139px;
+    width: auto;
+    z-index: 3;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-drag: none;
+    --cheebry-rest: translateX(0);
+    transform-origin: center bottom;
+    animation: cheebry-speak 5s ease-in-out infinite;
+}
+
+@keyframes cheebry-speak {
+    0%, 20%, 100% {
+        transform: var(--cheebry-rest) scale(1) rotate(0deg);
+    }
+    7% {
+        transform: var(--cheebry-rest) scale(1.1) rotate(6deg);
+    }
+    14% {
+        transform: var(--cheebry-rest) scale(1.1) rotate(-6deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cheebry-helper {
+        animation: none;
+    }
+}
+
+/* Tips: just right of bottom-center so he clears the settings note. */
+#hintArrow .cheebry-helper,
+.hint-arrow .cheebry-helper {
+    right: auto;
+    left: calc(50% + 6px);
+    bottom: -23px;
+    height: 130px;
+    --cheebry-rest: translateX(-50%);
+    transform: translateX(-50%);
+}
+
+/* Tutorial steps with no CTA: smaller Cheebry, tucked into the bottom-right corner.
+   Top lines keep the normal right padding. A lead float (no shape) plus a gap float
+   shorten only the lines beside him. Short copy uses .cheebry-pad-full instead. */
+#tutorialArrow .tutorial-speech-bubble.cheebry-pad-full:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))),
+#tutorialHexIndicator .tutorial-speech-bubble.cheebry-pad-full,
+.tutorial-water-tank-bubble.cheebry-pad-full {
+    padding-right: 63px;
+}
+
+.cheebry-corner-lead,
+.cheebry-corner-gap {
+    display: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    pointer-events: none;
+}
+
+#tutorialArrow .tutorial-speech-bubble:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))):not(.cheebry-pad-full) .cheebry-corner-lead,
+#tutorialHexIndicator .tutorial-speech-bubble:not(.cheebry-pad-full) .cheebry-corner-lead,
+.tutorial-water-tank-bubble:not(.cheebry-pad-full) .cheebry-corner-lead {
+    display: block;
+    float: right;
+    width: 56px;
+    height: 0;
+    /* Takes vertical space so the gap float sits at the bottom, without indenting the lines beside it. */
+    shape-outside: inset(100% 0 0 0);
+}
+
+#tutorialArrow .tutorial-speech-bubble:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))):not(.cheebry-pad-full) .cheebry-corner-gap,
+#tutorialHexIndicator .tutorial-speech-bubble:not(.cheebry-pad-full) .cheebry-corner-gap,
+.tutorial-water-tank-bubble:not(.cheebry-pad-full) .cheebry-corner-gap {
+    display: block;
+    float: right;
+    clear: right;
+    width: 56px;
+    height: 72px;
+}
+
+#tutorialArrow .tutorial-speech-bubble:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))) .tutorial-speech-bubble-text,
+#tutorialHexIndicator .tutorial-speech-bubble .tutorial-speech-bubble-text,
+.tutorial-water-tank-bubble .tutorial-speech-bubble-text {
+    display: block;
+}
+
+#tutorialArrow .tutorial-speech-bubble:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))) .cheebry-helper,
+#tutorialHexIndicator .cheebry-helper,
+.tutorial-water-tank-bubble .cheebry-helper {
+    height: 73.5px;
+    right: -1px;
+    bottom: 2px;
+    left: auto;
+    --cheebry-rest: translateX(0);
+    transform: none;
+}
+
+/* Item names and all-caps labels. Bright fills on the white speech bubble. */
+.tutorial-term {
+    font-weight: 800;
+}
+/* Colored terms only. The fill covers the inner half of the stroke, so 4px shows as a 2px outline. */
+.tutorial-term:not(.tutorial-term-cheebry):not(.tutorial-term-place) {
+    -webkit-text-stroke: 4px #000;
+    paint-order: stroke fill;
+    text-shadow: 0 0 3px #000, 0 0 6px #000;
+}
+.tutorial-term-pause { color: #ff5c4d; }
+.tutorial-term-resume { color: #2ee06a; }
+.tutorial-term-shop { color: #b6ff00; }
+.tutorial-term-inventory { color: #ffb31a; }
+.tutorial-term-items { color: #c44dff; }
+.tutorial-term-towers { color: #7c8cff; }
+.tutorial-term-power { color: #ff5a5a; }
+.tutorial-term-fire { color: #ff8c1a; }
+.tutorial-term-water { color: #2eb6ff; }
+.tutorial-term-grove { color: #3dde6a; }
+.tutorial-term-shield { color: #ff6ae0; }
+.tutorial-term-jet { color: #f25a68; }
+.tutorial-term-bomb { color: #ff6b6b; }
+.tutorial-term-token { color: #23baba; }
+.tutorial-term-upgrade { color: #ff6ec0; }
+.tutorial-term-confirm { color: #3dde6a; }
+.tutorial-term-wave { color: #2ad4d4; }
+.tutorial-term-place { color: #000; }
+.tutorial-term-gift { color: #3dde6a; }
+.tutorial-term-currency { color: #00e676; }
+.tutorial-term-range { color: #1ee000; }
+.tutorial-term-xp { color: #ffd000; }
+.tutorial-term-cheebry { color: #000; }
+.tutorial-term-emphasis { color: #ff6d96; }
+
+/* Copy sits above Cheebry. White outline plus shadow keeps it readable if they overlap. */
+.tutorial-speech-bubble-text,
+.tutorial-centered-bubble-text,
+.hint-step-indicator {
+    position: relative;
+    z-index: 4;
+    text-shadow:
+        -1px -1px 0 #fff,
+        1px -1px 0 #fff,
+        -1px 1px 0 #fff,
+        1px 1px 0 #fff,
+        0 -1px 0 #fff,
+        0 1px 0 #fff,
+        -1px 0 0 #fff,
+        1px 0 0 #fff,
+        0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.tutorial-bubble-footer {
+    position: relative;
+    z-index: 4;
+}
+
 /* Bubble connector tail - points toward arrow. Default: bubble left of arrow, tail on right */
 .tutorial-speech-bubble::after {
     content: '';
@@ -10505,6 +12668,88 @@ body.left-overlays-collapsed .toast-notification-container {
     border-left-color: transparent;
     border-right-color: transparent;
     border-top-color: #fff;
+}
+
+/* Placement-screen tips: compact bubble, tilted off the top corner of the card.
+   The arrow sits on the outer bottom corner and the whole tip rotates about that tip. */
+.tutorial-arrow.hint-placement-tilt {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+}
+.tutorial-arrow.hint-placement-tilt.hint-placement-tilt-right {
+    transform-origin: 24px 100%;
+    transform: rotate(10deg);
+}
+.tutorial-arrow.hint-placement-tilt.hint-placement-tilt-left {
+    align-items: flex-end;
+    transform-origin: calc(100% - 24px) 100%;
+    transform: rotate(-10deg);
+}
+.tutorial-arrow.hint-placement-tilt .tutorial-speech-bubble {
+    order: 1;
+    padding: 8px 12px 8px 12px;
+    min-width: 0;
+    max-width: 236px;
+    font-size: 15px;
+    line-height: 1.28;
+    border-radius: 10px;
+}
+.hint-return-percent {
+    font-weight: 800;
+    color: #e10600;
+}
+.tutorial-arrow.hint-placement-tilt .tutorial-bubble-footer {
+    margin-top: 8px;
+    gap: 8px;
+}
+/* 75% of the standard 66px CTA, caps and type included. */
+.tutorial-arrow.hint-placement-tilt .tutorial-speech-bubble-btn.cta-button {
+    height: 49.5px;
+    background-size: 1px 49.5px;
+    padding-left: 21px;
+    padding-right: 21px;
+    font-size: 10.5px;
+    letter-spacing: 0.375px;
+}
+.tutorial-arrow.hint-placement-tilt .tutorial-speech-bubble-btn.cta-button::before,
+.tutorial-arrow.hint-placement-tilt .tutorial-speech-bubble-btn.cta-button::after {
+    width: 21px;
+    background-size: 21px 49.5px;
+}
+.tutorial-arrow.hint-placement-tilt .hint-step-indicator {
+    font-size: 10px;
+    line-height: 1.2;
+    margin-bottom: 5px;
+}
+.tutorial-arrow.hint-placement-tilt .tutorial-arrow-wrapper {
+    order: 2;
+    animation: tutorial-arrow-pulse-top 1.2s ease-in-out infinite;
+}
+.tutorial-arrow.hint-placement-tilt .tutorial-arrow-icon {
+    transform: rotate(0deg);
+}
+#hintArrow.hint-placement-tilt .cheebry-helper,
+.hint-arrow.hint-placement-tilt .cheebry-helper {
+    height: 96px;
+    bottom: -16px;
+    left: calc(50% + 4px);
+    right: auto;
+    --cheebry-rest: translateX(-50%);
+    transform: translateX(-50%);
+}
+.tutorial-arrow.hint-placement-tilt .tutorial-speech-bubble::after {
+    top: auto;
+    bottom: -14px;
+    left: 10px;
+    right: auto;
+    margin: 0;
+    border: 14px solid transparent;
+    border-top-color: #fff;
+}
+.tutorial-arrow.hint-placement-tilt.hint-placement-tilt-left .tutorial-speech-bubble::after {
+    left: auto;
+    right: 10px;
 }
 
 /* From bottom: bubble below arrow, tail points up */
@@ -10727,6 +12972,35 @@ body.left-overlays-collapsed .toast-notification-container {
 }
 
 /* Placement Phase Modal Styles */
+
+/* Nudge the whole placement block right of center so the hero portrait and
+   speech bubble don't cover the cards. Children stay centered inside the
+   block. On narrow windows the nudge shrinks so the widest row (three item
+   cards) keeps a gutter inside the right edge of the viewport. */
+#waveCompleteModal.placement-phase {
+    /* Vertical scroll only. A horizontal bar appears when four or more new-item
+       cards overflow the shifted layout; wrapping those cards removes the overflow. */
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+#waveCompleteModal.placement-phase .modal {
+    --placement-shift: 144px;
+    --placement-row-width: 921px; /* 3 × 297px cards + 2 × 15px gaps */
+    --placement-right-gutter: 20px;
+    position: relative;
+    left: min(
+        var(--placement-shift),
+        max(0px, calc((100vw - var(--placement-row-width)) / 2 - var(--placement-right-gutter)))
+    );
+}
+
+/* Extra new-item cards drop to the next row when one line would cross the viewport. */
+#waveCompleteModal.placement-phase .placement-new-items-container.placement-new-items-wrapped {
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
 .placement-header-container {
     position: relative;
     display: flex;
@@ -11372,15 +13646,16 @@ body.left-overlays-collapsed .toast-notification-container {
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 0;
     min-width: 0;
     overflow: hidden;
 }
 
 .placement-new-item-name {
     color: #1FE2F5;
+    font-family: "Luckiest Guy", Impact, sans-serif;
     font-size: 16px;
-    font-weight: bold;
+    font-weight: 400;
     text-transform: uppercase;
     word-wrap: break-word;
     overflow-wrap: break-word;
@@ -11531,9 +13806,11 @@ body.left-overlays-collapsed .toast-notification-container {
     position: relative;
     z-index: 3;
     color: white;
-    transform: translateY(8px);
-    font-size: 14px;
-    font-weight: bold;
+    /* 8px keeps the name in the hex; 0.21em corrects Luckiest Guy's high baseline. */
+    transform: translateY(calc(8px + 0.21em));
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-size: 16px;
+    font-weight: 400;
     text-transform: uppercase;
     text-align: center;
     line-height: 13px;
@@ -11542,7 +13819,7 @@ body.left-overlays-collapsed .toast-notification-container {
 
 .placement-new-fire-type-name-wrapped {
     font-size: 16px;
-    line-height: 15px;
+    line-height: 13px;
 }
 
 .placement-new-fire-type-right {
@@ -11588,11 +13865,22 @@ body.left-overlays-collapsed .toast-notification-container {
     margin-top: -4px;
 }
 
+.placement-new-vortex-name.placement-blackfyre-name-color-anim,
+#game-tooltip .placement-blackfyre-name-color-anim {
+    text-shadow:
+        0 0 4px rgba(255, 255, 255, 1),
+        0 0 12px rgba(255, 255, 255, 0.95),
+        0 0 22px rgba(255, 255, 255, 0.6),
+        0 0 1px rgba(0, 0, 0, 0.8);
+}
+
 .placement-new-vortex-name {
-    font-size: 13px;
-    font-weight: bold;
-    line-height: 1.15;
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-size: 16px;
+    font-weight: 400;
+    line-height: 13px;
     text-align: center;
+    transform: translateY(0.21em);
     max-width: 110px;
     text-shadow:
         -1px -1px 0 #000,
@@ -11631,11 +13919,11 @@ body.left-overlays-collapsed .toast-notification-container {
     padding: 0 0 6px 0;
     display: grid;
     grid-template-columns:
-        22px
+        36px
         max-content
-        4.5rem
+        5.5rem
         5.25rem
-        4.25rem;
+        4.75rem;
     column-gap: 8px;
     row-gap: 10px;
     align-items: center;
@@ -11665,8 +13953,11 @@ body.left-overlays-collapsed .toast-notification-container {
 }
 
 .placement-fire-type-name {
-    font-size: 14px;
-    font-weight: 600;
+    font-family: "Luckiest Guy", Impact, sans-serif !important;
+    font-size: 16px;
+    line-height: 13px;
+    font-weight: 400 !important;
+    transform: translateY(0.21em);
     min-width: min-content;
     white-space: nowrap;
     overflow: visible;
@@ -11687,6 +13978,7 @@ body.left-overlays-collapsed .toast-notification-container {
     text-align: right;
     justify-self: end;
     font-variant-numeric: tabular-nums;
+    cursor: var(--cursor-default);
 }
 
 .placement-fire-type-stat {
@@ -11706,6 +13998,23 @@ body.left-overlays-collapsed .toast-notification-container {
 
 .placement-fire-type-stat-dps {
     justify-self: start;
+}
+
+.placement-vortex-type-gap {
+    grid-column: 1 / -1;
+    height: 4px;
+}
+
+.placement-fire-type-vortex-sprite {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+    justify-self: center;
+    align-self: center;
+    image-rendering: auto;
+    transform-origin: center center;
+    animation: placementVortexSpin var(--vortex-spin-duration, 3.571s) linear infinite;
+    pointer-events: none;
 }
 
 .placement-fire-type-stat img {
@@ -11746,7 +14055,7 @@ body.left-overlays-collapsed .toast-notification-container {
     0 0 1px rgba(255, 255, 255, 1),
         0 0 6px rgba(255, 255, 255, 0.5),
         0 0 20px rgba(255, 255, 255, 0.5);
-    font-weight:900;
+    font-weight: 400;
 }
 
 .placement-new-fire-type--dark-fire .placement-new-fire-type-hex--rim {
@@ -12353,14 +14662,6 @@ body.left-overlays-collapsed .toast-notification-container {
     color: #ffe566;
 }
 
-.map-progression-tooltip-star-note {
-    margin: 0 0 4px;
-    font-size: 10px;
-    line-height: 1.3;
-    color: rgba(148, 163, 184, 0.92);
-    font-style: italic;
-}
-
 .map-progression-tooltip-star-waves {
     display: flex;
     flex-direction: column;
@@ -12378,6 +14679,75 @@ body.left-overlays-collapsed .toast-notification-container {
 
 .map-progression-tooltip-row--wave .map-progression-tooltip-star-icons {
     letter-spacing: 0.06em;
+}
+
+.map-progression-tooltip-row--samples {
+    align-items: center;
+}
+
+.map-progression-tooltip-samples {
+    display: inline-flex;
+    align-items: center;
+    gap: 0;
+}
+
+.map-progression-tooltip-sample {
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
+    image-rendering: auto;
+    display: block;
+}
+
+.hexalon-sample-slot {
+    width: 36px;
+    height: 36px;
+    object-fit: contain;
+    image-rendering: auto;
+    display: block;
+    margin-right: -8px;
+}
+
+.hexalon-sample-collection-row .hexalon-sample-slot:last-child {
+    margin-right: 0;
+}
+
+.hexalon-sample-slot.is-collected-pulse,
+.hexalon-sample-bonus.is-collected-pulse {
+    position: relative;
+    z-index: 2;
+    transform-origin: center center;
+    animation-name: hexalon-sample-collected-pulse;
+    animation-duration: 600ms;
+    animation-timing-function: ease;
+    animation-fill-mode: both;
+}
+
+@keyframes hexalon-sample-collected-pulse {
+    0% { transform: scale(1); }
+    45% { transform: scale(1.42); }
+    100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .hexalon-sample-slot.is-collected-pulse,
+    .hexalon-sample-bonus.is-collected-pulse {
+        animation: none;
+    }
+}
+
+.hexalon-sample-silhouette {
+    filter:
+        brightness(0)
+        drop-shadow(1px 0 0 rgba(230, 230, 230, 0.9))
+        drop-shadow(-1px 0 0 rgba(230, 230, 230, 0.9))
+        drop-shadow(0 1px 0 rgba(230, 230, 230, 0.9))
+        drop-shadow(0 -1px 0 rgba(230, 230, 230, 0.9));
+    opacity: 0.9;
+}
+
+.map-progression-tooltip-par--met {
+    color: #00ff88;
 }
 
 .map-progression-tooltip-row--perfect .map-progression-tooltip-star-icons,
@@ -12511,12 +14881,13 @@ body:has(.dungeon-reward-overlay) #confirmModal.modal-overlay.active {
 }
 
 .specialty-column-header {
-    font-family: "Exo 2", sans-serif;
-    font-size: 18px;
-    font-weight: 700;
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-size: 30px;
+    font-weight: 400;
     text-transform: uppercase;
     letter-spacing: 0.06em;
     text-align: center;
+    transform: translateY(0.21em);
 }
 
 .specialty-column--time .specialty-column-header {
@@ -12841,6 +15212,8 @@ body:has(.dungeon-reward-overlay) #confirmModal.modal-overlay.active {
 }
 
 #specialtyModal .artifact-trader-reward-count {
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-weight: 400;
     font-size: 20px;
 }
 
@@ -12878,8 +15251,9 @@ body:has(.dungeon-reward-overlay) #confirmModal.modal-overlay.active {
 
 .specialty-column--time .artifact-trader-reward-count {
     position: static;
+    font-family: "Luckiest Guy", Impact, sans-serif;
     font-size: 16px;
-    font-weight: 800;
+    font-weight: 400;
     line-height: 1;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
 }
@@ -12901,9 +15275,9 @@ body:has(.dungeon-reward-overlay) #confirmModal.modal-overlay.active {
 
 .specialty-milestone-money-amount {
     color: #00FF88;
-    font-family: "Exo 2", sans-serif;
+    font-family: "Luckiest Guy", Impact, sans-serif;
     font-size: 15px;
-    font-weight: 700;
+    font-weight: 400;
     line-height: 1.1;
     text-align: center;
     white-space: nowrap;
@@ -12945,14 +15319,8 @@ button.tower-stats-header-trigger.label {
     line-height: normal;
 }
 
-.tower-stats-header-trigger:hover,
-.tower-stats-header-trigger:focus-visible {
+.tower-stats-header-trigger:hover {
     filter: brightness(1.08);
-}
-
-.tower-stats-header-trigger:focus-visible {
-    outline: 1px solid rgba(255, 255, 255, 0.45);
-    outline-offset: 2px;
 }
 
 #towerStatsModal.tower-stats-overlay {
@@ -13054,11 +15422,12 @@ button.tower-stats-header-trigger.label {
 
 .tower-stats-row-title {
     color: #ffffff;
-    font-family: "Exo 2", sans-serif;
-    font-size: 14px;
-    font-weight: 700;
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-size: 25px;
+    font-weight: 400;
     letter-spacing: 0.3px;
     margin-bottom: 2px;
+    transform: translateY(0.21em);
 }
 
 .tower-stats-metric {
@@ -13133,6 +15502,373 @@ button.tower-stats-header-trigger.label {
 .tower-stats-footer {
     flex-shrink: 0;
     margin-top: 8px;
+}
+
+/* Lore — full-screen cast list from Settings */
+#loreModal.lore-overlay {
+    z-index: 1660;
+    background: #05070e;
+    padding: 18px 12px 20px;
+    align-items: stretch;
+    justify-content: center;
+    overflow: hidden;
+}
+
+#loreModal.lore-overlay.active {
+    display: flex;
+}
+
+.lore-screen {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    min-height: 0;
+    margin: 0 auto;
+    pointer-events: auto;
+}
+
+.lore-cast-tabs {
+    display: flex;
+    flex-shrink: 0;
+    width: min(560px, 100%);
+    margin: 4px auto 14px;
+}
+
+.lore-cast-tabs .shop-sub-tab-button {
+    color: #fff;
+}
+
+.lore-grid-wrap {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
+    overflow: auto;
+    padding: 4px 8px 18px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(120, 180, 255, 0.45) rgba(0, 0, 0, 0.25);
+}
+
+.lore-grid {
+    display: grid;
+    /* One column once a card can no longer hold a doubled portrait plus a readable text column. */
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 720px), 1fr));
+    gap: 14px 16px;
+    width: 100%;
+    align-items: stretch;
+}
+
+.lore-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 18px;
+    min-width: 0;
+    padding: 16px 16px 18px 14px;
+    border-radius: 8px;
+    background: rgba(12, 18, 28, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.lore-card-side {
+    flex: 0 0 270px;
+    width: 270px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.lore-card-portrait {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    width: 100%;
+}
+
+.lore-card-portrait img {
+    display: block;
+    max-width: 100%;
+    max-height: 378px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    object-position: center top;
+    pointer-events: none;
+    user-select: none;
+}
+
+.lore-card-portrait.is-locked {
+    position: relative;
+}
+
+.lore-card-portrait.is-locked img {
+    filter:
+        brightness(0)
+        drop-shadow(1px 0 0 rgba(214, 224, 234, 0.8))
+        drop-shadow(-1px 0 0 rgba(214, 224, 234, 0.8))
+        drop-shadow(0 1px 0 rgba(214, 224, 234, 0.8))
+        drop-shadow(0 -1px 0 rgba(214, 224, 234, 0.8));
+    opacity: 0.92;
+}
+
+.lore-card-portrait-mystery {
+    position: absolute;
+    left: 50%;
+    top: 46%;
+    transform: translate(-50%, -50%);
+    color: rgba(255, 255, 255, 0.88);
+    font-family: "Exo 2", sans-serif;
+    font-size: 84px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+    pointer-events: none;
+    user-select: none;
+}
+
+.lore-card--locked .lore-card-name,
+.lore-card--locked .lore-card-title,
+.lore-card--locked .lore-card-realm,
+.lore-card--locked .lore-power-name,
+.lore-card--locked .lore-power-desc {
+    letter-spacing: 0.14em;
+}
+
+.lore-card-meta {
+    min-width: 0;
+}
+
+.lore-card-speech {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.lore-card-heading {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 10px 12px 11px;
+    border-radius: 8px;
+    background: rgba(190, 230, 165, 0.07);
+    border: 1px solid rgba(186, 230, 170, 0.22);
+}
+
+.lore-card--boss .lore-card-heading {
+    background: rgba(255, 160, 140, 0.07);
+    border-color: rgba(255, 170, 150, 0.24);
+}
+
+.lore-card-name {
+    margin: 0;
+    color: #ffffff;
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-size: 26px;
+    font-weight: 400;
+    letter-spacing: 0.3px;
+    line-height: 1.05;
+}
+
+.lore-card-title {
+    color: rgba(255, 255, 255, 0.86);
+    font-family: "Exo 2", sans-serif;
+    font-size: 19px;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.lore-card-realm {
+    color: rgba(186, 230, 170, 0.8);
+    font-family: "Exo 2", sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    line-height: 1.3;
+}
+
+.lore-card--boss .lore-card-realm {
+    color: rgba(255, 176, 156, 0.82);
+}
+
+.lore-card--boss .lore-card-speech {
+    display: flex;
+    flex-direction: column;
+}
+
+.lore-card--boss .lore-speeches,
+.lore-card--boss .lore-speech-frame {
+    margin-top: 12px;
+}
+
+.lore-power {
+    margin-top: 12px;
+    padding: 10px 12px 11px;
+    border-radius: 8px;
+    background: rgba(70, 150, 85, 0.1);
+    border: 1px solid rgba(110, 185, 115, 0.2);
+}
+
+.lore-card--boss .lore-power {
+    background: rgba(170, 55, 40, 0.12);
+    border-color: rgba(220, 90, 70, 0.22);
+}
+
+.lore-power-name {
+    color: #b6f5b0;
+    font-family: "Exo 2", sans-serif;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.lore-card--boss .lore-power-name {
+    color: #ff8d72;
+}
+
+.lore-power-desc {
+    margin: 2px 0 0;
+    color: rgba(220, 228, 240, 0.92);
+    font-family: "Exo 2", sans-serif;
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.4;
+}
+
+.lore-power-desc-alt {
+    color: rgba(203, 213, 225, 0.72);
+}
+
+.lore-speeches {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 0;
+}
+
+.lore-speech-frame {
+    position: relative;
+    margin-top: 0;
+}
+
+.lore-speech-frame .lore-speeches {
+    margin-top: 0;
+}
+
+.lore-speech-frame::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 16px;
+    bottom: 0;
+    height: 72px;
+    pointer-events: none;
+    background: linear-gradient(
+        to bottom,
+        rgba(10, 15, 24, 0) 0%,
+        rgba(10, 15, 24, 0.55) 42%,
+        rgba(10, 15, 24, 0.96) 100%
+    );
+    transition: opacity 0.18s ease;
+}
+
+.lore-speech-frame.is-at-end::after {
+    opacity: 0;
+}
+
+.lore-speeches--scroll {
+    max-height: 420px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 10px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(180, 200, 220, 0.45) rgba(0, 0, 0, 0.22);
+}
+
+/* Grove Incarnate's speech is the whole right column. Pull it out of flow so the
+   portrait side sets the panel height, then stretch the list to that height. */
+.lore-card--hero:has(.lore-speeches--scroll) {
+    position: relative;
+}
+
+.lore-card--hero .lore-card-speech:has(.lore-speeches--scroll) {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    bottom: 18px;
+    left: calc(14px + 270px + 18px);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.lore-card--hero .lore-speech-frame {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.lore-card--hero .lore-speeches--scroll {
+    flex: 1 1 0;
+    max-height: none;
+    min-height: 0;
+}
+
+.lore-speech {
+    margin: 0;
+    color: #ffffff;
+    font-family: "Exo 2", sans-serif;
+    font-size: 15px;
+    font-weight: 400;
+    line-height: 1.45;
+    white-space: pre-wrap;
+}
+
+.lore-speech.is-locked {
+    filter: blur(5px);
+    user-select: none;
+    pointer-events: none;
+}
+
+.lore-footer {
+    flex-shrink: 0;
+    margin-top: 8px;
+}
+
+.lore-footer .choice-btn.cta-button {
+    width: auto;
+    min-width: 140px;
+    flex: 0 0 auto;
+}
+
+@media (max-width: 760px) {
+    .lore-card {
+        gap: 14px;
+    }
+
+    .lore-card-side {
+        flex-basis: 180px;
+        width: 180px;
+    }
+
+    .lore-card--hero .lore-card-speech:has(.lore-speeches--scroll) {
+        left: calc(14px + 180px + 14px);
+    }
+
+    .lore-card-portrait img {
+        max-height: 252px;
+    }
+
+    .lore-speeches--scroll {
+        max-height: 280px;
+    }
 }
 
 /* Tower supercharger picker + options */
@@ -13229,8 +15965,7 @@ body:has(#superchargeOptionsModal.active) #confirmModal.modal-overlay.active {
     transition: border-color 0.15s ease, background 0.15s ease, filter 0.15s ease;
 }
 
-.supercharge-tower-card:hover,
-.supercharge-tower-card:focus-visible {
+.supercharge-tower-card:hover {
     border-color: rgba(255, 210, 74, 0.45);
     background: rgba(40, 52, 71, 0.90);
     filter: brightness(1.06);
@@ -13240,17 +15975,14 @@ body:has(#superchargeOptionsModal.active) #confirmModal.modal-overlay.active {
     border-color: rgba(255, 255, 255, 0.92);
 }
 
-.supercharge-tower-card--active:hover,
-.supercharge-tower-card--active:focus-visible {
+.supercharge-tower-card--active:hover {
     border-color: #ffffff;
 }
 
 .supercharge-tower-card--maxed,
 .supercharge-tower-card--maxed:hover,
-.supercharge-tower-card--maxed:focus-visible,
 .supercharge-tower-card--maxed.supercharge-tower-card--active,
-.supercharge-tower-card--maxed.supercharge-tower-card--active:hover,
-.supercharge-tower-card--maxed.supercharge-tower-card--active:focus-visible {
+.supercharge-tower-card--maxed.supercharge-tower-card--active:hover {
     filter: none;
     opacity: 1;
     cursor: var(--cursor-default);
@@ -13416,15 +16148,13 @@ body:has(#superchargeOptionsModal.active) #confirmModal.modal-overlay.active {
     transition: border-color 0.15s ease, filter 0.15s ease;
 }
 
-.supercharge-option-card--available:hover,
-.supercharge-option-card--available:focus-visible {
+.supercharge-option-card--available:hover {
     border-color: rgba(255, 210, 74, 0.5);
     filter: brightness(1.08);
 }
 
 .supercharge-option-card--used,
-.supercharge-option-card--used:hover,
-.supercharge-option-card--used:focus-visible {
+.supercharge-option-card--used:hover {
     filter: none;
     opacity: 1;
     cursor: var(--cursor-x) !important;
@@ -13484,6 +16214,804 @@ body:has(#superchargeOptionsModal.active) #confirmModal.modal-overlay.active {
 .supercharge-option-arrow {
     color: #FFFFFF;
     margin: 0 6px;
+}
+
+#betaAnalysisModal.beta-analysis-overlay {
+    z-index: 1700;
+    background: rgba(0, 0, 0, 0.96);
+    padding: 24px 20px 32px;
+    align-items: stretch;
+    justify-content: center;
+    overflow: hidden;
+}
+
+#betaAnalysisModal.beta-analysis-overlay.active {
+    display: flex;
+}
+
+.beta-analysis-screen {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    margin: 0 auto;
+    pointer-events: auto;
+}
+
+.beta-analysis-status {
+    flex-shrink: 0;
+    margin: 0 0 10px;
+    padding: 0 16px;
+    color: rgba(203, 213, 225, 0.92);
+    font-family: "Exo 2", sans-serif;
+    font-size: 14px;
+    line-height: 1.4;
+    text-align: center;
+}
+
+.beta-analysis-filters {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.beta-filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.beta-filter-label {
+    color: rgba(255, 255, 255, 0.72);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    margin-right: 2px;
+}
+
+.beta-filter-label--gap {
+    margin-left: 10px;
+}
+
+.beta-chip {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(0, 0, 0, 0.28);
+    color: #e8eef8;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.beta-chip.is-on {
+    background: rgba(90, 170, 255, 0.28);
+    border-color: rgba(140, 200, 255, 0.7);
+    color: #fff;
+}
+
+.beta-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #e8eef8;
+    font-size: 13px;
+}
+
+.beta-analysis-tabs {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.beta-tab {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(0, 0, 0, 0.25);
+    color: #d5deea;
+    border-radius: 8px 8px 0 0;
+    padding: 7px 14px;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.beta-tab.is-active {
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+    border-bottom-color: transparent;
+}
+
+.beta-analysis-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding-right: 4px;
+}
+
+.beta-analysis-footer {
+    flex-shrink: 0;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    margin-top: 8px;
+}
+
+.beta-analysis-footer .choice-btn.cta-button {
+    width: auto;
+    min-width: 180px;
+    flex: 0 1 240px;
+}
+
+.beta-analysis-footer .beta-refresh-icon {
+    width: 36px;
+    height: 36px;
+    margin-right: 8px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+.beta-muted {
+    color: rgba(210, 218, 230, 0.72);
+    font-size: 13px;
+    line-height: 1.4;
+    margin: 6px 0;
+}
+
+.beta-section {
+    margin: 16px 0 8px;
+    font-size: 16px;
+    color: #fff;
+}
+
+.beta-banner,
+.beta-callout {
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin: 0 0 8px;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.beta-banner,
+.beta-callout--warn {
+    background: rgba(180, 120, 30, 0.22);
+    color: #ffe1a8;
+}
+
+.beta-callout--wall {
+    background: rgba(160, 40, 40, 0.28);
+    color: #ffc7c7;
+}
+
+.beta-callout--easy {
+    background: rgba(30, 120, 70, 0.28);
+    color: #c8f5d8;
+}
+
+.beta-callout--info {
+    background: rgba(40, 80, 140, 0.28);
+    color: #d5e6ff;
+}
+
+.beta-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+    gap: 8px;
+    margin: 8px 0 12px;
+}
+
+.beta-kpi {
+    background: rgba(0, 0, 0, 0.28);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    padding: 8px 10px;
+}
+
+.beta-kpi-label {
+    color: rgba(210, 218, 230, 0.7);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.beta-kpi-value {
+    color: #fff;
+    font-size: 20px;
+    font-weight: 700;
+    font-family: "Exo 2", sans-serif;
+}
+
+.beta-kpi-sub {
+    color: rgba(210, 218, 230, 0.75);
+    font-size: 12px;
+}
+
+.beta-heat-wrap {
+    overflow-x: auto;
+    margin: 8px 0;
+}
+
+.beta-heat-table,
+.beta-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    color: #eef3f8;
+}
+
+.beta-heat-table th,
+.beta-heat-table td,
+.beta-table th,
+.beta-table td {
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 6px 8px;
+    text-align: center;
+    vertical-align: middle;
+}
+
+.beta-table th,
+.beta-heat-table th {
+    color: rgba(230, 236, 245, 0.8);
+    font-weight: 700;
+    background: rgba(0, 0, 0, 0.25);
+}
+
+.beta-heat-table td {
+    min-width: 72px;
+}
+
+.beta-heat-table td.is-thin {
+    opacity: 0.55;
+}
+
+.beta-heat-died {
+    display: block;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+.beta-heat-rate,
+.beta-heat-perfect {
+    display: block;
+    font-size: 11px;
+    opacity: 0.9;
+}
+
+.beta-flag {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.beta-flag--wall {
+    background: rgba(180, 40, 40, 0.45);
+}
+
+.beta-flag--easy {
+    background: rgba(30, 130, 70, 0.5);
+}
+
+.beta-runs-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
+    gap: 16px;
+    align-items: start;
+}
+
+.beta-run-table-wrap,
+.beta-detail {
+    min-width: 0;
+}
+
+.beta-run-table-wrap {
+    overflow-x: auto;
+}
+
+.beta-run-table {
+    width: max-content;
+    min-width: 100%;
+}
+
+.beta-run-table th,
+.beta-run-table td {
+    white-space: nowrap;
+}
+
+.beta-run-table button {
+    appearance: none;
+    background: none;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 0;
+}
+
+.beta-run-row {
+    cursor: pointer;
+}
+
+.beta-run-row.is-selected td {
+    background: rgba(90, 160, 255, 0.18);
+}
+
+.beta-cell-left {
+    text-align: left;
+}
+
+.beta-player-meta {
+    margin-top: 2px;
+    color: rgba(210, 218, 230, 0.72);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.35;
+    white-space: normal;
+}
+
+.beta-run-actions {
+    width: 1%;
+    white-space: nowrap;
+}
+
+.beta-row-delete {
+    appearance: none;
+    border: 1px solid rgba(255, 150, 150, 0.35);
+    background: rgba(120, 28, 28, 0.35);
+    color: #ffd4d4;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.beta-row-delete:hover {
+    background: rgba(170, 36, 36, 0.72);
+    color: #fff;
+}
+
+.beta-identity {
+    background: rgba(0, 0, 0, 0.28);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    padding: 12px 14px 10px;
+    margin-bottom: 10px;
+}
+
+.beta-identity-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 10px;
+}
+
+.beta-identity-name {
+    font-family: "Exo 2", sans-serif;
+    font-size: 22px;
+    font-weight: 700;
+    color: #fff;
+    line-height: 1.15;
+}
+
+.beta-identity-sub {
+    margin-top: 4px;
+    color: rgba(210, 218, 230, 0.78);
+    font-size: 13px;
+}
+
+.beta-identity-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: 8px;
+}
+
+.beta-fact {
+    background: rgba(255, 255, 255, 0.045);
+    border-radius: 8px;
+    padding: 7px 8px;
+    min-width: 0;
+}
+
+.beta-fact-label {
+    display: block;
+    margin-bottom: 2px;
+    color: rgba(210, 218, 230, 0.62);
+    font-size: 10px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.beta-fact-value {
+    display: block;
+    color: #fff;
+    font-size: 13px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.beta-fact-value--empty {
+    color: rgba(210, 218, 230, 0.42);
+}
+
+.beta-ua {
+    margin: 8px 0 0;
+    color: rgba(210, 218, 230, 0.5);
+    font-size: 11px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.beta-detail-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    align-items: baseline;
+    margin-bottom: 6px;
+}
+
+.beta-raw pre {
+    max-height: 240px;
+    overflow: auto;
+    font-size: 11px;
+    white-space: pre-wrap;
+    background: rgba(0, 0, 0, 0.35);
+    padding: 8px;
+    border-radius: 6px;
+}
+
+.beta-delete-run {
+    margin-top: 10px;
+}
+
+.beta-guide ol,
+.beta-guide ul {
+    margin: 6px 0 10px 18px;
+    color: rgba(230, 236, 245, 0.92);
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+.beta-guide p {
+    color: rgba(230, 236, 245, 0.92);
+    font-size: 14px;
+    line-height: 1.45;
+    margin: 6px 0;
+}
+
+@media (max-width: 860px) {
+    .beta-runs-layout {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* First-receipt item reveal. Sits above modals, tips, and tooltips. */
+.item-reveal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483647;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 28px 20px;
+    background: rgba(0, 0, 0, 0.76);
+    -webkit-backdrop-filter: blur(5px);
+    backdrop-filter: blur(5px);
+    overflow: auto;
+    cursor: var(--cursor-default);
+}
+
+.item-reveal-overlay.is-open {
+    animation: itemRevealMaskIn 0.32s ease-out both;
+}
+
+.item-reveal-column {
+    --reveal-glow: rgba(255, 255, 255, 0.9);
+    --reveal-ray: rgba(255, 255, 255, 0.55);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    max-width: min(560px, 100%);
+    animation: itemRevealRise 0.62s cubic-bezier(0.16, 0.84, 0.24, 1.12) both;
+}
+
+.item-reveal-kicker {
+    margin: 0 0 10px;
+    padding: 0 16px;
+    color: #ff6b35;
+    font-family: "Exo 2", sans-serif;
+    font-size: 32px;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: 0.5px;
+    text-align: center;
+    text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
+}
+
+.item-reveal-frame {
+    position: relative;
+    width: min(400px, 74vw, calc(50vh * 601 / 677));
+    aspect-ratio: 601 / 677;
+    background-image: url('assets/images/ui/frame-boss-info.png');
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+    background-position: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: visible;
+    filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.45));
+}
+
+/* The frame art is translucent. An opaque plate keeps whatever is underneath from showing through. */
+.item-reveal-frame::before {
+    content: '';
+    position: absolute;
+    inset: 3.4% 2.8% 3.6% 2.8%;
+    background:
+        radial-gradient(circle at 50% 42%, rgba(28, 92, 150, 0.55), rgba(6, 22, 46, 0.2) 46%, transparent 70%),
+        #07182e;
+    border-radius: 22px;
+    z-index: 0;
+    pointer-events: none;
+}
+
+.item-reveal-rays,
+.item-reveal-halo,
+.item-reveal-fx,
+.item-reveal-sprite-wrap,
+.item-reveal-sprite,
+.item-reveal-shimmer {
+    pointer-events: none;
+}
+
+.item-reveal-rays {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 104%;
+    height: 104%;
+    transform: translate(-50%, -50%);
+    /* Uneven beams: a bright needle, a soft wedge, a gap, a short flare. */
+    background: repeating-conic-gradient(
+        from -3deg,
+        transparent 0deg 5deg,
+        rgba(255, 252, 235, 0.62) 6.1deg 6.7deg,
+        rgba(255, 196, 70, 0.16) 7.4deg 10deg,
+        transparent 12deg 21deg,
+        rgba(255, 186, 55, 0.38) 22.2deg 26deg,
+        transparent 27.5deg 39deg,
+        rgba(255, 255, 245, 0.55) 40deg 40.7deg,
+        transparent 41.6deg 54deg,
+        rgba(255, 150, 40, 0.24) 55deg 59.5deg,
+        transparent 61deg 72deg
+    );
+    -webkit-mask-image: radial-gradient(circle, transparent 8%, rgba(0, 0, 0, 0.4) 18%, rgba(0, 0, 0, 0.72) 36%, rgba(0, 0, 0, 0.28) 58%, transparent 72%);
+    mask-image: radial-gradient(circle, transparent 8%, rgba(0, 0, 0, 0.4) 18%, rgba(0, 0, 0, 0.72) 36%, rgba(0, 0, 0, 0.28) 58%, transparent 72%);
+    opacity: 0.55;
+    mix-blend-mode: screen;
+    animation: itemRevealSpin 26s linear infinite;
+    z-index: 1;
+}
+
+.item-reveal-rays-wash {
+    width: 128%;
+    height: 128%;
+    background: repeating-conic-gradient(
+        from 12deg,
+        transparent 0deg 14deg,
+        rgba(255, 210, 90, 0.14) 20deg 36deg,
+        transparent 44deg 62deg,
+        rgba(255, 244, 200, 0.1) 66deg 74deg,
+        transparent 80deg 96deg
+    );
+    filter: blur(8px);
+    opacity: 0.5;
+    animation-duration: 42s;
+    animation-direction: reverse;
+    -webkit-mask-image: radial-gradient(circle, transparent 0%, rgba(0, 0, 0, 0.55) 20%, transparent 58%);
+    mask-image: radial-gradient(circle, transparent 0%, rgba(0, 0, 0, 0.55) 20%, transparent 58%);
+}
+
+.item-reveal-rays-fine {
+    width: 88%;
+    height: 88%;
+    background: repeating-conic-gradient(
+        from 2deg,
+        transparent 0deg 8deg,
+        rgba(255, 255, 255, 0.6) 8.35deg 8.7deg,
+        rgba(255, 214, 110, 0.14) 9.1deg 10.2deg,
+        transparent 11deg 17.5deg,
+        transparent 17.5deg 23deg,
+        rgba(255, 236, 180, 0.42) 23.3deg 23.7deg,
+        transparent 24.2deg 31deg
+    );
+    opacity: 0.5;
+    animation: itemRevealSpin 15s linear infinite reverse, itemRevealRayFlicker 3.2s ease-in-out infinite;
+    -webkit-mask-image: radial-gradient(circle, transparent 20%, rgba(0, 0, 0, 0.6) 32%, rgba(0, 0, 0, 0.28) 48%, transparent 62%);
+    mask-image: radial-gradient(circle, transparent 20%, rgba(0, 0, 0, 0.6) 32%, rgba(0, 0, 0, 0.28) 48%, transparent 62%);
+}
+
+.item-reveal-halo {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 78%;
+    height: 78%;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: radial-gradient(circle, var(--reveal-glow) 0%, transparent 68%);
+    filter: blur(8px);
+    opacity: 0.55;
+    animation: itemRevealPulse 2.6s ease-in-out infinite;
+    z-index: 1;
+}
+
+.item-reveal-fx {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 108%;
+    height: 108%;
+    transform: translate(-50%, -50%);
+    z-index: 2;
+}
+
+.item-reveal-sprite-wrap {
+    position: relative;
+    z-index: 3;
+    width: 54.6%;
+    display: flex;
+    justify-content: center;
+    animation: itemRevealFloat 3.1s ease-in-out infinite;
+}
+
+.item-reveal-sprite {
+    position: relative;
+    z-index: 3;
+    width: 100%;
+    height: auto;
+    object-fit: contain;
+    filter: drop-shadow(0 0 16px var(--reveal-glow)) drop-shadow(0 10px 14px rgba(0, 0, 0, 0.35));
+}
+
+.item-reveal-shimmer {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    background: linear-gradient(
+        115deg,
+        transparent 32%,
+        rgba(255, 255, 255, 0.08) 42%,
+        rgba(255, 255, 255, 0.95) 50%,
+        rgba(255, 255, 255, 0.08) 58%,
+        transparent 68%
+    );
+    background-size: 220% 100%;
+    mix-blend-mode: screen;
+    -webkit-mask-size: contain;
+    mask-size: contain;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    mask-position: center;
+    animation: itemRevealShimmer 2.8s ease-in-out infinite;
+}
+
+.item-reveal-name {
+    margin-top: 14px;
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-weight: 400;
+    font-size: clamp(36px, 6vw, 58px);
+    line-height: 0.95;
+    letter-spacing: 0.03em;
+    color: #ffffff;
+    -webkit-text-stroke: 7px rgba(0, 0, 0, 0.88);
+    paint-order: stroke fill;
+    text-shadow:
+        0 4px 0 rgba(0, 0, 0, 0.5),
+        0 0 22px var(--reveal-glow);
+}
+
+.item-reveal-desc {
+    margin: 10px 0 18px;
+    max-width: 440px;
+    font-family: "Exo 2", sans-serif;
+    font-size: 16px;
+    font-weight: 400;
+    line-height: 1.45;
+    color: rgba(255, 255, 255, 0.94);
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+}
+
+.item-reveal-dismiss {
+    color: #fff;
+    text-transform: none;
+    font-size: 18px;
+    letter-spacing: 0.02em;
+}
+
+body.hint-active .item-reveal-overlay,
+body.hint-active .item-reveal-overlay *,
+body.tutorial-mode .item-reveal-overlay,
+body.tutorial-mode .item-reveal-overlay * {
+    cursor: var(--cursor-default) !important;
+    pointer-events: auto !important;
+}
+
+body.hint-active .item-reveal-rays,
+body.hint-active .item-reveal-halo,
+body.hint-active .item-reveal-fx,
+body.hint-active .item-reveal-sprite-wrap,
+body.hint-active .item-reveal-sprite,
+body.hint-active .item-reveal-shimmer,
+body.tutorial-mode .item-reveal-rays,
+body.tutorial-mode .item-reveal-halo,
+body.tutorial-mode .item-reveal-fx,
+body.tutorial-mode .item-reveal-sprite-wrap,
+body.tutorial-mode .item-reveal-sprite,
+body.tutorial-mode .item-reveal-shimmer {
+    pointer-events: none !important;
+}
+
+@keyframes itemRevealMaskIn {
+    from { background-color: rgba(0, 0, 0, 0); }
+    to { background-color: rgba(0, 0, 0, 0.76); }
+}
+
+@keyframes itemRevealRise {
+    from { opacity: 0; transform: translateY(18px) scale(0.86); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes itemRevealSpin {
+    to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+@keyframes itemRevealRayFlicker {
+    0%, 100% { opacity: 0.32; }
+    35% { opacity: 0.58; }
+    68% { opacity: 0.2; }
+}
+
+@keyframes itemRevealPulse {
+    0%, 100% { opacity: 0.38; transform: translate(-50%, -50%) scale(0.92); }
+    50% { opacity: 0.72; transform: translate(-50%, -50%) scale(1.08); }
+}
+
+@keyframes itemRevealFloat {
+    0%, 100% { transform: translateY(0) scale(1); }
+    50% { transform: translateY(-8px) scale(1.045); }
+}
+
+@keyframes itemRevealShimmer {
+    0% { background-position: 130% 0; }
+    55%, 100% { background-position: -40% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .item-reveal-overlay.is-open,
+    .item-reveal-column,
+    .item-reveal-rays,
+    .item-reveal-halo,
+    .item-reveal-sprite-wrap,
+    .item-reveal-shimmer {
+        animation: none;
+    }
 }
 
 

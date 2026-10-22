@@ -17,8 +17,36 @@ let activeOverlay = null;
 /** Floods that happen in the same frame wait until the current picker is claimed. */
 let pendingRewardQueue = [];
 
+/** Empty-flood sting (no reward picker). */
+let activeEmptyOverlay = null;
+let emptyOverlaySettled = true;
+let emptyOverlayOnDone = null;
+/** @type {number[]} */
+let emptyOverlayTimers = [];
+/** @type {((e: KeyboardEvent) => void)|null} */
+let emptyOverlayKeyHandler = null;
+
+/** Always one row (max 4 rewards). Items tuck more over currency than over each other. */
+const DUNGEON_REWARD_STACK_OPTS = {
+  wrapAt: 0,
+  overlapPx: 11,
+  currencyOverlapPx: 18,
+};
+
 export function isDungeonRewardPickerOpen() {
   return !!activeOverlay;
+}
+
+/** Reward picker or the empty-flood sting is on screen. */
+export function isDungeonFloodResultOpen() {
+  return !!activeOverlay || !!activeEmptyOverlay;
+}
+
+/** Clear the dungeon-flood pause and resume the wave when the player had not paused themselves. */
+export function endDungeonRewardPause(gameState) {
+  if (!gameState) return;
+  gameState.isDungeonRewardMode = false;
+  resumeAfterDungeonRewards(gameState);
 }
 
 /** Pause the wave for a dungeon flood cinematic or reward picker (idempotent). */
@@ -42,7 +70,7 @@ function pauseForDungeonRewards(gameState, { playPauseSfx = true } = {}) {
     window.AudioManager.playSFX('pause');
   }
   if (typeof window !== 'undefined' && typeof window.pauseGameWithAudio === 'function') {
-    window.pauseGameWithAudio();
+    window.pauseGameWithAudio({ loop: 'upgrade' });
   } else if (typeof window !== 'undefined' && window.gameLoop && !window.gameLoop.isPaused) {
     window.gameLoop.pause();
     if (gameState) gameState.isPaused = true;
@@ -54,11 +82,18 @@ function pauseForDungeonRewards(gameState, { playPauseSfx = true } = {}) {
 
 function resumeAfterDungeonRewards(gameState) {
   if (!gameState) return;
+  if (gameState.pausedByPlayer || gameState.loadedWithActiveWave) {
+    window.restoreActionPauseLoop?.();
+    if (typeof window !== 'undefined' && window.syncPauseButton) window.syncPauseButton();
+    return;
+  }
   if (typeof window !== 'undefined' && typeof window.resumeGameWithAudio === 'function') {
     if (gameState.wave?.isActive) {
       window.resumeGameWithAudio();
+    } else {
+      window.restoreActionPauseLoop?.();
     }
-  } else if (typeof window !== 'undefined' && window.gameLoop?.isPaused && gameState.wave?.isActive) {
+  } else if (typeof window !== 'undefined' && window.gameLoop?.isPaused && gameState.wave?.isActive && !gameState.pausedByPlayer && !gameState.loadedWithActiveWave) {
     window.gameLoop.resume();
     gameState.isPaused = false;
     if (window.AudioManager) {
@@ -104,6 +139,14 @@ function formatRewardPartLabel(part, gameState) {
 
   if (part.type === 'tree_juice') {
     return n === 1 ? 'Tree Juice' : `${n} Tree Juice`;
+  }
+
+  if (part.type === 'supercharger' || part.type === 'superchargers') {
+    return n === 1 ? 'Supercharger' : `${n} Superchargers`;
+  }
+
+  if (part.type === 'specialty_plans' || part.type === 'specialty_plan') {
+    return n === 1 ? 'Specialty Plan' : `${n} Specialty Plans`;
   }
 
   if (part.type === 'movement_token') {
@@ -229,7 +272,7 @@ export function showDungeonRewardOverlay(gameState, opts) {
 
     const stackWrap = document.createElement('div');
     stackWrap.className = 'dungeon-reward-stack-wrap';
-    const row = buildRewardStackRow(bundle, gameState, { wrapAt: 3 });
+    const row = buildRewardStackRow(bundle, gameState, DUNGEON_REWARD_STACK_OPTS);
     stackWrap.appendChild(row);
     stackWrap.appendChild(buildRewardShopValueEl(bundle, gameState));
     frame.appendChild(stackWrap);
@@ -268,8 +311,7 @@ export function showDungeonRewardOverlay(gameState, opts) {
         if (gameState.dungeonEntranceSystem?.startNextQueuedFloodCinematic?.()) {
           return;
         }
-        gameState.isDungeonRewardMode = false;
-        resumeAfterDungeonRewards(gameState);
+        endDungeonRewardPause(gameState);
       }, 420);
     };
 
@@ -278,7 +320,7 @@ export function showDungeonRewardOverlay(gameState, opts) {
       confirmOpen = true;
       gameState?.inputHandler?.tooltipSystem?.hide?.();
 
-      const confirmIcons = buildRewardStackRow(bundle, gameState, { wrapAt: 3 });
+      const confirmIcons = buildRewardStackRow(bundle, gameState, DUNGEON_REWARD_STACK_OPTS);
       const confirmed = await showConfirmModal({
         title: 'Claim this reward?',
         message: buildRewardShopValueEl(bundle, gameState).outerHTML,
@@ -319,9 +361,155 @@ export function showDungeonRewardOverlay(gameState, opts) {
   wireTraderRewardTooltips(overlay, gameState);
 }
 
+const EMPTY_OUT_MS = 420;
+
+function clearEmptyOverlayTimers() {
+  emptyOverlayTimers.forEach((id) => window.clearTimeout(id));
+  emptyOverlayTimers = [];
+}
+
+function detachEmptyOverlayKey() {
+  if (emptyOverlayKeyHandler && typeof document !== 'undefined') {
+    document.removeEventListener('keydown', emptyOverlayKeyHandler);
+  }
+  emptyOverlayKeyHandler = null;
+}
+
+/**
+ * Remove the empty-flood sting. `notify` runs the caller's continuation (schedule spawns, resume).
+ * @param {boolean} notify
+ */
+function finishEmptyOverlay(notify) {
+  if (emptyOverlaySettled) return;
+  emptyOverlaySettled = true;
+  clearEmptyOverlayTimers();
+  detachEmptyOverlayKey();
+  const done = emptyOverlayOnDone;
+  emptyOverlayOnDone = null;
+  if (activeEmptyOverlay) {
+    activeEmptyOverlay.remove();
+    activeEmptyOverlay = null;
+  }
+  if (notify) done?.();
+}
+
+function beginEmptyOverlayDismiss() {
+  if (!activeEmptyOverlay || activeEmptyOverlay.dataset.closing === '1') return;
+  activeEmptyOverlay.dataset.closing = '1';
+  activeEmptyOverlay.classList.add('is-out');
+  const id = window.setTimeout(() => finishEmptyOverlay(true), EMPTY_OUT_MS);
+  emptyOverlayTimers.push(id);
+}
+
+/**
+ * Full-screen sting when a flooded dungeon returns no treasure.
+ * Stays up until the player clicks Continue, then fades out and calls `onDone`
+ * (not when force-closed).
+ * @param {import('../main.js').GameState|null} gameState
+ * @param {{ levelName?: string, sprite?: string }} [opts]
+ * @param {() => void} [onDone]
+ */
+export function showDungeonEmptyOverlay(gameState, opts = {}, onDone) {
+  if (typeof document === 'undefined') {
+    onDone?.();
+    return;
+  }
+  finishEmptyOverlay(false);
+
+  emptyOverlaySettled = false;
+  emptyOverlayOnDone = typeof onDone === 'function' ? onDone : null;
+
+  const overlay = document.createElement('div');
+  overlay.className = 'dungeon-empty-overlay';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', 'Dungeon came up empty');
+
+  const content = document.createElement('div');
+  content.className = 'dungeon-empty-content';
+
+  const headerContainer = document.createElement('div');
+  headerContainer.className = 'dungeon-reward-header-banner';
+  const headerImage = document.createElement('img');
+  headerImage.src = 'assets/images/ui/header-bg-red.png';
+  headerImage.alt = '';
+  headerImage.draggable = false;
+  headerImage.className = 'dungeon-reward-header-banner-img';
+  const headerContentWrapper = document.createElement('div');
+  headerContentWrapper.className = 'dungeon-reward-header-banner-text-wrap';
+  const headerText = document.createElement('div');
+  headerText.className = 'dungeon-reward-header-banner-text';
+  headerText.textContent = 'Came Up Empty!';
+  headerContentWrapper.appendChild(headerText);
+  headerContainer.appendChild(headerImage);
+  headerContainer.appendChild(headerContentWrapper);
+
+  const stage = document.createElement('div');
+  stage.className = 'dungeon-empty-stage';
+
+  const sprite = document.createElement('img');
+  sprite.className = 'dungeon-empty-sprite';
+  sprite.src = `assets/images/items/${opts.sprite || 'dungeon_1.png'}`;
+  sprite.alt = '';
+  sprite.draggable = false;
+  stage.appendChild(sprite);
+
+  const burst = document.createElement('div');
+  burst.className = 'dungeon-empty-burst';
+  burst.setAttribute('aria-hidden', 'true');
+  const sparkCount = 14;
+  for (let i = 0; i < sparkCount; i++) {
+    const spark = document.createElement('span');
+    spark.className = 'dungeon-empty-spark';
+    spark.style.setProperty('--a', `${(360 / sparkCount) * i + (i % 3) * 7}deg`);
+    spark.style.setProperty('--d', `${78 + (i % 5) * 16}px`);
+    spark.style.animationDelay = `${0.05 + (i % 7) * 0.028}s`;
+    burst.appendChild(spark);
+  }
+  stage.appendChild(burst);
+
+  const word = document.createElement('div');
+  word.className = 'dungeon-empty-word';
+  word.textContent = 'EMPTY!';
+  stage.appendChild(word);
+
+  const blurb = document.createElement('p');
+  blurb.className = 'dungeon-empty-blurb';
+  const levelName = opts.levelName || 'Dungeon Entrance';
+  blurb.textContent = `${levelName} — the flood tore the chambers open and found nothing inside.`;
+
+  const follow = document.createElement('p');
+  follow.className = 'dungeon-empty-follow';
+  follow.textContent = 'Two new entrances will still rise.';
+
+  const continueBtn = document.createElement('button');
+  continueBtn.type = 'button';
+  continueBtn.className = 'dungeon-empty-continue choice-btn cta-button cta-blue';
+  continueBtn.textContent = 'Continue';
+  continueBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    beginEmptyOverlayDismiss();
+  });
+
+  content.appendChild(headerContainer);
+  content.appendChild(stage);
+  content.appendChild(blurb);
+  content.appendChild(follow);
+  content.appendChild(continueBtn);
+  overlay.appendChild(content);
+  document.body.appendChild(overlay);
+  activeEmptyOverlay = overlay;
+
+  if (typeof window !== 'undefined' && window.AudioManager) {
+    window.AudioManager.playSFX('dungeon_empty', { volume: 0.9, dedupeMs: 200 });
+  }
+}
+
 export function forceCloseDungeonRewardOverlay(gameState) {
   pendingRewardQueue = [];
   hideDungeonRewardOverlay(gameState);
+  finishEmptyOverlay(false);
   gameState?.dungeonEntranceSystem?._clearFloodCinematic?.();
   if (gameState) {
     gameState.isDungeonRewardMode = false;

@@ -889,7 +889,7 @@ export const HERO_PATTERNS = {
         complete: 'Gods of the <span class="text-grove text-glow">Ancient Grove</span> be praised, you have survived the mighty Faelith! You are truly a hero. My friends and I can once again fly untethered throughout the mesa!!!' 
       },
     ]},
-    3: { name: 'Roshka', title: 'The Traveler',
+    3: { name: 'Rashka', title: 'The Traveler',
     powers: [{
       type: 'seek-water',
       name: 'Seek Water',
@@ -899,7 +899,7 @@ export const HERO_PATTERNS = {
     bossWaveSpeech: 'I call <span class="text-water text-glow">Seek Water!</span>. Be quenched.',
     speechBubbles: [
       { 
-        placement: 'You there - strange one. I\'m Roshka, an explorer of the realm, and I search for treasure among these ancient ruins. But I can no longer search for <span class="text-hexalon text-shimmer">dig sites</span> because of the threat of <span class="text-fire text-jitter text-glow">fire</span>. Can I trust you?', 
+        placement: 'You there - strange one. I\'m Rashka, an explorer of the realm, and I search for treasure among these ancient ruins. But I can no longer search for <span class="text-hexalon text-shimmer">dig sites</span> because of the threat of <span class="text-fire text-jitter text-glow">fire</span>. Can I trust you?', 
         complete: 'You have skill. Where did you learn such strategy' 
       },
       { 

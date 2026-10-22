@@ -100,9 +100,9 @@ export function createTreeJuiceCostButtonContent(label, count) {
   row.appendChild(tokenImg);
 
   const costSpan = document.createElement('span');
+  costSpan.className = 'modal-luckiest-figure';
   costSpan.textContent = `x${Math.max(0, Math.floor(Number(count) || 0))}`;
   costSpan.style.color = TREE_JUICE_COLOR;
-  costSpan.style.fontWeight = 'bold';
   costSpan.style.fontSize = '24px';
   costSpan.style.textShadow = '0 0 25px rgba(0,0,0,.3), 0 0 10px rgba(0,0,0,.3), 0 0 5px rgba(0,0,0,.5)';
   costSpan.style.marginLeft = '-6px';
@@ -137,7 +137,7 @@ export async function handleTreeJuiceInventoryClick(gameState) {
   }
 
   if (typeof window !== 'undefined' && typeof window.pauseGameWithAudio === 'function') {
-    window.pauseGameWithAudio();
+    window.pauseGameWithAudio({ loop: 'upgrade' });
   }
   if (typeof window !== 'undefined' && typeof window.syncPauseButton === 'function') {
     window.syncPauseButton();
@@ -161,7 +161,7 @@ export async function handleTreeJuiceInventoryClick(gameState) {
     extraConfirmValue: 'all',
     itemIcon: `<div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
       <img src="${TREE_JUICE_ICON_SRC}" style="width: 64px; height: auto; image-rendering: pixelated;" />
-      <div style="color: ${TREE_JUICE_COLOR}; font-size: 28px; font-weight: bold; line-height: 1; text-shadow: 0 0 25px rgba(0,0,0,.3), 0 0 10px rgba(0,0,0,.3), 0 0 5px rgba(0,0,0,.5);">x${owned}</div>
+      <div class="modal-luckiest-figure" style="color: ${TREE_JUICE_COLOR}; font-size: 28px; line-height: 1; text-shadow: 0 0 25px rgba(0,0,0,.3), 0 0 10px rgba(0,0,0,.3), 0 0 5px rgba(0,0,0,.5);">x${owned}</div>
     </div>`,
     pinDialogRight: true,
   });

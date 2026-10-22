@@ -21,6 +21,7 @@
                 <div class="tutorial-step-indicator"></div>
                 <button type="button" class="tutorial-continue-btn cta-button cta-blue" id="tutorialContinueBtn">Next</button>
             </div>
+            <img src="assets/images/creatures/cheebry.png" alt="" class="cheebry-helper" draggable="false">
         </div>
     </div>
     <div id="tutorialArrow" class="tutorial-arrow" style="display: none;" aria-hidden="true">
@@ -30,6 +31,7 @@
                 <div class="tutorial-step-indicator tutorial-step-indicator-in-bubble"></div>
                 <button type="button" class="tutorial-speech-bubble-btn cta-button cta-blue" id="tutorialArrowContinueBtn" style="display: none;">Next</button>
             </div>
+            <img src="assets/images/creatures/cheebry.png" alt="" class="cheebry-helper" draggable="false">
         </div>
         <div class="tutorial-arrow-wrapper">
             <img src="assets/images/ui/icon-tutorial-arrow.png" alt="" class="tutorial-arrow-icon">
@@ -42,11 +44,29 @@
         <div class="tutorial-speech-bubble tutorial-hex-indicator-bubble" style="display: none;">
             <span class="tutorial-speech-bubble-text"></span>
             <div class="tutorial-step-indicator tutorial-step-indicator-in-bubble"></div>
+            <img src="assets/images/creatures/cheebry.png" alt="" class="cheebry-helper" draggable="false">
         </div>
     </div>
     <div id="tutorialShieldOverlay" class="tutorial-shield-overlay" style="display: none;" aria-hidden="true" data-tooltip="Click to purchase shield"></div>
     <div id="tutorialWaterTankBubble" class="tutorial-water-tank-bubble" style="display: none;" aria-hidden="true">
         <span class="tutorial-speech-bubble-text"></span>
+        <img src="assets/images/creatures/cheebry.png" alt="" class="cheebry-helper" draggable="false">
+    </div>
+    <div id="hintArrow" class="tutorial-arrow" style="display: none;" aria-hidden="true">
+        <div class="tutorial-speech-bubble">
+            <div id="hintArtifactPreview" class="hint-artifact-preview" style="display: none;">
+                <img alt="" class="artifact-sprite-smooth" draggable="false">
+            </div>
+            <span class="tutorial-speech-bubble-text"></span>
+            <div class="tutorial-bubble-footer">
+                <div class="tutorial-step-indicator tutorial-step-indicator-in-bubble hint-step-indicator">Turn off tips<br>in Settings</div>
+                <button type="button" class="tutorial-speech-bubble-btn cta-button cta-blue hint-allowed" id="hintContinueBtn" style="display: none;">Got it</button>
+            </div>
+            <img src="assets/images/creatures/cheebry.png" alt="" class="cheebry-helper" draggable="false">
+        </div>
+        <div class="tutorial-arrow-wrapper">
+            <img src="assets/images/ui/icon-tutorial-arrow.png" alt="" class="tutorial-arrow-icon">
+        </div>
     </div>
     <div id="tutorialButtonsContainer" class="tutorial-buttons-container" style="display: none;">
         <button id="tutorialStartOverBtn" class="tutorial-start-over-btn cta-button cta-lime" aria-label="Restart tutorial"><img src="assets/images/ui/icon-restart.png" alt="" class="tutorial-start-over-icon"> Restart tutorial</button>
@@ -57,7 +77,7 @@
         <!-- Main Canvas Area -->
         <div class="canvas-container">
             <canvas id="gameCanvas"></canvas>
-            
+
             <!-- Control Buttons -->
             <div class="controls">
                 <button id="pauseBtn" class="control-btn cta-button cta-red" aria-label="Pause"><img src="assets/images/ui/pause.png" alt="Pause" class="control-btn-icon" /> Pause</button>
@@ -103,16 +123,16 @@
                     </div>
                     <div class="overlay-divider"></div>
                     <div id="overlayCurrencyRow" class="overlay-row overlay-row-resource overlay-row-tooltip" data-tooltip="Currency earned from extinguishing fires and completing objectives. Spend at the shop to buy towers and items.">
-                        <span class="overlay-label"><img src="assets/images/misc/total_earned.png" style="width: 30px; height: auto; object-fit: contain; image-rendering: pixelated; vertical-align: middle; margin-right: 8px;" /></span>
+                        <span class="overlay-label"><img src="assets/images/misc/total_earned.png" style="width: 30px; height: auto; object-fit: contain; image-rendering: pixelated; vertical-align: middle; margin-right: 3px;" /></span>
                         <span class="overlay-value" id="overlayCurrency" style="color: #00FF88;">$0</span>
                     </div>
-                    <div class="overlay-row overlay-row-resource overlay-row-resource-combined">
+                    <div class="overlay-row overlay-row-resource overlay-row-resource-combined overlay-row-plans-tokens">
                         <span class="overlay-resource-pair overlay-row-tooltip" data-tooltip="Upgrade plans for towers. Use them to upgrade tower range and power during the placement phase.">
-                            <span class="overlay-label overlay-label-compact"><img src="assets/images/items/upgrade_token.png" style="width: 30px; height: auto; object-fit: contain; image-rendering: pixelated; vertical-align: middle; margin-right: 8px;" /></span>
+                            <span class="overlay-label overlay-label-compact"><img src="assets/images/items/upgrade_token.png" style="width: 30px; height: auto; object-fit: contain; image-rendering: pixelated; vertical-align: middle; margin-right: 3px;" /></span>
                             <span class="overlay-value upgrade-tokens" id="overlayUpgradeTokens" style="color: #ff67e7;">0</span>
                         </span>
                         <span class="overlay-resource-pair overlay-row-tooltip overlay-resource-pair-movement" data-tooltip="Movement tokens let you reposition one tower during a wave. Earn from dig sites or buy at the shop.">
-                            <span class="overlay-label overlay-label-compact"><img src="assets/images/items/movement_token.png" style="width: 30px; height: auto; object-fit: contain; image-rendering: pixelated; vertical-align: middle; margin-right: 8px;" /></span>
+                            <span class="overlay-label overlay-label-compact"><img src="assets/images/items/movement_token.png" style="width: 30px; height: auto; object-fit: contain; image-rendering: pixelated; vertical-align: middle; margin-right: 3px;" /></span>
                             <span class="overlay-value movement-tokens" id="overlayMovementTokens" style="color: #4FC3F7;">0</span>
                         </span>
                     </div>
@@ -133,13 +153,13 @@
                         </span>
                     </div>
                     <div class="overlay-row overlay-row-resource-combined overlay-map-stats-row">
-                        <span class="overlay-resource-pair overlay-row-tooltip" data-tooltip="Map Fires — hexes currently on fire on the map.">
-                            <span class="overlay-label overlay-label-compact"><img src="assets/images/misc/fire_red.png" class="overlay-map-stat-icon" alt="" /></span>
-                            <span class="overlay-value fire-count" id="overlayFireCount" style="color: #FFFFFF;">0</span>
-                        </span>
-                        <span class="overlay-resource-pair overlay-row-tooltip" data-tooltip="Extinguished — fires extinguished during the current wave. Resets when the next wave starts.">
+                        <span class="overlay-resource-pair overlay-row-tooltip" id="overlayFiresExtinguishedTip" data-tooltip="Extinguished — fires extinguished during the current wave. Resets when the next wave starts.">
                             <span class="overlay-label overlay-label-compact"><img src="assets/images/misc/fires_extinguished.png" class="overlay-map-stat-icon" alt="" /></span>
                             <span class="overlay-value" id="overlayFiresExtinguishedThisWave" style="color: #FFFFFF;">0</span>
+                        </span>
+                        <span class="overlay-resource-pair overlay-row-tooltip" data-tooltip="Par — fires to extinguish this wave for a Perfect rating.">
+                            <span class="overlay-label overlay-label-compact"><img src="assets/images/ui/icon-load-scenario.png" class="overlay-map-stat-icon" alt="" /></span>
+                            <span class="overlay-value" id="overlayWaveExtinguishPar" style="color: #FFFFFF;">0</span>
                         </span>
                     </div>
                     </div>
@@ -203,7 +223,7 @@
                         <button id="debugCurrencyBtn" class="debug-btn debug-btn-yellow debug-btn-wrap" title="Add +$10,000 currency">Money<br>+ $10,000</button>
                     </div>
                     <div class="overlay-row debug-row-inline">
-                        <button id="debugPlaceBoxesBtn" class="debug-btn debug-btn-blue debug-btn-wrap" title="Spawns up to 5 Gifts of the Grove and 5 burning vaults">Place Boxes</button>
+                        <button id="debugPlaceBoxesBtn" class="debug-btn debug-btn-blue debug-btn-wrap" title="Spawns up to 5 Gifts of the Grove, 5 burning crates, 5 burning chests, and 5 burning vaults">Place Boxes</button>
                         <button id="debugPlaceItemsBtn" class="debug-btn debug-btn-green debug-btn-wrap" title="Mystery-style drops (5), one of each water bucket/tank/vat, plus all spawnable map artifacts when unlocked">Place Items</button>
                     </div>
                     <div class="overlay-row debug-row-inline">
@@ -240,6 +260,18 @@
                             <img src="assets/images/ui/icon-zoom-out.png" alt="">
                         </button>
                         <span id="minimapZoomValue" class="minimap-zoom-value">100%</span>
+                    </div>
+                    <button type="button" id="waterPowerToggleBtn" class="water-power-toggle" aria-pressed="false" aria-label="Toggle water power map">
+                        <img src="assets/images/ui/water-toggle.png" alt="" draggable="false">
+                    </button>
+                    <div id="waterPowerOverlayLegend" class="water-power-legend" hidden>
+                        <div class="water-power-legend__title">Water power coverage<kbd class="hotkey">W</kbd></div>
+                        <div id="waterPowerOverlayLegendBar" class="water-power-legend__bar" aria-hidden="true"></div>
+                        <div class="water-power-legend__scale">
+                            <span id="waterPowerOverlayLegendMin">none</span>
+                            <span class="water-power-legend__not-scale" aria-label="Not to scale">≁</span>
+                            <span id="waterPowerOverlayLegendMax">0 HP/s</span>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -504,8 +536,9 @@
     
     <!-- Settings Modal (scaffolded) -->
     <div id="settingsModalInner" class="modal-overlay">
-        <div class="modal modal-frame-9patch" style="max-width: 900px; max-height: 90vh;">
-            <div class="modal-frame-content">
+        <div class="modal modal-frame-9patch settings-modal-panel">
+            <div class="modal-frame-content screen-hotkey-host">
+                <kbd class="hotkey screen-hotkey">F10</kbd>
                 <h2>Settings</h2>
                 <div class="settings-scroll-wrap">
                 <div id="settingsContent" class="settings-grid">
@@ -565,6 +598,44 @@
                         Volume: <span id="settingMusicVolumeValue">50%</span>
                     </label>
                     <input type="range" id="settingMusicVolume" class="setting-slider" min="0" max="100" value="50" step="5">
+                </div>
+
+                <!-- Looping alarms that can be silenced individually -->
+                <div class="setting-item setting-item-alarms">
+                    <div class="setting-alarms-heading">
+                        <span>Alarms</span>
+                        <span class="setting-alarms-hint">Turn off looping alerts that can get repetitive.</span>
+                    </div>
+                    <div class="setting-alarms-grid">
+                        <label>
+                            <span>Tower alarms</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="settingAlarmTower" checked>
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </label>
+                        <label>
+                            <span>Dig Site alarms</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="settingAlarmDigSite" checked>
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </label>
+                        <label>
+                            <span>Ancient Grove alarm</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="settingAlarmGrove" checked>
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </label>
+                        <label>
+                            <span>Vortex Proximity alarms</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="settingAlarmVortex" checked>
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </label>
+                    </div>
                 </div>
 
                 <!-- Water opacity preference (visual only — does not thin particles) -->
@@ -661,12 +732,24 @@
                     </div>
                 </div>
                 
+                <!-- Gameplay tips (on by default) -->
+                <div class="setting-item">
+                    <label style="display: flex; align-items: center; justify-content: space-between; color: #fff; cursor: var(--cursor-default);">
+                        <span style="font-weight: bold;">Enable Tips</span>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="settingEnableHints" checked>
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </label>
+                </div>
+
                 </div>
                 </div>
                 <div class="modal-choices modal-choices-settings-footer">
                     <div class="modal-choices-settings-footer-row">
                         <button type="button" class="choice-btn cta-button cta-purple" id="openTowerStatsFromAdvancedBtn">Tower Stats</button>
                         <button type="button" class="choice-btn cta-button cta-lime" id="openMetaProgressionBtn">Unlocks</button>
+                        <button type="button" class="choice-btn cta-button cta-green" id="openLoreBtn">Bestiary</button>
                         <button type="button" class="choice-btn cta-button cta-yellow" id="openRunHistoryBtn">Run history</button>
                         <button type="button" class="choice-btn cta-button cta-orange" id="openUpdateLogBtn">Update log</button>
                     </div>
@@ -793,6 +876,8 @@
                 </div>
                 <div class="modal-choices modal-choices-advanced-footer">
                     <button type="button" class="choice-btn cta-button cta-blue" id="closeAdvancedSettingsBtn">Done</button>
+                    <button type="button" class="choice-btn cta-button cta-red" id="resetHintsBtn">Reset Tips</button>
+                    <button type="button" class="choice-btn cta-button cta-orange" id="openBetaTestingBtn">Beta Testing</button>
                 </div>
             </div>
         </div>
@@ -801,7 +886,8 @@
     <!-- Meta progression unlocks (from Settings) -->
     <div id="metaProgressionModal" class="modal-overlay">
         <div class="modal modal-frame-9patch meta-progression-modal-panel">
-            <div class="modal-frame-content">
+            <div class="modal-frame-content screen-hotkey-host">
+                <kbd class="hotkey screen-hotkey">F3</kbd>
                 <h2>Unlocks</h2>
                 <p class="modal-subtitle meta-progression-gallery-intro">Complete runs above each listed wave group to make these items and mechanics available in future runs.</p>
                 <div id="metaProgressionUnlockGrid" class="meta-progression-gallery-grid" role="list"></div>
@@ -812,12 +898,51 @@
         </div>
     </div>
 
+    <!-- Beta testing analysis -->
+    <div id="betaAnalysisModal" class="modal-overlay beta-analysis-overlay" aria-hidden="true">
+        <div class="beta-analysis-screen">
+            <h2 class="map-progression-title">Beta testing</h2>
+            <p id="betaAnalysisStatus" class="beta-analysis-status"></p>
+            <div id="betaAnalysisFilters" class="beta-analysis-filters"></div>
+            <div class="beta-analysis-tabs" role="tablist">
+                <button type="button" class="beta-tab is-active" data-beta-tab="balance">Balance</button>
+                <button type="button" class="beta-tab" data-beta-tab="runs">Runs</button>
+                <button type="button" class="beta-tab" data-beta-tab="guide">How to read this</button>
+            </div>
+            <div id="betaAnalysisBody" class="beta-analysis-body"></div>
+            <div class="modal-choices beta-analysis-footer">
+                <button type="button" class="choice-btn cta-button cta-blue" id="betaAnalysisCloseBtn">Done</button>
+                <button type="button" class="choice-btn cta-button cta-green" id="betaAnalysisRefreshBtn"><img src="assets/images/ui/icon-restart.png" alt="" class="beta-refresh-icon">Refresh</button>
+                <button type="button" class="choice-btn cta-button cta-red" id="betaAnalysisDeleteDebugBtn">Delete debug runs</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Lore (from Settings): heroes and bosses, powers, and speech -->
+    <div id="loreModal" class="modal-overlay lore-overlay" aria-hidden="true">
+        <div class="lore-screen screen-hotkey-host">
+            <kbd class="hotkey screen-hotkey">F1</kbd>
+            <h2 class="map-progression-title">The Denizens of Hexalon</h2>
+            <div class="lore-cast-tabs" role="tablist" aria-label="Lore cast">
+                <button type="button" class="shop-sub-tab-button cta-button cta-green active" id="loreHeroesTab" data-lore-tab="heroes" role="tab" aria-selected="true">Heroes</button>
+                <button type="button" class="shop-sub-tab-button cta-button cta-red" id="loreBossesTab" data-lore-tab="bosses" role="tab" aria-selected="false">Bosses</button>
+            </div>
+            <div class="lore-grid-wrap">
+                <div id="loreGrid" class="lore-grid" role="list"></div>
+            </div>
+            <div class="modal-choices lore-footer">
+                <button type="button" class="choice-btn cta-button cta-blue" id="closeLoreBtn">Done</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Run history (from Settings) -->
     <div id="runHistoryModal" class="modal-overlay">
         <div class="modal modal-frame-9patch run-history-modal-panel">
-            <div class="modal-frame-content">
+            <div class="modal-frame-content screen-hotkey-host">
+                <kbd class="hotkey screen-hotkey">F4</kbd>
                 <h2>Run history</h2>
-                <p class="modal-subtitle run-history-intro">Runs saved when a game ends. Select one to view full stats.</p>
+                <p class="modal-subtitle run-history-intro">Runs saved when a game ends. Select one to view full stats.<br><span class="run-history-muted"><span class="run-history-resume-asterisk">*</span> means the run was loaded after a previous death.</span></p>
                 <div class="run-history-layout">
                     <div class="run-history-list-col">
                         <div id="runHistoryList" class="run-history-list" role="listbox" aria-label="Past runs"></div>
@@ -839,7 +964,10 @@
     <!-- Tower statistics comparison (Towers On Map header) -->
     <div id="towerStatsModal" class="modal-overlay tower-stats-overlay" aria-hidden="true">
         <div class="tower-stats-screen">
-            <h2 class="map-progression-title">Tower Statistics</h2>
+            <div class="screen-title-with-hotkey">
+                <h2 class="map-progression-title">Tower Statistics</h2>
+                <kbd class="hotkey">F2</kbd>
+            </div>
             <p class="map-progression-intro">Compare all tower types at their highest upgrade levels by power, range, area, health, and cost. Click Map Towers at any time to get back to this screen.</p>
             <div class="tower-stats-list-wrap">
                 <div id="towerStatsList" class="tower-stats-list" role="list"></div>
@@ -853,7 +981,10 @@
     <!-- Map progression (minimap review or wave-group gate before placement) -->
     <div id="mapProgressionModal" class="modal-overlay map-progression-overlay map-progression-mode-review" aria-hidden="true">
         <div class="map-progression-screen">
-            <h2 class="map-progression-title">The Realms of Hexalon</h2>
+            <div class="screen-title-with-hotkey">
+                <h2 class="map-progression-title">The Realms of Hexalon</h2>
+                <kbd class="hotkey">F7</kbd>
+            </div>
             <p class="map-progression-intro">This shows your overall game progress. Hover over previously conquered groups to see stats. Click the minimap at any time to get back to this screen.</p>
             <div class="map-progression-grid-wrap">
                 <svg class="map-progression-connectors" aria-hidden="true"></svg>
@@ -874,6 +1005,7 @@
                     <span id="specialtyPlansBadge" class="specialty-plans-badge" hidden></span>
                 </div>
                 <h2 class="map-progression-title specialty-screen-title">Specialty Research</h2>
+                <kbd class="hotkey specialty-title-hotkey">F8</kbd>
             </div>
             <p class="map-progression-intro">Choose a path to specialize in. You can specialize in multiple paths. Click your level or XP bar at any time to get back to this screen.</p>
             <div class="specialty-tree-wrap">
@@ -949,7 +1081,7 @@
     <div id="saveGameModal" class="modal-overlay save-load-mask">
         <div class="modal modal-frame-9patch" style="max-width: 700px; max-height: 80vh;">
             <div class="modal-frame-content save-game-modal-content">
-                <h2 class="save-game-modal-title">Save Game</h2>
+                <h2 class="save-game-modal-title">Save Game<span class="save-game-modal-shortcut"><span>Quick Save:</span><kbd class="hotkey">F6</kbd></span></h2>
                 <div class="save-slots-scroll-wrap">
                     <div class="save-slots-scroll">
                         <div id="saveSlotsContainer" class="save-slots-container">
@@ -967,14 +1099,17 @@
     <!-- Load Game Modal -->
     <div id="loadGameModal" class="modal-overlay save-load-mask">
         <div class="modal modal-frame-9patch" style="max-width: 700px; max-height: 80vh;">
-            <div class="modal-frame-content">
-                <h2>Load Game</h2>
-                <p class="modal-subtitle">Select a save to load:</p>
-                <div id="loadSlotsContainer" class="save-slots-container">
-                    <!-- Save slots will be populated dynamically -->
+            <div class="modal-frame-content save-game-modal-content">
+                <h2 class="save-game-modal-title">Load Game<span class="save-game-modal-shortcut"><span>Quick Load:</span><kbd class="hotkey">F9</kbd></span></h2>
+                <div class="save-slots-scroll-wrap">
+                    <div class="save-slots-scroll">
+                        <div id="loadSlotsContainer" class="save-slots-container">
+                            <!-- Save slots will be populated dynamically -->
+                        </div>
+                    </div>
                 </div>
-                <div class="modal-choices">
-                    <button class="choice-btn cta-button" id="closeLoadGameBtn">Close</button>
+                <div class="modal-choices save-game-modal-footer">
+                    <button type="button" class="choice-btn cta-button" id="closeLoadGameBtn">Close</button>
                 </div>
             </div>
         </div>
@@ -1154,14 +1289,20 @@
                                 <div class="story-nav-buttons">
                                     <button type="button" class="story-back-btn cta-button"><img src="assets/images/ui/arrow.png" alt="" class="story-arrow-icon story-arrow-back" /> Back</button>
                                     <div class="story-start-row">
-                                        <button type="button" class="story-next-btn cta-button">Start Game <img src="assets/images/ui/arrow.png" alt="" class="story-arrow-icon" /></button>
-                                        <label class="story-tutorial-toggle" style="display: flex; align-items: center; gap: 10px; cursor: var(--cursor-default);">
-                                            <span style="font-weight: bold; color: #fff;">Show tutorial</span>
-                                            <label class="toggle-switch">
-                                                <input type="checkbox" id="storyShowTutorialToggle" checked>
-                                                <span class="toggle-slider"></span>
+                                        <button type="button" class="story-next-btn story-start-btn cta-button cta-green">Start Game <img src="assets/images/ui/arrow.png" alt="" class="story-arrow-icon" /></button>
+                                        <div class="story-tutorial-cluster">
+                                            <label class="story-tutorial-toggle">
+                                                <span class="story-tutorial-toggle-label">Show quick tutorial</span>
+                                                <label class="toggle-switch">
+                                                    <input type="checkbox" id="storyShowTutorialToggle" checked>
+                                                    <span class="toggle-slider"></span>
+                                                </label>
                                             </label>
-                                        </label>
+                                            <div class="story-tutorial-flourish">
+                                                <img src="assets/images/ui/icon-tutorial-arrow.png" alt="" class="story-tutorial-flourish-arrow">
+                                                <span class="story-tutorial-flourish-text">Try it! It's Fun<br>And Helpful!</span>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
                             </div>

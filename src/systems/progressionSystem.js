@@ -1,17 +1,52 @@
 // Progression System - Manages XP, leveling, and upgrades
 
-import { CONFIG, getFireTypeConfig, getLevelThreshold, getPlayerLevel, getTowerUnlockStatus, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, getTowerPower, getSpreadTowerPower, getPulsingPower, getRainPower, getPulsingAttackInterval, getBomberAttackInterval, getSentinelAttackInterval, getSentinelPower, getPerimeterShotIntervalSeconds, getPerimeterPower, getChargeAttackInterval, getChargePerHexPower, getPowerUpGraphicFilename, getBomberImpactZone, formatWaterDamageRate, formatEveryInterval, getHeroPowerXpGainMultiplier, getTowerDisplayName, getUpgradePlanCostForStep, getUpgradePlanCostToMax, getTowerTrackMaxLevel, canTowerBeUpgraded } from '../config.js';
+import { CONFIG, getFireTypeConfig, getLevelThreshold, getPlayerLevel, getComboXpLevelSpanCap, getTowerUnlockStatus, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, getTowerPower, getSpreadTowerPower, getPulsingPower, getRainPower, getPulsingAttackInterval, getBomberAttackInterval, getSentinelAttackInterval, getSentinelPower, getPerimeterShotIntervalSeconds, getPerimeterPower, getChargeAttackInterval, getChargePerHexPower, getPowerUpGraphicFilename, getBomberImpactSplashLabel, formatWaterDamageRate, formatEveryInterval, getHeroPowerXpGainMultiplier, getTowerDisplayName, getUpgradePlanCostForStep, getUpgradePlanCostToMax, getTowerTrackMaxLevel, canTowerBeUpgraded } from '../config.js';
 import { isMetaItemUnlocked } from '../utils/metaProgression.js';
 import { isShopItemSeen } from '../utils/shopSeenItems.js';
-import { awardSpecialtyPlansForLevels, openSpecialtyModal } from '../utils/specialtyUI.js';
+import { awardSpecialtyPlansForLevels } from '../utils/specialtyUI.js';
+import { maybeRevealItem } from '../utils/itemReveal.js';
 import { pixelToAxial, axialToPixel } from '../utils/hexMath.js';
 import { createModalFloatingText, closeModalOverlay, openModalOverlay, crossfadeModalShellContent, clearModalShellSwapAnimationState, prefersReducedModalMotion, MODAL_CONTENT_FADE_OUT_MS, MODAL_CONTENT_FADE_IN_MS } from '../utils/modal.js';
 
-/** Human-readable bomber impact area for upgrade modals (base zone, no temp range bonus). */
+/** Human-readable bomber impact for upgrade modals (outer-ring strength, not blast size). */
 function getBomberImpactHexDisplayLabel(impactLevel) {
-  const level = Math.max(1, Math.floor(impactLevel));
-  const count = getBomberImpactZone(0, 0, level, 0).length;
-  return count === 1 ? '1 hex' : `${count} hexes`;
+  return getBomberImpactSplashLabel(impactLevel);
+}
+
+/**
+ * Current → next stat line inside an upgrade hex.
+ * Bomber impact phrases wrap so the second label sits on its own line.
+ */
+function appendUpgradePreviewValueRow(parent, { currentValue, upgradedValue, suffix, color, upgradedColor, wrap }) {
+  const valueRow = document.createElement('div');
+  valueRow.className = wrap ? 'upgrade-preview-value upgrade-preview-value--wrap' : 'upgrade-preview-value';
+
+  const currentValueSpan = document.createElement('span');
+  currentValueSpan.textContent = currentValue;
+  currentValueSpan.style.color = color;
+  valueRow.appendChild(currentValueSpan);
+
+  const arrowSpan = document.createElement('span');
+  arrowSpan.textContent = '→';
+  arrowSpan.style.color = upgradedColor;
+  valueRow.appendChild(arrowSpan);
+
+  const upgradedValueSpan = document.createElement('span');
+  upgradedValueSpan.className = wrap ? 'upgrade-preview-value-next' : '';
+  upgradedValueSpan.textContent = upgradedValue;
+  upgradedValueSpan.style.color = upgradedColor;
+  valueRow.appendChild(upgradedValueSpan);
+
+  if (suffix) {
+    const suffixSpan = document.createElement('span');
+    suffixSpan.textContent = suffix;
+    suffixSpan.style.color = '#FFFFFF';
+    suffixSpan.style.fontSize = '12px';
+    suffixSpan.style.marginLeft = '4px';
+    valueRow.appendChild(suffixSpan);
+  }
+
+  parent.appendChild(valueRow);
 }
 
 /** Max shortcut is redundant when only one level remains. */
@@ -37,9 +72,9 @@ function createUpgradePlanCostButtonContent(label, cost) {
   row.appendChild(tokenImg);
 
   const costSpan = document.createElement('span');
+  costSpan.className = 'modal-luckiest-figure';
   costSpan.textContent = `x${cost}`;
   costSpan.style.color = '#ff67e7';
-  costSpan.style.fontWeight = 'bold';
   costSpan.style.fontSize = '24px';
   costSpan.style.textShadow = '0 0 25px rgba(0,0,0,.3), 0 0 10px rgba(0,0,0,.3), 0 0 5px rgba(0,0,0,.5)';
   costSpan.style.marginLeft = '-6px';
@@ -156,21 +191,28 @@ export class ProgressionSystem {
   /**
    * Award bonus XP from a fire combo (on top of per-hex extinguish XP). Applies XP boost power-ups.
    * @param {number} baseXp - Combo XP after wave-group scaling ({@link getComboXpForWaveGroup}); power-ups apply on top
+   * @param {{ maxLevelSpans?: number, focusHex?: { q: number, r: number } }} [options]
+   *   If set, clamp awarded XP to that many current-level spans.
+   *   focusHex pans the map there when this award is what levels the player up (vortex combos).
    * @returns {number} Boosted XP actually added
    */
-  awardComboXP(baseXp) {
+  awardComboXP(baseXp, options = {}) {
     const n = Math.max(0, Math.round(Number(baseXp)) || 0);
     if (n <= 0) return 0;
     const powerUps = this.gameState?.player?.powerUps || {};
     const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
     const xpMultiplier = getPowerUpMultiplier('xpGain', powerUps, tempPowerUps, this.gameState)
       * getHeroPowerXpGainMultiplier(this.gameState);
-    const xp = Math.round(n * xpMultiplier);
+    let xp = Math.round(n * xpMultiplier);
+    const spanCap = getComboXpLevelSpanCap(this.gameState.player.xp, options.maxLevelSpans);
+    if (spanCap != null) xp = Math.min(xp, spanCap);
     this.gameState.player.xp += xp;
+    // Level-up before updateUI. The HUD reconcile path calls checkLevelUp() with no
+    // combo flag, which would open the modal in the same frame and hide the combo text.
+    this.checkLevelUp({ fromCombo: true, focusHex: options.focusHex });
     if (window.updateUI) {
       window.updateUI();
     }
-    this.checkLevelUp();
     if (this.callbacks.onXPGained) {
       this.callbacks.onXPGained(xp, null);
     }
@@ -208,9 +250,8 @@ export class ProgressionSystem {
     const hasPlans = (this.gameState.player.upgradePlans || 0) > 0;
     if (!hasPlans) return;
     
-    // Pause game if not already paused
     if (typeof window !== 'undefined' && window.pauseGameWithAudio) {
-      window.pauseGameWithAudio();
+      window.pauseGameWithAudio({ loop: 'upgrade' });
     }
     
     // Update pause button to show correct state
@@ -294,9 +335,9 @@ export class ProgressionSystem {
     tokenImg.style.cssText = 'width: 100px; height: auto; object-fit: contain; image-rendering: crisp-edges;';
     tokenRow.appendChild(tokenImg);
     const tokenText = document.createElement('span');
+    tokenText.className = 'modal-luckiest-figure';
     tokenText.textContent = `x${upgradePlans}`;
     tokenText.style.color = '#ff67e7';
-    tokenText.style.fontWeight = 'bold';
     tokenText.style.fontSize = '48px';
     tokenRow.appendChild(tokenText);
     const bottomRegion = document.createElement('div');
@@ -304,6 +345,7 @@ export class ProgressionSystem {
     bottomRegion.appendChild(tokenRow);
 
     const selectTowerBtn = document.createElement('button');
+    selectTowerBtn.id = 'upgradeSelectTowerBtn';
     selectTowerBtn.className = 'choice-btn cta-button cta-purple';
     selectTowerBtn.textContent = 'Select tower';
     selectTowerBtn.style.marginTop = '10px';
@@ -322,7 +364,7 @@ export class ProgressionSystem {
    * Catches stale dedupe state and missed calls when the player is already past the threshold.
    */
   reconcilePlayerLevelFromXP() {
-    if (this._checkingLevelUp || !this.gameState?.player) return;
+    if (this._checkingLevelUp || this.isComboLevelUpRevealPending() || !this.gameState?.player) return;
     const currentXP = this.gameState.player.xp;
     if (currentXP == null) return;
     const currentLevel = Math.max(1, Math.floor(Number(this.gameState.player.level) || 1));
@@ -333,19 +375,84 @@ export class ProgressionSystem {
 
   /**
    * Check if player should level up and calculate all level gains
+   * @param {{ fromCombo?: boolean, focusHex?: { q: number, r: number } }} [options]
    */
-  checkLevelUp() {
+  checkLevelUp(options = {}) {
     if (this._checkingLevelUp) return;
     this._checkingLevelUp = true;
     try {
-      this._checkLevelUpImpl();
+      this._checkLevelUpImpl(options);
     } finally {
       this._checkingLevelUp = false;
     }
   }
 
+  /**
+   * True while a combo level-up is paused and waiting to open the modal.
+   * @returns {boolean}
+   */
+  isComboLevelUpRevealPending() {
+    return this._comboLevelUpModalTimer != null;
+  }
+
+  /**
+   * Pause is already done. Open the level-up modal, or pan to a vortex combo and
+   * hold so the combo text can play first. The float starts immediately; the pan
+   * runs at the same time.
+   * @param {number} newLevel
+   * @param {boolean} fromCombo
+   * @param {{ q: number, r: number } | null | undefined} focusHex
+   * @private
+   */
+  _presentLevelUp(newLevel, fromCombo, focusHex) {
+    const present = () => {
+      this._comboLevelUpModalTimer = null;
+      const level = this._pendingPresentedLevel ?? newLevel;
+      this._pendingPresentedLevel = null;
+      if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('level_up');
+      this.inLevelUpFlow = true;
+      this.showLevelUpModal();
+      if (this.callbacks.onLevelUp) {
+        this.callbacks.onLevelUp(level);
+      }
+    };
+
+    if (!fromCombo) {
+      // A vortex-combo reveal is already holding the modal. Keep that timer.
+      if (this._comboLevelUpModalTimer) {
+        this._pendingPresentedLevel = Math.max(this._pendingPresentedLevel ?? newLevel, newLevel);
+        return;
+      }
+      this._pendingPresentedLevel = newLevel;
+      present();
+      return;
+    }
+
+    this._pendingPresentedLevel = newLevel;
+    if (this._comboLevelUpModalTimer) return;
+
+    const delaySec = Number(CONFIG.COMBO_LEVEL_UP_MODAL_DELAY_SEC);
+    let delayMs = (Number.isFinite(delaySec) ? delaySec : 1.5) * 1000;
+    const configuredCamera = Number(CONFIG.COMBO_LEVEL_UP_CAMERA_MS);
+    const cameraMs = Number.isFinite(configuredCamera) ? Math.max(0, Math.floor(configuredCamera)) : 500;
+    if (focusHex && Number.isFinite(focusHex.q) && Number.isFinite(focusHex.r)) {
+      const mss = this.gameState.inputHandler?.getMapScrollSystem?.();
+      const moved = mss?.scrollToShowHex?.(focusHex.q, focusHex.r, {
+        horizontal: 'center',
+        vertical: 'center',
+        animated: cameraMs > 0,
+        duration: cameraMs || 400,
+      });
+      if (moved && cameraMs > 0) delayMs += cameraMs;
+    }
+    this._comboLevelUpModalTimer = setTimeout(() => {
+      if (this.gameState?.progressionSystem !== this) return;
+      present();
+    }, delayMs);
+  }
+
   /** @private */
-  _checkLevelUpImpl() {
+  _checkLevelUpImpl(options = {}) {
     const currentXP = this.gameState.player.xp;
     const currentLevel = Math.max(1, Math.floor(Number(this.gameState.player.level) || 1));
     const xpLevel = getPlayerLevel(currentXP);
@@ -370,11 +477,16 @@ export class ProgressionSystem {
       this.gameState.player.upgradePlans = 0;
     }
     this.gameState.player.upgradePlans += levelsGained;
-    this.lastUpgradePlansGained = levelsGained;
+    if (this.isComboLevelUpRevealPending()) {
+      this.lastUpgradePlansGained = (Number(this.lastUpgradePlansGained) || 0) + levelsGained;
+    } else {
+      this.lastUpgradePlansGained = levelsGained;
+    }
 
     const specialtyPlansGained = awardSpecialtyPlansForLevels(currentLevel, newLevel);
     if (specialtyPlansGained > 0) {
       this.gameState.player.specialtyPlans = (this.gameState.player.specialtyPlans || 0) + specialtyPlansGained;
+      maybeRevealItem(this.gameState, 'specialty_plans');
     }
 
     // Update player level
@@ -391,7 +503,7 @@ export class ProgressionSystem {
     // Pause game IMMEDIATELY when level up happens (before any other checks)
     // This ensures the game is paused even if a wave is active
     if (typeof window !== 'undefined' && window.pauseGameWithAudio) {
-      window.pauseGameWithAudio();
+      window.pauseGameWithAudio({ loop: 'upgrade' });
     }
 
     // Update pause button to show correct state
@@ -400,21 +512,15 @@ export class ProgressionSystem {
     // Check for new tower unlocks IMMEDIATELY when leveling up
     // Store unlock info to show in the level up modal
     // This ensures unlock modals show right away, even during waves
-    const previousLevel = currentLevel;
+    const previousLevel = this.isComboLevelUpRevealPending() && this.pendingUnlockCheck
+      ? this.pendingUnlockCheck.previousLevel
+      : currentLevel;
     this.pendingUnlockCheck = { previousLevel, newLevel };
     this.unlocksCheckedDuringLevelUp = true; // Mark that unlocks will be checked from level up
 
-    // Show level up modal IMMEDIATELY - don't wait for wave to complete
-    // This ensures level up modals show right away, even during waves
-    // The modal will now include unlock information
-    if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('level_up');
-    this.inLevelUpFlow = true;
-    this.showLevelUpModal();
-
-    // Call callback
-    if (this.callbacks.onLevelUp) {
-      this.callbacks.onLevelUp(newLevel);
-    }
+    // Combo level-ups pause now and open the modal after a short beat so the
+    // combo text can play. Every other level-up opens the modal immediately.
+    this._presentLevelUp(newLevel, options.fromCombo === true, options.focusHex);
   }
 
   /**
@@ -578,7 +684,7 @@ export class ProgressionSystem {
         break;
       case 'bomber':
         name = 'Bomber Tower';
-        description = 'Water bombs; full power on the target hex, weaker in each outer ring';
+        description = 'Water bombs; full power on the target hex. Impact upgrades strengthen the outer rings';
         stats = `Range: 5-10 hexes | Power: 12 at target`;
         break;
       case 'perimeter':
@@ -943,8 +1049,9 @@ export class ProgressionSystem {
       // Token quantity — one plan per level gained (multi-level jumps show the full amount)
       const plansGained = Math.max(1, Math.floor(Number(this.lastUpgradePlansGained) || 1));
       const tokenQuantity = document.createElement('div');
+      tokenQuantity.className = 'modal-luckiest-figure';
       tokenQuantity.textContent = `x${plansGained}`;
-      tokenQuantity.style.cssText = 'color: #ff67e7; font-size: 28px; font-weight: bold; margin-top: 0; line-height: 26px;';
+      tokenQuantity.style.cssText = 'color: #ff67e7; font-size: 28px; margin-top: 0; line-height: 26px;';
       tokenContainer.appendChild(tokenQuantity);
       
       // Make the rewards frame tooltip-enabled (no shop cost / no x1 — same info is on the card)
@@ -1006,8 +1113,9 @@ export class ProgressionSystem {
         specialtyContainer.appendChild(specialtyImg);
 
         const specialtyQuantity = document.createElement('div');
+        specialtyQuantity.className = 'modal-luckiest-figure';
         specialtyQuantity.textContent = specialtyPlansGained === 1 ? 'x1' : `x${specialtyPlansGained}`;
-        specialtyQuantity.style.cssText = 'color: #FDA801; font-size: 28px; font-weight: bold; margin-top: 0; line-height: 26px;';
+        specialtyQuantity.style.cssText = 'color: #FDA801; font-size: 28px; margin-top: 0; line-height: 26px;';
         specialtyContainer.appendChild(specialtyQuantity);
 
         let specialtyTooltipHtml = tsReward?.getLevelUpRewardTooltipContent(
@@ -1084,25 +1192,6 @@ export class ProgressionSystem {
       const buttonWrapper = document.createElement('div');
       buttonWrapper.className = 'level-up-actions';
       
-      if (specialtyPlansGained > 0) {
-        const specialtyBtn = document.createElement('button');
-        specialtyBtn.type = 'button';
-        specialtyBtn.className = 'choice-btn cta-button cta-yellow level-up-action-btn';
-        specialtyBtn.textContent = 'Research a Specialty';
-        specialtyBtn.onclick = () => {
-          const onResumeAfterLevelUp = this.callbacks.onResumeAfterLevelUp;
-          this.inLevelUpFlow = false;
-          this.hideLevelUpModal();
-          openSpecialtyModal(this.gameState, {
-            forceResumeOnClose: true,
-            onClose: () => {
-              onResumeAfterLevelUp?.();
-            },
-          });
-        };
-        buttonWrapper.appendChild(specialtyBtn);
-      }
-
       const mapBtn = document.createElement('button');
       mapBtn.type = 'button';
       mapBtn.className = 'choice-btn cta-button cta-purple level-up-action-btn';
@@ -1292,9 +1381,8 @@ export class ProgressionSystem {
         }
       }
       
-      // Ensure game is paused when showing skip upgrade confirmation
       if (window.pauseGameWithAudio) {
-        window.pauseGameWithAudio();
+        window.pauseGameWithAudio({ loop: 'upgrade' });
       }
       
       // Ensure we stay in upgrade selection mode while modal is showing
@@ -1473,6 +1561,11 @@ export class ProgressionSystem {
     // Set a flag to indicate we're in upgrade selection mode
     this.gameState.isUpgradeSelectionMode = true;
     document.body.classList.add('upgrade-selection-mode');
+    // Ask for the upgrade loop. If ambient_loop is already playing, it keeps playing.
+    if (typeof window !== 'undefined' && window.AudioManager?.setPauseLoop) {
+      window.AudioManager.setPauseLoop('upgrade_loop');
+      window.AudioManager.playAmbient();
+    }
     this.gameState.waveSystem?.updateClearAllButtonVisibility?.();
     // Click-select mode: don't carry over a prior hover selection into upgrade targeting.
     if (CONFIG.TOWER_SELECT_MODE === 'click') {
@@ -2030,6 +2123,8 @@ export class ProgressionSystem {
         position: relative;
       `;
       btn.classList.add('upgrade-modal-btn');
+      btn.dataset.upgradeType = upgradeType;
+      if (!isMaxed) btn.id = `upgrade-choice-${upgradeType}`;
       
       // Add hover effect for clickable buttons (only change background image)
       if (clickable) {
@@ -2091,37 +2186,14 @@ export class ProgressionSystem {
           towerType
         );
 
-        const valueRow = document.createElement('div');
-        valueRow.style.cssText = 'display: flex; align-items: center; justify-content: center; gap: 3px; margin-bottom: 5px;';
-        
-        const currentValueSpan = document.createElement('span');
-        currentValueSpan.textContent = currentValue;
-        currentValueSpan.style.color = color;
-        currentValueSpan.style.fontSize = '14px';
-        valueRow.appendChild(currentValueSpan);
-        
-        const arrowSpan = document.createElement('span');
-        arrowSpan.textContent = '→';
-        arrowSpan.style.color = clickable ? color : '#999';
-        arrowSpan.style.fontSize = '14px';
-        valueRow.appendChild(arrowSpan);
-        
-        const upgradedValueSpan = document.createElement('span');
-        upgradedValueSpan.textContent = upgradedValue;
-        upgradedValueSpan.style.color = clickable ? color : '#999';
-        upgradedValueSpan.style.fontSize = '14px';
-        valueRow.appendChild(upgradedValueSpan);
-        
-        if (suffix) {
-          const suffixSpan = document.createElement('span');
-          suffixSpan.textContent = suffix;
-          suffixSpan.style.color = '#FFFFFF';
-          suffixSpan.style.fontSize = '12px';
-          suffixSpan.style.marginLeft = '4px';
-          valueRow.appendChild(suffixSpan);
-        }
-        
-        btn.appendChild(valueRow);
+        appendUpgradePreviewValueRow(btn, {
+          currentValue,
+          upgradedValue,
+          suffix,
+          color,
+          upgradedColor: clickable ? color : '#999',
+          wrap: towerType === 'bomber' && upgradeType === 'power',
+        });
       }
 
       // Only show cost row if upgrade is available (not unavailable and not maxed)
@@ -2138,9 +2210,9 @@ export class ProgressionSystem {
         costRow.appendChild(tokenImg);
 
         const costSpan = document.createElement('span');
+        costSpan.className = 'modal-luckiest-figure';
         costSpan.textContent = `x${requiredTokens}`;
         costSpan.style.color = '#ff67e7'; // Pink to match upgrade plan color
-        costSpan.style.fontWeight = 'bold';
         costSpan.style.fontSize = '24px';
         costRow.appendChild(costSpan);
 
@@ -2190,6 +2262,8 @@ export class ProgressionSystem {
         const maxCanAfford = availablePlans >= maxCost;
         const maxBtn = document.createElement('button');
         maxBtn.className = 'choice-btn cta-button cta-purple tower-upgrade-max-btn';
+        maxBtn.dataset.upgradeMax = 'true';
+        maxBtn.dataset.upgradeType = upgradeType;
         maxBtn.appendChild(createUpgradePlanCostButtonContent('Max', maxCost));
 
         if (maxCanAfford) {
@@ -2791,37 +2865,14 @@ export class ProgressionSystem {
       );
 
       if (currentValue && upgradedValue) {
-        const valueRow = document.createElement('div');
-        valueRow.style.cssText = 'display: flex; align-items: center; justify-content: center; gap: 3px; margin-bottom: 5px;';
-        
-        const currentValueSpan = document.createElement('span');
-        currentValueSpan.textContent = currentValue;
-        currentValueSpan.style.color = upgradeColor;
-        currentValueSpan.style.fontSize = '14px';
-        valueRow.appendChild(currentValueSpan);
-        
-        const arrowSpan = document.createElement('span');
-        arrowSpan.textContent = '→';
-        arrowSpan.style.color = upgradeColor;
-        arrowSpan.style.fontSize = '14px';
-        valueRow.appendChild(arrowSpan);
-        
-        const upgradedValueSpan = document.createElement('span');
-        upgradedValueSpan.textContent = upgradedValue;
-        upgradedValueSpan.style.color = upgradeColor;
-        upgradedValueSpan.style.fontSize = '14px';
-        valueRow.appendChild(upgradedValueSpan);
-        
-        if (suffix) {
-          const suffixSpan = document.createElement('span');
-          suffixSpan.textContent = suffix;
-          suffixSpan.style.color = '#FFFFFF';
-          suffixSpan.style.fontSize = '12px';
-          suffixSpan.style.marginLeft = '4px';
-          valueRow.appendChild(suffixSpan);
-        }
-        
-        hexagonContainer.appendChild(valueRow);
+        appendUpgradePreviewValueRow(hexagonContainer, {
+          currentValue,
+          upgradedValue,
+          suffix,
+          color: upgradeColor,
+          upgradedColor: upgradeColor,
+          wrap: towerType === 'bomber' && upgradeType === 'power',
+        });
       }
 
       choicesDiv.appendChild(hexagonContainer);
@@ -2841,6 +2892,7 @@ export class ProgressionSystem {
       
       // Upgrade button (right) - includes token cost in confirm modal
       const confirmBtn = document.createElement('button');
+      confirmBtn.id = 'upgradeConfirmBtn';
       confirmBtn.className = 'choice-btn cta-button cta-purple';
       confirmBtn.appendChild(createUpgradePlanCostButtonContent('Upgrade', requiredTokens));
       confirmBtn.onclick = () => {
@@ -3089,10 +3141,10 @@ export class ProgressionSystem {
       }
     }
 
-    // Resume game immediately when closing upgrade modal
-    // During a wave, always resume (unlock modals will pause again if needed)
-    // Between waves, only resume if no unlock modals will show
-    if (isWaveActive || !hasPendingUnlocks) {
+    // Tutorial keeps the wave paused so the resume step can still ask for the click.
+    if (this.gameState.tutorialMode) {
+      if (window.syncPauseButton) window.syncPauseButton();
+    } else if (isWaveActive || !hasPendingUnlocks) {
       if (window.resumeGameAfterModalClose) {
         window.resumeGameAfterModalClose({ withAudio: false });
       } else if (window.gameLoop?.isPaused) {
@@ -3112,6 +3164,13 @@ export class ProgressionSystem {
     if (window.syncPauseButton) {
       window.syncPauseButton();
     }
+
+    // Upgrade session is over. If the game is still paused, ask for ambient.
+    // A playing upgrade_loop is left alone. A resume into wave music already replaced it.
+    if (window.gameLoop?.isPaused && window.AudioManager?.playAmbient) {
+      window.AudioManager.setPauseLoop?.('ambient_loop');
+      window.AudioManager.playAmbient();
+    }
   }
 
   /**
@@ -3120,6 +3179,9 @@ export class ProgressionSystem {
   disableTowerSelectionMode() {
     this.gameState.isUpgradeSelectionMode = false;
     document.body.classList.remove('upgrade-selection-mode');
+    if (typeof window !== 'undefined' && window.AudioManager?.setPauseLoop) {
+      window.AudioManager.setPauseLoop('ambient_loop');
+    }
     // Hide rotation arrows when the upgrade action finishes.
     this.gameState.selectedTowerId = null;
     this.gameState.inputHandler?.clearTowerPierceDwell?.();
@@ -3393,7 +3455,7 @@ export class ProgressionSystem {
     this.markUnlockAnnounced(discoveryKey);
 
     if (window.pauseGameWithAudio) {
-      window.pauseGameWithAudio();
+      window.pauseGameWithAudio({ loop: 'upgrade' });
     }
     this.updatePauseButtonState();
 

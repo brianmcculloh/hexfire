@@ -10,7 +10,7 @@ import {
   applyBossFireTypeProbabilityCap,
   applyBossWeakSpawnProbZeroAfterFinalGroup,
 } from '../config.js';
-import { getHexesInRing, getHexInDirection, isInBounds, getNeighbors, hexKey } from '../utils/hexMath.js';
+import { getHexesInRing, getHexInDirection, isInBounds, getNeighbors, hexKey, hexDistance } from '../utils/hexMath.js';
 import { triggerBossAbilityFx, cancelPendingScreenShakes } from '../utils/bossAbilityFx.js';
 import { rngSim } from '../utils/rng.js';
 
@@ -27,6 +27,88 @@ const BOSS_ACTIVATION_COUNTER_KEYS = [
   'doomfireActivationCount',
 ];
 
+/** Interval-ability type → counter incremented once per cast of that ability. */
+const ABILITY_TYPE_ACTIVATION_COUNTER = {
+  'serpentine-char': 'serpentineCharActivationCount',
+  'collapsing-fire': 'collapsingFireActivationCount',
+  'barrage-of-flames': 'barrageOfFlamesActivationCount',
+  'array-of-flames': 'arrayOfFlamesActivationCount',
+  firelash: 'firelashActivationCount',
+  purify: 'purifyActivationCount',
+  doomfire: 'doomfireActivationCount',
+};
+
+/**
+ * Where an interval clock sits after `activeSeconds` of running.
+ * A completed cycle leaves timer at 0 (that cast already happened).
+ * Barrage holds report remaining hold time instead of starting the next wait.
+ * @param {Object} ability
+ * @param {number} activeSeconds
+ * @returns {{ timer: number, fires: number, interval: number, barrageRemainingSec: number|null }}
+ */
+export function projectAbilityClock(ability, activeSeconds) {
+  const active = Math.max(0, Number(activeSeconds) || 0);
+  const type = ability?.type;
+
+  if (type === 'firelash') {
+    const intervals = ability.params?.intervals ?? [25, 20, 15, 10, 8, 6, 5, 4, 3, 2, 1];
+    let remaining = active;
+    let fires = 0;
+    while (fires < 100000) {
+      const interval = Number(intervals[Math.min(fires, intervals.length - 1)]);
+      if (!(interval > 0)) break;
+      if (remaining < interval) {
+        return { timer: remaining, fires, interval, barrageRemainingSec: null };
+      }
+      remaining -= interval;
+      fires++;
+    }
+    const interval = Number(intervals[intervals.length - 1]) || 0;
+    return { timer: 0, fires, interval, barrageRemainingSec: null };
+  }
+
+  if (type === 'barrage-of-flames') {
+    const interval = Number(ability.interval) || 0;
+    const params = ability.params || {};
+    const starting = params.startingDuration ?? 3;
+    const increment = params.durationIncrement ?? 1;
+    let remaining = active;
+    let fires = 0;
+    if (!(interval > 0)) {
+      return { timer: 0, fires: 0, interval: 0, barrageRemainingSec: null };
+    }
+    while (fires < 100000) {
+      if (remaining < interval) {
+        return { timer: remaining, fires, interval, barrageRemainingSec: null };
+      }
+      remaining -= interval;
+      const duration = starting + fires * increment;
+      fires++;
+      if (!(duration > 0) || remaining < duration) {
+        return {
+          timer: interval,
+          fires,
+          interval,
+          barrageRemainingSec: Math.max(0, duration - remaining),
+        };
+      }
+      remaining -= duration;
+    }
+    return { timer: 0, fires, interval, barrageRemainingSec: null };
+  }
+
+  const interval = Number(ability?.interval) || 0;
+  if (!(interval > 0)) {
+    return { timer: 0, fires: 0, interval: 0, barrageRemainingSec: null };
+  }
+  const fires = Math.floor(active / interval + 1e-9);
+  let timer = active - fires * interval;
+  if (timer < 0 || interval - timer < 1e-6) {
+    return { timer: 0, fires: timer < 0 ? fires : fires + 1, interval, barrageRemainingSec: null };
+  }
+  return { timer, fires, interval, barrageRemainingSec: null };
+}
+
 export class BossSystem {
   constructor(gridSystem, fireSystem, gameState = null) {
     this.gridSystem = gridSystem;
@@ -39,7 +121,8 @@ export class BossSystem {
     this.bossPattern = null;
     this.abilityTimers = []; // Array of timers, one per ability { timer, ability }
     this.pendingIgnitions = []; // Array of {q, r, delay} for staggered ignitions
-    this.pendingStokes = []; // Array of {q, r, delay, maxFireType} for staggered stoke strikes
+    // pendingStokes: {q, r, delay, maxFireType}. pendingHellStokeVortexes follows those strikes.
+    this.clearStokeQueue();
     this.pendingTriggerQueue = []; // Queue of trigger events to fire after modal closes
     this.lastWaveNumber = 0; // Track wave number to detect wave changes
     this.serpentineCharActivationCount = 0; // Tracks how many times serpentine char has fired this boss wave (for length scaling)
@@ -49,7 +132,7 @@ export class BossSystem {
     this.firelashActivationCount = 0; // Tracks firelash activations for progressive interval
     this.fireBreatheHexIndex = 0; // Position in row-by-row sweep for fire-breathe
     this.fireBreatheSoundIndex = 0; // Alternates fire-breathe / fire-breathe-2 SFX each cast
-    this.purifyActivationCount = 0; // Every 3rd firing does triple strike
+    this.purifyActivationCount = 0; // Every 3rd firing does triple strike, then escalating path-end fast vortexes
     this.castingState = 'idle'; // 'idle', 'entering', 'active', 'exiting'
     this.castingAnimationStart = 0; // When current animation phase started
     this.castingDuration = 0; // Total casting duration (spell effect time)
@@ -85,7 +168,7 @@ export class BossSystem {
     this.cancelProvokedBurnSfx();
     cancelPendingScreenShakes();
     this.pendingIgnitions = [];
-    this.pendingStokes = [];
+    this.clearStokeQueue();
     this.provokedBurnChainOffsetMs = 0;
     this._provokedBurnNextShakeAt = 0;
     this.resetBossCastingVisualState();
@@ -123,7 +206,7 @@ export class BossSystem {
       this.summonAnimationTriggered = {};
       this.initAbilityTimers();
       this.pendingIgnitions = [];
-      this.pendingStokes = [];
+      this.clearStokeQueue();
       this.provokedBurnChainOffsetMs = 0;
       this._provokedBurnNextShakeAt = 0;
     } else if (!isBoss && this.isBossWave) {
@@ -133,7 +216,7 @@ export class BossSystem {
       this.resetActivationCounters();
       this.abilityTimers = [];
       this.pendingIgnitions = [];
-      this.pendingStokes = [];
+      this.clearStokeQueue();
       this.provokedBurnChainOffsetMs = 0;
       this._provokedBurnNextShakeAt = 0;
       this.resetBossCastingVisualState();
@@ -151,7 +234,7 @@ export class BossSystem {
       this.summonAnimationTriggered = {};
       this.initAbilityTimers();
       this.pendingIgnitions = [];
-      this.pendingStokes = [];
+      this.clearStokeQueue();
       this.provokedBurnChainOffsetMs = 0;
       this._provokedBurnNextShakeAt = 0;
     } else if (isBoss && waveChanged) {
@@ -163,7 +246,7 @@ export class BossSystem {
       this.summonAnimationTriggered = {};
       this.initAbilityTimers();
       this.pendingIgnitions = [];
-      this.pendingStokes = [];
+      this.clearStokeQueue();
       this.provokedBurnChainOffsetMs = 0;
       this._provokedBurnNextShakeAt = 0;
     }
@@ -212,6 +295,7 @@ export class BossSystem {
     // Always process pending ignitions and stokes (triggered abilities may add these outside boss wave)
     this.processPendingIgnitions(deltaTime);
     this.processPendingStokes(deltaTime);
+    this.processPurifyPathVortexes(deltaTime);
 
     // Check if we're in a boss wave
     if (!this.checkBossWave() || !this.bossPattern) {
@@ -237,6 +321,7 @@ export class BossSystem {
     // Update each ability timer independently
     const waveElapsed = this.getWaveElapsedSeconds();
     for (const at of this.abilityTimers) {
+      this._armSavedBarrageHold(at);
       // Barrage-of-flames: timer doesn't reset until barrage duration ends
       if (at.ability.type === 'barrage-of-flames' && at.barrageEndTime != null) {
         if (Date.now() >= at.barrageEndTime) {
@@ -353,8 +438,25 @@ export class BossSystem {
   }
 
   /**
-   * Force boss wave re-init on next checkBossWave (load / retry / jump).
-   * Counters always restart when the player begins the wave via startActiveWave.
+   * Turn a saved barrage hold into a wall-clock deadline on the first running frame.
+   * Arming at resume (not at load) keeps the pause-until-resume screen from eating the hold.
+   * @param {{ barrageRemainingSec?: number|null, barrageEndTime?: number|null, timer: number }} at
+   */
+  _armSavedBarrageHold(at) {
+    if (at.barrageRemainingSec == null) return;
+    const remaining = Number(at.barrageRemainingSec);
+    at.barrageRemainingSec = null;
+    if (!Number.isFinite(remaining) || remaining <= 0) {
+      at.timer = 0;
+      at.barrageEndTime = null;
+      return;
+    }
+    at.barrageEndTime = Date.now() + remaining * 1000;
+  }
+
+  /**
+   * Drop in-flight boss wave state so the next wave starts its pattern from zero.
+   * Mid-wave loads use {@link restorePatternState} instead of this.
    */
   resetBossWaveForLoadOrRetry() {
     this.cancelProvokedBurnSfx();
@@ -363,7 +465,7 @@ export class BossSystem {
     this.isBossWave = false;
     this.lastWaveNumber = 0;
     this.pendingIgnitions = [];
-    this.pendingStokes = [];
+    this.clearStokeQueue();
     this.provokedBurnChainOffsetMs = 0;
     this._provokedBurnNextShakeAt = 0;
     this.resetBossCastingVisualState();
@@ -371,6 +473,389 @@ export class BossSystem {
     this.firedSummonTriggers = new Set();
     this.summonAnimationTriggered = {};
     this.abilityTimers = [];
+  }
+
+  /**
+   * Pattern clocks for an active boss wave, so a mid-wave load continues the schedule.
+   * @returns {Object|null}
+   */
+  serializePatternState() {
+    const wave = this.gameState?.wave;
+    if (!wave?.isActive || !this.isBossWave || !this.bossPattern) return null;
+    return {
+      waveNumber: wave.number ?? 0,
+      waveGroup: this.currentWaveGroup,
+      counters: this._snapshotActivationCounters(this),
+      timers: this._snapshotAbilityTimers(this.abilityTimers),
+      firedSummonTriggers: Array.from(this.firedSummonTriggers || []),
+      summoned: this.summonedBoss?.bossPattern?.name
+        ? {
+            bossName: this.summonedBoss.bossPattern.name,
+            counters: this._snapshotActivationCounters(this.summonedBoss.activationCounters),
+            timers: this._snapshotAbilityTimers(this.summonedBoss.abilityTimers),
+          }
+        : null,
+      pendingIgnitions: this._snapshotIgnitions(this.pendingIgnitions),
+      pendingStokes: this._snapshotStokes(this.pendingStokes),
+      pendingHellStokeVortexes: this._snapshotHellStokeFollow(this.pendingHellStokeVortexes),
+      pendingPurifyVortexes: this._snapshotPurifyFollow(this.pendingPurifyVortexes),
+    };
+  }
+
+  /**
+   * Restore a saved boss-wave schedule. Returns false when the save has no usable clock
+   * (caller should {@link adoptClocksFromWaveElapsed} for older saves).
+   * @param {Object|null|undefined} data
+   * @returns {boolean}
+   */
+  restorePatternState(data) {
+    if (!data || typeof data !== 'object') return false;
+    if (!this._canRestoreBossWaveClock(data.waveNumber)) return false;
+
+    this._beginBossWaveClock(this.gameState?.waveSystem?.currentWaveGroup || data.waveGroup);
+    if (!this._applyAbilityTimerSnapshot(this.abilityTimers, data.timers)) return false;
+    this._applyActivationCounterSnapshot(this, data.counters);
+
+    this.firedSummonTriggers = new Set(
+      Array.isArray(data.firedSummonTriggers) ? data.firedSummonTriggers.map((key) => String(key)) : []
+    );
+    for (const key of this.firedSummonTriggers) {
+      this.summonAnimationTriggered[key] = true;
+    }
+
+    if (data.summoned?.bossName) {
+      if (!this._installSummonedBoss(data.summoned.bossName, { replace: true })) return false;
+      if (!this._applyAbilityTimerSnapshot(this.summonedBoss.abilityTimers, data.summoned.timers)) return false;
+      this._applyActivationCounterSnapshot(this.summonedBoss.activationCounters, data.summoned.counters);
+    }
+
+    this.pendingIgnitions = this._restoreIgnitions(data.pendingIgnitions);
+    this.pendingStokes = this._restoreStokes(data.pendingStokes);
+    this.pendingHellStokeVortexes = this._restoreHellStokeFollow(data.pendingHellStokeVortexes);
+    this.pendingPurifyVortexes = this._restorePurifyFollow(data.pendingPurifyVortexes);
+    this.lastWaveNumber = this.gameState?.wave?.number || 0;
+    return true;
+  }
+
+  /**
+   * Older saves stored the wave clock but not pattern timers. Place each ability
+   * where that clock says it should be, without replaying casts that already happened.
+   * Legion's random sub-casts cannot be reconstructed; those counters restart.
+   */
+  adoptClocksFromWaveElapsed() {
+    const wave = this.gameState?.wave;
+    if (!wave?.isActive) {
+      this.resetBossWaveForLoadOrRetry();
+      return;
+    }
+    const waveInGroup = this.gameState?.waveSystem?.waveInGroup || 1;
+    if (waveInGroup !== (CONFIG.WAVES_PER_GROUP || 5)) {
+      this.resetBossWaveForLoadOrRetry();
+      this.lastWaveNumber = wave.number || 0;
+      return;
+    }
+
+    this._beginBossWaveClock(this.gameState?.waveSystem?.currentWaveGroup || 1);
+    const elapsed = this.getWaveElapsedSeconds();
+    const firesByType = this._projectAbilityTimers(this.abilityTimers, elapsed, 0);
+    this._applyProjectedFires(this, firesByType, this.bossPattern?.abilities);
+    this._projectSummonsFromElapsed(elapsed);
+    this.lastWaveNumber = wave.number || 0;
+  }
+
+  _canRestoreBossWaveClock(savedWaveNumber) {
+    const wave = this.gameState?.wave;
+    if (!wave?.isActive) return false;
+    const waveInGroup = this.gameState?.waveSystem?.waveInGroup || 1;
+    if (waveInGroup !== (CONFIG.WAVES_PER_GROUP || 5)) return false;
+    if (savedWaveNumber != null && Number(savedWaveNumber) !== Number(wave.number || 0)) return false;
+    return true;
+  }
+
+  /** Fresh boss-wave pattern with timers at zero. Caller then overlays the saved or projected clock. */
+  _beginBossWaveClock(waveGroup) {
+    const currentWaveGroup = Math.max(1, Math.floor(Number(waveGroup)) || this.gameState?.waveSystem?.currentWaveGroup || 1);
+    this.cancelProvokedBurnSfx();
+    cancelPendingScreenShakes();
+    this.isBossWave = true;
+    this.currentWaveGroup = currentWaveGroup;
+    this.bossPattern = getBossPatternForWaveGroup(currentWaveGroup);
+    this.resetActivationCounters();
+    this.resetBossCastingVisualState();
+    this.clearSummonedBoss();
+    this.firedSummonTriggers = new Set();
+    this.summonAnimationTriggered = {};
+    this.initAbilityTimers();
+    this.pendingIgnitions = [];
+    this.clearStokeQueue();
+    this.provokedBurnChainOffsetMs = 0;
+    this._provokedBurnNextShakeAt = 0;
+  }
+
+  _snapshotActivationCounters(source) {
+    const counters = {};
+    if (!source) return counters;
+    for (const key of BOSS_ACTIVATION_COUNTER_KEYS) {
+      counters[key] = Math.max(0, Math.floor(Number(source[key]) || 0));
+    }
+    return counters;
+  }
+
+  _applyActivationCounterSnapshot(target, counters) {
+    if (!target || !counters || typeof counters !== 'object') return;
+    for (const key of BOSS_ACTIVATION_COUNTER_KEYS) {
+      const n = Number(counters[key]);
+      if (Number.isFinite(n) && n >= 0) target[key] = n;
+    }
+  }
+
+  _snapshotAbilityTimers(timers) {
+    return (timers || []).map((at) => {
+      let barrageRemainingSec = null;
+      if (at.barrageEndTime != null) {
+        barrageRemainingSec = Math.max(0, (at.barrageEndTime - Date.now()) / 1000);
+      } else if (at.barrageRemainingSec != null) {
+        barrageRemainingSec = Math.max(0, Number(at.barrageRemainingSec) || 0);
+      }
+      return {
+        type: at.ability?.type || '',
+        timer: Math.max(0, Number(at.timer) || 0),
+        interval: Math.max(0, Number(at.ability?.interval) || 0),
+        barrageRemainingSec,
+      };
+    });
+  }
+
+  /**
+   * @param {Array} timers
+   * @param {Array|undefined} snapshot
+   * @returns {boolean} False when the pattern no longer matches the save.
+   */
+  _applyAbilityTimerSnapshot(timers, snapshot) {
+    if (!Array.isArray(snapshot) || snapshot.length !== timers.length) return false;
+    for (let i = 0; i < snapshot.length; i++) {
+      if ((snapshot[i]?.type || '') !== (timers[i].ability?.type || '')) return false;
+    }
+    for (let i = 0; i < snapshot.length; i++) {
+      const at = timers[i];
+      const row = snapshot[i];
+      const interval = Number(row.interval);
+      if (Number.isFinite(interval) && interval > 0) at.ability.interval = interval;
+      const cap = Number(at.ability.interval) || 0;
+      let timer = Math.max(0, Number(row.timer) || 0);
+      const holdingBarrage = row.barrageRemainingSec != null && Number(row.barrageRemainingSec) > 0;
+      if (!holdingBarrage && cap > 0 && timer >= cap) timer = 0;
+      at.timer = timer;
+      at.animationTriggered = false;
+      at.barrageEndTime = null;
+      if (row.barrageRemainingSec != null && Number.isFinite(Number(row.barrageRemainingSec))) {
+        at.barrageRemainingSec = Math.max(0, Number(row.barrageRemainingSec));
+      } else {
+        at.barrageRemainingSec = null;
+      }
+    }
+    return true;
+  }
+
+  _activeSecondsForTimer(ability, waveElapsed, existedSince = 0) {
+    const triggerAt = this._getAbilityIntervalTriggerAt(ability);
+    const runStart = Math.max(Number(existedSince) || 0, triggerAt);
+    if (waveElapsed < runStart) return 0;
+    return waveElapsed - runStart;
+  }
+
+  _projectAbilityTimers(timers, waveElapsed, existedSince = 0) {
+    const firesByType = {};
+    for (const at of timers || []) {
+      const active = this._activeSecondsForTimer(at.ability, waveElapsed, existedSince);
+      const projected = projectAbilityClock(at.ability, active);
+      if (projected.interval > 0) at.ability.interval = projected.interval;
+      at.timer = projected.timer;
+      at.animationTriggered = false;
+      at.barrageEndTime = null;
+      at.barrageRemainingSec = projected.barrageRemainingSec;
+      const type = at.ability?.type;
+      if (type) firesByType[type] = (firesByType[type] || 0) + projected.fires;
+    }
+    return firesByType;
+  }
+
+  _applyProjectedFires(target, firesByType, abilities) {
+    if (!target || !firesByType) return;
+    for (const [type, fires] of Object.entries(firesByType)) {
+      const key = ABILITY_TYPE_ACTIVATION_COUNTER[type];
+      if (key) target[key] = fires;
+      if (type === 'fire-breathe') {
+        const ability = (abilities || []).find((a) => a.type === 'fire-breathe');
+        const hexCount = Math.max(0, Math.floor(Number(ability?.params?.hexCount) || 15));
+        const len = this._countFireBreatheHexes();
+        target.fireBreatheSoundIndex = fires % 2;
+        target.fireBreatheHexIndex = len > 0 ? (fires * hexCount) % len : 0;
+      }
+    }
+  }
+
+  _countFireBreatheHexes() {
+    const halfSize = Math.floor(CONFIG.MAP_SIZE / 2);
+    let count = 0;
+    for (let r = -halfSize; r <= halfSize; r++) {
+      for (let q = -halfSize; q <= halfSize; q++) {
+        if (!isInBounds(q, r)) continue;
+        const hex = this.gridSystem?.getHex?.(q, r);
+        if (!hex || hex.hasFireSpawner || hex.isTown) continue;
+        count++;
+      }
+    }
+    return count;
+  }
+
+  _projectSummonsFromElapsed(waveElapsed) {
+    if (!this.bossPattern?.abilities) return;
+    let summonAt = null;
+    for (const ability of this.bossPattern.abilities) {
+      if (ability.type !== 'summon-boss') continue;
+      const triggerAt = this._getSummonTriggerAt(ability);
+      if (triggerAt == null || waveElapsed < triggerAt) continue;
+      const key = this._getSummonTriggerKey(ability);
+      this.firedSummonTriggers.add(key);
+      this.summonAnimationTriggered[key] = true;
+      const bossName = ability.params?.bossName;
+      if (!bossName || !this._installSummonedBoss(bossName, { replace: true })) continue;
+      summonAt = triggerAt;
+    }
+    if (summonAt == null || !this.summonedBoss?.abilityTimers) return;
+    const firesByType = this._projectAbilityTimers(this.summonedBoss.abilityTimers, waveElapsed, summonAt);
+    this._applyProjectedFires(
+      this.summonedBoss.activationCounters,
+      firesByType,
+      this.summonedBoss.bossPattern?.abilities
+    );
+  }
+
+  _snapshotIgnitions(list) {
+    return (list || []).map((p) => {
+      const row = { q: p.q, r: p.r, delay: p.delay };
+      if (p.fireType != null) row.fireType = p.fireType;
+      if (p.spawnLightning === false) row.spawnLightning = false;
+      if (p.skipVortexState) row.skipVortexState = true;
+      if (p.visualOnly) row.visualOnly = true;
+      if (p.allowAnyHex) row.allowAnyHex = true;
+      return row;
+    });
+  }
+
+  _restoreIgnitions(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    for (const p of list) {
+      if (p == null || !Number.isFinite(Number(p.q)) || !Number.isFinite(Number(p.r))) continue;
+      const delay = Number(p.delay);
+      if (!Number.isFinite(delay)) continue;
+      const row = { q: Number(p.q), r: Number(p.r), delay };
+      if (p.fireType != null) row.fireType = p.fireType;
+      if (p.spawnLightning === false) row.spawnLightning = false;
+      if (p.skipVortexState) row.skipVortexState = true;
+      if (p.visualOnly) row.visualOnly = true;
+      if (p.allowAnyHex) row.allowAnyHex = true;
+      out.push(row);
+    }
+    return out;
+  }
+
+  _snapshotStokes(list) {
+    return (list || []).flatMap((p) => {
+      if (p == null || !Number.isFinite(Number(p.q)) || !Number.isFinite(Number(p.r))) return [];
+      return [{
+        q: Number(p.q),
+        r: Number(p.r),
+        delay: Number(p.delay) || 0,
+        maxFireType: p.maxFireType,
+      }];
+    });
+  }
+
+  _restoreStokes(list) {
+    if (!Array.isArray(list)) return [];
+    return this._snapshotStokes(list);
+  }
+
+  _snapshotSpawnRows(spawns) {
+    if (!Array.isArray(spawns)) return null;
+    return spawns.flatMap((s) => {
+      if (s == null || !Number.isFinite(Number(s.q)) || !Number.isFinite(Number(s.r))) return [];
+      return [{
+        q: Number(s.q),
+        r: Number(s.r),
+        pathIndex: s.pathIndex,
+        pathPosition: s.pathPosition,
+        delay: Number(s.delay) || 0,
+      }];
+    });
+  }
+
+  _snapshotHellStokeFollow(follow) {
+    if (!follow) return null;
+    return {
+      delay: Number(follow.delay) || 0,
+      count: Math.max(0, Math.floor(Number(follow.count) || 0)),
+      staggerMs: Math.max(0, Math.floor(Number(follow.staggerMs) || 0)),
+      minGroveDistance: follow.minGroveDistance,
+      spawns: this._snapshotSpawnRows(follow.spawns),
+    };
+  }
+
+  _restoreHellStokeFollow(follow) {
+    if (!follow || typeof follow !== 'object') return null;
+    return this._snapshotHellStokeFollow(follow);
+  }
+
+  _snapshotPurifyFollow(follow) {
+    if (!follow) return null;
+    return {
+      delay: Number(follow.delay) || 0,
+      perPath: Math.max(0, Math.floor(Number(follow.perPath) || 0)),
+      staggerMs: Math.max(0, Math.floor(Number(follow.staggerMs) || 0)),
+      spawns: this._snapshotSpawnRows(follow.spawns),
+    };
+  }
+
+  _restorePurifyFollow(follow) {
+    if (!follow || typeof follow !== 'object') return null;
+    return this._snapshotPurifyFollow(follow);
+  }
+
+  /**
+   * @param {string} bossName
+   * @param {{ replace?: boolean }} [options]
+   * @returns {boolean}
+   */
+  _installSummonedBoss(bossName, options = {}) {
+    const resolved = getBossPatternByName(bossName);
+    if (!resolved?.pattern) {
+      console.warn(`summon-boss: unknown boss name "${bossName}"`);
+      return false;
+    }
+    if (!options.replace && this.summonedBoss?.bossPattern?.name === resolved.pattern.name) {
+      return true;
+    }
+    this.summonedBoss = {
+      bossPattern: {
+        ...resolved.pattern,
+        abilities: (resolved.pattern.abilities || []).map((a) => ({
+          ...a,
+          params: a.params ? { ...a.params } : undefined,
+        })),
+      },
+      waveGroup: resolved.waveGroup,
+      abilityTimers: [],
+      activationCounters: this.createEmptyActivationCounters(),
+      castingState: 'idle',
+      castingAnimationStart: 0,
+      castingDuration: 0,
+      currentCastingAbility: null,
+    };
+    this.initSummonedAbilityTimers();
+    return true;
   }
 
   _swapToSummonedActivationCounters() {
@@ -521,34 +1006,15 @@ export class BossSystem {
       console.warn(`summon-boss: unknown boss name "${bossName}"`);
       return;
     }
-
     if (this.summonedBoss?.bossPattern?.name === resolved.pattern.name) {
       return;
     }
-
-    this.summonedBoss = {
-      bossPattern: {
-        ...resolved.pattern,
-        abilities: (resolved.pattern.abilities || []).map((a) => ({
-          ...a,
-          params: a.params ? { ...a.params } : undefined,
-        })),
-      },
-      waveGroup: resolved.waveGroup,
-      abilityTimers: [],
-      activationCounters: this.createEmptyActivationCounters(),
-      castingState: 'idle',
-      castingAnimationStart: 0,
-      castingDuration: 0,
-      currentCastingAbility: null,
-    };
-    this.initSummonedAbilityTimers();
+    if (!this._installSummonedBoss(bossName)) return;
 
     if (typeof window !== 'undefined' && window.AudioManager) {
       const baseVol = window.__audioConfig?.sfxVolume ?? CONFIG.AUDIO_SFX_VOLUME ?? 0.8;
       window.AudioManager.playSFX('summon', { volume: Math.min(1, baseVol * 2) });
     }
-
   }
 
   updateSummonedAbilityTimers(deltaTime) {
@@ -557,6 +1023,7 @@ export class BossSystem {
 
     const waveElapsed = this.getWaveElapsedSeconds();
     for (const at of sb.abilityTimers) {
+      this._armSavedBarrageHold(at);
       if (at.ability.type === 'barrage-of-flames' && at.barrageEndTime != null) {
         if (Date.now() >= at.barrageEndTime) {
           at.timer = 0;
@@ -700,7 +1167,27 @@ export class BossSystem {
         const fireType = pending.fireType || this.getAvailableFireTypesRanked()[0];
         // spawnLightning defaults to true (boss strike bolt). Set pending.spawnLightning=false to skip.
         const spawnLightning = pending.spawnLightning !== false;
-        this.fireSystem.igniteHex(pending.q, pending.r, fireType, true, true, { spawnLightning });
+        const hex = this.gridSystem.getHex(pending.q, pending.r);
+        const pathSweep = !!pending.skipVortexState;
+        const visualOnly = pending.visualOnly
+          || (pathSweep && !!(hex?.hasVortex || hex?.hasFireSpawner))
+          || (pending.allowAnyHex && !!hex?.hasFireSpawner);
+        try {
+          if (pathSweep || visualOnly) {
+            // Path sweep: bolt + flash on EVERY hex first, including already-burning tiles.
+            // igniteHex alone is easy to miss on a burning hex because the fill-up animation
+            // does not replay, so the sweep looks like it died at the fire front.
+            if (spawnLightning) this.fireSystem.playStrikeVisual?.(pending.q, pending.r, fireType);
+            if (!visualOnly) {
+              this.fireSystem.igniteHex(pending.q, pending.r, fireType, true, true, { spawnLightning: false });
+              this.gameState?.renderer?.resetHexFireFillAnimation?.(pending.q, pending.r);
+            }
+          } else {
+            this.fireSystem.igniteHex(pending.q, pending.r, fireType, true, true, { spawnLightning });
+          }
+        } catch (e) {
+          // One hex must not abort the rest of a staggered path sweep.
+        }
         // Swap-and-pop: replace this slot with the tail entry and shrink length by 1.
         const lastIndex = list.length - 1;
         if (i !== lastIndex) list[i] = list[lastIndex];
@@ -712,15 +1199,21 @@ export class BossSystem {
     }
   }
 
+  /** Drop queued Hell Stoke strikes and the fast-vortex follow-up. */
+  clearStokeQueue() {
+    this.pendingStokes = [];
+    this.pendingHellStokeVortexes = null;
+    this.pendingPurifyVortexes = null;
+  }
+
   /**
    * Process pending staggered stoke strikes. Same in-place semantics as
-   * {@link processPendingIgnitions}.
+   * {@link processPendingIgnitions}. Fast vortexes spawn only after every
+   * queued strike from that cast has fired.
    * @param {number} deltaTime - Time elapsed in seconds
    */
   processPendingStokes(deltaTime) {
     const list = this.pendingStokes;
-    if (list.length === 0) return;
-
     const deltaMs = deltaTime * 1000;
     let i = 0;
     while (i < list.length) {
@@ -735,6 +1228,134 @@ export class BossSystem {
         i++;
       }
     }
+
+    this.processHellStokeVortexes(deltaMs, list.length);
+  }
+
+  /**
+   * After the stoke strikes finish, spawn the queued fast vortexes one at a time.
+   * @param {number} deltaMs
+   * @param {number} stokesRemaining
+   */
+  processHellStokeVortexes(deltaMs, stokesRemaining) {
+    const follow = this.pendingHellStokeVortexes;
+    if (!follow) return;
+
+    let tick = deltaMs;
+    if (!follow.spawns) {
+      follow.delay -= deltaMs;
+      if (stokesRemaining > 0 || follow.delay > 0) return;
+      const stagger = Math.max(0, Math.floor(Number(follow.staggerMs) || 100));
+      const locs = this.pickHellStokeVortexLocations(follow.count, follow.minGroveDistance);
+      follow.spawns = locs.map((loc, index) => ({
+        ...loc,
+        delay: index * stagger,
+      }));
+      if (follow.spawns.length === 0) {
+        this.pendingHellStokeVortexes = null;
+        return;
+      }
+      // This frame was spent waiting out the strikes. The first vortex spawns now.
+      tick = 0;
+    }
+
+    const spawns = follow.spawns;
+    let i = 0;
+    while (i < spawns.length) {
+      spawns[i].delay -= tick;
+      if (spawns[i].delay <= 0) {
+        this.spawnOneHellStokeVortex(spawns[i]);
+        spawns.splice(i, 1);
+      } else {
+        i++;
+      }
+    }
+    if (spawns.length === 0) this.pendingHellStokeVortexes = null;
+  }
+
+  /**
+   * Path hexes at least `minGroveDistance` hexes from the nearest Ancient Grove tile,
+   * through the outer end of each path.
+   * @param {number} minGroveDistance
+   * @returns {Array<{q: number, r: number, pathIndex: number, pathPosition: number}>}
+   */
+  getHellStokeVortexHexes(minGroveDistance) {
+    const minDist = Math.max(1, Math.floor(Number(minGroveDistance) || 3));
+    const paths = this.gameState?.pathSystem?.currentPaths || [];
+    const candidates = [];
+    const seen = new Set();
+    for (let pathIndex = 0; pathIndex < paths.length; pathIndex++) {
+      const path = paths[pathIndex];
+      if (!Array.isArray(path)) continue;
+      for (let pathPosition = 0; pathPosition < path.length; pathPosition++) {
+        const hex = path[pathPosition];
+        if (!hex || !Number.isFinite(hex.q) || !Number.isFinite(hex.r)) continue;
+        const key = hexKey(hex.q, hex.r);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        // The grove is the 7-hex town (radius 1). Distance from that cluster is
+        // distance from center minus 1, so 3 means the two rings around the grove are excluded.
+        const fromGrove = Math.max(0, hexDistance(0, 0, hex.q, hex.r) - 1);
+        if (fromGrove < minDist) continue;
+        const live = this.gridSystem.getHex(hex.q, hex.r);
+        if (!live || live.hasVortex || live.isTown) continue;
+        candidates.push({ q: hex.q, r: hex.r, pathIndex, pathPosition });
+      }
+    }
+    return candidates;
+  }
+
+  /**
+   * Choose distinct path hexes for this Hell Stoke's fast vortexes.
+   * @param {number} count
+   * @param {number} minGroveDistance
+   * @returns {Array<{q: number, r: number, pathIndex: number, pathPosition: number}>}
+   */
+  pickHellStokeVortexLocations(count, minGroveDistance) {
+    const want = Math.max(0, Math.floor(Number(count) || 0));
+    if (want === 0) return [];
+    const pool = this.getHellStokeVortexHexes(minGroveDistance);
+    const picked = [];
+    const n = Math.min(want, pool.length);
+    for (let i = 0; i < n; i++) {
+      const idx = rngSim().int(pool.length);
+      picked.push(pool.splice(idx, 1)[0]);
+    }
+    return picked;
+  }
+
+  /**
+   * One fast vortex, then a super lightning bolt on the hex it landed on.
+   * The fast spawn sound plays for this vortex; Hell Stoke's own sound already played at cast start.
+   * @param {{q: number, r: number, pathIndex: number, pathPosition: number}} loc
+   */
+  spawnOneHellStokeVortex(loc) {
+    const fireType = this.getHellStokeMaxFireType?.() || CONFIG.FIRE_TYPE_FLAME;
+    const id = this.gameState?.vortexSystem?.spawnVortex?.(loc.q, loc.r, {
+      isFast: true,
+      pathIndex: loc.pathIndex,
+      pathPosition: loc.pathPosition,
+      playSpawnSfx: false,
+      notifyAppear: false,
+    });
+    if (!id) return;
+    this.fireSystem?.playStrikeVisual?.(loc.q, loc.r, fireType, { super: true });
+    this.playHellStokeFastVortexSfx();
+  }
+
+  /**
+   * One fast-vortex spawn sting. Bypasses the normal 400ms dedupe so each
+   * vortex in the 100ms sequence gets its own play.
+   */
+  playHellStokeFastVortexSfx() {
+    const am = typeof window !== 'undefined' ? window.AudioManager : null;
+    if (!am?.playSFX) return;
+    const baseVol = window.__audioConfig?.sfxVolume ?? 1;
+    am.playSFX('vortex_spawns_fast', {
+      volume: baseVol * 1.5,
+      dedupeMs: 0,
+      maxConcurrent: 8,
+    });
   }
 
   /**
@@ -917,28 +1538,33 @@ export class BossSystem {
    * Cast scatter strike ability - randomly ignites hexes with staggered timing
    * @param {Object} params - Ability parameters {hexCount, staggerRange}
    * @param {number} baseDelayMs - Optional base delay added to all ignitions (for chained strikes)
+   * @param {{ allowAnyHex?: boolean }} [options]
+   *   allowAnyHex: pick from every map hex (town, towers, spawners, already-burning).
+   *   Always schedules `hexCount` strikes (with replacement if the map is smaller).
    */
-  castScatterStrike(params, baseDelayMs = 0) {
+  castScatterStrike(params, baseDelayMs = 0, options = {}) {
     const hexCount = params.hexCount || 20;
     const staggerMin = params.staggerRange?.min || 50;
     const staggerMax = params.staggerRange?.max || 100;
     const igniteFireType = this.getAvailableFireTypesRanked()[0];
+    const allowAnyHex = !!options.allowAnyHex;
 
-    // Get all valid hexes (not town, not already burning, not spawners)
-    const validHexes = this.getValidHexes();
-    
-    if (validHexes.length === 0) {
-      return; // No valid hexes to ignite
+    const pool = allowAnyHex ? this.getAllMapHexes() : this.getValidHexes();
+    if (pool.length === 0) {
+      return 0;
     }
 
-    // Select random hexes (without replacement)
     const selectedHexes = [];
-    const availableHexes = [...validHexes];
-    
-    const countToSelect = Math.min(hexCount, availableHexes.length);
-    for (let i = 0; i < countToSelect; i++) {
+    const availableHexes = [...pool];
+    const uniqueCount = Math.min(hexCount, availableHexes.length);
+    for (let i = 0; i < uniqueCount; i++) {
       const randomIndex = rngSim().int(availableHexes.length);
       selectedHexes.push(availableHexes.splice(randomIndex, 1)[0]);
+    }
+    if (allowAnyHex) {
+      while (selectedHexes.length < hexCount) {
+        selectedHexes.push(pool[rngSim().int(pool.length)]);
+      }
     }
 
     // Schedule ignitions with random stagger
@@ -951,17 +1577,21 @@ export class BossSystem {
         r: hex.r,
         delay: delay,
         fireType: igniteFireType,
+        allowAnyHex,
       });
     });
 
     if (selectedHexes.length > 0) {
       this.castingDuration = Math.max(this.castingDuration || 0, maxDelay / 1000 + 0.3);
     }
+    return maxDelay;
   }
 
   /**
    * Cast purify - like scatter-strike with 100 hexes. Every 3rd activation fires 3 times in a row with stagger between them.
-   * @param {Object} params - Ability parameters {hexCount, staggerRange, tripleStaggerMs}
+   * After those three hits, waits, then spawns fast vortexes (this wave group's vortex type) at every path end.
+   * The first triple spawns 1 per path, the next triple 2 per path, then 3, and so on.
+   * @param {Object} params - Ability parameters {hexCount, staggerRange, tripleStaggerMs, pathEndVortexDelayMs, pathEndVortexStaggerMs}
    * @param {Object} [ability] - Full ability object (for per-ability FX flags)
    */
   castPurify(params, ability = {}) {
@@ -982,14 +1612,176 @@ export class BossSystem {
         setTimeout(() => playRandomPurifySound(), tripleStaggerMs);
         setTimeout(() => playRandomPurifySound(), tripleStaggerMs * 2);
       }
-      this.castScatterStrike(params, 0);
-      this.castScatterStrike(params, tripleStaggerMs);
-      this.castScatterStrike(params, tripleStaggerMs * 2);
-      this.castingDuration = (tripleStaggerMs * 2) / 1000 + 0.5; // Cover all 3 strikes
+      const strikeEndMs = Math.max(
+        this.castScatterStrike(params, 0, { allowAnyHex: true }) || 0,
+        this.castScatterStrike(params, tripleStaggerMs, { allowAnyHex: true }) || 0,
+        this.castScatterStrike(params, tripleStaggerMs * 2, { allowAnyHex: true }) || 0,
+      );
+      const perPath = this.purifyActivationCount / 3;
+      const vortexSpanMs = this.queuePurifyPathEndVortexes(params, perPath, strikeEndMs);
+      this.castingDuration = (strikeEndMs + vortexSpanMs) / 1000 + 0.5; // Cover all 3 strikes and the vortex follow-up
     } else {
       playRandomPurifySound();
-      this.castScatterStrike(params, 0);
+      this.castScatterStrike(params, 0, { allowAnyHex: true });
     }
+  }
+
+  /**
+   * After a purify triple's last hit, queue fast vortexes at every path end.
+   * `perPath` is how many land on each path (1 on the first triple, then 2, 3, ...).
+   * @param {Object} params
+   * @param {number} perPath
+   * @param {number} strikeEndMs - Delay of the last scheduled hit
+   * @returns {number} Milliseconds from the last hit through the final vortex
+   */
+  queuePurifyPathEndVortexes(params, perPath, strikeEndMs) {
+    const rawStagger = params?.pathEndVortexStaggerMs;
+    if (rawStagger == null || !Number.isFinite(Number(rawStagger))) return 0;
+    const countPerPath = Math.max(0, Math.floor(Number(perPath) || 0));
+    if (countPerPath === 0) return 0;
+
+    const staggerMs = Math.max(0, Math.floor(Number(rawStagger)));
+    const rawDelay = params?.pathEndVortexDelayMs;
+    const leadInMs = rawDelay != null && Number.isFinite(Number(rawDelay))
+      ? Math.max(0, Math.floor(Number(rawDelay)))
+      : 0;
+    const pathCount = this.gameState?.pathSystem?.currentPaths?.length || 0;
+    this.pendingPurifyVortexes = {
+      delay: Math.max(0, Number(strikeEndMs) || 0) + leadInMs,
+      perPath: countPerPath,
+      staggerMs,
+      spawns: null,
+    };
+    const vortexCount = countPerPath * pathCount;
+    const staggerSpan = vortexCount > 0 ? Math.max(0, vortexCount - 1) * staggerMs : 0;
+    return leadInMs + staggerSpan;
+  }
+
+  /**
+   * Spawn the queued path-end vortexes after the post-strike pause.
+   * The first vortex lands when that pause ends; later ones step in every staggerMs.
+   * @param {number} deltaTime - Time elapsed in seconds
+   */
+  processPurifyPathVortexes(deltaTime) {
+    const follow = this.pendingPurifyVortexes;
+    if (!follow) return;
+
+    const deltaMs = deltaTime * 1000;
+    let tick = deltaMs;
+    if (!follow.spawns) {
+      follow.delay -= deltaMs;
+      if (follow.delay > 0) return;
+      const stagger = Math.max(0, Math.floor(Number(follow.staggerMs) || 0));
+      const locs = this.pickPurifyPathEndVortexLocations(follow.perPath);
+      follow.spawns = locs.map((loc, index) => ({
+        ...loc,
+        delay: index * stagger,
+      }));
+      if (follow.spawns.length === 0) {
+        this.pendingPurifyVortexes = null;
+        return;
+      }
+      // This frame finished the post-strike pause. The first vortex spawns now; stagger starts after it.
+      tick = 0;
+    }
+
+    const spawns = follow.spawns;
+    let i = 0;
+    while (i < spawns.length) {
+      spawns[i].delay -= tick;
+      if (spawns[i].delay <= 0) {
+        this.spawnOnePurifyPathVortex(spawns[i]);
+        spawns.splice(i, 1);
+      } else {
+        i++;
+      }
+    }
+    if (spawns.length === 0) this.pendingPurifyVortexes = null;
+  }
+
+  /**
+   * Free path hexes for one purify triple, outermost first.
+   * Layer 0 is the end of every path, layer 1 is one hex inward, and so on,
+   * so the spawns read as one vortex at each end before the next is added.
+   * @param {number} perPath
+   * @returns {Array<{q: number, r: number, pathIndex: number, pathPosition: number}>}
+   */
+  pickPurifyPathEndVortexLocations(perPath) {
+    const layers = Math.max(0, Math.floor(Number(perPath) || 0));
+    if (layers === 0) return [];
+    const paths = this.gameState?.pathSystem?.currentPaths || [];
+    const reserved = new Set();
+    const rows = [];
+    for (let depth = 0; depth < layers; depth++) rows.push([]);
+
+    for (let pathIndex = 0; pathIndex < paths.length; pathIndex++) {
+      const path = paths[pathIndex];
+      if (!Array.isArray(path) || path.length === 0) continue;
+      let found = 0;
+      for (let pos = path.length - 1; pos >= 0 && found < layers; pos--) {
+        const cell = path[pos];
+        if (!cell || !Number.isFinite(cell.q) || !Number.isFinite(cell.r)) continue;
+        const key = hexKey(cell.q, cell.r);
+        if (reserved.has(key)) continue;
+        const hex = this.gridSystem.getHex(cell.q, cell.r);
+        if (!hex || hex.hasVortex || hex.hasSixagon || hex.isTown) continue;
+        reserved.add(key);
+        rows[found].push({
+          q: cell.q,
+          r: cell.r,
+          pathIndex,
+          pathPosition: pos,
+        });
+        found++;
+      }
+    }
+
+    const ordered = [];
+    for (const row of rows) {
+      for (const loc of row) ordered.push(loc);
+    }
+    return ordered;
+  }
+
+  /**
+   * One fast vortex of the current wave group's vortex type.
+   * Level is left unset so {@link VortexSystem.spawnVortex} resolves it from the wave group.
+   * @param {{q: number, r: number, pathIndex: number, pathPosition: number}} loc
+   */
+  spawnOnePurifyPathVortex(loc) {
+    const id = this.gameState?.vortexSystem?.spawnVortex?.(loc.q, loc.r, {
+      isFast: true,
+      pathIndex: loc.pathIndex,
+      pathPosition: loc.pathPosition,
+      playSpawnSfx: false,
+      notifyAppear: false,
+    });
+    if (!id) return;
+    const fireType = this.getAvailableFireTypesRanked?.()[0] || CONFIG.FIRE_TYPE_FLAME;
+    this.fireSystem?.playStrikeVisual?.(loc.q, loc.r, fireType, { super: true });
+    this.playPurifyFastVortexSfx();
+  }
+
+  /**
+   * Sounds for each purify path-end vortex: the fast-vortex sting, plus one random
+   * purify-vortex clip. Dedupe is off so the stagger still plays every spawn.
+   */
+  playPurifyFastVortexSfx() {
+    const am = typeof window !== 'undefined' ? window.AudioManager : null;
+    if (!am?.playSFX) return;
+    const baseVol = window.__audioConfig?.sfxVolume ?? 1;
+    am.playSFX('vortex_spawns_fast', {
+      volume: baseVol * 1.5,
+      dedupeMs: 0,
+      // A late triple lands a vortex on every path end in one staggered burst.
+      maxConcurrent: 16,
+    });
+    const purifyVortexSounds = ['purify-vortex-a', 'purify-vortex-b', 'purify-vortex-c', 'purify-vortex-d', 'purify-vortex-e'];
+    const key = purifyVortexSounds[Math.floor(Math.random() * purifyVortexSounds.length)];
+    am.playSFX(key, {
+      dedupeMs: 0,
+      maxConcurrent: 8,
+    });
   }
 
   /**
@@ -1197,7 +1989,54 @@ export class BossSystem {
   }
 
   /**
-   * Cast distraction ability - strikes random edge hexes, then ignites a full path
+   * Ordered hexes for a path sweep: stored path first, then any extra same-color path
+   * tiles connected at the outer end. Never stops for burning tiles or vortexes.
+   * @param {Array<{q:number, r:number, pathColor?: string}>} seedPath
+   * @returns {Array<{q:number, r:number}>}
+   */
+  collectConnectedPathHexes(seedPath) {
+    const ordered = [];
+    const seen = new Set();
+    const add = (q, r) => {
+      const key = `${q},${r}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      ordered.push({ q, r });
+      return true;
+    };
+    if (!Array.isArray(seedPath)) return ordered;
+    for (let i = 0; i < seedPath.length; i++) {
+      const hex = seedPath[i];
+      if (!hex || !Number.isFinite(hex.q) || !Number.isFinite(hex.r)) continue;
+      add(hex.q, hex.r);
+    }
+    if (ordered.length === 0) return ordered;
+    const startLive = this.gridSystem.getHex(ordered[0].q, ordered[0].r);
+    const color = seedPath[0]?.pathColor || startLive?.pathColor || null;
+    let current = ordered[ordered.length - 1];
+    for (let guard = 0; guard < 64; guard++) {
+      let next = null;
+      const neighbors = getNeighbors(current.q, current.r);
+      for (let n = 0; n < neighbors.length; n++) {
+        const nb = neighbors[n];
+        const live = this.gridSystem.getHex(nb.q, nb.r);
+        if (!live?.isPath) continue;
+        if (color && live.pathColor && live.pathColor !== color) continue;
+        if (seen.has(`${nb.q},${nb.r}`)) continue;
+        next = nb;
+        break;
+      }
+      if (!next) break;
+      add(next.q, next.r);
+      current = next;
+    }
+    return ordered;
+  }
+
+  /**
+   * Cast distraction ability - strikes random edge hexes, then sweeps every hex on a full path.
+   * Already-burning path hexes are still struck (refill, or upgrade if this fire is stronger).
+   * Vortex hexes get the lightning bolt only — their hex state is left unchanged.
    * @param {Object} params - Ability parameters {edgeHexCount, edgeStagger, pathDelay, pathStagger}
    * @param {Object} ability - Full ability object (for sound)
    */
@@ -1260,18 +2099,22 @@ export class BossSystem {
         }
       }, pathStartDelay);
 
-      // Schedule path hex ignitions with stagger
-      randomPath.forEach((hex, index) => {
+      // Snapshot every hex on the chosen path (including already-burning tiles), then
+      // extend along any extra same-color path hexes so a fire front cannot truncate the sweep.
+      const pathHexes = this.collectConnectedPathHexes(randomPath);
+
+      pathHexes.forEach((hex, index) => {
         this.pendingIgnitions.push({
           q: hex.q,
           r: hex.r,
           delay: pathStartDelay + (index * pathStagger),
           fireType: distractionFireType,
+          skipVortexState: true,
         });
       });
 
       // Set casting duration so boss stays large for the full ability
-      const totalDuration = (pathStartDelay + (randomPath.length - 1) * pathStagger) / 1000; // Convert to seconds
+      const totalDuration = (pathStartDelay + Math.max(0, pathHexes.length - 1) * pathStagger) / 1000;
       this.castingDuration = totalDuration + 0.3; // Add small buffer
     } else {
       // No paths available, just do edge strikes
@@ -1482,6 +2325,9 @@ export class BossSystem {
    * Cast mark of flame ability - ignites hexes in an X pattern through the Ancient Grove,
    * extending to the map edges. Both diagonals ignite simultaneously with the same
    * stagger delay between each hex in each line (center grove hex ignites last).
+   * Grove hits are pending boss strikes (isSpawn), not adjacent-hex spread — they do not
+   * void the no-fire-spread bonus / 3-star check. Later grove-to-grove spread from those
+   * fires still can, once they have existed for a full game tick.
    * @param {Object} params - Ability parameters {staggerPerHex}
    */
   castMarkOfFlame(params) {
@@ -1518,13 +2364,15 @@ export class BossSystem {
   }
 
   /**
-   * Cast heat seek ability - instantly ignites all hexes within each path,
-   * one path after the other with a stagger between paths
-   * @param {Object} params - Ability parameters {staggerMs}
-   * @param {Object} ability - Full ability object (for sound - soundMode 'multiple' plays per path)
+   * Cast heat seek ability - ignites every hex on a path at once, then the next path,
+   * alternating back through the paths until each has been struck `passes` times.
+   * Two paths: first, second, first again, second again.
+   * @param {Object} params - Ability parameters {staggerMs, passes}
+   * @param {Object} ability - Full ability object (for sound - soundMode 'multiple' plays per strike)
    */
   castHeatSeek(params, ability = {}) {
     const staggerMs = params.staggerMs ?? 200;
+    const passes = Math.max(1, Math.floor(Number(params.passes) || 2));
 
     const paths = this.gameState?.pathSystem?.currentPaths || [];
     if (paths.length === 0) return;
@@ -1532,26 +2380,31 @@ export class BossSystem {
     const soundKey = ability.type || 'heat-seek';
     const heatSeekFireType = this.getAvailableFireTypesRanked()[0];
 
-    paths.forEach((path, pathIndex) => {
-      const pathDelay = pathIndex * staggerMs;
-      path.forEach(hex => {
-        this.pendingIgnitions.push({
-          q: hex.q,
-          r: hex.r,
-          delay: pathDelay,
-          fireType: heatSeekFireType,
+    for (let pass = 0; pass < passes; pass++) {
+      paths.forEach((path, pathIndex) => {
+        const pathDelay = (pass * paths.length + pathIndex) * staggerMs;
+        path.forEach(hex => {
+          this.pendingIgnitions.push({
+            q: hex.q,
+            r: hex.r,
+            delay: pathDelay,
+            fireType: heatSeekFireType,
+            // Replay the strike on hexes that are already burning from the previous pass.
+            skipVortexState: true,
+          });
         });
+
+        // Play ability SFX when this path is struck (soundMode 'multiple')
+        setTimeout(() => {
+          if (typeof window !== 'undefined' && window.AudioManager) {
+            window.AudioManager.playSFX(soundKey);
+          }
+        }, pathDelay);
       });
+    }
 
-      // Play ability SFX when this path is struck (soundMode 'multiple')
-      setTimeout(() => {
-        if (typeof window !== 'undefined' && window.AudioManager) {
-          window.AudioManager.playSFX(soundKey);
-        }
-      }, pathDelay);
-    });
-
-    const totalDuration = ((paths.length - 1) * staggerMs) / 1000;
+    const strikeCount = paths.length * passes;
+    const totalDuration = ((strikeCount - 1) * staggerMs) / 1000;
     this.castingDuration = totalDuration + 0.3;
   }
 
@@ -1643,7 +2496,7 @@ export class BossSystem {
       if (hex.hasSuppressionBomb) return;
 
       const hasTargetableItem = hex.hasWaterTank || hex.hasMysteryItem ||
-        hex.hasTempPowerUpItem || hex.hasCurrencyItem || hex.hasDigSite || hex.hasBurningVault || hex.hasDungeonEntrance || hex.hasArtifactItem;
+        hex.hasTempPowerUpItem || hex.hasHexalonSample || hex.hasCurrencyItem || hex.hasDigSite || hex.hasBurningVault || hex.hasDungeonEntrance || hex.hasArtifactItem;
       if (hasTargetableItem) {
         targetHexes.push(hex);
       }
@@ -1694,7 +2547,9 @@ export class BossSystem {
    * (flame→blaze, blaze→firestorm, …, cataclysm→blackfyre when the wave allows Blackfyre),
    * and restores full health. Cap uses {@link getHellStokeMaxFireType} so post-campaign waves
    * can escalate to Blackfyre (other boss abilities still cap at Cataclysm via getAvailableFireTypesRanked).
-   * @param {Object} params - Ability parameters {staggerPerHex}
+   * After those strikes, spawns fast vortexes on the paths when `fastVortexCount` is set.
+   * Hell Stoke's cast sound plays when the ability starts; the fast vortex spawn sound plays with the vortexes.
+   * @param {Object} params - Ability parameters {staggerPerHex, fastVortexCount, vortexStaggerMs, minGroveDistance}
    * @param {Object} [ability] - Full ability object (for per-ability FX flags)
    */
   castStoke(params, ability = {}) {
@@ -1711,9 +2566,25 @@ export class BossSystem {
       });
     });
 
-    if (burningHexes.length > 0) {
-      const totalDuration = ((burningHexes.length - 1) * staggerPerHex) / 1000;
-      this.castingDuration = totalDuration + 0.3;
+    const fastVortexCount = Math.max(0, Math.floor(Number(params.fastVortexCount) || 0));
+    const vortexStaggerMs = Math.max(0, Math.floor(Number(params.vortexStaggerMs) || 100));
+    // One strike-stagger after the last fire, then the vortexes step out one by one.
+    const vortexDelayMs = burningHexes.length * staggerPerHex;
+    if (fastVortexCount > 0) {
+      this.pendingHellStokeVortexes = {
+        delay: vortexDelayMs,
+        count: fastVortexCount,
+        staggerMs: vortexStaggerMs,
+        minGroveDistance: params.minGroveDistance,
+        spawns: null,
+      };
+    }
+
+    if (burningHexes.length > 0 || fastVortexCount > 0) {
+      const vortexSpanMs = fastVortexCount > 0
+        ? vortexDelayMs + Math.max(0, fastVortexCount - 1) * vortexStaggerMs
+        : vortexDelayMs;
+      this.castingDuration = vortexSpanMs / 1000 + 0.3;
     }
   }
 
@@ -2326,6 +3197,21 @@ export class BossSystem {
   }
 
   /**
+   * Every hex currently on the map (no type / occupancy / burning filter), except sixagons,
+   * which can never ignite. Used by Purify so each cast still schedules a full hexCount of strikes.
+   * @returns {Array}
+   */
+  getAllMapHexes() {
+    const allHexes = this.gridSystem.getAllHexes() || [];
+    const out = [];
+    for (let i = 0; i < allHexes.length; i++) {
+      const hex = allHexes[i];
+      if (hex && !hex.hasSixagon) out.push(hex);
+    }
+    return out;
+  }
+
+  /**
    * Get all valid hexes that can be ignited (includes already burning hexes - they will be refilled or upgraded)
    * @returns {Array} Array of valid hex objects
    */
@@ -2341,6 +3227,7 @@ export class BossSystem {
       if (hex.isTown) return; // Don't ignite town hexes
       // Allow burning hexes - igniteHex with force=true will refill (if weaker) or replace (if stronger)
       if (hex.hasFireSpawner) return; // Don't ignite spawner hexes
+      if (hex.hasSixagon) return; // Seals never burn, even from boss strikes
       if (hex.hasTower) return; // Don't ignite tower hexes directly (they can catch fire from adjacent fires)
       
       // Check if town ring hex (optional - might want to exclude these too)

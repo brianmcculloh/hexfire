@@ -2,6 +2,7 @@
 
 import { CONFIG, getSuppressionBombRadius, getSuppressionBombCost, getSuppressionBombImpactZone, getSuppressionBombTotalUses, getEffectiveSuppressionBombPower, getSuppressionBombMaxLevel, clampSuppressionBombLevel } from '../config.js';
 import { getNeighbors } from '../utils/hexMath.js';
+import { beginWaterHitPass, endWaterHitPass } from '../utils/waterHitPass.js';
 
 let suppressionBombIdCounter = 0;
 
@@ -45,6 +46,9 @@ export class SuppressionBombSystem {
     
     this.suppressionBombs.set(bombId, bomb);
     this.gridSystem.placeSuppressionBomb(q, r, bombId);
+    if (!options.skipReflectHint) {
+      this.gameState.burningVaultSystem?.considerReflectHazardHint?.({ bomb });
+    }
     
     return bombId;
   }
@@ -137,6 +141,7 @@ export class SuppressionBombSystem {
     
     // Place at new position
     this.gridSystem.placeSuppressionBomb(newQ, newR, bombId);
+    this.gameState.burningVaultSystem?.considerReflectHazardHint?.({ bomb });
     
     return true;
   }
@@ -234,6 +239,15 @@ export class SuppressionBombSystem {
    * @param {Object} bomb - Suppression bomb data
    */
   explodeSuppressionBomb(bomb) {
+    beginWaterHitPass(this.gameState);
+    try {
+      this._explodeSuppressionBomb(bomb);
+    } finally {
+      endWaterHitPass(this.gameState);
+    }
+  }
+
+  _explodeSuppressionBomb(bomb) {
     this.gameState.runStats?.recordSuppressionBombDetonated?.();
     // Get all hexes in explosion radius
     const impactHexes = getSuppressionBombImpactZone(bomb.q, bomb.r, bomb.level);
@@ -257,7 +271,7 @@ export class SuppressionBombSystem {
       const hex = this.gridSystem.getHex(impactHex.q, impactHex.r);
       if (!hex) return;
 
-      const hitsSomething = hex.isBurning || hex.hasWaterTank || hex.hasTempPowerUpItem
+      const hitsSomething = hex.isBurning || hex.hasWaterTank || hex.hasTempPowerUpItem || hex.hasHexalonSample
         || hex.hasMysteryItem || hex.hasArtifactItem || hex.hasCurrencyItem
         || hex.hasDigSite || hex.hasBurningVault || hex.hasDungeonEntrance || hex.hasVortex;
       if (hitsSomething) {
@@ -281,6 +295,10 @@ export class SuppressionBombSystem {
       if (hex.hasTempPowerUpItem) {
         this.gameState.tempPowerUpItemSystem?.damageItem(impactHex.q, impactHex.r, finalPower);
         this.gameState.tempPowerUpItemSystem?.checkCollection(impactHex.q, impactHex.r);
+      }
+      if (hex.hasHexalonSample) {
+        this.gameState.hexalonSampleSystem?.damageItem(impactHex.q, impactHex.r, finalPower);
+        this.gameState.hexalonSampleSystem?.checkCollection(impactHex.q, impactHex.r);
       }
       if (hex.hasMysteryItem) {
         this.gameState.mysteryItemSystem?.damageItem(impactHex.q, impactHex.r, finalPower);

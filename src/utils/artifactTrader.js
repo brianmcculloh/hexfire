@@ -34,6 +34,10 @@ import {
   isShopPricePassType,
 } from './shopPricePasses.js';
 import { rngLoot } from './rng.js';
+import { isMetaItemUnlocked } from './metaProgression.js';
+import { grantSixagons } from '../systems/sixagonSystem.js';
+import { maybeRevealItem } from './itemReveal.js';
+import { assetUrl } from './assetUrl.js';
 
 function shuffleInPlace(arr) {
   return rngLoot().shuffle(arr);
@@ -70,10 +74,10 @@ function pickRandomRewardFromPool(poolKey, options = {}) {
   if (Array.isArray(pool) && pool.length > 0) {
     // Legacy shape: pool is array of reward bundles; uniform random.
     if (Array.isArray(pool[0])) {
-      const eligible = pool.filter((bundle) => !rewardBundleHasBlockedPass(bundle, blocked));
+      const eligible = pool.filter((bundle) => !traderRewardRowBlocked(bundle, blocked, gameState));
       const pickFrom = eligible.length > 0
         ? eligible
-        : pool.filter((bundle) => !rewardBundleHasBlockedPass(bundle, blocked));
+        : pool.filter((bundle) => !traderRewardRowBlocked(bundle, blocked, gameState));
       if (pickFrom.length === 0) {
         return [{ type: 'upgrade_plans', count: 1 }];
       }
@@ -84,12 +88,12 @@ function pickRandomRewardFromPool(poolKey, options = {}) {
     }
     // Weighted shape: [{ weight, rewards: [...] }, ...]
     const eligibleRows = pool.filter(
-      (row) => !rewardBundleHasBlockedPass(row?.rewards, blocked)
+      (row) => !traderRewardRowBlocked(row?.rewards, blocked, gameState)
     );
     // Never fall back to rows that contain an already-used pass on this trader screen.
     const rows = eligibleRows.length > 0
       ? eligibleRows
-      : pool.filter((row) => !rewardBundleHasBlockedPass(row?.rewards, blocked));
+      : pool.filter((row) => !traderRewardRowBlocked(row?.rewards, blocked, gameState));
     if (rows.length === 0) {
       return [{ type: 'upgrade_plans', count: 1 }];
     }
@@ -98,11 +102,14 @@ function pickRandomRewardFromPool(poolKey, options = {}) {
       let roll = rngLoot().nextFloat() * totalWeight;
       for (const row of rows) {
         roll -= (row?.weight || 1);
-        if (roll <= 0) {
-          if (Array.isArray(row?.rewards) && row.rewards.length > 0) {
-            return JSON.parse(JSON.stringify(row.rewards));
-          }
-          break;
+        if (roll <= 0 && Array.isArray(row?.rewards) && row.rewards.length > 0) {
+          return JSON.parse(JSON.stringify(row.rewards));
+        }
+      }
+      // Float leftover after the last row, or a zero-reward row: use the last valid pool entry.
+      for (let i = rows.length - 1; i >= 0; i--) {
+        if (Array.isArray(rows[i]?.rewards) && rows[i].rewards.length > 0) {
+          return JSON.parse(JSON.stringify(rows[i].rewards));
         }
       }
     }
@@ -114,6 +121,16 @@ function isRewardPartOk(p) {
   return p && typeof p === 'object' && typeof p.type === 'string' && p.type.length > 0;
 }
 
+function isSuperchargerRewardType(type) {
+  return type === 'supercharger' || type === 'superchargers';
+}
+
+function rewardBundleHasLockedSuperchargers(rewards, gameState) {
+  if (isMetaItemUnlocked(gameState, 'supercharger')) return false;
+  if (!Array.isArray(rewards)) return false;
+  return rewards.some((part) => isSuperchargerRewardType(part?.type));
+}
+
 function rewardBundleHasBlockedPass(rewards, blockedPassIds) {
   if (!Array.isArray(rewards) || !blockedPassIds?.size) return false;
   for (const part of rewards) {
@@ -122,6 +139,134 @@ function rewardBundleHasBlockedPass(rewards, blockedPassIds) {
     }
   }
   return false;
+}
+
+function traderRewardRowBlocked(rewards, blockedPassIds, gameState) {
+  return rewardBundleHasBlockedPass(rewards, blockedPassIds)
+    || rewardBundleHasLockedSuperchargers(rewards, gameState);
+}
+
+function rewardPartMergeKey(part) {
+  if (!part?.type) return null;
+  if (isShopPricePassType(part.type)) return `pass:${part.type}`;
+  if (part.type === 'shield' || part.type === 'suppression_bomb') {
+    return `${part.type}:${part.level || 1}`;
+  }
+  if (part.type === 'permanent_power_up') return `${part.type}:${part.powerUpId || ''}`;
+  if (isSuperchargerRewardType(part.type)) return 'supercharger';
+  if (part.type === 'specialty_plans' || part.type === 'specialty_plan') return 'specialty_plans';
+  if (part.type === 'repair_supplies' || part.type === 'tower_repair') return 'repair_supplies';
+  return part.type;
+}
+
+function cloneRewardPart(part) {
+  if (part == null) return part;
+  return JSON.parse(JSON.stringify(part));
+}
+
+/** Merge a substitute into an existing same-type part, or append. */
+function mergeRewardPartIntoBundle(bundle, part) {
+  if (!isRewardPartOk(part)) return bundle;
+  if (isShopPricePassType(part.type)) {
+    bundle.push(cloneRewardPart(part));
+    return bundle;
+  }
+  const key = rewardPartMergeKey(part);
+  const existing = bundle.find((p) => rewardPartMergeKey(p) === key);
+  if (!existing) {
+    bundle.push(cloneRewardPart(part));
+    return bundle;
+  }
+  if (part.type === 'currency' || existing.type === 'currency') {
+    const sum = (x) => (Number(x.amount) || 0) * (x.count > 0 ? Math.floor(x.count) : 1);
+    existing.amount = sum(existing) + sum(part);
+    existing.count = 1;
+    return bundle;
+  }
+  const a = existing.count > 0 ? Math.floor(existing.count) : 1;
+  const b = part.count > 0 ? Math.floor(part.count) : 1;
+  existing.count = a + b;
+  return bundle;
+}
+
+/**
+ * Headline (first) parts from trader pools, excluding blocked passes and locked superchargers.
+ * @param {Set<string>} blockedPassIds
+ * @param {object|null} gameState
+ * @returns {{ poolKey: string, weight: number, part: object }[]}
+ */
+function collectTraderHeadlineCandidates(blockedPassIds, gameState) {
+  const pools = CONFIG.ARTIFACT_TRADER_REWARD_POOLS || {};
+  const candidates = [];
+  for (const [poolKey, pool] of Object.entries(pools)) {
+    if (!Array.isArray(pool) || pool.length === 0) continue;
+    for (const row of pool) {
+      const rewards = Array.isArray(row) ? row : row?.rewards;
+      if (!Array.isArray(rewards) || rewards.length === 0) continue;
+      if (traderRewardRowBlocked(rewards, blockedPassIds, gameState)) continue;
+      const headline = rewards[0];
+      if (!isRewardPartOk(headline)) continue;
+      if (isShopPricePassType(headline.type) && blockedPassIds.has(headline.type)) continue;
+      if (isSuperchargerRewardType(headline.type) && rewardBundleHasLockedSuperchargers([headline], gameState)) {
+        continue;
+      }
+      candidates.push({
+        poolKey,
+        weight: Number(row?.weight) > 0 ? row.weight : 1,
+        part: headline,
+      });
+    }
+  }
+  return candidates;
+}
+
+function pickWeightedHeadlineCandidate(candidates) {
+  if (!Array.isArray(candidates) || candidates.length === 0) return null;
+  const totalWeight = candidates.reduce((sum, c) => sum + (c.weight || 1), 0);
+  if (totalWeight <= 0) return candidates[0];
+  let roll = rngLoot().nextFloat() * totalWeight;
+  for (const c of candidates) {
+    roll -= (c.weight || 1);
+    if (roll <= 0) return c;
+  }
+  return candidates[candidates.length - 1];
+}
+
+/**
+ * One powerful non-duplicate item from trader reward pools (same pool first, then any).
+ * Prefers a type not already in the kept remainder of the bundle.
+ */
+function pickPassSubstitutePart(poolKey, blockedPassIds, gameState, keptTypes = new Set()) {
+  const candidates = collectTraderHeadlineCandidates(blockedPassIds, gameState);
+  const inPool = candidates.filter((c) => c.poolKey === poolKey);
+  const base = inPool.length > 0 ? inPool : candidates;
+  const distinct = keptTypes.size > 0
+    ? base.filter((c) => !keptTypes.has(rewardPartMergeKey(c.part)))
+    : base;
+  const pickFrom = distinct.length > 0 ? distinct : base;
+  const picked = pickWeightedHeadlineCandidate(pickFrom);
+  if (picked?.part) return cloneRewardPart(picked.part);
+  return { type: 'upgrade_plans', count: 3 };
+}
+
+/**
+ * Swap blocked pass parts in place; keep the rest of the bundle (e.g. keep upgrade plans ×2).
+ */
+function replaceBlockedPassesInBundle(bundle, poolKey, blockedPassIds, gameState) {
+  let current = Array.isArray(bundle) ? bundle.map(cloneRewardPart) : [];
+  for (let guard = 0; guard < 8; guard++) {
+    const passIdx = current.findIndex(
+      (p) => p?.type && isShopPricePassType(p.type) && blockedPassIds.has(p.type)
+    );
+    if (passIdx < 0) break;
+    const kept = current.filter((_, i) => i !== passIdx);
+    const keptTypes = new Set(kept.map((p) => rewardPartMergeKey(p)).filter(Boolean));
+    const sub = pickPassSubstitutePart(poolKey, blockedPassIds, gameState, keptTypes);
+    current = mergeRewardPartIntoBundle(kept, sub);
+    const subPid = isShopPricePassType(sub?.type) ? sub.type : null;
+    if (subPid) blockedPassIds.add(subPid);
+  }
+  return current.length > 0 ? current : [{ type: 'upgrade_plans', count: 1 }];
 }
 
 /** @param {object} wants */
@@ -142,7 +287,9 @@ function wantsHasDuplicatePasses(wants) {
 }
 
 /**
- * Ensure each shop price pass appears on at most one trader row (handles legacy saves).
+ * Ensure each shop price pass appears on at most one unclaimed trader row, and never
+ * if the player already owns that pass (specialty mastery, prior trade, etc.).
+ * Only the pass is swapped; other parts of the locked bundle stay. Completed trades are left alone.
  * @param {object} wants
  * @param {object|null} [gameState]
  */
@@ -150,30 +297,41 @@ function sanitizeArtifactTraderWantPassUniqueness(wants, gameState = null) {
   if (!wants) return wants;
   const blockedPassIds = new Set(gameState?.player?.runShopPricePasses || []);
 
+  const completedKeys = new Set(gameState?.player?.inventory?.artifactTraderCompletedTrades || []);
+
   const fixBundle = (bundle, poolKey) => {
-    let current = Array.isArray(bundle) ? bundle : [{ type: 'upgrade_plans', count: 1 }];
-    for (let guard = 0; guard < 24; guard++) {
-      const pid = getPassIdFromRewardBundle(current);
-      if (!pid) return current;
-      if (blockedPassIds.has(pid)) {
+    let current = replaceBlockedPassesInBundle(
+      Array.isArray(bundle) ? bundle : [{ type: 'upgrade_plans', count: 1 }],
+      poolKey,
+      blockedPassIds,
+      gameState
+    );
+    if (rewardBundleHasLockedSuperchargers(current, gameState)) {
+      current = current.filter((p) => !isSuperchargerRewardType(p?.type));
+      if (current.length === 0) {
         current = pickRandomRewardFromPool(poolKey, { gameState, blockedPassIds });
-        continue;
       }
-      blockedPassIds.add(pid);
-      return current;
     }
-    return [{ type: 'upgrade_plans', count: 1 }];
+    const pid = getPassIdFromRewardBundle(current);
+    if (pid) blockedPassIds.add(pid);
+    return current.length > 0 ? current : [{ type: 'upgrade_plans', count: 1 }];
+  };
+
+  const maybeFix = (row, ids, poolKey) => {
+    if (!row) return;
+    if (completedKeys.has(makeTradeRowKey(ids))) return;
+    row.reward = fixBundle(row.reward, poolKey);
   };
 
   for (const row of wants.individuals || []) {
-    row.reward = fixBundle(row.reward, 'single');
+    maybeFix(row, [row.artifactId], 'single');
   }
   for (const row of wants.pairs || []) {
-    row.reward = fixBundle(row.reward, 'pair');
+    maybeFix(row, row.ids, 'pair');
   }
   for (const row of wants.triples || []) {
     const poolKey = row?.ids?.length >= 4 ? 'quad' : 'triple';
-    row.reward = fixBundle(row.reward, poolKey);
+    maybeFix(row, row.ids, poolKey);
   }
   return wants;
 }
@@ -388,22 +546,53 @@ export function ensureArtifactTraderWantsForRun(gameState) {
   return inv.artifactTraderWants;
 }
 
-export function artifactTraderHasUnseenCollectedArtifacts(gameState) {
+/** Collected artifacts not yet acknowledged on the trader screen. */
+function unseenCollectedArtifactIds(gameState) {
   const inv = gameState?.player?.inventory;
-  if (!inv) return false;
+  if (!inv) return [];
   const col = Array.isArray(inv.collectedArtifactIds) ? inv.collectedArtifactIds : [];
-  const ack = new Set(Array.isArray(inv.artifactTraderAcknowledgedIds) ? inv.artifactTraderAcknowledgedIds : []);
-  return col.some((id) => id && getArtifactById(id) && !ack.has(String(id)));
+  const ack = new Set(Array.isArray(inv.artifactTraderAcknowledgedIds) ? inv.artifactTraderAcknowledgedIds.map(String) : []);
+  return col.filter((id) => id && getArtifactById(id) && !ack.has(String(id)));
+}
+
+function artifactTraderHasUnseenSoughtArtifacts(gameState) {
+  return unseenCollectedArtifactIds(gameState).some((id) => isArtifactSoughtByTrader(gameState, id));
+}
+
+/** Persist that the post-wave trader screen has been shown at least once. */
+export function markArtifactTraderIntroShown(gameState) {
+  if (!gameState) return;
+  gameState.meta = gameState.meta || {};
+  if (gameState.meta.artifactTraderIntroShown) return;
+  gameState.meta.artifactTraderIntroShown = true;
+  if (typeof window !== 'undefined' && typeof window.saveUserSettings === 'function') {
+    window.saveUserSettings();
+  }
+}
+
+function artifactTraderIntroStillPending(gameState) {
+  if (gameState?.meta?.artifactTraderIntroShown) return false;
+  // Continue on the post-wave screen acknowledges every artifact held so far.
+  const ack = gameState?.player?.inventory?.artifactTraderAcknowledgedIds;
+  if (Array.isArray(ack) && ack.length > 0) {
+    markArtifactTraderIntroShown(gameState);
+    return false;
+  }
+  return unseenCollectedArtifactIds(gameState).length > 0;
 }
 
 export function artifactTraderShouldOffer(gameState, waveSystem) {
   if (!gameState || gameState.tutorialMode) return false;
   if (gameState.wave?.isScenario) return false;
+  ensureArtifactTraderWantsForRun(gameState);
+  // First collected artifact, even when the trader is not seeking it.
+  // Not gated on the want list already being revealed — that flag can be set by a save
+  // load or by opening the board early, and this screen still has to appear once.
+  if (artifactTraderIntroStillPending(gameState)) return true;
   const firstGroup = CONFIG.ARTIFACT_SPAWN?.availableAtWaveGroup ?? 5;
   const wg = waveSystem?.currentWaveGroup ?? gameState.wave?.currentGroup ?? 1;
-  // Same wave group where map artifacts unlock (default 5) and onward
   if (wg < firstGroup) return false;
-  return artifactTraderHasUnseenCollectedArtifacts(gameState);
+  return artifactTraderHasUnseenSoughtArtifacts(gameState);
 }
 
 export function artifactTraderAcknowledgeAllCollected(gameState) {
@@ -550,9 +739,8 @@ const TRADER_ROW_COL_GAP = 6;
 const TRADER_REWARD_ICON_H_PX = 52;
 const TRADER_REWARD_COL_MAX_W_PX = 240;
 const TRADER_REWARD_UNIT_GAP_PX = 10;
-const TRADER_REWARD_COUNT_GAP_PX = 3;
-const TRADER_REWARD_COUNT_W_SM_PX = 22;
-const TRADER_REWARD_COUNT_W_LG_PX = 32;
+/** Tuck later reward icons over earlier ones so multi-item bundles read as a stack. */
+const TRADER_REWARD_OVERLAP_PX = 12;
 const TRADER_REWARD_WRAP_AT = 3;
 /** Narrow reward rows still need room for the Claim button. */
 const TRADER_CLAIM_BTN_MIN_W_PX = 72;
@@ -702,8 +890,15 @@ function applyRewardBundleToPlayer(gameState, rewardBundle) {
       gameState.player.movementTokens = (gameState.player.movementTokens || 0) + n;
     } else if (part.type === 'repair_supplies' || part.type === 'tower_repair') {
       gameState.player.towerRepairs = (gameState.player.towerRepairs || 0) + n;
+    } else if (part.type === 'supercharger' || part.type === 'superchargers') {
+      gameState.player.superchargers = (gameState.player.superchargers || 0) + n;
+    } else if (part.type === 'specialty_plans' || part.type === 'specialty_plan') {
+      gameState.player.specialtyPlans = (gameState.player.specialtyPlans || 0) + n;
+      maybeRevealItem(gameState, 'specialty_plans');
     } else if (isShopPricePassType(part.type)) {
       grantShopPricePass(gameState, part.type);
+    } else if (part.type === 'sixagon') {
+      grantSixagons(gameState, n);
     }
   }
 }
@@ -719,17 +914,12 @@ function rewardPartDisplayCount(part) {
   return part.count != null && part.count > 0 ? Math.floor(part.count) : 1;
 }
 
-function rewardCountBadgeWidth(n) {
-  if (n <= 1) return 0;
-  return n >= 10 ? TRADER_REWARD_COUNT_W_LG_PX : TRADER_REWARD_COUNT_W_SM_PX;
-}
-
 function rewardUnitVisualWidth(part) {
   const n = rewardPartDisplayCount(part);
   if (n <= 0) return 0;
-  const showCount = part.type !== 'currency' && n > 1;
-  const countW = showCount ? rewardCountBadgeWidth(n) : 0;
-  return TRADER_REWARD_ICON_H_PX + (countW ? TRADER_REWARD_COUNT_GAP_PX + countW : 0);
+  // Counts sit under the icon; pass sprites are slightly wider than 1:1 at this height.
+  if (isShopPricePassType(part.type)) return Math.round(TRADER_REWARD_ICON_H_PX * 1.1);
+  return TRADER_REWARD_ICON_H_PX;
 }
 
 /**
@@ -778,6 +968,14 @@ function createTraderRewardIconElement(part, unitIndex = 0, gameState = null) {
     img.src = 'assets/images/items/town_defense.png';
     img.alt = 'Tree juice';
     img.dataset.traderReward = 'tree_juice';
+  } else if (part.type === 'supercharger' || part.type === 'superchargers') {
+    img.src = `assets/images/items/${CONFIG.TOWER_SUPERCHARGE?.sprite || 'supercharger.png'}`;
+    img.alt = 'Superchargers';
+    img.dataset.traderReward = 'supercharger';
+  } else if (part.type === 'specialty_plans' || part.type === 'specialty_plan') {
+    img.src = 'assets/images/items/special.png';
+    img.alt = 'Specialty plans';
+    img.dataset.traderReward = 'specialty_plans';
   } else if (part.type === 'movement_token') {
     img.src = 'assets/images/items/movement_token.png';
     img.alt = 'Movement token';
@@ -800,6 +998,12 @@ function createTraderRewardIconElement(part, unitIndex = 0, gameState = null) {
     img.alt = CONFIG.POWER_UPS?.[powerUpId]?.name || 'Power-up';
     img.dataset.traderReward = 'permanent_power_up';
     img.dataset.traderRewardPowerUpId = powerUpId;
+  } else if (part.type === 'sixagon') {
+    img.src = assetUrl('assets/images/items/sixagon.png');
+    img.alt = 'Sixagon';
+    img.dataset.traderReward = 'sixagon';
+    img.dataset.traderFloatText = 'Sixagon';
+    img.dataset.traderFloatColor = '#7AD7FF';
   } else {
     return null;
   }
@@ -849,7 +1053,7 @@ export function getRewardBundleCurrentShopValue(bundle, gameState = null) {
   const upgradePlansPurchased = Math.max(0, Math.floor(Number(gameState?.player?.upgradePlansPurchased) || 0));
   const townUpgradesPurchased = Math.max(0, Math.floor(Number(gameState?.player?.townHealthUpgradesPurchased) || 0));
   const towerRepairsPurchased = Math.max(0, Math.floor(Number(gameState?.player?.towerRepairsPurchased) || 0));
-  const powerOwned = { ...(gameState?.player?.powerUps || {}) };
+  const powerPurchased = { ...(gameState?.player?.powerUpsPurchased || {}) };
   /** @type {Record<number, number>} */
   const shieldOwned = {};
   /** @type {Record<number, number>} */
@@ -928,23 +1132,37 @@ export function getRewardBundleCurrentShopValue(bundle, gameState = null) {
     if (part.type === 'permanent_power_up') {
       const id = part.powerUpId;
       if (!id || !CONFIG.POWER_UPS?.[id]) continue;
-      let owned = Math.max(0, Math.floor(Number(powerOwned[id]) || 0));
+      let purchased = Math.max(0, Math.floor(Number(powerPurchased[id]) || 0));
       for (let i = 0; i < n; i++) {
-        total += getPermanentPowerUpShopPurchaseCost(id, owned);
-        owned += 1;
+        total += getPermanentPowerUpShopPurchaseCost(id, purchased);
+        purchased += 1;
       }
-      powerOwned[id] = owned;
+      powerPurchased[id] = purchased;
+      continue;
+    }
+    // Baseline shop-value used by ARTIFACT_TRADER_REWARD_POOLS / DUNGEON comments (not sold in shop).
+    if (part.type === 'supercharger' || part.type === 'superchargers') {
+      total += 5000 * n;
+      continue;
+    }
+    if (part.type === 'specialty_plans' || part.type === 'specialty_plan') {
+      total += 5000 * n;
     }
   }
   return Math.round(total);
 }
 
+function rewardUnitIsCurrency(unit) {
+  return !!(unit?.querySelector && unit.querySelector("[data-trader-reward='currency']"));
+}
+
 /**
  * @param {object[]} rewardBundle
  * @param {object|null} [gameState]
- * @param {{ wrapAt?: number, overlapPx?: number, unitGapPx?: number }} [options]
- *   wrapAt: max unique reward types per row
+ * @param {{ wrapAt?: number, overlapPx?: number, currencyOverlapPx?: number, unitGapPx?: number }} [options]
+ *   wrapAt: max unique reward types per row (0 = never wrap)
  *   overlapPx: overlap subsequent units (e.g. time-specialty stacks)
+ *   currencyOverlapPx: extra tuck when an item sits over currency (defaults to overlapPx)
  *   unitGapPx: gap between units when not overlapping
  *   alwaysShowCount: show x1 as well as x2+
  * @returns {HTMLElement}
@@ -964,23 +1182,38 @@ function buildArtifactTraderRewardRow(rewardBundle, gameState = null, options = 
   }
 
   const wrapAt = Number.isFinite(options.wrapAt) && options.wrapAt > 0 ? Math.floor(options.wrapAt) : 0;
-  const overlapPx = Number.isFinite(options.overlapPx) && options.overlapPx > 0 ? Number(options.overlapPx) : 0;
-  const unitGapPx = overlapPx
+  const overlapExplicit = Object.prototype.hasOwnProperty.call(options, 'overlapPx');
+  const overlapPx = overlapExplicit
+    ? (Number.isFinite(options.overlapPx) && options.overlapPx > 0 ? Number(options.overlapPx) : 0)
+    : (units.length > 1 ? TRADER_REWARD_OVERLAP_PX : 0);
+  const currencyOverlapPx = Number.isFinite(options.currencyOverlapPx) && options.currencyOverlapPx > 0
+    ? Number(options.currencyOverlapPx)
+    : overlapPx;
+  const useOverlap = overlapPx > 0 || currencyOverlapPx > 0;
+  const unitGapPx = useOverlap
     ? 0
     : (Number.isFinite(options.unitGapPx) ? Math.max(0, Number(options.unitGapPx)) : TRADER_REWARD_UNIT_GAP_PX);
   const row = document.createElement('div');
   row.className = 'artifact-trader-reward-row';
-  if (overlapPx) row.classList.add('artifact-trader-reward-row--overlap');
+  if (useOverlap) row.classList.add('artifact-trader-reward-row--overlap');
+
+  const overlapForUnit = (chunk, i) => {
+    if (i <= 0) return 0;
+    return rewardUnitIsCurrency(chunk[i - 1]) && !rewardUnitIsCurrency(chunk[i])
+      ? currencyOverlapPx
+      : overlapPx;
+  };
 
   const appendUnitRow = (chunk) => {
     const stack = document.createElement('div');
     stack.className = 'artifact-trader-reward-stack';
-    stack.style.cssText = `display: inline-flex; flex-direction: row; align-items: center; justify-content: center; gap: ${unitGapPx}px;`;
+    stack.style.cssText = `display: inline-flex; flex-direction: row; flex-wrap: nowrap; align-items: flex-start; justify-content: center; gap: ${unitGapPx}px;`;
     chunk.forEach((unit, i) => {
-      if (overlapPx && i > 0) {
-        unit.style.marginLeft = `-${overlapPx}px`;
+      const tuck = overlapForUnit(chunk, i);
+      if (useOverlap) {
         unit.style.position = 'relative';
         unit.style.zIndex = String(i + 1);
+        if (tuck > 0) unit.style.marginLeft = `-${tuck}px`;
       }
       stack.appendChild(unit);
     });
@@ -1029,16 +1262,18 @@ export {
   wireTraderRewardTooltips,
 };
 
-function rewardBundleVisualWidth(bundle, wrapAt = TRADER_REWARD_WRAP_AT) {
+function rewardBundleVisualWidth(bundle, wrapAt = TRADER_REWARD_WRAP_AT, overlapPx = TRADER_REWARD_OVERLAP_PX) {
   const parts = (Array.isArray(bundle) ? bundle : []).filter((part) => rewardPartDisplayCount(part) > 0);
   if (parts.length === 0) return TRADER_REWARD_ICON_H_PX;
   const widths = parts.map(rewardUnitVisualWidth);
   const at = Number.isFinite(wrapAt) && wrapAt > 0 ? Math.floor(wrapAt) : widths.length;
+  const useOverlap = parts.length > 1 && Number.isFinite(overlapPx) && overlapPx > 0;
+  const gap = useOverlap ? -overlapPx : TRADER_REWARD_UNIT_GAP_PX;
   let maxRow = 0;
   for (let i = 0; i < widths.length; i += at) {
     const chunk = widths.slice(i, i + at);
     const rowW = chunk.reduce((sum, w) => sum + w, 0)
-      + Math.max(0, chunk.length - 1) * TRADER_REWARD_UNIT_GAP_PX;
+      + Math.max(0, chunk.length - 1) * gap;
     if (rowW > maxRow) maxRow = rowW;
   }
   return maxRow;
@@ -1087,7 +1322,7 @@ function createTradeRow(artifactBoxEl, artifactIds, gameState, rowOpts = {}) {
   const rewardWrap = buildArtifactTraderRewardRow(
     Array.isArray(rewardBundle) && rewardBundle.length ? rewardBundle : [{ type: 'upgrade_plans', count: 1 }],
     gameState,
-    { wrapAt: TRADER_REWARD_WRAP_AT },
+    { wrapAt: TRADER_REWARD_WRAP_AT, overlapPx: TRADER_REWARD_OVERLAP_PX },
   );
   rewardCol.appendChild(rewardWrap);
   const tradeBtn = document.createElement('button');
@@ -1107,6 +1342,12 @@ function createTradeRow(artifactBoxEl, artifactIds, gameState, rowOpts = {}) {
     playRewardBundleFloatAnimation(rewardWrap);
 
     markTradeRowCompleted(gameState, key);
+    const loanFees = gameState?.player?.inventory?.artifactMuseumLoanFees;
+    if (loanFees && typeof loanFees === 'object') {
+      artifactIds.forEach((id) => {
+        if (id) delete loanFees[String(id)];
+      });
+    }
     applyRewardBundleToPlayer(
       gameState,
       Array.isArray(rewardBundle) && rewardBundle.length ? rewardBundle : [{ type: 'upgrade_plans', count: 1 }]
@@ -1118,6 +1359,7 @@ function createTradeRow(artifactBoxEl, artifactIds, gameState, rowOpts = {}) {
     if (window.updateInventory) window.updateInventory();
     if (window.updateShop) window.updateShop();
     refresh();
+    if (typeof rowOpts.onClaim === 'function') rowOpts.onClaim();
   });
   rewardCol.appendChild(tradeBtn);
   const completedCheckmark = document.createElement('img');
@@ -1269,6 +1511,12 @@ function wireTraderRewardTooltips(root, gameState) {
         html = ts.getLevelUpRewardTooltipContent?.({ towerType: 'movement_token' }, gameState, { omitShopCost: true }) || '';
       } else if (key === 'repair_supplies' || key === 'tower_repair') {
         html = ts.getLevelUpRewardTooltipContent?.({ towerType: 'tower_repair' }, gameState, { omitShopCost: true }) || '';
+      } else if (key === 'supercharger') {
+        html = ts.getLevelUpRewardTooltipContent?.({ towerType: 'supercharger' }, gameState, { omitShopCost: true }) || '';
+      } else if (key === 'specialty_plans') {
+        html = ts.getLevelUpRewardTooltipContent?.({ towerType: 'specialty_plan' }, gameState, { omitShopCost: true }) || '';
+      } else if (key === 'sixagon') {
+        html = ts.getSixagonTooltipContent?.({ placed: false }) || '';
       } else if (isShopPricePassType(key)) {
         html = ts.getShopPricePassTooltipContent?.(key, gameState) || '';
       }
@@ -1289,18 +1537,20 @@ function wireTraderRewardTooltips(root, gameState) {
  * @param {HTMLElement} statsDiv
  * @param {ReturnType<typeof generateArtifactTraderWants>} wants
  * @param {object} gameState
- * @param {{ continueButton?: HTMLElement | null, viewOnly?: boolean }} [opts]
+ * @param {{ continueButton?: HTMLElement | null, viewOnly?: boolean, blurb?: string, onClaim?: () => void }} [opts]
  */
 export function mountArtifactTraderModalBody(statsDiv, wants, gameState, opts = {}) {
   statsDiv.innerHTML = '';
   const wrap = document.createElement('div');
   wrap.className = 'artifact-trader-body';
   const viewOnly = opts.viewOnly === true;
+  const onClaim = typeof opts.onClaim === 'function' ? opts.onClaim : undefined;
 
   const blurb = document.createElement('p');
-  blurb.textContent = viewOnly
-    ? "Reference the trader's bounty board for this run. Claims can only be made when the trader appears between waves. Open Collection and click Artifact Trader at any time to get back to this screen."
-    : "You come across a traveling trader who seems to be inquiring about some specific artifacts, and it appears he has posted bounties for them. Claim your reward for your dilligent searching!";
+  blurb.textContent = opts.blurb
+    || (viewOnly
+      ? "Reference the trader's bounty board for this run. Claims can only be made when the trader appears between waves. Open Collection and click Artifact Trader at any time to get back to this screen."
+      : "You come across a traveling trader who seems to be inquiring about some specific artifacts, and it appears he has posted bounties for them. Claim your reward for your dilligent searching!");
   blurb.style.cssText =
     'color: #E2E8F0; font-size: 15px; line-height: 1.45; margin: 6px auto 10px; max-width: 720px; width: 100%; font-family: "Exo 2", sans-serif; text-align: center; text-wrap: balance;';
   wrap.appendChild(blurb);
@@ -1328,6 +1578,7 @@ export function mountArtifactTraderModalBody(statsDiv, wants, gameState, opts = 
         rewardColWidth: leftSinglesMaxRewardW,
         reward: ind.reward,
         viewOnly,
+        onClaim,
       })
     );
   });
@@ -1351,6 +1602,7 @@ export function mountArtifactTraderModalBody(statsDiv, wants, gameState, opts = 
         rewardColWidth: rightPairsMaxRewardW,
         reward: pair.reward,
         viewOnly,
+        onClaim,
       })
     );
   });
@@ -1382,6 +1634,7 @@ export function mountArtifactTraderModalBody(statsDiv, wants, gameState, opts = 
         rewardColWidth: rewardW,
         reward: triple.reward,
         viewOnly,
+        onClaim,
       })
     );
   });

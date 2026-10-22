@@ -3,6 +3,53 @@
  * Uses MutationObserver to handle dynamically added content (speech bubbles, etc.).
  */
 
+/** Peak letter-spacing for `.text-breathe` — keep in sync with `@keyframes textLetterSpacingPulse`. */
+export const TEXT_BREATHE_MAX_LETTER_SPACING = '0.12em';
+
+/**
+ * Lock a speech bubble's width at the maximum text-breathe size so letter-spacing
+ * animation cannot wrap the line or pulse the bubble's box.
+ * @param {HTMLElement} bubble
+ * @param {number} [minWidth=0]
+ * @param {{ unconstrained?: boolean }} [options] - When true, ignore CSS max-width (short slogans).
+ * @returns {number} Locked width in CSS pixels, or 0 if the bubble is not measurable
+ */
+export function lockSpeechBubbleWidth(bubble, minWidth = 0, options = {}) {
+  if (!bubble?.parentElement) return 0;
+
+  const breatheEls = bubble.querySelectorAll('.text-breathe');
+  const restore = [];
+  breatheEls.forEach((el) => {
+    restore.push([el, el.style.animation, el.style.letterSpacing]);
+    el.style.animation = 'none';
+    const maxSpacing = getComputedStyle(el).getPropertyValue('--text-breathe-max').trim()
+      || TEXT_BREATHE_MAX_LETTER_SPACING;
+    el.style.letterSpacing = maxSpacing;
+  });
+
+  const prevMaxWidth = bubble.style.maxWidth;
+  if (options.unconstrained) {
+    bubble.style.maxWidth = 'none';
+  }
+  const width = Math.max(minWidth, Math.ceil(bubble.getBoundingClientRect().width));
+
+  restore.forEach(([el, animation, letterSpacing]) => {
+    el.style.animation = animation;
+    el.style.letterSpacing = letterSpacing;
+  });
+
+  if (width <= 0) {
+    bubble.style.maxWidth = prevMaxWidth;
+    return 0;
+  }
+
+  bubble.style.boxSizing = 'border-box';
+  bubble.style.width = `${width}px`;
+  bubble.style.minWidth = `${width}px`;
+  bubble.style.maxWidth = `${width}px`;
+  return width;
+}
+
 const TEXT_WAVE_PROCESSED = 'data-text-wave-processed';
 
 /**

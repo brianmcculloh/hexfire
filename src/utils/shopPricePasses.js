@@ -1,7 +1,8 @@
 /**
- * Run-scoped shop price passes (artifact trader only) — lock escalating shop prices for one item type.
+ * Run-scoped shop price passes (artifact trader and specialty milestones) — lock escalating shop prices for one item type.
  */
 
+import { maybeRevealItem } from './itemReveal.js';
 import {
   CONFIG,
   getUpgradePlanShopCost,
@@ -17,9 +18,12 @@ import {
   getTotalSuppressionBombUnitsPurchased,
   getSuppressionBombMaxLevel,
   getPermanentPowerUpShopPurchaseCost,
+  getTowerShopCost,
+  getTowerPurchasesForType,
+  SHOP_TOWER_TYPES,
 } from '../config.js';
 
-export const SHOP_PRICE_PASS_IDS = ['repairs_pass', 'juice_pass', 'upgrade_pass', 'item_pass', 'powerup_pass'];
+export const SHOP_PRICE_PASS_IDS = ['repairs_pass', 'juice_pass', 'upgrade_pass', 'item_pass', 'powerup_pass', 'tower_pass'];
 
 /** @param {string} passId */
 export function isShopPricePassType(passId) {
@@ -44,8 +48,53 @@ export function getShopPricePassDef(passId) {
   return CONFIG.SHOP_PRICE_PASSES?.[passId] || null;
 }
 
+/** True if a specialty milestone can grant this pass. */
+export function isShopPricePassGrantedBySpecialty(passId) {
+  if (!isShopPricePassType(passId)) return false;
+  const byPath = CONFIG.SPECIALTY_MILESTONE_REWARDS || {};
+  for (const levels of Object.values(byPath)) {
+    if (!levels || typeof levels !== 'object') continue;
+    for (const cfg of Object.values(levels)) {
+      if (Array.isArray(cfg?.passes) && cfg.passes.includes(passId)) return true;
+    }
+  }
+  return false;
+}
+
+/** True if an artifact-trader reward pool can grant this pass. */
+export function isShopPricePassGrantedByTrader(passId) {
+  if (!isShopPricePassType(passId)) return false;
+  const pools = CONFIG.ARTIFACT_TRADER_REWARD_POOLS || {};
+  for (const pool of Object.values(pools)) {
+    if (!Array.isArray(pool)) continue;
+    for (const row of pool) {
+      const rewards = Array.isArray(row) ? row : row?.rewards;
+      if (!Array.isArray(rewards)) continue;
+      if (rewards.some((part) => part?.type === passId)) return true;
+    }
+  }
+  return false;
+}
+
+/** Footer line for pass tooltips (wherever the pass is actually granted; never sold in shop). */
+export function getShopPricePassAcquireHint(passId) {
+  const specialty = isShopPricePassGrantedBySpecialty(passId);
+  const trader = isShopPricePassGrantedByTrader(passId);
+  if (specialty && trader) {
+    return 'Acquired from the Artifact Trader and specialties — not sold in the shop';
+  }
+  if (specialty) {
+    return 'Acquired from specialties — not sold in the shop';
+  }
+  if (trader) {
+    return 'Acquired from the Artifact Trader — not sold in the shop';
+  }
+  return 'Not sold in the shop';
+}
+
 /**
- * Lock the corresponding shop item price at its current value for the rest of the run.
+ * Apply a shop price pass for the rest of the run.
+ * Each pass freezes the current price of its shop items.
  * @param {object} gameState
  * @param {string} passId
  * @returns {boolean} false if already owned or unknown pass
@@ -61,6 +110,7 @@ export function grantShopPricePass(gameState, passId) {
     gameState.player.runShopPricePasses = [];
   }
   gameState.player.runShopPricePasses.push(passId);
+  maybeRevealItem(gameState, passId);
 
   if (passId === 'repairs_pass') {
     gameState.player.towerRepairPriceLocked = getTowerRepairShopCost(
@@ -104,22 +154,32 @@ export function grantShopPricePass(gameState, passId) {
     );
   } else if (passId === 'powerup_pass') {
     const locks = {};
-    const owned = gameState.player.powerUps || {};
+    const counts = {};
+    const purchased = gameState.player.powerUpsPurchased || {};
     // Pass empty player so cost helper ignores any prior locks while we snapshot rates.
     const unlockGs = { player: {} };
     for (const powerUpId of Object.keys(CONFIG.POWER_UPS || {})) {
-      const count = Math.max(0, Math.floor(Number(owned[powerUpId]) || 0));
+      const count = Math.max(0, Math.floor(Number(purchased[powerUpId]) || 0));
+      counts[powerUpId] = count;
       locks[powerUpId] = getPermanentPowerUpShopPurchaseCost(powerUpId, count, unlockGs);
     }
     gameState.player.powerUpPriceLockedById = locks;
+    gameState.player.powerUpPriceLockCountById = counts;
+  } else if (passId === 'tower_pass') {
+    const locks = {};
+    for (const towerType of SHOP_TOWER_TYPES) {
+      locks[towerType] = getTowerShopCost(
+        towerType,
+        getTowerPurchasesForType(gameState, towerType),
+        gameState
+      );
+    }
+    gameState.player.towerPriceLockedByType = locks;
   }
 
   const name = def.name || passId;
-  gameState.notificationSystem?.showToast?.(
-    `${name} acquired! Shop price locked for this run.`,
-    3500,
-    'positive'
-  );
+  const toast = `${name} acquired! Shop price locked for this run.`;
+  gameState.notificationSystem?.showToast?.(toast, 3500, 'positive');
   return true;
 }
 

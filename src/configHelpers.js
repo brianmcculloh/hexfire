@@ -45,6 +45,14 @@ import { getHexesInRing } from './utils/hexMath.js';
 import { isMetaItemUnlocked } from './utils/metaProgression.js';
 import { CONFIG } from './config.js';
 import { rngLoot, rngSim } from './utils/rng.js';
+import { getTempPowerUpTimeReference } from './utils/tempPowerUpTime.js';
+
+/** Frozen temp-booster clock (pause / placement / between waves). */
+function getTempPowerUpNowMs(gameState = null) {
+  const gameLoop = typeof window !== 'undefined' ? window.gameLoop : null;
+  const gs = gameState ?? gameLoop?.gameState ?? null;
+  return getTempPowerUpTimeReference(gs, gameLoop);
+}
 
 /** Extract spawn probability from a table entry (number or [prob, spreadRate]). */
 function getSpawnProb(entry) {
@@ -165,16 +173,80 @@ export function getComboXpForWaveGroup(tierXp, waveGroup) {
 }
 
 /**
- * Floating combo phrase including contiguous hex count (e.g. "god combo! 174").
- * @param {{ text?: string }|string} tierOrPhrase - Tier object or phrase from {@link CONFIG.COMBO_TIERS}
+ * Vortex combo XP before boosts: baseline × min(wave group, {@link CONFIG.VORTEX_COMBO_XP_WAVE_GROUP_CAP}).
+ * @param {number} tierXp
+ * @param {number} waveGroup
+ * @returns {number}
+ */
+export function getVortexComboXpForWaveGroup(tierXp, waveGroup) {
+  const base = Math.max(0, Math.round(Number(tierXp)) || 0);
+  const group = Math.max(1, Math.floor(Number(waveGroup)) || 1);
+  const cap = Math.max(1, Math.floor(Number(CONFIG.VORTEX_COMBO_XP_WAVE_GROUP_CAP) || 0) || group);
+  return base * Math.min(group, cap);
+}
+
+/**
+ * Max XP a combo may award given the player's current level span.
+ * @param {number} currentXP
+ * @param {number} maxSpans - Multiplier of (threshold(L+1) − threshold(L)); 0/invalid = no cap
+ * @returns {number|null} Cap in XP, or null when uncapped
+ */
+export function getComboXpLevelSpanCap(currentXP, maxSpans) {
+  const spans = Number(maxSpans);
+  if (!(spans > 0)) return null;
+  const xp = Math.max(0, Math.round(Number(currentXP)) || 0);
+  const level = getPlayerLevel(xp);
+  const gap = getLevelThreshold(level + 1) - getLevelThreshold(level);
+  if (!(gap > 0)) return null;
+  return Math.max(0, Math.round(gap * spans));
+}
+
+/**
+ * Adjective for combo shout text (`monster`, `god`, …) from a tier object or phrase.
+ * @param {{ id?: string, text?: string }|string|null|undefined} tierOrPhrase
+ * @returns {string}
+ */
+function comboAdjectiveFrom(tierOrPhrase) {
+  if (tierOrPhrase && typeof tierOrPhrase === 'object') {
+    const id = String(tierOrPhrase.id || '').trim();
+    if (id) return id.toLowerCase();
+    return comboAdjectiveFrom(tierOrPhrase.text);
+  }
+  const raw = String(tierOrPhrase || '')
+    .trim()
+    .toLowerCase()
+    .replace(/!+$/g, '')
+    .replace(/\bvortex\b/g, '')
+    .replace(/\bfire\b/g, '')
+    .replace(/\bcombo\b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return raw;
+}
+
+/**
+ * Arcade combo shout: "monster 91x fire combo!" or "monster 6x vortex combo!".
+ * @param {string} adjective
+ * @param {number} count
+ * @param {string} [subject]
+ * @returns {string}
+ */
+function formatComboShout(adjective, count, subject = '') {
+  const adj = comboAdjectiveFrom(adjective);
+  const n = Math.max(0, Math.floor(Number(count)) || 0);
+  const kind = subject ? ` ${subject}` : '';
+  if (!adj) return `${n}x${kind} combo!`.trim();
+  return `${adj} ${n}x${kind} combo!`;
+}
+
+/**
+ * Floating combo phrase including contiguous hex count (e.g. "god 174x fire combo!").
+ * @param {{ id?: string, text?: string }|string} tierOrPhrase - Tier object or phrase from {@link CONFIG.COMBO_TIERS}
  * @param {number} hexCount
  * @returns {string}
  */
 export function getComboDisplayText(tierOrPhrase, hexCount) {
-  const phrase =
-    typeof tierOrPhrase === 'string' ? tierOrPhrase : tierOrPhrase?.text || 'combo!';
-  const n = Math.max(0, Math.floor(Number(hexCount)) || 0);
-  return `${phrase.trim()} ${n}`;
+  return formatComboShout(tierOrPhrase, hexCount, 'fire');
 }
 
 /**
@@ -207,16 +279,13 @@ export function getVortexComboTierForCount(count) {
 }
 
 /**
- * Floating vortex combo phrase including count (e.g. "Nice Vortex Combo 2").
- * @param {{ text?: string }|string} tierOrPhrase
+ * Floating vortex combo phrase including count (e.g. "nice 2x vortex combo!").
+ * @param {{ id?: string, text?: string }|string} tierOrPhrase
  * @param {number} count
  * @returns {string}
  */
 export function getVortexComboDisplayText(tierOrPhrase, count) {
-  const phrase =
-    typeof tierOrPhrase === 'string' ? tierOrPhrase : tierOrPhrase?.text || 'Vortex Combo';
-  const n = Math.max(0, Math.floor(Number(count)) || 0);
-  return `${phrase.trim()} ${n}`;
+  return formatComboShout(tierOrPhrase, count, 'vortex');
 }
 
 /**
@@ -594,7 +663,7 @@ export function getEffectivePerimeterAttackInterval(
   rangeLevel,
   powerUps = {},
   tempPowerUps = [],
-  now = Date.now(),
+  now = getTempPowerUpNowMs(),
   gameState = null
 ) {
   const base = getPerimeterShotIntervalSeconds(rangeLevel);
@@ -749,10 +818,15 @@ export function getChargeModeIcon(mode) {
 
 /** Charge splash hexes for the given impact mode (no Range Extender bonus; full power on every hex). */
 export function getChargeImpactZone(centerQ, centerR, mode = CONFIG.CHARGE_MODE_DEFAULT) {
-  return getBomberImpactZone(centerQ, centerR, getChargeImpactLevel(mode), 0).map((hex) => ({
-    ...hex,
-    powerMultiplier: 1,
-  }));
+  // getChargeImpactLevel counts the center as a ring: power 2, balanced 3, area 4.
+  const surroundingRings = Math.max(0, getChargeImpactLevel(mode) - 1);
+  const hexes = [{ q: centerQ, r: centerR, powerMultiplier: 1 }];
+  for (let ring = 1; ring <= surroundingRings; ring++) {
+    getHexesInRing(centerQ, centerR, ring).forEach((hex) => {
+      hexes.push({ q: hex.q, r: hex.r, powerMultiplier: 1 });
+    });
+  }
+  return hexes;
 }
 
 /** Fixed on-screen charge turret height (applied to draw width; turrets rotate 90° on map). */
@@ -867,11 +941,15 @@ export function getSentinelConcreteTargetModes() {
 }
 
 /**
- * Fixed sentinel splash: center hex + 1 surrounding ring (7 hexes total).
- * Uses the same per-ring power falloff as a level-2 bomber impact zone.
+ * Fixed sentinel splash: center hex + 1 surrounding ring (7 hexes).
+ * Center is full power; the ring is 85% (independent of bomber impact levels).
  */
 export function getSentinelImpactZone(centerQ, centerR) {
-  return getBomberImpactZone(centerQ, centerR, 2, 0);
+  const hexes = [{ q: centerQ, r: centerR, powerMultiplier: 1 }];
+  getHexesInRing(centerQ, centerR, 1).forEach((hex) => {
+    hexes.push({ q: hex.q, r: hex.r, powerMultiplier: 0.85 });
+  });
+  return hexes;
 }
 
 /** Perimeter bomb splash: single struck hex only. */
@@ -893,12 +971,45 @@ export function getBomberMinDistance() {
 }
 
 /**
- * Extra splash rings from temporary Range Extender (does not change bomber throw distance).
- * @param {number} level - Bomber impact upgrade level (1–4)
- * @param {number} extraRings - Additional full hex rings beyond the level’s normal outer ring
+ * Per-ring splash multipliers for a bomber impact level.
+ * Levels 1–4: [center, ring 1, ring 2, ring 3]. Level 5 adds one more outer ring.
+ * @param {number} level
+ * @returns {number[]}
+ */
+export function getBomberImpactRingMultipliers(level) {
+  const lv = Math.max(1, Math.floor(Number(level) || 1));
+  const table = CONFIG.BOMBER_IMPACT_RING_MULTIPLIERS || {};
+  const base = table[Math.min(lv, 4)] || table[1] || [1, 0.5, 0.25, 0.1];
+  if (lv >= 5) {
+    const outer = Number(CONFIG.BOMBER_IMPACT_SUPERCHARGE_OUTER_RING);
+    return [...base, Number.isFinite(outer) ? outer : 0.4];
+  }
+  return base.slice();
+}
+
+/** Short impact label for tooltips and upgrade rows. No percentages or hex counts. */
+export function getBomberImpactSplashLabel(level) {
+  const lv = Math.max(1, Math.floor(Number(level) || 1));
+  if (lv >= 5) return 'Extra outer ring';
+  const labels = {
+    1: 'Weak outer rings',
+    2: 'Light outer rings',
+    3: 'Strong outer rings',
+    4: 'Heavy outer rings',
+  };
+  return labels[lv] || labels[1];
+}
+
+/**
+ * Bomber splash hexes. Levels 1–4 always cover the target hex plus three rings;
+ * the level only changes how hard the outer rings hit. Level 5 adds a fourth ring.
+ * Temporary Range Extender adds further rings at the outermost ring's strength.
+ * @param {number} level - Bomber impact upgrade level (1–5)
+ * @param {number} extraRings - Additional full hex rings beyond the level’s outer ring
  */
 export function getBomberImpactZone(centerQ, centerR, level, extraRings = 0) {
   const extra = Math.max(0, Math.floor(extraRings || 0));
+  const mults = getBomberImpactRingMultipliers(level);
   const byKey = new Map();
 
   const addHex = (q, r, mult) => {
@@ -907,29 +1018,16 @@ export function getBomberImpactZone(centerQ, centerR, level, extraRings = 0) {
     byKey.set(key, { q, r, powerMultiplier: mult });
   };
 
-  if (level >= 1) {
-    addHex(centerQ, centerR, 1.0);
-  }
-  if (level >= 2) {
-    getHexesInRing(centerQ, centerR, 1).forEach((hex) => addHex(hex.q, hex.r, 0.85));
-  }
-  if (level >= 3) {
-    getHexesInRing(centerQ, centerR, 2).forEach((hex) => addHex(hex.q, hex.r, 0.70));
-  }
-  if (level >= 4) {
-    getHexesInRing(centerQ, centerR, 3).forEach((hex) => addHex(hex.q, hex.r, 0.55));
-  }
-  if (level >= 5) {
-    getHexesInRing(centerQ, centerR, 4).forEach((hex) => addHex(hex.q, hex.r, 0.40));
-  }
-
-  const maxRingFromLevel = level <= 1 ? 0 : level === 2 ? 1 : level === 3 ? 2 : level >= 5 ? 4 : 3;
-  const multForRing = (ring) => (ring <= 1 ? 0.85 : ring === 2 ? 0.70 : 0.55);
-
-  for (let k = 1; k <= extra; k++) {
-    const ring = maxRingFromLevel + k;
-    const mult = multForRing(ring);
+  addHex(centerQ, centerR, mults[0] ?? 1);
+  for (let ring = 1; ring < mults.length; ring++) {
+    const mult = mults[ring];
     getHexesInRing(centerQ, centerR, ring).forEach((hex) => addHex(hex.q, hex.r, mult));
+  }
+
+  const outerMult = mults[mults.length - 1] ?? 1;
+  const maxRing = mults.length - 1;
+  for (let k = 1; k <= extra; k++) {
+    getHexesInRing(centerQ, centerR, maxRing + k).forEach((hex) => addHex(hex.q, hex.r, outerMult));
   }
 
   return Array.from(byKey.values());
@@ -956,7 +1054,7 @@ export function rollArtifactMuseumFindersFee() {
   return rngLoot().intRange(lo, hi);
 }
 
-export function getTowerRangeHexBonusFromTemps(tempPowerUps = [], now = Date.now()) {
+export function getTowerRangeHexBonusFromTemps(tempPowerUps = [], now = getTempPowerUpNowMs()) {
   if (!Array.isArray(tempPowerUps)) return 0;
   let bonus = 0;
   tempPowerUps.forEach((temp) => {
@@ -1423,6 +1521,11 @@ export function resolveHeroPower(power, gameState) {
     description: locked?.description || power.description,
     params: locked?.params || power.params || {},
     screenShake: locked?.screenShake ?? power.screenShake,
+    interval: locked?.interval ?? power.interval,
+    firstInterval: locked?.firstInterval ?? power.firstInterval,
+    activationSpeech: locked?.activationSpeech ?? power.activationSpeech,
+    soundKey: locked?.soundKey ?? power.soundKey,
+    soundMode: locked?.soundMode ?? power.soundMode,
     metaLocked: useLocked,
     bossWaveSpeech: locked?.bossWaveSpeech,
     requiresMetaUnlock: unlockId || null,
@@ -1751,6 +1854,11 @@ export function getHeroPowerVortexMoveSpeedMultiplier(gameState) {
   return getHeroPowerParamMultiplier(gameState, 'vortexMoveSpeedMultiplier');
 }
 
+/** Vortex damage multiplier from the active hero power (1 when inactive; 0.75 = 25% less). */
+export function getHeroPowerVortexMoveDamageMultiplier(gameState) {
+  return getHeroPowerParamMultiplier(gameState, 'vortexMoveDamageMultiplier');
+}
+
 /** Vortex spawn-chance multiplier from the active hero power (1 when inactive; 0.75 = 25% fewer). */
 export function getHeroPowerVortexSpawnChanceMultiplier(gameState) {
   return getHeroPowerParamMultiplier(gameState, 'vortexSpawnChanceMultiplier');
@@ -1885,15 +1993,63 @@ export function getEffectiveHealthRegrowRate(gameState) {
 }
 
 /**
+ * Same rounding as {@link applyCurrencyGainBonuses}, with each step kept for reward tooltips.
+ * Hero map-currency only applies while that power is active; Money specialty always does.
+ * @param {number} baseAmount
+ * @param {import('./main.js').GameState | null | undefined} gameState
+ * @returns {{
+ *   base: number,
+ *   amount: number,
+ *   steps: Array<
+ *     | { kind: 'hero', name: string, multiplier: number, amount: number }
+ *     | { kind: 'money', percent: number, keyword: string, multiplier: number, amount: number }
+ *   >
+ * }}
+ */
+export function getCurrencyGainBreakdown(baseAmount, gameState) {
+  const base = Math.round(Number(baseAmount) || 0);
+  /** @type {Array<{ kind: 'hero', name: string, multiplier: number, amount: number } | { kind: 'money', percent: number, keyword: string, multiplier: number, amount: number }>} */
+  const steps = [];
+  let amount = base;
+
+  const heroMult = getHeroPowerMapCurrencyMultiplier(gameState);
+  if (heroMult !== 1) {
+    const pattern = getActiveHeroPowerPattern(gameState);
+    const power = getResolvedHeroPowers(pattern, gameState).find(
+      (entry) => typeof entry?.params?.mapCurrencyMultiplier === 'number' && entry.params.mapCurrencyMultiplier !== 1,
+    );
+    amount = Math.round(amount * heroMult);
+    steps.push({
+      kind: 'hero',
+      name: power?.name || pattern?.name || 'Hero',
+      multiplier: heroMult,
+      amount,
+    });
+  }
+
+  const moneyLevel = getSpecialtyLevel(gameState, 'money');
+  const moneyMult = getSpecialtyMoneyBonusMultiplier(gameState);
+  if (moneyMult !== 1) {
+    amount = Math.round(amount * moneyMult);
+    steps.push({
+      kind: 'money',
+      percent: getSpecialtyLevelDef('money', moneyLevel)?.bonus ?? Math.round((moneyMult - 1) * 100),
+      keyword: getSpecialtyLevelKeyword(moneyLevel),
+      multiplier: moneyMult,
+      amount,
+    });
+  }
+
+  return { base, amount, steps };
+}
+
+/**
  * @param {number} baseAmount
  * @param {import('./main.js').GameState | null | undefined} gameState
  * @returns {number}
  */
 export function applyCurrencyGainBonuses(baseAmount, gameState) {
-  let amt = Math.round(Number(baseAmount) || 0);
-  amt = Math.round(amt * getHeroPowerMapCurrencyMultiplier(gameState));
-  amt = Math.round(amt * getSpecialtyMoneyBonusMultiplier(gameState));
-  return amt;
+  return getCurrencyGainBreakdown(baseAmount, gameState).amount;
 }
 
 /**
@@ -2006,6 +2162,20 @@ export function getPlacementBossAbilityDescription(ability) {
 // ========================================================================
 // FIRE SPAWN PROBABILITY HELPERS
 // ========================================================================
+
+/**
+ * Fires that must be extinguished this wave for a Perfect rating (on top of 3 stars).
+ * Waves past the table reuse the last par so the requirement never drops.
+ * @param {number} waveNumber
+ * @returns {number}
+ */
+export function getWaveExtinguishPar(waveNumber) {
+  const table = CONFIG.WAVE_EXTINGUISH_PAR || [];
+  if (table.length === 0) return 0;
+  const idx = Math.max(0, Math.min(Math.floor(Number(waveNumber) || 1) - 1, table.length - 1));
+  const par = Math.floor(Number(table[idx]) || 0);
+  return Math.max(0, par);
+}
 
 export function getFireSpawnProbabilities(waveNumber) {
   const wavesPerGroup = CONFIG.WAVES_PER_GROUP || 5;
@@ -2285,8 +2455,8 @@ export function formatClockMinutesSeconds(totalSeconds) {
 }
 
 /**
- * Extinguish-ETA clock with tenths, matching HUD minute:second style.
- * 97.9s → "1:37:09" (minutes : seconds : tenths padded to two digits).
+ * Extinguish-ETA clock with tenths of a second (not hundredths).
+ * Omits a leading 0 minutes. 41.9s → "41.9"; 97.9s → "1:37.9".
  */
 export function formatClockMinutesSecondsTenths(totalSeconds) {
   const t = Math.max(0, Number(totalSeconds) || 0);
@@ -2295,7 +2465,10 @@ export function formatClockMinutesSecondsTenths(totalSeconds) {
   totalTenths %= 600;
   const seconds = Math.floor(totalTenths / 10);
   const tenths = totalTenths % 10;
-  return `${minutes}:${String(seconds).padStart(2, '0')}:${String(tenths).padStart(2, '0')}`;
+  if (minutes <= 0) {
+    return `${seconds}.${tenths}`;
+  }
+  return `${minutes}:${String(seconds).padStart(2, '0')}.${tenths}`;
 }
 
 /**
@@ -2456,27 +2629,70 @@ export function getPowerUpGraphicFilename(powerUpId) {
 }
 
 /**
- * Currency cost for the next permanent power-up purchase from the shop.
- * Uses each definition’s `cost` as the base unit: first buy = 1× base, then +base each time
- * (second = 2× base, third = 3× base, …). `ownedCount` is current permanent stacks (shop + map grants).
- * With {@link powerup_pass}, returns the locked price for that power-up for the rest of the run.
+ * How many times this permanent power-up has been bought from the shop this run.
+ * Reward grants (dungeons, trader, map pickups, specialties) do not count.
+ * @param {object|null|undefined} gameState
  * @param {string} powerUpId
- * @param {number} [ownedCount]
+ * @returns {number}
+ */
+export function getPowerUpShopPurchases(gameState, powerUpId) {
+  if (!powerUpId) return 0;
+  const n = gameState?.player?.powerUpsPurchased?.[powerUpId];
+  return Math.max(0, Math.floor(Number(n) || 0));
+}
+
+/**
+ * Dollars added to a permanent power-up's shop price after each purchase.
+ * Uses `costIncrease` on the definition. Falls back to `cost` when that field is omitted.
+ * @param {object|null|undefined} powerUp
+ * @returns {number}
+ */
+function getPermanentPowerUpCostIncreaseAmount(powerUp) {
+  const base = Math.max(0, Math.floor(Number(powerUp?.cost) || 0));
+  if (powerUp?.costIncrease == null || powerUp.costIncrease === '') return base;
+  const step = Math.floor(Number(powerUp.costIncrease));
+  return Number.isFinite(step) ? Math.max(0, step) : base;
+}
+
+/**
+ * Currency cost for the next permanent power-up purchase from the shop.
+ * First buy is `cost`. Each later shop buy adds that power-up's `costIncrease`.
+ * `purchasedCount` is shop buys this run only — dungeon / trader / map / specialty
+ * grants do not raise the price.
+ * With {@link powerup_pass}, the price is frozen at whatever it was when the pass was acquired.
+ * @param {string} powerUpId
+ * @param {number} [purchasedCount]
  * @param {object|null} [gameState]
  * @returns {number}
  */
-export function getPermanentPowerUpShopPurchaseCost(powerUpId, ownedCount = 0, gameState = null) {
-  const gs = gameState ?? (typeof window !== 'undefined' ? window.gameState : null);
-  const lockedMap = gs?.player?.powerUpPriceLockedById;
-  if (lockedMap && typeof lockedMap === 'object') {
-    const locked = Number(lockedMap[powerUpId]);
-    if (Number.isFinite(locked) && locked > 0) return Math.floor(locked);
-  }
+export function getPermanentPowerUpShopPurchaseCost(powerUpId, purchasedCount = 0, gameState = null) {
   const powerUp = CONFIG.POWER_UPS[powerUpId];
   if (!powerUp) return 0;
-  const base = Number(powerUp.cost) || 0;
-  const n = Math.max(0, Math.floor(Number(ownedCount) || 0));
-  return base * (n + 1);
+  const base = Math.max(0, Math.floor(Number(powerUp.cost) || 0));
+  const step = getPermanentPowerUpCostIncreaseAmount(powerUp);
+  const n = Math.max(0, Math.floor(Number(purchasedCount) || 0));
+  const gs = gameState ?? (typeof window !== 'undefined' ? window.gameState : null);
+  const lockedMap = gs?.player?.powerUpPriceLockedById;
+  const locked = lockedMap && typeof lockedMap === 'object' ? Number(lockedMap[powerUpId]) : NaN;
+  if (Number.isFinite(locked) && locked > 0) {
+    return Math.floor(locked);
+  }
+  return base + n * step;
+}
+
+/**
+ * How much the next shop buy of this power-up adds to its price.
+ * The Power-Up Pass freezes the price, so the increase is zero while it is owned.
+ * @param {string} powerUpId
+ * @param {object|null} [gameState]
+ * @returns {number}
+ */
+export function getPermanentPowerUpShopCostIncrease(powerUpId, gameState = null) {
+  const powerUp = CONFIG.POWER_UPS[powerUpId];
+  const gs = gameState ?? (typeof window !== 'undefined' ? window.gameState : null);
+  const locked = Number(gs?.player?.powerUpPriceLockedById?.[powerUpId]);
+  if (Number.isFinite(locked) && locked > 0) return 0;
+  return getPermanentPowerUpCostIncreaseAmount(powerUp);
 }
 
 /**
@@ -2487,6 +2703,19 @@ export function getPermanentPowerUpShopPurchaseCost(powerUpId, ownedCount = 0, g
  */
 export function getMovementTokenShopCost(purchasedCount = 0) {
   const base = Math.max(0, Math.floor(Number(CONFIG.MOVEMENT_TOKEN_COST) || 0));
+  const step = Math.max(0, Math.floor(Number(CONFIG.MOVEMENT_TOKEN_COST_INCREASE_PER_PURCHASE) || 0));
+  const n = Math.max(0, Math.floor(Number(purchasedCount) || 0));
+  return base + n * step;
+}
+
+/**
+ * Shop currency cost for the next Parts Voucher purchase this run.
+ * Same per-purchase step as movement tokens. No price pass locks this item.
+ * @param {number} [purchasedCount] - Parts vouchers already bought from the shop this run
+ * @returns {number}
+ */
+export function getPartsVoucherShopCost(purchasedCount = 0) {
+  const base = Math.max(0, Math.floor(Number(CONFIG.PARTS_VOUCHER_COST) || 0));
   const step = Math.max(0, Math.floor(Number(CONFIG.MOVEMENT_TOKEN_COST_INCREASE_PER_PURCHASE) || 0));
   const n = Math.max(0, Math.floor(Number(purchasedCount) || 0));
   return base + n * step;
@@ -2524,6 +2753,107 @@ export function getTownUpgradeShopCost(purchasedCount = 0, gameState = null) {
   return base + n * step;
 }
 
+/** Shop tower types whose purchase price escalates and can be locked by the Tower Pass. */
+export const SHOP_TOWER_TYPES = ['jet', 'spread', 'rain', 'pulsing', 'perimeter', 'bomber', 'charge', 'sentinel'];
+
+/**
+ * Base shop price for a tower type (before this run's purchase escalation).
+ * @param {string} towerType
+ * @returns {number}
+ */
+export function getTowerBaseShopCost(towerType) {
+  const map = {
+    jet: CONFIG.TOWER_COST_JET,
+    spread: CONFIG.TOWER_COST_SPREAD,
+    rain: CONFIG.TOWER_COST_RAIN,
+    pulsing: CONFIG.TOWER_COST_PULSING,
+    perimeter: CONFIG.TOWER_COST_PERIMETER,
+    bomber: CONFIG.TOWER_COST_BOMBER,
+    charge: CONFIG.TOWER_COST_CHARGE,
+    sentinel: CONFIG.TOWER_COST_SENTINEL,
+  };
+  if (!Object.prototype.hasOwnProperty.call(map, towerType)) return 0;
+  return Math.max(0, Math.floor(Number(map[towerType]) || 0));
+}
+
+/**
+ * How many times this tower type has been bought from the shop this run.
+ * Reward grants do not count.
+ * @param {object|null|undefined} gameState
+ * @param {string} towerType
+ * @returns {number}
+ */
+export function getTowerPurchasesForType(gameState, towerType) {
+  if (!towerType) return 0;
+  return Math.max(0, Math.floor(Number(gameState?.player?.towerPurchasesByType?.[towerType]) || 0));
+}
+
+/**
+ * Dollars added to a tower type's shop price after each purchase of that type.
+ * {@link CONFIG.TOWER_COST_INCREASE_FRACTION_OF_BASE} × that type's base cost.
+ * @param {string} towerType
+ * @returns {number}
+ */
+export function getTowerShopCostIncrease(towerType) {
+  const base = getTowerBaseShopCost(towerType);
+  const fraction = Number(CONFIG.TOWER_COST_INCREASE_FRACTION_OF_BASE);
+  const frac = Number.isFinite(fraction) ? Math.max(0, fraction) : 0;
+  return Math.max(0, Math.round(base * frac));
+}
+
+/**
+ * Shop currency cost for the next purchase of a tower type this run.
+ * Base cost + purchases of that type × 50% of that base (see {@link getTowerShopCostIncrease}).
+ * With {@link tower_pass}, returns the locked price for that tower type for the rest of the run.
+ * @param {string} towerType
+ * @param {number} [purchasedCount]
+ * @param {object|null} [gameState]
+ * @returns {number}
+ */
+export function getTowerShopCost(towerType, purchasedCount = 0, gameState = null) {
+  const gs = gameState ?? (typeof window !== 'undefined' ? window.gameState : null);
+  const lockedMap = gs?.player?.towerPriceLockedByType;
+  if (lockedMap && typeof lockedMap === 'object') {
+    const locked = resolveShopPriceLock(lockedMap[towerType]);
+    if (locked != null) return locked;
+  }
+  const base = getTowerBaseShopCost(towerType);
+  const n = Math.max(0, Math.floor(Number(purchasedCount) || 0));
+  return base + n * getTowerShopCostIncrease(towerType);
+}
+
+/**
+ * @param {unknown} raw
+ * @returns {Record<string, number>}
+ */
+export function normalizeTowerPurchasesByType(raw) {
+  /** @type {Record<string, number>} */
+  const out = {};
+  for (const towerType of SHOP_TOWER_TYPES) {
+    out[towerType] = Math.max(0, Math.floor(Number(raw?.[towerType]) || 0));
+  }
+  return out;
+}
+
+/**
+ * @param {unknown} raw
+ * @returns {Record<string, number>|null}
+ */
+export function normalizeTowerPriceLocks(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  /** @type {Record<string, number>} */
+  const out = {};
+  let any = false;
+  for (const towerType of SHOP_TOWER_TYPES) {
+    const n = Math.floor(Number(raw[towerType]));
+    if (Number.isFinite(n) && n > 0) {
+      out[towerType] = n;
+      any = true;
+    }
+  }
+  return any ? out : null;
+}
+
 /**
  * Shop currency cost for the next Repair Supplies purchase this run.
  * @param {number} [purchasedCount]
@@ -2535,6 +2865,19 @@ export function getTowerRepairShopCost(purchasedCount = 0, gameState = null) {
   const locked = resolveShopPriceLock(gs?.player?.towerRepairPriceLocked);
   if (locked != null) return locked;
   const base = Math.max(0, Math.floor(Number(CONFIG.TOWER_REPAIR_COST) || 0));
+  const step = Math.max(0, Math.floor(Number(CONFIG.TOWER_REPAIR_COST_INCREASE_PER_PURCHASE) || 0));
+  const n = Math.max(0, Math.floor(Number(purchasedCount) || 0));
+  return base + n * step;
+}
+
+/**
+ * Shop currency cost for the next Tower Sellback purchase this run.
+ * Same per-purchase step as Repair Supplies. No price pass locks this item.
+ * @param {number} [purchasedCount] - Tower sellbacks already bought from the shop this run
+ * @returns {number}
+ */
+export function getTowerSellbackShopCost(purchasedCount = 0) {
+  const base = Math.max(0, Math.floor(Number(CONFIG.TOWER_SELLBACK_COST) || 0));
   const step = Math.max(0, Math.floor(Number(CONFIG.TOWER_REPAIR_COST_INCREASE_PER_PURCHASE) || 0));
   const n = Math.max(0, Math.floor(Number(purchasedCount) || 0));
   return base + n * step;
@@ -2945,8 +3288,9 @@ export function getPowerUpMultiplier(effectType, powerUps = {}, tempPowerUps = [
     }
   });
   
-  // Apply temporary power-ups (only active ones)
-  const now = Date.now();
+  // Apply temporary power-ups (only active ones). Use the pause/placement freeze
+  // clock so boosters that the HUD still shows as active are not treated as expired.
+  const now = getTempPowerUpNowMs(gs);
   tempPowerUps.forEach(temp => {
     if (temp.expiresAt <= now) return; // Expired
     if (!isConfigMetaProgressionUnlocked(temp.powerUpId)) return;
@@ -3011,7 +3355,7 @@ export const TOWER_ATTACK_INTERVAL_EFFECT = 'towerAttackInterval';
  * Same compounding rule as fire spread / fire DPS: each permanent stack multiplies by perStack^count;
  * each active temp Tower Speed multiplies by its perStack once (multiple temps = product of factors).
  */
-export function getTowerAttackIntervalScale(powerUps = {}, tempPowerUps = [], now = Date.now()) {
+export function getTowerAttackIntervalScale(powerUps = {}, tempPowerUps = [], now = getTempPowerUpNowMs()) {
   let scale = 1;
   const defaultPerStack = 0.9;
 
@@ -3045,7 +3389,7 @@ export function getEffectiveDurationTowerAttackInterval(
   baseIntervalSeconds,
   powerUps,
   tempPowerUps,
-  now = Date.now()
+  now = getTempPowerUpNowMs()
 ) {
   const scale = getTowerAttackIntervalScale(powerUps, tempPowerUps, now);
   const minSec = CONFIG.TOWER_ATTACK_INTERVAL_MIN_SECONDS ?? 0.15;
@@ -3062,7 +3406,7 @@ export function getEffectiveDurationTowerAttackIntervalWithHeroPower(
   tempPowerUps,
   towerType,
   gameState,
-  now = Date.now()
+  now = getTempPowerUpNowMs(gameState)
 ) {
   let interval = getEffectiveDurationTowerAttackInterval(
     baseIntervalSeconds,
@@ -3230,8 +3574,29 @@ export function getDungeonLevelConfig(level) {
 }
 
 /**
- * Resolve vortex level (1–5) for a wave group from {@link CONFIG.VORTEX.levels}.
+ * Chance (0–1) that flooding a dungeon of this level returns no treasure.
+ * @param {number} level
+ * @returns {number}
+ */
+export function getDungeonEmptyChance(level) {
+  const raw = Number(getDungeonLevelConfig(level)?.emptyChance);
+  if (!Number.isFinite(raw)) return 0;
+  return Math.min(1, Math.max(0, raw));
+}
+
+/**
+ * Whole-number percent for UI copy, e.g. 40 for a 0.4 empty chance.
+ * @param {number} level
+ * @returns {number}
+ */
+export function getDungeonEmptyChancePercent(level) {
+  return Math.round(getDungeonEmptyChance(level) * 100);
+}
+
+/**
+ * Resolve the normal vortex level (1–5) for a wave group from {@link CONFIG.VORTEX.levels}.
  * Uses the same wave-group bands as dungeon entrances.
+ * Levels marked `rare` (Fire Abyss) are skipped so they never replace that band.
  * @param {number} waveGroup
  * @returns {number}
  */
@@ -3241,7 +3606,7 @@ export function getVortexLevelForWaveGroup(waveGroup) {
   let best = 1;
   for (const key of Object.keys(levels)) {
     const cfg = levels[key];
-    if (!cfg) continue;
+    if (!cfg || cfg.rare) continue;
     const level = Math.max(1, Math.floor(Number(cfg.level ?? key) || 1));
     const min = Math.max(1, Math.floor(Number(cfg.waveGroupMin) || 1));
     const max = Math.max(min, Math.floor(Number(cfg.waveGroupMax) || min));
@@ -3249,6 +3614,37 @@ export function getVortexLevelForWaveGroup(waveGroup) {
     if (wg >= min) best = level;
   }
   return best;
+}
+
+/**
+ * Rare vortex level whose wave-group band includes this group (Fire Abyss at 30), or null.
+ * @param {number} waveGroup
+ * @returns {number|null}
+ */
+export function getRareVortexLevelForWaveGroup(waveGroup) {
+  const wg = Math.max(1, Math.floor(Number(waveGroup) || 1));
+  const levels = CONFIG.VORTEX?.levels || {};
+  for (const key of Object.keys(levels)) {
+    const cfg = levels[key];
+    if (!cfg?.rare) continue;
+    const level = Math.max(1, Math.floor(Number(cfg.level ?? key) || 1));
+    const min = Math.max(1, Math.floor(Number(cfg.waveGroupMin) || 1));
+    const max = Math.max(min, Math.floor(Number(cfg.waveGroupMax) || min));
+    if (wg >= min && wg <= max) return level;
+  }
+  return null;
+}
+
+/**
+ * Map-wide per-second spawn probability for a rare vortex (Fire Abyss).
+ * The caller still has to be inside that level's wave-group band.
+ * Fast rare vortexes multiply this by {@link CONFIG.VORTEX.fastSpawnChanceMultiplier}.
+ * @returns {number}
+ */
+export function getRareVortexSpawnChancePerTick() {
+  const chance = Number(CONFIG.VORTEX?.rareSpawnChancePerSecond);
+  if (!Number.isFinite(chance) || chance <= 0) return 0;
+  return chance;
 }
 
 /**
@@ -3361,9 +3757,41 @@ export function getArtifactMapSpriteSize() {
   return getMapCollectibleSpriteBaseSize() * (CONFIG.ARTIFACT_DISPLAY_SCALE ?? 1.0625);
 }
 
-/** Draw width for burning vaults on the map (15% smaller than HEX_RADIUS * 1.55). */
+/** Draw width for burning vaults on the map (20% larger than HEX_RADIUS * 1.55 * 0.85). */
 export function getBurningVaultMapSpriteSize() {
-  return CONFIG.HEX_RADIUS * 1.55 * 0.85;
+  return CONFIG.HEX_RADIUS * 1.55 * 0.85 * 1.2;
+}
+
+/**
+ * Map draw width for a burning crate, chest, or vault.
+ * Each kind multiplies the base vault size by its mapSpriteScale.
+ * @param {'vault'|'chest'|'crate'|string} [kind]
+ */
+export function getBurningContainerMapSpriteSize(kind) {
+  const cfg = getBurningContainerConfig(kind);
+  const scale = Number(cfg?.mapSpriteScale);
+  const mul = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  return getBurningVaultMapSpriteSize() * mul;
+}
+
+/**
+ * @param {unknown} kind
+ * @returns {'crate'|'chest'|'vault'}
+ */
+export function normalizeBurningContainerKind(kind) {
+  if (kind === 'crate' || kind === 'chest') return kind;
+  return 'vault';
+}
+
+/**
+ * Stats for a burning crate, chest, or vault.
+ * @param {'vault'|'chest'|'crate'|string} [kind]
+ */
+export function getBurningContainerConfig(kind) {
+  const normalized = normalizeBurningContainerKind(kind);
+  if (normalized === 'crate') return CONFIG.BURNING_CRATE || CONFIG.BURNING_CHEST || CONFIG.BURNING_VAULT;
+  if (normalized === 'chest') return CONFIG.BURNING_CHEST || CONFIG.BURNING_VAULT;
+  return CONFIG.BURNING_VAULT;
 }
 
 /** @param {string} filename - e.g. `ace_of_hearts.png` */
@@ -3490,18 +3918,41 @@ export function getExpectedTownMaxHealth(townLevel = 1) {
 }
 
 /**
- * Flat bonus when no fire spreads onto the ancient grove or between grove hexes in a wave
+ * Full grove HP-protection payout for a wave group (before damage proration).
+ * $ {@link CONFIG.TOWN_PROTECTION_BONUS_BASE} + wave group × {@link CONFIG.TOWN_NO_FIRE_SPREAD_BONUS_PER_WAVE_GROUP}
+ * (WG1=$300, WG2=$350, WG3=$400, …).
+ * @param {number} [waveGroup]
+ * @returns {number}
+ */
+export function getTownProtectionBonusFull(waveGroup = 1) {
+  const base = CONFIG.TOWN_PROTECTION_BONUS_BASE ?? 250;
+  const step = CONFIG.TOWN_NO_FIRE_SPREAD_BONUS_PER_WAVE_GROUP ?? 50;
+  const wg = Math.max(1, Math.floor(Number(waveGroup) || 1));
+  return Math.max(0, Math.round(base + wg * step));
+}
+
+/**
+ * Perfect-wave cash: that wave's extinguish par × its place in the group (1–5).
+ * Wave 7-4 at par 190 pays 190 × 4.
+ * @param {number} waveNumber - Global wave number (1-based)
+ * @param {number} waveInGroup - 1–{@link CONFIG.WAVES_PER_GROUP}
+ * @returns {number}
+ */
+export function getPerfectWaveBonusCurrency(waveNumber, waveInGroup) {
+  const par = getWaveExtinguishPar(waveNumber);
+  const place = Math.max(1, Math.floor(Number(waveInGroup) || 1));
+  return Math.max(0, Math.round(par * place));
+}
+
+/**
+ * Bonus when no fire or vortex spreads onto the ancient grove or between grove hexes in a wave
  * (direct lightning/random strikes on the grove do not disqualify).
- * WG1 = {@link CONFIG.TOWN_PROTECTION_BONUS_FULL}; each later wave group adds
- * {@link CONFIG.TOWN_NO_FIRE_SPREAD_BONUS_PER_WAVE_GROUP}.
+ * Same amount as {@link getTownProtectionBonusFull} for that wave group.
  * @param {number} [waveGroup]
  * @returns {number}
  */
 export function getTownNoFireSpreadBonusCurrency(waveGroup = 1) {
-  const base = CONFIG.TOWN_PROTECTION_BONUS_FULL ?? 300;
-  const step = CONFIG.TOWN_NO_FIRE_SPREAD_BONUS_PER_WAVE_GROUP ?? 100;
-  const wg = Math.max(1, Math.floor(Number(waveGroup) || 1));
-  return Math.max(0, Math.round(base + (wg - 1) * step));
+  return getTownProtectionBonusFull(waveGroup);
 }
 
 /** Add score to the player, scaled by CONFIG.SCORE_RATE_MULTIPLIER. */

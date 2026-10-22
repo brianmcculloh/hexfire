@@ -1,0 +1,605 @@
+// Lore screen — every hero and boss, their power, and the lines they speak.
+
+import { CONFIG } from '../config.js';
+import {
+  BOSS_PATTERNS,
+  DEFAULT_HERO_BOSS_WAVE_SPEECH,
+  DEFAULT_HERO_POWER,
+  FINAL_STAND_SPEECH,
+  HERO_PATTERNS,
+  VICTORY_SPEECH_PLACEHOLDERS,
+} from '../patterns.js';
+import { getHeroPortraitSpriteGroup, getWaveGroupName } from '../configHelpers.js';
+import {
+  isBestiaryBossUnlocked,
+  isBestiaryHeroUnlocked,
+  isBestiarySpeechUnlocked,
+  prepareBestiaryProgress,
+} from './bestiaryUnlocks.js';
+import { closeModalOverlay, openModalOverlay } from './modal.js';
+import { assetUrl } from './assetUrl.js';
+
+/** @typedef {'heroes' | 'bosses'} LoreTab */
+
+/** @type {LoreTab} */
+let activeTab = 'heroes';
+
+const GROVE_INCARNATE_NAME = 'Grove Incarnate';
+const KING_OF_FLAME_NAME = 'King of Flame';
+
+/**
+ * @param {object|null|undefined} power
+ * @returns {boolean}
+ */
+function isDefaultKnightPower(power) {
+  return power?.type === DEFAULT_HERO_POWER.type && power?.name === DEFAULT_HERO_POWER.name;
+}
+
+const BOSS_WAVE = Math.max(1, Math.floor(Number(CONFIG.WAVES_PER_GROUP)) || 5);
+
+/**
+ * @typedef {'story' | 'boss-intro' | 'boss-defeat' | 'boss-wave' | 'cast'} SpeechKind
+ * @typedef {{ html: string, group: number, wave: number | null, kind: SpeechKind }} SpeechEntry
+ */
+
+/**
+ * @param {Set<string>} seen
+ * @param {SpeechEntry[]} out
+ * @param {unknown} value
+ * @param {{ group: number, wave: number | null, kind: SpeechKind }} meta
+ */
+function addSpeechEntry(seen, out, value, meta) {
+  if (value == null) return;
+  if (Array.isArray(value)) {
+    value.forEach((item) => addSpeechEntry(seen, out, item, meta));
+    return;
+  }
+  if (typeof value !== 'string') return;
+  const html = value.trim();
+  if (!html || seen.has(html)) return;
+  const visible = html.replace(/<[^>]*>/g, '').replace(/&[a-z0-9#]+;/gi, ' ').trim();
+  if (!visible) return;
+  seen.add(html);
+  out.push({ html, group: meta.group, wave: meta.wave, kind: meta.kind });
+}
+
+/**
+ * One story line per wave in the group: placement, then the wave-complete reply.
+ * @param {Set<string>} seen
+ * @param {SpeechEntry[]} out
+ * @param {unknown} bubbles
+ * @param {number} group
+ */
+function addHeroStory(seen, out, bubbles, group) {
+  if (!Array.isArray(bubbles)) return;
+  bubbles.forEach((bubble, index) => {
+    const wave = index + 1;
+    const meta = { group, wave, kind: /** @type {SpeechKind} */ ('story') };
+    if (bubble && typeof bubble === 'object') {
+      const entry = /** @type {{ placement?: unknown, complete?: unknown }} */ (bubble);
+      addSpeechEntry(seen, out, entry.placement, meta);
+      addSpeechEntry(seen, out, entry.complete, meta);
+      return;
+    }
+    addSpeechEntry(seen, out, bubble, meta);
+  });
+}
+
+/**
+ * @param {Set<string>} seen
+ * @param {SpeechEntry[]} out
+ * @param {object | null | undefined} pattern
+ * @param {number} group
+ */
+function addBossStory(seen, out, pattern, group) {
+  const bubbles = Array.isArray(pattern?.speechBubbles) ? pattern.speechBubbles : [];
+  addSpeechEntry(seen, out, bubbles[0], { group, wave: BOSS_WAVE, kind: 'boss-intro' });
+  addSpeechEntry(seen, out, bubbles[1], { group, wave: null, kind: 'boss-defeat' });
+  for (let i = 2; i < bubbles.length; i++) {
+    addSpeechEntry(seen, out, bubbles[i], { group, wave: null, kind: 'cast' });
+  }
+}
+
+/**
+ * @param {number} group
+ * @param {object} pattern
+ * @returns {SpeechEntry[]}
+ */
+function collectHeroSpeeches(group, pattern) {
+  const out = [];
+  const seen = new Set();
+  addHeroStory(seen, out, pattern.speechBubbles, group);
+  addSpeechEntry(seen, out, pattern.bossWaveSpeech, { group, wave: BOSS_WAVE, kind: 'boss-wave' });
+  for (const power of pattern.powers || []) {
+    addSpeechEntry(seen, out, power.whenMetaLocked?.bossWaveSpeech, { group, wave: null, kind: 'cast' });
+    addSpeechEntry(seen, out, power.activationSpeech, { group, wave: null, kind: 'cast' });
+    addSpeechEntry(seen, out, power.whenMetaLocked?.activationSpeech, { group, wave: null, kind: 'cast' });
+  }
+  addSpeechEntry(seen, out, VICTORY_SPEECH_PLACEHOLDERS[group], { group, wave: null, kind: 'cast' });
+  addSpeechEntry(seen, out, FINAL_STAND_SPEECH[group], { group, wave: null, kind: 'cast' });
+  return out;
+}
+
+/**
+ * @param {object} pattern
+ * @param {number} group
+ * @returns {SpeechEntry[]}
+ */
+function collectBossSpeeches(pattern, group) {
+  const out = [];
+  const seen = new Set();
+  addBossStory(seen, out, pattern, group);
+  addSpeechEntry(seen, out, pattern.powerActivationSpeech, { group, wave: null, kind: 'cast' });
+  for (const ability of pattern.abilities || []) {
+    addSpeechEntry(seen, out, ability.activationSpeech, { group, wave: null, kind: 'cast' });
+  }
+  return out;
+}
+
+/**
+ * @param {Record<string, object>} table
+ * @returns {{ group: number, pattern: object }[]}
+ */
+function sortedPatterns(table) {
+  return Object.keys(table)
+    .map((key) => Number(key))
+    .filter((n) => Number.isFinite(n) && table[n])
+    .sort((a, b) => a - b)
+    .map((group) => ({ group, pattern: table[group] }));
+}
+
+/**
+ * Grove Incarnate appears on several wave groups. Show him once, with every line in order.
+ * @returns {{ group: number, pattern: object, groups: number[] }[]}
+ */
+function heroEntries() {
+  const entries = sortedPatterns(HERO_PATTERNS);
+  /** @type {number[]} */
+  const incarnateGroups = [];
+  /** @type {{ group: number, pattern: object, groups: number[] }[]} */
+  const rest = [];
+  for (const entry of entries) {
+    if (entry.pattern?.name === GROVE_INCARNATE_NAME) {
+      incarnateGroups.push(entry.group);
+    } else {
+      rest.push({ ...entry, groups: [entry.group] });
+    }
+  }
+  if (incarnateGroups.length === 0) return rest;
+  const first = incarnateGroups[0];
+  rest.push({
+    group: first,
+    pattern: HERO_PATTERNS[first],
+    groups: incarnateGroups,
+  });
+  return rest;
+}
+
+/**
+ * King of Flame appears on several wave groups. Show him once, with every line in order.
+ * @returns {{ group: number, pattern: object, groups: number[] }[]}
+ */
+function bossEntries() {
+  const entries = sortedPatterns(BOSS_PATTERNS);
+  /** @type {number[]} */
+  const kingGroups = [];
+  /** @type {{ group: number, pattern: object, groups: number[] }[]} */
+  const rest = [];
+  for (const entry of entries) {
+    if (entry.pattern?.name === KING_OF_FLAME_NAME) {
+      kingGroups.push(entry.group);
+    } else {
+      rest.push({ ...entry, groups: [entry.group] });
+    }
+  }
+  if (kingGroups.length === 0) return rest;
+  const first = kingGroups[0];
+  rest.push({
+    group: first,
+    pattern: BOSS_PATTERNS[first],
+    groups: kingGroups,
+  });
+  return rest;
+}
+
+/**
+ * @param {number[]} groups
+ * @returns {object[]}
+ */
+function collectMergedBossPowers(groups) {
+  /** @type {object[]} */
+  const powers = [];
+  const seen = new Set();
+  for (const group of groups) {
+    for (const power of BOSS_PATTERNS[group]?.abilities || []) {
+      const key = `${power.name || ''}|${power.description || ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      powers.push(power);
+    }
+  }
+  return powers;
+}
+
+/**
+ * Intro and defeat lines first, then cast lines.
+ * @param {number[]} groups
+ * @returns {SpeechEntry[]}
+ */
+function collectMergedBossSpeeches(groups) {
+  const out = [];
+  const seen = new Set();
+  for (const group of groups) {
+    addBossStory(seen, out, BOSS_PATTERNS[group], group);
+  }
+  for (const group of groups) {
+    const pattern = BOSS_PATTERNS[group];
+    if (!pattern) continue;
+    addSpeechEntry(seen, out, pattern.powerActivationSpeech, { group, wave: null, kind: 'cast' });
+    for (const ability of pattern.abilities || []) {
+      addSpeechEntry(seen, out, ability.activationSpeech, { group, wave: null, kind: 'cast' });
+    }
+  }
+  return out;
+}
+
+/**
+ * @param {number[]} groups
+ * @returns {string}
+ */
+function realmLabel(groups) {
+  const names = [];
+  for (const group of groups) {
+    const name = getWaveGroupName(group);
+    if (name && names[names.length - 1] !== name) names.push(name);
+  }
+  if (names.length <= 1) return names[0] || '';
+  return `${names[0]} – ${names[names.length - 1]}`;
+}
+
+/**
+ * @param {number[]} groups
+ * @returns {object[]}
+ */
+function collectMergedHeroPowers(groups) {
+  /** @type {object[]} */
+  const powers = [];
+  const seen = new Set();
+  for (const group of groups) {
+    for (const power of HERO_PATTERNS[group]?.powers || []) {
+      if (isDefaultKnightPower(power)) continue;
+      const key = `${power.name || ''}|${power.description || ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      powers.push(power);
+    }
+  }
+  if (powers.length > 0) return powers;
+  return HERO_PATTERNS[groups[0]]?.powers || [];
+}
+
+/**
+ * Narrative lines first, then cast lines, then victory lines.
+ * @param {number[]} groups
+ * @returns {SpeechEntry[]}
+ */
+function collectMergedHeroSpeeches(groups) {
+  const out = [];
+  const seen = new Set();
+  for (const group of groups) {
+    addHeroStory(seen, out, HERO_PATTERNS[group]?.speechBubbles, group);
+  }
+  for (const group of groups) {
+    const pattern = HERO_PATTERNS[group];
+    if (!pattern) continue;
+    if (pattern.bossWaveSpeech && pattern.bossWaveSpeech !== DEFAULT_HERO_BOSS_WAVE_SPEECH) {
+      addSpeechEntry(seen, out, pattern.bossWaveSpeech, { group, wave: BOSS_WAVE, kind: 'boss-wave' });
+    }
+    for (const power of pattern.powers || []) {
+      if (isDefaultKnightPower(power)) continue;
+      addSpeechEntry(seen, out, power.whenMetaLocked?.bossWaveSpeech, { group, wave: null, kind: 'cast' });
+      addSpeechEntry(seen, out, power.activationSpeech, { group, wave: null, kind: 'cast' });
+      addSpeechEntry(seen, out, power.whenMetaLocked?.activationSpeech, { group, wave: null, kind: 'cast' });
+    }
+  }
+  for (const group of groups) {
+    addSpeechEntry(seen, out, VICTORY_SPEECH_PLACEHOLDERS[group], { group, wave: null, kind: 'cast' });
+    addSpeechEntry(seen, out, FINAL_STAND_SPEECH[group], { group, wave: null, kind: 'cast' });
+  }
+  return out;
+}
+
+/**
+ * @param {number} group
+ * @returns {string}
+ */
+function bossPortraitUrl(group) {
+  const cap = Math.max(1, Math.floor(Number(CONFIG.FINAL_WAVE_GROUP)) || 22);
+  const portraitGroup = Math.min(Math.max(1, group), cap);
+  return assetUrl(`assets/images/creatures/group${portraitGroup}.png`);
+}
+
+/**
+ * @param {number} group
+ * @returns {string}
+ */
+function heroPortraitUrl(group) {
+  const portraitGroup = getHeroPortraitSpriteGroup(group);
+  return assetUrl(`assets/images/creatures/hero${portraitGroup}.png`);
+}
+
+/**
+ * @param {HTMLElement} parent
+ * @param {object[]} powers
+ * @param {boolean} locked
+ */
+function appendPowers(parent, powers, locked) {
+  for (const power of powers || []) {
+    if (!power?.name && !power?.description) continue;
+    const block = document.createElement('div');
+    block.className = 'lore-power';
+    if (power.name) {
+      const name = document.createElement('div');
+      name.className = 'lore-power-name';
+      name.textContent = locked ? '???' : power.name;
+      block.appendChild(name);
+    }
+    if (power.description || locked) {
+      const desc = document.createElement('p');
+      desc.className = 'lore-power-desc';
+      desc.textContent = locked ? '???' : power.description;
+      block.appendChild(desc);
+    }
+    const altText = power.whenMetaLocked?.description;
+    if (!locked && typeof altText === 'string' && altText.trim() && altText.trim() !== (power.description || '').trim()) {
+      const alt = document.createElement('p');
+      alt.className = 'lore-power-desc lore-power-desc-alt';
+      alt.textContent = `Before unlock: ${altText.trim()}`;
+      block.appendChild(alt);
+    }
+    parent.appendChild(block);
+  }
+}
+
+/**
+ * Hide the bottom fade once the speech list is scrolled to the end.
+ * Measured after layout, because these cards are built before the overlay is shown.
+ * @param {HTMLElement} frame
+ * @param {HTMLElement} list
+ */
+function watchSpeechScrollFade(frame, list) {
+  const update = () => {
+    if (!list.isConnected || list.clientHeight === 0) {
+      frame.classList.remove('is-at-end');
+      return;
+    }
+    const atEnd = list.scrollTop + list.clientHeight >= list.scrollHeight - 2;
+    frame.classList.toggle('is-at-end', atEnd);
+  };
+  list.addEventListener('scroll', update, { passive: true });
+  requestAnimationFrame(update);
+}
+
+/**
+ * Bestiary dialog is plain white. In-game bubbles keep their color and animation classes.
+ * @param {string} html
+ * @returns {string}
+ */
+function speechToPlainText(html) {
+  const tmp = document.createElement('div');
+  tmp.innerHTML = String(html || '').replace(/<br\s*\/?>/gi, '\n');
+  return (tmp.textContent || '')
+    .replace(/\u00a0/g, ' ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * @param {HTMLElement} parent
+ * @param {SpeechEntry[]} speeches
+ * @param {boolean} [scroll]
+ * @param {import('./bestiaryUnlocks.js').BestiaryProgress} progress
+ */
+function appendSpeeches(parent, speeches, scroll, progress) {
+  if (!speeches.length) return;
+  const list = document.createElement('div');
+  list.className = scroll ? 'lore-speeches lore-speeches--scroll' : 'lore-speeches';
+  for (const entry of speeches) {
+    const p = document.createElement('p');
+    const unlocked = isBestiarySpeechUnlocked(entry, progress);
+    p.className = unlocked ? 'lore-speech' : 'lore-speech is-locked';
+    p.textContent = speechToPlainText(entry.html);
+    if (!unlocked) p.setAttribute('aria-hidden', 'true');
+    list.appendChild(p);
+  }
+  if (!scroll) {
+    parent.appendChild(list);
+    return;
+  }
+  const frame = document.createElement('div');
+  frame.className = 'lore-speech-frame';
+  frame.appendChild(list);
+  watchSpeechScrollFade(frame, list);
+  parent.appendChild(frame);
+}
+
+/**
+ * @param {'heroes' | 'bosses'} kind
+ * @param {{ group: number, pattern: object, groups?: number[] }} entry
+ * @param {import('./bestiaryUnlocks.js').BestiaryProgress} progress
+ * @returns {HTMLElement}
+ */
+function buildCard(kind, entry, progress) {
+  const { group, pattern } = entry;
+  const groups = entry.groups?.length ? entry.groups : [group];
+  const known = kind === 'bosses'
+    ? isBestiaryBossUnlocked(groups, progress)
+    : isBestiaryHeroUnlocked(groups, progress);
+  const card = document.createElement('article');
+  card.className = `lore-card lore-card--${kind === 'bosses' ? 'boss' : 'hero'}${known ? '' : ' lore-card--locked'}`;
+  card.setAttribute('role', 'listitem');
+
+  const side = document.createElement('div');
+  side.className = 'lore-card-side';
+
+  const portrait = document.createElement('div');
+  portrait.className = known ? 'lore-card-portrait' : 'lore-card-portrait is-locked';
+  const img = document.createElement('img');
+  img.alt = '';
+  img.draggable = false;
+  img.decoding = 'async';
+  img.src = kind === 'bosses' ? bossPortraitUrl(group) : heroPortraitUrl(groups[0]);
+  portrait.appendChild(img);
+  if (!known) {
+    const mark = document.createElement('span');
+    mark.className = 'lore-card-portrait-mystery';
+    mark.textContent = '?';
+    mark.setAttribute('aria-hidden', 'true');
+    portrait.appendChild(mark);
+  }
+
+  const meta = document.createElement('div');
+  meta.className = 'lore-card-meta';
+
+  const heading = document.createElement('div');
+  heading.className = 'lore-card-heading';
+
+  const name = document.createElement('h3');
+  name.className = 'lore-card-name';
+  name.textContent = known ? (pattern.name || 'Unknown') : '???';
+  heading.appendChild(name);
+
+  if (pattern.title || !known) {
+    const title = document.createElement('span');
+    title.className = 'lore-card-title';
+    title.textContent = known ? pattern.title : '???';
+    heading.appendChild(title);
+  }
+
+  const realmName = realmLabel(groups);
+  if (realmName || !known) {
+    const realm = document.createElement('span');
+    realm.className = 'lore-card-realm';
+    realm.textContent = known ? realmName : '???';
+    heading.appendChild(realm);
+  }
+
+  meta.appendChild(heading);
+
+  const speech = document.createElement('div');
+  speech.className = 'lore-card-speech';
+
+  const scrollSpeech = pattern.name === GROVE_INCARNATE_NAME || pattern.name === KING_OF_FLAME_NAME;
+
+  if (kind === 'bosses' && groups.length > 1) {
+    appendPowers(meta, collectMergedBossPowers(groups), !known);
+    appendSpeeches(speech, collectMergedBossSpeeches(groups), scrollSpeech, progress);
+  } else if (kind === 'bosses') {
+    appendPowers(meta, pattern.abilities, !known);
+    appendSpeeches(speech, collectBossSpeeches(pattern, group), scrollSpeech, progress);
+  } else if (groups.length > 1) {
+    appendPowers(meta, collectMergedHeroPowers(groups), !known);
+    appendSpeeches(speech, collectMergedHeroSpeeches(groups), scrollSpeech, progress);
+  } else {
+    appendPowers(meta, pattern.powers, !known);
+    appendSpeeches(speech, collectHeroSpeeches(group, pattern), scrollSpeech, progress);
+  }
+
+  side.appendChild(portrait);
+  if (kind === 'bosses') {
+    speech.prepend(meta);
+  } else {
+    side.appendChild(meta);
+  }
+  card.appendChild(side);
+  card.appendChild(speech);
+  return card;
+}
+
+/**
+ * @param {LoreTab} tab
+ */
+function renderLore(tab) {
+  const grid = document.getElementById('loreGrid');
+  if (!grid) return;
+  activeTab = tab;
+  grid.replaceChildren();
+  const progress = prepareBestiaryProgress();
+  const entries = tab === 'bosses' ? bossEntries() : heroEntries();
+  const fragment = document.createDocumentFragment();
+  for (const entry of entries) {
+    fragment.appendChild(buildCard(tab, entry, progress));
+  }
+  grid.appendChild(fragment);
+
+  const heroesBtn = document.getElementById('loreHeroesTab');
+  const bossesBtn = document.getElementById('loreBossesTab');
+  const showHeroes = tab === 'heroes';
+  heroesBtn?.classList.toggle('active', showHeroes);
+  bossesBtn?.classList.toggle('active', !showHeroes);
+  heroesBtn?.setAttribute('aria-selected', showHeroes ? 'true' : 'false');
+  bossesBtn?.setAttribute('aria-selected', showHeroes ? 'false' : 'true');
+}
+
+export function openLoreModal() {
+  const modal = document.getElementById('loreModal');
+  if (!modal) return;
+  renderLore(activeTab || 'heroes');
+  const scroll = modal.querySelector('.lore-grid-wrap');
+  if (scroll) scroll.scrollTop = 0;
+  openModalOverlay(modal);
+  modal.setAttribute('aria-hidden', 'false');
+}
+
+export function closeLoreModal() {
+  const modal = document.getElementById('loreModal');
+  if (!modal) return;
+  closeModalOverlay(modal, {
+    onDone: () => {
+      modal.setAttribute('aria-hidden', 'true');
+    },
+  });
+}
+
+export function wireLoreModal() {
+  const openBtn = document.getElementById('openLoreBtn');
+  const closeBtn = document.getElementById('closeLoreBtn');
+  const modal = document.getElementById('loreModal');
+  const heroesBtn = document.getElementById('loreHeroesTab');
+  const bossesBtn = document.getElementById('loreBossesTab');
+
+  if (openBtn && openBtn.dataset.loreOpenBound !== '1') {
+    openBtn.dataset.loreOpenBound = '1';
+    openBtn.addEventListener('click', () => openLoreModal());
+  }
+  if (closeBtn && closeBtn.dataset.loreCloseBound !== '1') {
+    closeBtn.dataset.loreCloseBound = '1';
+    closeBtn.addEventListener('click', () => closeLoreModal());
+  }
+  if (heroesBtn && heroesBtn.dataset.loreTabBound !== '1') {
+    heroesBtn.dataset.loreTabBound = '1';
+    heroesBtn.addEventListener('click', () => {
+      if (activeTab === 'heroes') return;
+      renderLore('heroes');
+      const scroll = modal?.querySelector('.lore-grid-wrap');
+      if (scroll) scroll.scrollTop = 0;
+    });
+  }
+  if (bossesBtn && bossesBtn.dataset.loreTabBound !== '1') {
+    bossesBtn.dataset.loreTabBound = '1';
+    bossesBtn.addEventListener('click', () => {
+      if (activeTab === 'bosses') return;
+      renderLore('bosses');
+      const scroll = modal?.querySelector('.lore-grid-wrap');
+      if (scroll) scroll.scrollTop = 0;
+    });
+  }
+  if (modal && modal.dataset.loreOverlayBound !== '1') {
+    modal.dataset.loreOverlayBound = '1';
+    modal.addEventListener('click', (e) => {
+      if (e.target !== modal) return;
+      closeLoreModal();
+    });
+  }
+}

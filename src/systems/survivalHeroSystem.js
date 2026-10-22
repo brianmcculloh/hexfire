@@ -6,11 +6,14 @@ import {
   getGroveIncarnateHeroPatternGroup,
   getGroveIncarnateHeroSpriteGroup,
   getHeroPatternForWaveGroup,
+  getResolvedHeroPowers,
   isFinalSurvivalBossWave,
   isFinalSurvivalBossWaveGroup,
   isGroveIncarnateHeroPatternGroup,
 } from '../config.js';
 import { rngLoot } from '../utils/rng.js';
+import { noteBestiarySpeech } from '../utils/bestiaryUnlocks.js';
+import { lockSpeechBubbleWidth } from '../utils/textEffects.js';
 
 const TRANSITION_DURATION_SEC = 1.1;
 const SPEECH_DURATION_MS = 4000;
@@ -41,6 +44,8 @@ export class SurvivalHeroSystem {
     this.lastRiseForSlot = -1;
     /** Last slot index that received a transition speech line. */
     this.lastSpeechSlot = -1;
+    /** Last slot index whose ability name was shown in the green float. */
+    this.lastAbilityAnnounceSlot = -1;
     /** True while the first timer slot (0:00–0:30) is the active power slot. */
     this.isFirstSurvivalHeroSlot = false;
     /** First intro line waits until Start Wave (countdown), not placement reveal. */
@@ -137,7 +142,6 @@ export class SurvivalHeroSystem {
     this.phase = 'rising';
     this.phaseStartMs = Date.now();
     this.gameState.renderer?.ensureHeroSpriteForGroup?.(firstHeroGroup);
-    this._playHeroAppearsSfx();
   }
 
   /** Called when the survival wave timer begins (after countdown). */
@@ -154,6 +158,8 @@ export class SurvivalHeroSystem {
     this.lastRiseForSlot = -1;
     this.lastSpeechSlot = this.waveStartSpeechRequested ? 0 : -1;
     this.isFirstSurvivalHeroSlot = true;
+    this._playHeroAppearsSfx();
+    this._announceArrivedHero(0, this.displayHeroGroup);
   }
 
   /** Show deferred intro speech when Start Wave is clicked (during countdown). */
@@ -213,6 +219,9 @@ export class SurvivalHeroSystem {
     if (powerSlot !== this.lastSpeechSlot && nextPowerHero != null) {
       if (powerSlot > 0 || this.waveStartSpeechRequested) {
         this._showTransitionSpeech(nextPowerHero);
+      }
+      if (powerSlot > 0) {
+        this._announceArrivedHero(powerSlot, nextPowerHero);
       }
       this.lastSpeechSlot = powerSlot;
     }
@@ -324,6 +333,33 @@ export class SurvivalHeroSystem {
     }
   }
 
+  /**
+   * Ability name for the ally who just finished rising, shown once per 30s slot.
+   * @param {number} heroGroup
+   * @returns {string}
+   */
+  _heroAbilityName(heroGroup) {
+    const pattern = getHeroPatternForWaveGroup(heroGroup);
+    const power = getResolvedHeroPowers(pattern, this.gameState)[0];
+    return power?.name || power?.type || '';
+  }
+
+  /**
+   * Large green ability name, same float as Ancient Blessing, without boss-name jitter.
+   * @param {number} slotIndex
+   * @param {number | null} heroGroup
+   */
+  _announceArrivedHero(slotIndex, heroGroup) {
+    if (heroGroup == null || slotIndex === this.lastAbilityAnnounceSlot) return;
+    const name = this._heroAbilityName(heroGroup);
+    if (!name) return;
+    this.lastAbilityAnnounceSlot = slotIndex;
+    this.gameState?.renderer?.triggerBossAbilityText?.(name, {
+      layer: 'hero',
+      tone: 'grove',
+    });
+  }
+
   /** @param {number | null} heroGroup */
   _showTransitionSpeech(heroGroup) {
     if (!heroGroup) return;
@@ -334,12 +370,13 @@ export class SurvivalHeroSystem {
     const power = pattern?.powers?.[0];
     const powerName = power?.name || power?.type || 'my power';
     const text = `I'm here to help! I call <span class="text-grove text-glow">${powerName}</span>.`;
+    noteBestiarySpeech(text);
     this._dismissSpeechBubble();
 
     const bubble = document.createElement('div');
     bubble.className = 'character-speech-bubble character-speech-bubble-hero hero-power-speech-bubble survival-hero-speech-bubble';
     bubble.innerHTML = text;
-    bubble.style.cssText = 'position: fixed; opacity: 0; transition: opacity 0.3s ease-in-out; z-index: 9000;';
+    bubble.style.cssText = 'position: fixed; opacity: 0; transition: opacity 0.3s ease-in-out;';
     document.body.appendChild(bubble);
     this.speechBubble = bubble;
 
@@ -377,14 +414,8 @@ export class SurvivalHeroSystem {
       bubble.style.opacity = '1';
       requestAnimationFrame(() => {
         if (!bubble.parentElement) return;
+        lockSpeechBubbleWidth(bubble, 280);
         positionBubble();
-        const w = Math.max(280, Math.ceil(bubble.getBoundingClientRect().width));
-        if (w > 0) {
-          bubble.style.boxSizing = 'border-box';
-          bubble.style.width = `${w}px`;
-          bubble.style.minWidth = `${w}px`;
-          bubble.style.maxWidth = `${w}px`;
-        }
         this.speechRafId = requestAnimationFrame(updateLoop);
       });
     });
@@ -444,6 +475,7 @@ export class SurvivalHeroSystem {
       heroShuffleQueue: [...this.heroShuffleQueue],
       lastRiseForSlot: this.lastRiseForSlot,
       lastSpeechSlot: this.lastSpeechSlot,
+      lastAbilityAnnounceSlot: this.lastAbilityAnnounceSlot,
       isFirstSurvivalHeroSlot: this.isFirstSurvivalHeroSlot,
       waveStartSpeechRequested: this.waveStartSpeechRequested,
       pendingIntroSpeech: this.pendingIntroSpeech,
@@ -484,6 +516,7 @@ export class SurvivalHeroSystem {
     this.heroShuffleQueue = Array.isArray(saved.heroShuffleQueue) ? [...saved.heroShuffleQueue] : [];
     this.lastRiseForSlot = saved.lastRiseForSlot ?? -1;
     this.lastSpeechSlot = saved.lastSpeechSlot ?? -1;
+    this.lastAbilityAnnounceSlot = saved.lastAbilityAnnounceSlot ?? -1;
     this.isFirstSurvivalHeroSlot = !!saved.isFirstSurvivalHeroSlot;
     this.waveStartSpeechRequested = !!saved.waveStartSpeechRequested;
     this.pendingIntroSpeech = !!saved.pendingIntroSpeech;
@@ -523,6 +556,7 @@ export class SurvivalHeroSystem {
     this.phase = this._isInPreBoundaryRise(elapsed) ? 'rising' : 'idle';
     this.isFirstSurvivalHeroSlot = powerSlot === 0;
     this.lastSpeechSlot = powerSlot;
+    this.lastAbilityAnnounceSlot = powerSlot;
 
     this._ensureHeroSpritesLoaded();
   }

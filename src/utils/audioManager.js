@@ -75,8 +75,33 @@ let musicPerformanceStartedAt = 0;
 /** @type {number} Web API: sequence so last playMusic wins when loads complete out of order */
 let musicLoadSeq = 0;
 
-/** @type {number} Web API: ambient position to resume from when paused */
+/** @type {number} Web API / HTML: ambient_loop position to resume from when paused */
 let ambientPausedAt = 0;
+
+/**
+ * Which loop playAmbient() uses while the game is paused.
+ * Screen-specific keys (upgrade_loop, …) override this until reset to ambient_loop.
+ * @type {string}
+ */
+let pauseLoopKey = 'ambient_loop';
+
+/** Tutorial stays silent: no menu, wave, ambient, or upgrade music. */
+function tutorialBlocksMusic() {
+  return !!(typeof window !== 'undefined' && window.gameState?.tutorialMode);
+}
+
+/**
+ * ambient_loop and upgrade_loop never cut each other off. Whichever started
+ * keeps playing until pauseAmbient/stopAmbient (wave music, game over, new game).
+ * @type {Set<string>}
+ */
+const NON_INTERRUPTING_PAUSE_LOOPS = new Set(['ambient_loop', 'upgrade_loop']);
+
+/** @type {string|null} Pause loop that has started and not yet been paused or stopped. */
+let exclusivePauseLoopKey = null;
+
+/** @type {string|null} Key currently loaded in the pause-loop player */
+let ambientTrackKey = null;
 
 /** @type {number} Web API: when ambient started (ctx.currentTime) */
 let ambientStartedAt = 0;
@@ -101,6 +126,12 @@ let ambientGainNode = null;
 
 /** Max effective music volume (0.5 = slider at 100% gives 50% volume) */
 const MUSIC_VOLUME_SCALE = 0.5;
+
+/** Action-pause loop is louder than the between-wave ambient loop. Was 1.875×; doubled → 3.75×. */
+const UPGRADE_LOOP_VOLUME_MULTIPLIER = 3.75;
+
+/** Extra gain on the pause loop currently loaded (1 for ambient, 3.75 for upgrade). */
+let pauseLoopVolumeMultiplier = 1;
 
 /** SFX-folder stingers that follow music volume / mute instead of SFX. */
 const MUSIC_STINGER_KEYS = new Set(['wave_complete', 'group_complete']);
@@ -282,10 +313,10 @@ function stopWebApiMusic() {
 }
 
 /**
- * Play a sound effect. No-op if key not loaded, SFX disabled, or volume 0.
+ * Play a sound effect. No-op if SFX are disabled, volume is 0, or neither this key nor fallbackKey is loaded.
  * Respects maxConcurrent per key to avoid too many overlapping same SFX.
  * @param {string} key - Key from AUDIO_SFX_PATHS
- * @param {object} options - { volume: 0-1 override, maxConcurrent: number, dedupeMs: number, playbackRate: number, detune: number }
+ * @param {object} options - { volume: 0-1 override, maxConcurrent: number, dedupeMs: number, playbackRate: number, detune: number, fallbackKey: string }
  */
 /**
  * Resolve play volume for an SFX key.
@@ -298,9 +329,13 @@ function stopWebApiMusic() {
  */
 function resolveSfxVolume(key, options, config) {
   const byKey = config.sfxVolumeByKey?.[key];
-  if (options.volume != null) return options.volume;
-  if (typeof byKey === 'number') return byKey;
-  return config.sfxVolume ?? 1;
+  let vol;
+  if (options.volume != null) vol = options.volume;
+  else if (typeof byKey === 'number') vol = byKey;
+  else vol = config.sfxVolume ?? 1;
+  const mul = config.sfxVolumeMultiplierByKey?.[key];
+  if (typeof mul === 'number') vol *= mul;
+  return vol;
 }
 
 function playSFX(key, options = {}) {
@@ -311,7 +346,13 @@ function playSFX(key, options = {}) {
   if (vol <= 0) return;
 
   const buffer = sfxBuffers.get(key);
-  if (!buffer) return;
+  if (!buffer) {
+    const fallbackKey = options.fallbackKey;
+    if (fallbackKey && fallbackKey !== key) {
+      playSFX(fallbackKey, { ...options, fallbackKey: undefined });
+    }
+    return;
+  }
 
   const maxConcurrent = options.maxConcurrent ?? config.sfxMaxConcurrent ?? 4;
   const count = sfxPlayCount.get(key) ?? 0;
@@ -590,7 +631,7 @@ function playSFXStinger(key, options = {}) {
 /**
  * Play a looping sound effect. Returns a handle to stop the loop.
  * @param {string} key - Key from AUDIO_SFX_PATHS
- * @param {object} options - { volume: 0-1 override }
+ * @param {object} options - { volume: 0-1 override, loopGap: seconds of silence between plays }
  * @returns {{ stop: function }|null} Handle to stop the loop, or null if couldn't play
  */
 function playLoopingSFX(key, options = {}) {
@@ -606,24 +647,71 @@ function playLoopingSFX(key, options = {}) {
   const ctx = getContext();
   if (!ctx) return null;
 
-  const source = ctx.createBufferSource();
-  source.buffer = buffer;
-  source.loop = true;
+  const loopGap = Number.isFinite(options.loopGap) ? Math.max(0, options.loopGap) : 0;
+  if (loopGap <= 0) {
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
 
-  const gain = ctx.createGain();
-  gain.gain.value = vol;
-  source.connect(gain);
-  gain.connect(sfxGainNode);
+    const gain = ctx.createGain();
+    gain.gain.value = vol;
+    source.connect(gain);
+    gain.connect(sfxGainNode);
 
-  source.start(0);
+    source.start(0);
+
+    return {
+      stop: () => {
+        try {
+          source.stop();
+        } catch (_e) {
+          // Already stopped
+        }
+      }
+    };
+  }
+
+  let stopped = false;
+  let source = null;
+  let gapTimer = null;
+
+  const playOnce = () => {
+    if (stopped) return;
+    const playCtx = getContext();
+    if (!playCtx) return;
+    source = playCtx.createBufferSource();
+    source.buffer = buffer;
+    const gain = playCtx.createGain();
+    gain.gain.value = vol;
+    source.connect(gain);
+    gain.connect(sfxGainNode);
+    source.onended = () => {
+      source = null;
+      if (stopped) return;
+      gapTimer = setTimeout(() => {
+        gapTimer = null;
+        playOnce();
+      }, loopGap * 1000);
+    };
+    source.start(0);
+  };
+
+  playOnce();
 
   return {
     stop: () => {
+      stopped = true;
+      if (gapTimer != null) {
+        clearTimeout(gapTimer);
+        gapTimer = null;
+      }
+      if (!source) return;
       try {
         source.stop();
       } catch (_e) {
         // Already stopped
       }
+      source = null;
     }
   };
 }
@@ -676,14 +764,14 @@ function setMusicVolume(value) {
     window.__audioConfig.musicVolume = v;
     syncMusicGain();
     const base = getBaseMusicEffectiveGain();
-    if (ambientElement) ambientElement.volume = base;
+    if (ambientElement) ambientElement.volume = Math.min(1, base * pauseLoopVolumeMultiplier);
     if (musicElement && !currentMusicKey?.startsWith('group')) {
       musicElement.volume = base;
     }
   } else {
     const effective = v * MUSIC_VOLUME_SCALE;
     if (musicElement) musicElement.volume = effective;
-    if (ambientElement) ambientElement.volume = effective;
+    if (ambientElement) ambientElement.volume = Math.min(1, effective * pauseLoopVolumeMultiplier);
   }
 }
 
@@ -706,7 +794,7 @@ function setMusicEnabled(enabled) {
   if (window.__audioConfig) window.__audioConfig.musicEnabled = enabled;
   syncMusicGain();
   const base = getBaseMusicEffectiveGain();
-  if (ambientElement) ambientElement.volume = base;
+  if (ambientElement) ambientElement.volume = Math.min(1, base * pauseLoopVolumeMultiplier);
   if (musicElement && !currentMusicKey?.startsWith('group')) {
     musicElement.volume = base;
   }
@@ -718,6 +806,7 @@ function setMusicEnabled(enabled) {
  * @param {object} options - { loop: true, volume: 0-1 override }
  */
 function playMusic(key, options = {}) {
+  if (tutorialBlocksMusic()) return;
   const config = window.__audioConfig || {};
   const paths = config.musicPaths || {};
   const path = paths[key];
@@ -733,7 +822,7 @@ function playMusic(key, options = {}) {
     const seq = ++musicLoadSeq;
     loadMusicBuffer(key, path).then((buffer) => {
       unlockAudio();
-      if (seq !== musicLoadSeq) return;
+      if (tutorialBlocksMusic() || seq !== musicLoadSeq) return;
       if (!buffer) {
         if (key === 'game_over') {
           startGameOverMusicFallback(options);
@@ -849,6 +938,7 @@ function pauseWaveGroupMusic() {
  * @param {number} groupNum - Wave group number (1-indexed)
  */
 function resumeWaveGroupMusic(groupNum) {
+  if (tutorialBlocksMusic()) return;
   const config = window.__audioConfig || {};
   const n = resolveWaveGroupMusicIndex(groupNum);
   const key = `group${n}`;
@@ -867,7 +957,7 @@ function resumeWaveGroupMusic(groupNum) {
       if (!waveGroupMusicInLoopPhase && hasIntro) {
         // Was in intro when paused: resume intro from position, then transition to loop
         loadMusicBuffer(`group${n}-intro`, introPath).then((introBuffer) => {
-          if (!introBuffer) return;
+          if (tutorialBlocksMusic() || !introBuffer) return;
           const ctx = getContext();
           if (!ctx || !musicGainNode) return;
           const source = ctx.createBufferSource();
@@ -882,7 +972,7 @@ function resumeWaveGroupMusic(groupNum) {
           musicPerformanceStartedAt = performance.now();
           source.onended = () => {
             loadMusicBuffer(`group${n}-loop`, waveGroupLoopPath).then((loopBuffer) => {
-              if (!loopBuffer) return;
+              if (tutorialBlocksMusic() || !loopBuffer) return;
               const c = getContext();
               if (!c || !musicGainNode) return;
               const loopSource = c.createBufferSource();
@@ -902,7 +992,7 @@ function resumeWaveGroupMusic(groupNum) {
       } else {
         // Was in loop when paused: resume loop from position
         loadMusicBuffer(`group${n}-loop`, waveGroupLoopPath).then((buffer) => {
-          if (!buffer) return;
+          if (tutorialBlocksMusic() || !buffer) return;
           const ctx = getContext();
           if (!ctx || !musicGainNode) return;
           const source = ctx.createBufferSource();
@@ -945,6 +1035,7 @@ function resumeWaveGroupMusic(groupNum) {
  * Pause/resume preserves position via setMusicPaused.
  */
 function playMusicForWaveGroup(groupNum, options = {}) {
+  if (tutorialBlocksMusic()) return;
   const skipIntro = options.skipIntro === true;
   const startOffset = options.startOffset ?? 0;
   const resumeFromIntro = options.resumeFromIntro === true; // pause was during intro; resume intro from offset
@@ -974,7 +1065,7 @@ function playMusicForWaveGroup(groupNum, options = {}) {
     const seq = ++musicLoadSeq;
 
     const playLoopBuffer = (buffer) => {
-      if (!buffer || seq !== musicLoadSeq || gamePaused) return;
+      if (tutorialBlocksMusic() || !buffer || seq !== musicLoadSeq || gamePaused) return;
       const ctx = getContext();
       if (!ctx || !musicGainNode) return;
       const source = ctx.createBufferSource();
@@ -993,7 +1084,7 @@ function playMusicForWaveGroup(groupNum, options = {}) {
     if (resumeFromIntro && hasIntro && startOffset > 0) {
       // Resuming from middle of intro (e.g. after game pause during intro)
       loadMusicBuffer(`group${n}-intro`, introPath).then((introBuffer) => {
-        if (!introBuffer || seq !== musicLoadSeq || gamePaused) return;
+        if (tutorialBlocksMusic() || !introBuffer || seq !== musicLoadSeq || gamePaused) return;
         const ctx = getContext();
         if (!ctx || !musicGainNode) return;
         const source = ctx.createBufferSource();
@@ -1022,7 +1113,7 @@ function playMusicForWaveGroup(groupNum, options = {}) {
     }
 
     loadMusicBuffer(`group${n}-intro`, introPath).then((introBuffer) => {
-      if (!introBuffer || seq !== musicLoadSeq || gamePaused) return;
+      if (tutorialBlocksMusic() || !introBuffer || seq !== musicLoadSeq || gamePaused) return;
       const ctx = getContext();
       if (!ctx || !musicGainNode) return;
       const source = ctx.createBufferSource();
@@ -1088,6 +1179,7 @@ function playMusicForWaveGroup(groupNum, options = {}) {
  * @param {object} options - { resumeWaveMusic: boolean } when paused=false, if false only clears gamePaused (caller will play ambient)
  */
 function setMusicPaused(paused, options = {}) {
+  if (!paused && tutorialBlocksMusic()) return;
   const config = window.__audioConfig || {};
   if (config.musicUseWebApi) {
     gamePaused = paused;
@@ -1129,7 +1221,7 @@ function setMusicPaused(paused, options = {}) {
       }
       if (loadPath) {
         loadMusicBuffer(bufKey, loadPath).then((buffer) => {
-          if (!buffer) return;
+          if (tutorialBlocksMusic() || !buffer) return;
           const ctx = getContext();
           if (!ctx || !musicGainNode) return;
           const source = ctx.createBufferSource();
@@ -1153,31 +1245,133 @@ function setMusicPaused(paused, options = {}) {
 }
 
 /**
- * Play ambient loop. Uses separate HTMLAudioElement or Web API so it can coexist/swap with music.
- * Uses music volume setting. Won't play if music is already playing.
- * Resumes from current position when unpausing (never restarts).
- * @param {object} [options] - { fadeInSec: number, volumeMultiplier: number } fade in over N seconds; multiplier 0–1 on top of music volume (default 1)
+ * Remember ambient_loop's playback position. Other pause loops restart each session.
+ */
+function noteAmbientPosition() {
+  if (ambientTrackKey !== 'ambient_loop') return;
+  const config = window.__audioConfig || {};
+  if (config.musicUseWebApi) {
+    if (!ambientSourceNode?.buffer) return;
+    const ctx = getContext();
+    if (!ctx) return;
+    const dur = ambientSourceNode.buffer.duration || 0;
+    if (dur <= 0) return;
+    ambientPausedAt = (ctx.currentTime - ambientStartedAt + ambientStartOffset) % dur;
+    return;
+  }
+  if (ambientElement && Number.isFinite(ambientElement.currentTime)) {
+    ambientPausedAt = ambientElement.currentTime;
+  }
+}
+
+/**
+ * Seek the HTML pause-loop element once its metadata is available.
+ * @param {number} seconds
+ * @param {boolean} waitForLoad - True when src just changed
+ */
+function seekAmbientElement(seconds, waitForLoad) {
+  if (!ambientElement) return;
+  const seek = () => {
+    const dur = ambientElement.duration;
+    const offset = Math.max(0, seconds || 0);
+    try {
+      if (Number.isFinite(dur) && dur > 0.05) {
+        ambientElement.currentTime = Math.min(offset, dur - 0.01);
+      } else if (offset === 0) {
+        ambientElement.currentTime = 0;
+      }
+    } catch (_e) {}
+  };
+  if (waitForLoad) {
+    ambientElement.addEventListener('loadedmetadata', seek, { once: true });
+  } else {
+    seek();
+  }
+}
+
+/**
+ * True when nextKey would replace the other of ambient_loop / upgrade_loop
+ * while that one is still playing (or its start is in flight).
+ * @param {string} nextKey
+ * @returns {boolean}
+ */
+function exclusivePauseLoopBlocks(nextKey) {
+  const current = exclusivePauseLoopKey;
+  if (!current || current === nextKey) return false;
+  return NON_INTERRUPTING_PAUSE_LOOPS.has(current) && NON_INTERRUPTING_PAUSE_LOOPS.has(nextKey);
+}
+
+/**
+ * Choose which music loop plays while the game is paused.
+ * Defaults to ambient_loop. Screen-specific loops use the music volume and mute,
+ * same as ambient. If the previous loop is playing, it stops; call playAmbient()
+ * to start the new one.
+ * ambient_loop and upgrade_loop cannot replace each other. A request for one
+ * while the other is playing is ignored until that loop is paused or stopped.
+ * @param {string} [key='ambient_loop'] Key from AUDIO_MUSIC_PATHS
+ */
+function setPauseLoop(key = 'ambient_loop') {
+  const next = (typeof key === 'string' && key) ? key : 'ambient_loop';
+  if (next === pauseLoopKey) return;
+  if (exclusivePauseLoopBlocks(next)) return;
+  const previous = pauseLoopKey;
+  pauseLoopKey = next;
+  if (ambientPlaying && ambientTrackKey === previous) {
+    pauseAmbient();
+  }
+}
+
+/**
+ * Play the current pause-screen loop (ambient_loop unless setPauseLoop chose another).
+ * Uses music volume and mute. Won't play if wave music is already playing.
+ * ambient_loop resumes from its last position; other loops start at the beginning.
+ * @param {object} [options] - { fadeInSec: number, volumeMultiplier: number, key?: string }
  */
 function playAmbient(options = {}) {
+  if (tutorialBlocksMusic()) return;
   const config = window.__audioConfig || {};
   const paths = config.musicPaths || {};
-  const path = paths['ambient_loop'];
+  const key = options.key || pauseLoopKey || 'ambient_loop';
+  const path = paths[key];
   if (!path) return;
+  // Don't let ambient_loop and upgrade_loop cut each other off.
+  if (exclusivePauseLoopBlocks(key)) return;
 
+  // A specific pause screen replaces a pending ambient fade-in.
+  if (key !== 'ambient_loop' && ambientDelayedTimeoutId !== null) {
+    clearTimeout(ambientDelayedTimeoutId);
+    ambientDelayedTimeoutId = null;
+  }
   // Don't play if a delayed ambient is pending (wave/group complete flow)
   if (ambientDelayedTimeoutId !== null) return;
 
   const fadeInSec = options.fadeInSec ?? 0;
-  const volumeMultiplier = Math.max(0, options.volumeMultiplier ?? 1);
+  pauseLoopVolumeMultiplier = key === 'upgrade_loop' ? UPGRADE_LOOP_VOLUME_MULTIPLIER : 1;
+  const volumeMultiplier = Math.max(0, (options.volumeMultiplier ?? 1) * pauseLoopVolumeMultiplier);
 
   if (config.musicUseWebApi) {
     if (musicSourceNode && currentMusicKey) return; // music playing
-    if (ambientSourceNode) return; // already playing
+    if (ambientSourceNode && ambientTrackKey === key) return; // already playing this loop
+    if (ambientTrackKey === 'ambient_loop' && key !== 'ambient_loop') noteAmbientPosition();
+    exclusivePauseLoopKey = key;
     const ambientSeq = ++ambientPlaySeq;
-    loadMusicBuffer('ambient_loop', path).then((buffer) => {
-      if (!buffer || ambientSeq !== ambientPlaySeq || (musicSourceNode && currentMusicKey)) return;
+    if (ambientSourceNode) {
+      try {
+        ambientSourceNode.stop();
+      } catch (_e) {}
+      ambientSourceNode = null;
+    }
+    ambientPlaying = false;
+    loadMusicBuffer(key, path).then((buffer) => {
+      if (tutorialBlocksMusic() || !buffer || ambientSeq !== ambientPlaySeq || (musicSourceNode && currentMusicKey)) {
+        if (ambientSeq === ambientPlaySeq) exclusivePauseLoopKey = null;
+        return;
+      }
       const ctx = getContext();
-      if (!ctx || !musicGainNode) return;
+      if (!ctx || !musicGainNode) {
+        if (ambientSeq === ambientPlaySeq) exclusivePauseLoopKey = null;
+        return;
+      }
       const source = ctx.createBufferSource();
       source.buffer = buffer;
       source.loop = true;
@@ -1190,7 +1384,9 @@ function playAmbient(options = {}) {
       ambientGainNode = gainNode;
       ambientSourceNode = source;
       ambientPlaying = true;
-      const offset = Math.max(0, Math.min(ambientPausedAt, buffer.duration - 0.01));
+      ambientTrackKey = key;
+      const saved = key === 'ambient_loop' ? ambientPausedAt : 0;
+      const offset = Math.max(0, Math.min(saved, Math.max(0, buffer.duration - 0.01)));
       ambientStartedAt = ctx.currentTime;
       ambientStartOffset = offset;
       source.start(0, offset);
@@ -1206,25 +1402,45 @@ function playAmbient(options = {}) {
 
   const vol = (config.musicVolume ?? 0.2) * MUSIC_VOLUME_SCALE;
   const musicVol = config.musicEnabled !== false ? vol : 0;
-  const targetVol = musicVol * volumeMultiplier;
+  // HTMLAudioElement.volume cannot exceed 1; Web Audio gain (above) is uncapped.
+  const targetVol = Math.min(1, musicVol * volumeMultiplier);
 
   if (!ambientElement) {
     ambientElement = new Audio();
     ambientElement.loop = true;
     ambientElement.addEventListener('error', () => {
       ambientPlaying = false;
+      exclusivePauseLoopKey = null;
     });
   }
 
-  if (ambientPlaying && !ambientElement.paused) return;
+  if (ambientPlaying && ambientTrackKey === key && !ambientElement.paused) return;
+
+  exclusivePauseLoopKey = key;
+  if (ambientTrackKey === 'ambient_loop' && key !== 'ambient_loop') noteAmbientPosition();
 
   ambientElement.volume = fadeInSec > 0 ? 0 : targetVol;
-  const isResuming = ambientElement.src && ambientElement.paused;
-  if (!isResuming) {
-    ambientElement.src = path;
+  const resumeAmbient = key === 'ambient_loop'
+    && ambientTrackKey === 'ambient_loop'
+    && !!ambientElement.src
+    && ambientElement.paused;
+  if (!resumeAmbient) {
+    const filePath = path.split('?')[0];
+    const srcChanged = !ambientElement.src || !ambientElement.src.includes(filePath);
+    ambientTrackKey = key;
+    if (srcChanged) ambientElement.src = path;
+    if (key === 'ambient_loop') {
+      seekAmbientElement(ambientPausedAt, srcChanged);
+    } else {
+      seekAmbientElement(0, srcChanged);
+    }
   }
   ambientPlaying = true;
-  ambientElement.play().catch(() => { ambientPlaying = false; });
+  ambientTrackKey = key;
+  ambientElement.play().catch(() => {
+    ambientPlaying = false;
+    exclusivePauseLoopKey = null;
+  });
   if (fadeInSec > 0 && targetVol > 0) {
     const start = performance.now();
     const step = () => {
@@ -1244,6 +1460,13 @@ function playAmbient(options = {}) {
  * @param {object} [options] - { delayMs: 5000, fadeInSec: 2, volumeMultiplier: 1 }
  */
 function playAmbientDelayed(options = {}) {
+  if (tutorialBlocksMusic()) {
+    if (ambientDelayedTimeoutId !== null) {
+      clearTimeout(ambientDelayedTimeoutId);
+      ambientDelayedTimeoutId = null;
+    }
+    return;
+  }
   const delayMs = options.delayMs ?? 5000;
   const fadeInSec = options.fadeInSec ?? 2;
   const volumeMultiplier = options.volumeMultiplier ?? 1;
@@ -1268,29 +1491,25 @@ function pauseAmbient() {
     clearTimeout(ambientDelayedTimeoutId);
     ambientDelayedTimeoutId = null;
   }
+  noteAmbientPosition();
   const config = window.__audioConfig || {};
   if (config.musicUseWebApi) {
     ambientPlaySeq++; // invalidate any in-flight ambient load
     if (ambientSourceNode) {
-      const ctx = getContext();
-      if (ctx) {
-        const buf = ambientSourceNode.buffer;
-        if (buf) {
-          ambientPausedAt = (ctx.currentTime - ambientStartedAt + ambientStartOffset) % buf.duration;
-        }
-      }
       try {
         ambientSourceNode.stop();
       } catch (_e) {}
       ambientSourceNode = null;
     }
     ambientPlaying = false;
+    exclusivePauseLoopKey = null;
     return;
   }
   if (ambientElement) {
     ambientElement.pause();
   }
   ambientPlaying = false;
+  exclusivePauseLoopKey = null;
 }
 
 /**
@@ -1310,15 +1529,16 @@ function stopAmbient() {
       } catch (_e) {}
       ambientSourceNode = null;
     }
-    ambientPausedAt = 0;
-    ambientPlaying = false;
-    return;
-  }
-  if (ambientElement) {
+  } else if (ambientElement) {
     ambientElement.pause();
     ambientElement.currentTime = 0;
   }
+  ambientPausedAt = 0;
   ambientPlaying = false;
+  ambientTrackKey = null;
+  exclusivePauseLoopKey = null;
+  pauseLoopKey = 'ambient_loop';
+  pauseLoopVolumeMultiplier = 1;
 }
 
 /**
@@ -1360,6 +1580,8 @@ function init(config = {}) {
     bossAbilitySfxKeys,
     bossAbilitySfxVolumeMultiplier: config.bossAbilitySfxVolumeMultiplier ?? 1,
     bossAbilitySfxVolumeByKey: config.bossAbilitySfxVolumeByKey || {},
+    sfxVolumeByKey: config.sfxVolumeByKey || {},
+    sfxVolumeMultiplierByKey: config.sfxVolumeMultiplierByKey || {},
   };
 
   getContext();
@@ -1387,6 +1609,7 @@ export const AudioManager = {
   resumeWaveGroupMusic,
   stopMusic,
   setMusicPaused,
+  setPauseLoop,
   playAmbient,
   playAmbientDelayed,
   pauseAmbient,

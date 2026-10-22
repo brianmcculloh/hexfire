@@ -38,11 +38,16 @@ export class GridSystem {
     /** Grove HP lost this wave from spread fires only (excludes lightning/random spawns). */
     this.townSpreadDamageThisWave = 0;
     /**
-     * True once any fire spreads onto a grove hex or between grove hexes this wave.
+     * True once any fire or vortex spreads onto a grove hex or between grove hexes this wave.
      * Direct lightning/random strikes on the grove do not set this (they use isSpawn).
-     * Source of truth for the wave-complete "no fire spread" bonus.
+     * Source of truth for the wave-complete "no fire spread" bonus and the 3-star noGroveSpread check.
      */
     this.townReceivedSpreadFireThisWave = false;
+    /**
+     * True after the once-per-wave grove seal-break flourish (first fire spread onto a grove hex).
+     * Independent of vortex entry, which also sets {@link townReceivedSpreadFireThisWave}.
+     */
+    this.groveSealBreakAnnouncedThisWave = false;
     /** Per-frame water HP/s totals by hex (tooltip display; committed each tower update). */
     this.waterHitRateFrame = new Map();
     this.waterHitRateDisplay = new Map();
@@ -154,6 +159,11 @@ export class GridSystem {
             artifactItemId: null,
             hasDigSite: false,
             digSiteId: null,
+            hasSixagon: false,
+            sixagonId: null,
+            hasHexalonSample: false,
+            hexalonSampleId: null,
+            pendingHexalonSample: false,
             townHealth: isTown ? CONFIG.TOWN_HEALTH_BASE : 0,
             maxTownHealth: isTown ? CONFIG.TOWN_HEALTH_BASE : 0,
           };
@@ -413,7 +423,10 @@ export class GridSystem {
       !hex.hasCurrencyItem &&
       !hex.hasBurningVault &&
       !hex.hasDungeonEntrance &&
-      !hex.hasArtifactItem
+      !hex.hasArtifactItem &&
+      !hex.hasSixagon &&
+      !hex.hasHexalonSample &&
+      !hex.pendingHexalonSample
     );
   }
 
@@ -457,8 +470,57 @@ export class GridSystem {
       !hex.hasBurningVault &&
       !hex.hasDungeonEntrance &&
       !hex.hasArtifactItem &&
-      !hex.hasSuppressionBomb
+      !hex.hasSuppressionBomb &&
+      !hex.hasSixagon &&
+      !hex.hasHexalonSample &&
+      !hex.pendingHexalonSample
     );
+  }
+
+  /**
+   * Empty, unburned hex outside the Ancient Grove. Paths are allowed.
+   * A placed Sixagon stays for the rest of the run and cannot be moved.
+   * @param {number} q
+   * @param {number} r
+   * @returns {boolean}
+   */
+  canPlaceSixagon(q, r) {
+    const hex = this.getHex(q, r);
+    if (!hex || hex.isTown || hex.isBurning) return false;
+    return (
+      !hex.hasSixagon &&
+      !hex.hasFireSpawner &&
+      !hex.hasDigSite &&
+      !hex.hasTower &&
+      !hex.hasSuppressionBomb &&
+      !hex.hasWaterTank &&
+      !hex.hasTempPowerUpItem &&
+      !hex.hasMysteryItem &&
+      !hex.hasCurrencyItem &&
+      !hex.hasBurningVault &&
+      !hex.hasDungeonEntrance &&
+      !hex.hasArtifactItem &&
+      !hex.hasVortex &&
+      !hex.hasHexalonSample &&
+      !hex.pendingHexalonSample
+    );
+  }
+
+  /**
+   * @param {number} q
+   * @param {number} r
+   * @param {string} sixagonId
+   */
+  placeSixagon(q, r, sixagonId) {
+    this.setHex(q, r, { hasSixagon: true, sixagonId });
+  }
+
+  /**
+   * @param {number} q
+   * @param {number} r
+   */
+  clearSixagon(q, r) {
+    this.setHex(q, r, { hasSixagon: false, sixagonId: null });
   }
 
   /**
@@ -535,6 +597,23 @@ export class GridSystem {
    */
   removeTempPowerUpItem(q, r) {
     this.setHex(q, r, { hasTempPowerUpItem: false, tempPowerUpItemId: null });
+  }
+
+  /**
+   * @param {number} q
+   * @param {number} r
+   * @param {string} itemId
+   */
+  placeHexalonSample(q, r, itemId) {
+    this.setHex(q, r, { hasHexalonSample: true, hexalonSampleId: itemId, pendingHexalonSample: false });
+  }
+
+  /**
+   * @param {number} q
+   * @param {number} r
+   */
+  removeHexalonSample(q, r) {
+    this.setHex(q, r, { hasHexalonSample: false, hexalonSampleId: null, pendingHexalonSample: false });
   }
 
   /**
@@ -631,11 +710,12 @@ export class GridSystem {
       }
     });
     
-    // Set new path hexes with colors (never paint over a dungeon entrance hex)
+    // Set new path hexes with colors. Dungeons can sit on paths, so keep path art
+    // under the entrance — flooding must still show a path hex, not a normal tile.
     paths.forEach(path => {
       path.forEach(({ q, r, pathColor }) => {
         const hex = this.getHex(q, r);
-        if (hex && !hex.isTown && !hex.hasDungeonEntrance) {
+        if (hex && !hex.isTown) {
           this.setHex(q, r, { isPath: true, pathColor: pathColor || '#1a1a1a' });
         }
       });
@@ -801,11 +881,9 @@ export class GridSystem {
         });
       }
       if (liveHex.hasVortex && gameState?.vortexSystem) {
-        const vortex = gameState.vortexSystem.getItemAt(townHex.q, townHex.r);
-        if (vortex?.isActive) {
-          const vdps = Math.max(0, Number(vortex.damagePerSecond) || 0) * fireDamageMultiplier;
-          if (vdps > 0) vortexTownDpsByKey.set(key, vdps);
-        }
+        const vdps =
+          (gameState.vortexSystem.getDamagePerSecondAt?.(townHex.q, townHex.r) || 0) * fireDamageMultiplier;
+        if (vdps > 0) vortexTownDpsByKey.set(key, vdps);
       }
     });
 
@@ -876,15 +954,16 @@ export class GridSystem {
   }
 
   /**
-   * Record that fire spread onto or within the Ancient Grove this wave.
-   * Call only for adjacent-hex spread (not lightning / random / wave spawn strikes).
+   * Record that fire or a vortex spread onto or within the Ancient Grove this wave.
+   * Call for adjacent-hex fire spread and for vortexes entering/moving on grove hexes
+   * (not lightning / random / wave spawn strikes).
    */
   noteTownSpreadFireThisWave() {
     this.townReceivedSpreadFireThisWave = true;
   }
 
   /**
-   * Whether any fire spread onto the grove or between grove hexes this wave.
+   * Whether any fire or vortex spread onto the grove or between grove hexes this wave.
    * Direct strikes on the grove do not count.
    * @returns {boolean}
    */
@@ -899,6 +978,7 @@ export class GridSystem {
     this.townDamageThisWave = 0;
     this.townSpreadDamageThisWave = 0;
     this.townReceivedSpreadFireThisWave = false;
+    this.groveSealBreakAnnouncedThisWave = false;
   }
 
   /** Start a new frame of water-hit rate accumulation (call at start of tower update). */
@@ -941,7 +1021,7 @@ export class GridSystem {
     this.waterHitRateFrame = recycled;
   }
 
-  /** Clear displayed rates (e.g. when paused so tooltips don't show stale spray). */
+  /** Clear displayed rates (e.g. when no coverage preview is available). */
   clearWaterHitRateDisplay() {
     this.waterHitRateDisplay.clear();
     this.waterHitRateFrame.clear();

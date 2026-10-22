@@ -58,25 +58,67 @@ export function pickRandomUnlockedTowerType(gameState) {
 }
 
 /**
- * Roll Speed/Range + Power levels whose sum is in [minUpgrades, maxUpgrades].
- * Each track is at least 1 and at most 4, so the legal sum range is 2–8 (1+1 through 4+4).
+ * Shop tower id from a pool row such as `jet_tower` or `jet`.
+ * `random_tower` is not a specific tower.
+ * @param {{ type?: string }|null|undefined} row
+ * @returns {string|null}
+ */
+export function specificTowerTypeFromRewardRow(row) {
+  const t = row?.type;
+  if (typeof t !== 'string' || !t || t === 'random_tower') return null;
+  const base = t.endsWith('_tower') ? t.slice(0, -'_tower'.length) : t;
+  return SHOP_TOWER_TYPES.includes(base) ? base : null;
+}
+
+/**
+ * Tower type this reward row should spawn, or null if it is not a tower row or the tower is locked.
+ * @param {object} gameState
+ * @param {{ type?: string }|null|undefined} row
+ * @returns {string|null}
+ */
+export function resolveRewardPoolTowerType(gameState, row) {
+  const specific = specificTowerTypeFromRewardRow(row);
+  if (specific) return isShopTowerUnlockedInRun(gameState, specific) ? specific : null;
+  if (row?.type === 'random_tower') return pickRandomUnlockedTowerType(gameState);
+  return null;
+}
+
+/**
+ * Roll how many real upgrades a vault tower has, then assign each one at random
+ * to Speed/Range or Power. Level 1 is the base (zero upgrades). One upgrade on a
+ * track raises it by 1, so two power upgrades is power level 3, and one on each
+ * track is range 2 / power 2. Each track stops at level 4 (three upgrades). A
+ * later upgrade on a full track goes to the other track so the rolled count is
+ * kept. Six is the ceiling (3 + 3).
  * @param {number} minUpgrades
  * @param {number} maxUpgrades
  * @returns {{ rangeLevel: number, powerLevel: number }}
  */
 export function rollRandomTowerUpgradeLevels(minUpgrades, maxUpgrades) {
-  const minSum = 2;
-  const maxSum = TOWER_MAX_UPGRADE_LEVEL * 2;
-  let minU = Math.max(minSum, Math.floor(Number(minUpgrades) || minSum));
+  const maxPerTrack = TOWER_MAX_UPGRADE_LEVEL - 1;
+  const maxTotal = maxPerTrack * 2;
+  let minU = Math.max(0, Math.floor(Number(minUpgrades) || 0));
   let maxU = Math.max(minU, Math.floor(Number(maxUpgrades) || minU));
-  minU = Math.min(minU, maxSum);
-  maxU = Math.min(maxU, maxSum);
-  const total = rngLoot().intRange(minU, maxU);
-  const rangeMin = Math.max(1, total - TOWER_MAX_UPGRADE_LEVEL);
-  const rangeMax = Math.min(TOWER_MAX_UPGRADE_LEVEL, total - 1);
-  const rangeLevel = rngLoot().intRange(rangeMin, rangeMax);
-  const powerLevel = total - rangeLevel;
-  return { rangeLevel, powerLevel };
+  minU = Math.min(minU, maxTotal);
+  maxU = Math.min(maxU, maxTotal);
+  const count = rngLoot().intRange(minU, maxU);
+
+  let rangeUpgrades = 0;
+  let powerUpgrades = 0;
+  for (let i = 0; i < count; i++) {
+    const open = [];
+    if (rangeUpgrades < maxPerTrack) open.push('range');
+    if (powerUpgrades < maxPerTrack) open.push('power');
+    if (!open.length) break;
+    const track = open.length === 1 ? open[0] : rngLoot().pick(open);
+    if (track === 'range') rangeUpgrades += 1;
+    else powerUpgrades += 1;
+  }
+
+  return {
+    rangeLevel: 1 + rangeUpgrades,
+    powerLevel: 1 + powerUpgrades,
+  };
 }
 
 /** True if at least one permanent power-up can spawn from a mystery reward row. */
@@ -161,8 +203,13 @@ export function isWeightedRewardUnlockedInRun(gameState, row) {
     return getTowerUnlockStatus(unlockType, playerLevel, null, wa).unlocked;
   }
 
-  if (t === 'temp_power_up') {
+  if (t === 'temp_power_up' || t === 'temp_power_up_cluster') {
     return hasUnlockedTempPowerUpForMystery(gameState);
+  }
+
+  if (t === 'water_item_cluster') {
+    const wg = gameState?.waveSystem?.currentWaveGroup ?? gameState?.wave?.currentGroup ?? 1;
+    return Object.keys(CONFIG.WATER_TANK_TYPES || {}).some((id) => isWaterTankTypeAvailableAtWaveGroup(id, wg));
   }
 
   if (t === 'permanent_power_up_random') {
@@ -177,7 +224,15 @@ export function isWeightedRewardUnlockedInRun(gameState, row) {
     return hasUnlockedTowerForReward(gameState);
   }
 
-  if (t === 'supercharger' || t === 'specialty_plans') {
+  const specificTower = specificTowerTypeFromRewardRow(row);
+  if (specificTower) return isShopTowerUnlockedInRun(gameState, specificTower);
+  if (t.endsWith('_tower')) return false;
+
+  if (t === 'supercharger' || t === 'superchargers') {
+    return isMetaItemUnlocked(gameState, 'supercharger');
+  }
+
+  if (t === 'specialty_plans') {
     return true;
   }
 

@@ -148,6 +148,7 @@ export class FireSpawnerSystem {
         if (this.isWithinTownBuffer(q, r)) continue;
         if (hex.hasWaterTank) continue;
         if (hex.hasDungeonEntrance) continue;
+        if (hex.hasSixagon) continue;
         
         validLocations.push({ q, r });
       }
@@ -251,6 +252,7 @@ export class FireSpawnerSystem {
     if (!hex) return;
     // Dungeon entrances own their hex — never overwrite.
     if (hex.hasDungeonEntrance) return;
+    if (hex.hasSixagon) return;
 
     // Get fire type color for the spawner
     const fireConfig = getFireTypeConfig(spawnerType);
@@ -317,7 +319,7 @@ export class FireSpawnerSystem {
       // structureVersion only bumps on structural changes, not isBurning, so cache isn't invalidated.
       validSpawnHexes.forEach(hex => {
         const currentHex = this.gridSystem.getHex(hex.q, hex.r);
-        if (!currentHex || currentHex.isBurning) return;
+        if (!currentHex || currentHex.isBurning || currentHex.hasSixagon) return;
         if (hex.q === spawner.q && hex.r === spawner.r) return; // Don't spawn on spawner itself
         // Calculate distance from spawner (ring number)
         const distance = hexDistance(spawner.q, spawner.r, hex.q, hex.r);

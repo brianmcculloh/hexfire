@@ -183,7 +183,7 @@ export class MapScrollSystem {
    */
   addWheelScroll(deltaX, deltaY, speed) {
     // Tutorial: lock scrolling - map position is guard-railed per step
-    if (this.gameState.tutorialMode) return;
+    if (this.gameState.tutorialMode || this.gameState.hintSystem?.isActive) return;
     // Only allow wheel scrolling if mouse is not over blocking UI elements
     if (this.mouseOverUI) {
       return;
@@ -201,7 +201,7 @@ export class MapScrollSystem {
    */
   startPan(clientX, clientY) {
     if (!CONFIG.ENABLE_CLICK_TO_SCROLL) return false;
-    if (this.gameState.tutorialMode) return false;
+    if (this.gameState.tutorialMode || this.gameState.hintSystem?.isActive) return false;
     if (this.isPanning) return false;
 
     this.isPanning = true;
@@ -245,7 +245,7 @@ export class MapScrollSystem {
     this.targetScrollVelocity = { x: 0, y: 0 };
     
     // Tutorial: lock edge scrolling - map position is guard-railed per step
-    if (this.gameState.tutorialMode) return;
+    if (this.gameState.tutorialMode || this.gameState.hintSystem?.isActive) return;
     // Don't edge-scroll while the player is click-dragging the map
     if (this.isPanning) return;
     // Check if edge scrolling is enabled
