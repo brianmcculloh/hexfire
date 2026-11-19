@@ -1,17 +1,59 @@
 // Tooltip System - Displays hover information for game elements
 
-import { CONFIG, getFireTypeConfig, getFireTypeDisplayColor, getTowerPower, getSpreadTowerPower, getPulsingPower, getPulsingAttackInterval, getRainPower, getBomberPower, getBomberAttackInterval, getSentinelAttackInterval, getSentinelPower, getSentinelImpactZone, getSentinelModeLabel, getSentinelModeIcon, getSentinelModeIconStyle, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, getEffectiveDurationTowerAttackIntervalWithHeroPower, getEffectivePerimeterAttackInterval, getPowerUpGraphicFilename, getPermanentPowerUpShopCostIncrease, getSuppressionBombShopCost, getSuppressionBombPurchasesForLevel, getTowerShopCost, getTowerPurchasesForType, getTowerBaseShopCost, getTowerShopCostIncrease, getShieldCost, getSuppressionBombCost, getBomberImpactZone, getBomberImpactSplashLabel, getArtifactById, getSuppressionBombTotalUses, getSuppressionBombRadius, getSuppressionBombHexCount, getEffectiveSuppressionBombPower, getEffectiveShieldHealth, clampSuppressionBombLevel, formatWaterDamageRate, formatDisplayHundredths, formatClockMinutesSecondsTenths, getTowerMaxHealth, getTowerBaseHealth, formatEveryInterval, formatDurationSeconds, getPermanentPowerUpDescription, getTempPowerUpDescription, getPowerUpPerStackFraction, formatPowerUpEffectPercent, getWaterTankTypeConfig, getHeroPowerJetMultiplier, getHeroPowerSpreadMultiplier, getHeroPowerRainTowerMultiplier, getHeroPowerBomberDamageMultiplier, getHeroPowerPulsingTowerMultiplier, getHeroPowerPerimeterTowerMultiplier, getHeroPowerChargeTowerMultiplier, getHeroPowerFireDamageResistanceMultiplier, getPerimeterPower, clampPerimeterRing, getChargeAttackInterval, getChargePerHexPower, getChargeTotalHpPerBomb, getChargeImpactZone, clampChargeTargetDistance, normalizeChargeMode, getChargeModeLabel, getChargeImpactLevel, getHealthBarFillColor, getVortexLevelConfig, getDungeonEmptyChancePercent, getTowerDisplayName, getTowerSuperchargePowerMultiplier, getTowerSuperchargeRangeBonus, getTowerSuperchargedAttrs, getSuperchargeAttributeDef, getSuperchargerCount, getSuperchargerTokenCost, getTowerStatSlotCount, getTowerUpgradeTrackAttrId, getBurningContainerConfig, normalizeBurningContainerKind } from '../config.js';
+import { CONFIG, getFireTypeConfig, getFireTypeDisplayColor, getTowerPower, getSpreadTowerPower, getPulsingPower, getPulsingAttackInterval, getRainPower, getBomberPower, getBomberAttackInterval, getSentinelAttackInterval, getSentinelPower, getSentinelImpactZone, getSentinelModeLabel, getSentinelModeIcon, getSentinelModeIcons, getSentinelModeIconStyle, normalizeSentinelMode, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, getEffectiveDurationTowerAttackIntervalWithHeroPower, getEffectivePerimeterAttackInterval, getPowerUpGraphicFilename, getPermanentPowerUpShopCostIncrease, getSuppressionBombShopCost, getSuppressionBombPurchasesForLevel, getEmpShopCost, getTowerShopCost, getTowerPurchasesForType, getTowerBaseShopCost, getTowerShopCostIncrease, getShieldCost, getSuppressionBombCost, getBomberImpactZone, getBomberImpactSplashLabel, getArtifactById, getSuppressionBombTotalUses, getSuppressionBombRadius, getSuppressionBombHexCount, getEffectiveSuppressionBombPower, getTowerExtinguishType, formatExtinguishTypeTooltipLine, EXTINGUISH_TYPE_SUPPRESSION, EXTINGUISH_TYPE_WATER, getEffectiveShieldHealth, clampSuppressionBombLevel, clampShieldLevel, getShieldItemSpriteFilename, getSuppressionBundleItemSpritePath, formatWaterDamageRate, formatDisplayHundredths, formatClockMinutesSecondsTenths, getTowerMaxHealth, getTowerBaseHealth, formatEveryInterval, formatDurationSeconds, getPermanentPowerUpDescription, getTempPowerUpDescription, getPowerUpPerStackFraction, formatPowerUpEffectPercent, getWaterTankTypeConfig, getHeroPowerJetMultiplier, getHeroPowerSpreadMultiplier, getHeroPowerRainTowerMultiplier, getHeroPowerBomberDamageMultiplier, getHeroPowerPulsingTowerMultiplier, getHeroPowerPerimeterTowerMultiplier, getHeroPowerChargeTowerMultiplier, getHeroPowerFireDamageResistanceMultiplier, getPerimeterPower, clampPerimeterRing, getChargeAttackInterval, getChargePerHexPower, getChargeTotalHpPerBomb, getChargeImpactZone, clampChargeTargetDistance, normalizeChargeMode, getChargeModeLabel, getChargeModeIcon, getChargeImpactLevel, getHealthBarFillColor, getVortexLevelConfig, getDungeonEmptyChancePercent, getTowerDisplayName, getTowerSuperchargePowerMultiplier, getTowerSuperchargeRangeBonus, getTowerSuperchargedAttrs, getSuperchargeAttributeDef, getSuperchargerCount, getSuperchargerTokenCost, getTowerStatSlotCount, getTowerUpgradeTrackAttrId, getBurningContainerConfig, normalizeBurningContainerKind, getDigSiteNoDamageBonusCurrency, getDigSiteProtectionBonusCurrency, getHeroBlessingEnhancementTooltipHtmlForTower, getHeroBlessingEnhancementTooltipHtmlForItem } from '../config.js';
 import { getTowerRangeHexBonusForGameState, getTempPowerUpTimeReference, isHealthBarDamageSimActive } from './tempPowerUpClock.js';
 import { getArtifactTraderSoughtTooltipLine, getArtifactTradedLabelColor, isArtifactTradedToTrader } from './artifactTrader.js';
 import { getArtifactOnLoanLabelColor, isArtifactLoanedToMuseum } from './artifactMuseum.js';
 import { assetUrl } from './assetUrl.js';
 import { getShopPricePassDef, hasShopPricePass, getShopPricePassAcquireHint } from './shopPricePasses.js';
 
+/** Muted helper copy for placement-phase inventory hints (matches shop footnotes). */
+const TOOLTIP_HELPER_NOTE_COLOR = '#AAAAAA';
+const PLACEMENT_PHASE_DRAG_STORE_HINT = 'During placement phase, drag to move or right-click to store in inventory.';
+
+function tooltipPlacementPhaseDragStoreHintHtml(marginTopPx = 12) {
+  return `<div style="color: ${TOOLTIP_HELPER_NOTE_COLOR}; margin-top: ${marginTopPx}px; font-size: 11px;">${PLACEMENT_PHASE_DRAG_STORE_HINT}</div>`;
+}
+
+/**
+ * Sixagon heal-vine stack line, e.g. "2 healing vines (+125% health regen)".
+ * @param {number} stacks
+ * @param {number} regrowMultiplier - Combined multiplier from {@link SixagonSystem#getTowerRegrowMultiplier}
+ * @returns {string}
+ */
+export function formatSixagonHealVineStatus(stacks, regrowMultiplier) {
+  const count = Math.max(1, Math.floor(Number(stacks)) || 1);
+  const mult = Number.isFinite(regrowMultiplier) ? regrowMultiplier : 1;
+  const healPct = Math.round((mult - 1) * 100);
+  const vineWord = count === 1 ? 'healing vine' : 'healing vines';
+  return `${count} ${vineWord} (+${healPct}% health regen)`;
+}
+
+function getEmpTooltipDescriptionHtml() {
+  return `<div style="color: #FFFFFF; margin-top: 8px; font-size: 15px; line-height: 1.5;">Triggers an immensely powerful shockwave that extinguishes every fire and vortex on the map when placed on any empty hex.</div>`;
+}
+
+function getHexelixirTooltipDescriptionHtml() {
+  return `<div style="color: #FFFFFF; margin-top: 8px; font-size: 15px; line-height: 1.5;">Place anywhere on the map to fully restore health and shields of all towers.</div>`;
+}
+
+/** @param {{ placementDragHint?: boolean }} [options] */
+function appendPlacementDragHintIfRequested(html, options = {}) {
+  if (options.placementDragHint !== true) return html;
+  return html + tooltipPlacementPhaseDragStoreHintHtml();
+}
+
 /** Muted shop note: starting price, then the per-purchase increase, each on its own line. */
-function shopOriginalCostNote(originalCost, increaseSentence) {
+export function shopOriginalCostNote(originalCost, increaseSentence) {
   const base = Math.max(0, Math.floor(Number(originalCost) || 0));
   const increase = String(increaseSentence || '').replace(/\.\s*$/, '');
-  return `<div style="color: #AAAAAA; margin-top: 8px; font-size: 12px; line-height: 1.4;">Original cost: $${base}<br>${increase}</div>`;
+  return `<div style="color: #AAAAAA; margin-top: 8px; font-size: 12px; line-height: 1.4;">Original cost: $${base.toLocaleString()}<br>${increase}</div>`;
+}
+
+/** Shop note when a price pass locked this item — still show catalog original cost. */
+export function shopPriceLockedNote(originalCost) {
+  const base = Math.max(0, Math.floor(Number(originalCost) || 0));
+  return `<div style="color: #AAAAAA; margin-top: 8px; font-size: 12px; line-height: 1.4;">Original cost: $${base.toLocaleString()}<br>Price locked for this run</div>`;
 }
 
 /**
@@ -255,11 +297,11 @@ export function buildTooltipShieldRow(shieldLevel, currentShield, maxShield, opt
   const ratio = getSmoothedTooltipRatio(targetRatio, options);
   const current = Math.round(ratio * max);
   const pct = ratio * 100;
-  const level = Math.min(4, Math.max(1, Math.round(shieldLevel || 1)));
   const extraClass = options.className ? ` ${options.className}` : '';
+  const shieldSprite = getShieldItemSpriteFilename();
   return (
     `<div class="tooltip-health-row tooltip-shield-row${extraClass}">` +
-    `<img class="tooltip-health-row__icon tooltip-shield-row__icon" src="assets/images/items/shield_${level}.png" alt="" />` +
+    `<img class="tooltip-health-row__icon tooltip-shield-row__icon" src="assets/images/items/${shieldSprite}" alt="" />` +
     `<div class="tooltip-health-row__bar-group">` +
     `<span class="tooltip-health-row__track" aria-hidden="true">` +
     `<span class="tooltip-health-row__fill tooltip-shield-row__fill" style="width:${pct.toFixed(2)}%;"></span>` +
@@ -447,7 +489,8 @@ export class TooltipSystem {
    * @param {{ gaining?: boolean, waterOnly?: boolean, ignoreWater?: boolean }} [opts]
    *   - gaining: dungeon flood counts up (displayed value = flooded)
    *   - waterOnly: ignore fire/vortex threat (vortex HP only drains from water)
-   *   - ignoreWater: towers/shields — water never damages them; only fire/vortex DPS counts
+   *   - ignoreWater: legacy; towers now use waterProtects like dig sites
+   *   - waterProtects: water on the hex blocks fire/vortex DPS (dig sites, towers)
    * @returns {number}
    */
   _hintHealthRatioVelocity(q, r, maxHealth, opts = {}) {
@@ -486,7 +529,7 @@ export class TooltipSystem {
       // Vortexes (etc.): only water reduces HP — never treat their own DPS as self-damage.
       netHpPerSec = waterRate > 0 ? -waterRate : 0;
     } else if (opts.ignoreWater) {
-      // Towers/shields take fire/vortex damage only. Match towerSystem multipliers.
+      // Legacy: fire/vortex only (no water protection).
       if (threatDps > 0) {
         const powerUps = this.gameState?.player?.powerUps || {};
         const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
@@ -500,7 +543,15 @@ export class TooltipSystem {
         netHpPerSec -= this.gameState?.burningVaultSystem?.getZapDpsOnTower?.(towerAtHex.id) || 0;
       }
     } else if (opts.waterProtects) {
-      netHpPerSec = -Math.max(0, threatDps - waterRate);
+      let threatAfterMult = threatDps;
+      if (threatAfterMult > 0) {
+        const powerUps = this.gameState?.player?.powerUps || {};
+        const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
+        threatAfterMult *=
+          getPowerUpMultiplier('fireDamage', powerUps, tempPowerUps, this.gameState) *
+          getHeroPowerFireDamageResistanceMultiplier(this.gameState);
+      }
+      netHpPerSec = -Math.max(0, threatAfterMult - waterRate);
     } else {
       // Tanks / pickups / grove: water and fire both reduce HP
       netHpPerSec = -(waterRate + threatDps);
@@ -571,11 +622,12 @@ export class TooltipSystem {
    * Generate HTML content for a tower tooltip
    * @param {Object} tower - Tower object
    * @param {Object} gameState - Game state (optional, for power-up calculations)
-   * @param {{ vitalsOnly?: boolean }} [options] - If vitalsOnly, omit usage/placement/mode helper text
+   * @param {{ vitalsOnly?: boolean, baselinePowerStats?: boolean }} [options] - vitalsOnly omits usage/placement/mode helper text; baselinePowerStats uses config power only (shop previews)
    * @returns {string} HTML content
    */
   getTowerTooltipContent(tower, gameState = null, options = {}) {
     const vitalsOnly = options.vitalsOnly === true;
+    const baselinePowerStats = options.baselinePowerStats === true;
     const typeNames = {
       'jet': 'Jet Tower',
       'spread': 'Spread Tower',
@@ -586,17 +638,6 @@ export class TooltipSystem {
       'perimeter': 'Perimeter Tower',
       'charge': 'Charge Tower',
     };
-    const usageBlurbs = {
-      jet: 'Short-range single stream with high power and durability. Rotateable.',
-      spread: 'Multiple streams of water covering a directional area with standard power and range. Rotateable.',
-      rain: 'Constant water targeting a large area on the map with standard power.',
-      pulsing: 'Periodic water targeting a small area on the map with high power.',
-      bomber: 'Periodic water bombs from 5–10 hexes away. Full power on the target hex. Impact upgrades strengthen the outer rings. Rotateable.',
-      sentinel: 'Periodic water bombs targeting map objects by mode. Auto-rotating turret.',
-      perimeter: 'Water bombs sweep clockwise around a selected hex ring. Auto-rotating turret.',
-      charge: 'Directional charge shots to a selected target hex. Choose Area, Balance, or Power impact. Rotateable.',
-    };
-    
     const towerName = typeNames[tower.type] || 'Tower';
 
     const rangeLevel = tower.rangeLevel ?? 1;
@@ -625,7 +666,7 @@ export class TooltipSystem {
         : {
             hintVelocity: shieldAbsorbing
               ? 0
-              : this._hintHealthRatioVelocity(tower.q, tower.r, storedMax, { ignoreWater: true }),
+              : this._hintHealthRatioVelocity(tower.q, tower.r, storedMax, { waterProtects: true }),
           };
     const hpAnim = tower.id && renderer
       ? {
@@ -649,7 +690,7 @@ export class TooltipSystem {
                 tower.q,
                 tower.r,
                 tower.shield.maxHealth,
-                { ignoreWater: true }
+                { waterProtects: true }
               ),
             };
       const shieldAnim = tower.id && renderer
@@ -671,38 +712,46 @@ export class TooltipSystem {
       );
     }
 
+    const extinguishTypeLine = vitalsOnly
+      ? ''
+      : `<div class="tooltip-extinguish-type">${formatExtinguishTypeTooltipLine(getTowerExtinguishType(tower.type))}</div>`;
     const statusBarsHtml = vitalsOnly
       ? ''
       : (shieldLine
         ? `<div class="tooltip-hp-stack">${healthLine}${shieldLine}</div>`
         : healthLine);
+    const vitalsBlock = vitalsOnly
+      ? ''
+      : `<div class="tooltip-tower-vitals">${statusBarsHtml}${extinguishTypeLine}</div>`;
 
     let content = '';
     if (towerIconHtml && typeof towerIconHtml === 'string' && towerIconHtml.includes('<')) {
-      content += `<div style="display: flex; align-items: center; gap: 14px; padding-bottom: 10px; margin-bottom: 0;">
-        <div class="tooltip-tower-icon" style="flex-shrink: 0; width: 76px; min-width: 76px; display: flex; align-items: center; justify-content: center; transform: translateX(-10px) scale(0.8); transform-origin: center center;">${towerIconHtml}</div>
-        <div style="flex: 1; display: flex; flex-direction: column; gap: 2px; line-height: 1.2; min-width: 0; padding-left: 2px;">
+      content += `<div class="tooltip-tower-header">
+        <div class="tooltip-tower-icon">${towerIconHtml}</div>
+        <div class="tooltip-tower-header-right">
           <div style="font-weight: bold; color: #FFD700; font-size: 14px;"><span class="tower-tooltip-name">${towerName}</span></div>
-          ${statusBarsHtml}
+          ${vitalsBlock}
         </div>
       </div>`;
     } else {
       content += `<div style="font-weight: bold; color: #FFD700; margin-bottom: 8px; font-size: 14px;"><span class="tower-tooltip-name">${towerName}</span></div>`;
       if (!vitalsOnly) {
-      content += buildTooltipHealthRow(currentHealth, maxHealth, {
+      content += buildTooltipHealthRow(storedCurrent, storedMax, {
         className: 'tooltip-health-row--spaced',
         ...hpAnim,
       });
       if (shieldLine) {
         content += shieldLine;
       }
+      content += extinguishTypeLine;
       }
     }
 
     content += `<div class="tower-tooltip-details">`;
     if (tower.id && gameState?.sixagonSystem?.isTowerReceivingHeal?.(tower.id)) {
-      const healPct = Math.round((Number(CONFIG.SIXAGON_HEAL_REGROW_BONUS) || 0.25) * 100);
-      content += `<div style="color: #7DFF9A; font-size: 13px; line-height: 1.4; margin-bottom: 6px;">Healing vine attached. Health regrows ${healPct}% faster.</div>`;
+      const stacks = gameState.sixagonSystem.getHealStackCount?.(tower.id) || 1;
+      const mult = gameState.sixagonSystem.getTowerRegrowMultiplier?.(tower.id);
+      content += `<div style="color: #7DFF9A; font-size: 13px; line-height: 1.4; margin-bottom: 6px;">${formatSixagonHealVineStatus(stacks, mult)}</div>`;
     }
 
     // Show upgrade levels with correct labels based on tower type
@@ -715,13 +764,12 @@ export class TooltipSystem {
     // Helper function to create level graphics (filled + silhouettes)
     const createLevelGraphics = (currentLevel, maxLevel, graphicPath, graphicColor) => {
       let graphics = '';
+      const slotStyle = 'width: 16px; height: 16px; image-rendering: crisp-edges; transform: translateY(3px);';
       for (let i = 0; i < maxLevel; i++) {
         if (i < currentLevel) {
-          // Filled graphic
-          graphics += `<img src="${graphicPath}" style="width: 16px; height: 16px; image-rendering: crisp-edges; filter: none;" />`;
+          graphics += `<img src="${graphicPath}" style="${slotStyle} filter: none;" />`;
         } else {
-          // Silhouette (using CSS filter to make it black/outline)
-          graphics += `<img src="${graphicPath}" style="width: 16px; height: 16px; image-rendering: crisp-edges; filter: brightness(0) opacity(0.3);" />`;
+          graphics += `<img src="${graphicPath}" style="${slotStyle} filter: brightness(0) opacity(0.3);" />`;
         }
       }
       return graphics;
@@ -741,6 +789,38 @@ export class TooltipSystem {
     const rangeSlots = getTowerStatSlotCount(gameState, tower.type, getTowerUpgradeTrackAttrId(tower.type, 'range'));
     const powerSlots = getTowerStatSlotCount(gameState, tower.type, getTowerUpgradeTrackAttrId(tower.type, 'power'));
 
+    const applyRunPowerScale = (basePower, towerType) => {
+      if (baselinePowerStats) return basePower;
+      switch (towerType) {
+        case 'bomber':
+          return basePower * waterPowerMultiplier * getHeroPowerBomberDamageMultiplier(gameState) * superchargePower;
+        case 'sentinel':
+        case 'pulsing':
+          return basePower * waterPowerMultiplier * getHeroPowerPulsingTowerMultiplier(gameState) * superchargePower;
+        case 'perimeter':
+          return basePower * waterPowerMultiplier * getHeroPowerPerimeterTowerMultiplier(gameState) * superchargePower;
+        case 'charge':
+          return basePower
+            * waterPowerMultiplier
+            * getHeroPowerBomberDamageMultiplier(gameState)
+            * getHeroPowerChargeTowerMultiplier(gameState)
+            * superchargePower;
+        default:
+          return basePower;
+      }
+    };
+
+    /** Current power. Map and inventory also show the unboosted value; shop previews do not. */
+    const powerAmountHtml = (current, base, unit, { icon = 'assets/images/misc/fire_blue.png', marginLeft = 2, suffix = '' } = {}) => {
+      const baseLine = baselinePowerStats
+        ? ''
+        : `<span style="color: #00D9FF; font-size: 10px; line-height: 1.15; padding-left: 20px;">(Base: ${formatWaterDamageRate(base)} ${unit})</span>`;
+      return `<span style="margin-left: ${marginLeft}px; display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px;">
+        <span style="display: inline-flex; align-items: center; gap: 4px;"><img src="${icon}" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatWaterDamageRate(current)} ${unit}${suffix}</span>
+        ${baseLine}
+      </span>`;
+    };
+
     if (isBomber) {
       // Bomber towers: Speed and Impact Zone
       const speedGraphics = createLevelGraphics(tower.rangeLevel, rangeSlots, 'assets/images/misc/speed.png', '#FFC41D');
@@ -755,19 +835,21 @@ export class TooltipSystem {
       );
       const basePower = getBomberPower(tower.powerLevel);
       const impactLevel = tower.powerLevel;
-      const rangeHexBonus = getTowerRangeHexBonusForGameState(
-        gameState,
-        typeof window !== 'undefined' ? window.gameLoop : null
-      ) + superchargeRange;
+      const rangeHexBonus = baselinePowerStats
+        ? 0
+        : getTowerRangeHexBonusForGameState(
+          gameState,
+          typeof window !== 'undefined' ? window.gameLoop : null
+        ) + superchargeRange;
       const impactHexes = getBomberImpactZone(0, 0, impactLevel, rangeHexBonus);
-      const perHexPower = basePower * waterPowerMultiplier * getHeroPowerBomberDamageMultiplier(gameState) * superchargePower;
+      const perHexPower = applyRunPowerScale(basePower, 'bomber');
       const totalHpPerBomb = impactHexes.reduce((sum, h) => sum + perHexPower * h.powerMultiplier, 0);
       const splashLabel = getBomberImpactSplashLabel(impactLevel);
       
-      content += `<div style="color: #FFC41D; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Speed: <span style="display: inline-flex; align-items: center; gap: 2px;">${speedGraphics}</span> <span style="margin-left: 12px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_orange.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatEveryInterval(attackInterval)}</span></div>`;
-      content += `<div style="color: #F7375C; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Impact: <span style="display: inline-flex; align-items: center; gap: 2px;">${impactGraphics}</span> <span style="margin-left: 12px;">${splashLabel}</span></div>`;
+      content += `<div style="color: #FFC41D; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Speed: <span style="display: inline-flex; align-items: center; gap: 2px;">${speedGraphics}</span> <span style="margin-left: 2px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_orange.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatEveryInterval(attackInterval)}</span></div>`;
+      content += `<div style="color: #F7375C; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Impact: <span style="display: inline-flex; align-items: center; gap: 2px;">${impactGraphics}</span> <span style="margin-left: 2px;">${splashLabel}</span></div>`;
       if (!vitalsOnly) {
-      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;"><span style="display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_blue.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatWaterDamageRate(perHexPower)} HP/hex at target (${formatWaterDamageRate(totalHpPerBomb)} total HP/bomb)</span></div>`;
+      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: flex-start; gap: 6px;">${powerAmountHtml(perHexPower, basePower, 'HP/hex', { marginLeft: 0, suffix: ` at target (${formatWaterDamageRate(totalHpPerBomb)} HP/bomb)` })}</div>`;
       }
     } else if (isSentinel) {
       const speedGraphics = createLevelGraphics(tower.rangeLevel, rangeSlots, 'assets/images/misc/speed.png', '#FFC41D');
@@ -780,31 +862,32 @@ export class TooltipSystem {
         gameState,
         intervalNow
       );
-      const basePower = getSentinelPower(tower.powerLevel);
+      const totalVolleyPower = applyRunPowerScale(getSentinelPower(tower.powerLevel), 'sentinel');
       const impactHexes = getSentinelImpactZone(0, 0);
-      const basePowerWithMultiplier = basePower * waterPowerMultiplier * getHeroPowerPulsingTowerMultiplier(gameState) * superchargePower;
-      const perHexPower = basePowerWithMultiplier;
-      const totalHpPerBomb = impactHexes.reduce((sum, h) => sum + perHexPower * h.powerMultiplier, 0);
       const totalHexes = impactHexes.length;
-      const modeId = tower.sentinelMode || CONFIG.SENTINEL_MODE_DEFAULT;
-      const modeLabel = getSentinelModeLabel(modeId);
-      const modeIcon = getSentinelModeIcon(modeId);
-      const modeIconStyle = getSentinelModeIconStyle(modeId);
+      const hpPerHex = totalVolleyPower / Math.max(1, totalHexes);
+      const hpPerBombCluster = hpPerHex * totalHexes;
+      const modeId = normalizeSentinelMode(tower.sentinelMode || CONFIG.SENTINEL_MODE_DEFAULT);
       const isPlacedOnMap = Number.isFinite(tower.q) && Number.isFinite(tower.r);
-
-      content += `<div style="color: #FFC41D; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Speed: <span style="display: inline-flex; align-items: center; gap: 2px;">${speedGraphics}</span> <span style="margin-left: 12px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_orange.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatEveryInterval(attackInterval)}</span></div>`;
-      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> <span style="margin-left: 12px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_blue.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatWaterDamageRate(perHexPower)} HP/hex</span></div>`;
+      const modeLabel = getSentinelModeLabel(modeId);
+      const modeIcons = getSentinelModeIcons(modeId);
+      const modeIconStyle = getSentinelModeIconStyle(modeId);
+      const modeIconHtml = modeIcons.length > 1
+        ? `<span style="position:relative;display:block;width:48px;height:40px;">${modeIcons.map((src, i) => `<img src="${assetUrl(src)}" alt="" style="position:absolute;left:${i * 10}px;top:${i * 8}px;height:30px;max-width:34px;width:auto;object-fit:contain;image-rendering:pixelated;z-index:${i + 1};${i > 0 ? 'filter:drop-shadow(-2px -1px 1px rgba(0,0,0,0.55));' : ''}" />`).join('')}</span>`
+        : `<img src="${assetUrl(modeIcons[0] || getSentinelModeIcon(modeId))}" alt="" style="${modeIconStyle}" />`;
+      content += `<div style="color: #FFC41D; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Speed: <span style="display: inline-flex; align-items: center; gap: 2px;">${speedGraphics}</span> <span style="margin-left: 2px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_orange.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatEveryInterval(attackInterval)}</span></div>`;
+      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: flex-start; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> ${powerAmountHtml(hpPerHex, getSentinelPower(tower.powerLevel) / Math.max(1, totalHexes), 'HP/hex')}</div>`;
       if (!vitalsOnly) {
-      content += `<div style="color: #F7375C; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;"><img src="assets/images/misc/fire_red.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${totalHexes} hex${totalHexes !== 1 ? 'es' : ''} (${formatWaterDamageRate(totalHpPerBomb)} total HP/bomb)</div>`;
+      content += `<div style="color: #F7375C; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;"><img src="assets/images/misc/impact.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${totalHexes} hex${totalHexes !== 1 ? 'es' : ''} per bomb (${formatWaterDamageRate(hpPerBombCluster)} HP/bomb)</div>`;
       }
       if (!vitalsOnly) {
       content += `<div style="display: flex; align-items: center; gap: 10px; margin-top: 8px;">
         <div style="flex-shrink: 0; width: 52px; min-width: 52px; height: 44px; display: flex; align-items: center; justify-content: center; overflow: visible;">
-          <img src="${assetUrl(modeIcon)}" alt="" style="${modeIconStyle}" />
+          ${modeIconHtml}
         </div>
         <div style="flex: 1; display: flex; flex-direction: column; gap: 2px; line-height: 1.2; min-width: 0;">
           <div style="font-weight: bold; color: #FFD700; font-size: 13px;">Current Mode: ${modeLabel}</div>
-          <div style="color: #AAAAAA; font-size: 11px;">${isPlacedOnMap ? 'Click tower to change mode' : 'Mode is kept when stored in inventory'}</div>
+          ${isPlacedOnMap ? '<div style="color: #AAAAAA; font-size: 11px;">Click tower to configure</div>' : ''}
         </div>
       </div>`;
       }
@@ -818,19 +901,18 @@ export class TooltipSystem {
         intervalNow,
         gameState
       );
-      const basePower = getPerimeterPower(tower.powerLevel);
-      const basePowerWithMultiplier = basePower * waterPowerMultiplier * getHeroPowerPerimeterTowerMultiplier(gameState) * superchargePower;
-      const perHexPower = basePowerWithMultiplier;
+      const perimeterBasePower = getPerimeterPower(tower.powerLevel);
+      const perHexPower = applyRunPowerScale(perimeterBasePower, 'perimeter');
       const totalHpPerBomb = perHexPower;
       const totalHexes = 1;
       const targetRing = clampPerimeterRing(tower.perimeterRing ?? CONFIG.PERIMETER_RING_DEFAULT);
       const ringHexCount = targetRing * 6;
       const isPlacedOnMap = Number.isFinite(tower.q) && Number.isFinite(tower.r);
 
-      content += `<div style="color: #FFC41D; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Speed: <span style="display: inline-flex; align-items: center; gap: 2px;">${speedGraphics}</span> <span style="margin-left: 12px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_orange.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatEveryInterval(attackInterval)}</span></div>`;
-      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> <span style="margin-left: 12px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_blue.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatWaterDamageRate(perHexPower)} HP/hex</span></div>`;
+      content += `<div style="color: #FFC41D; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Speed: <span style="display: inline-flex; align-items: center; gap: 2px;">${speedGraphics}</span> <span style="margin-left: 2px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_orange.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatEveryInterval(attackInterval)}</span></div>`;
+      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: flex-start; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> ${powerAmountHtml(perHexPower, perimeterBasePower, 'HP/hex')}</div>`;
       if (!vitalsOnly) {
-      content += `<div style="color: #F7375C; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;"><img src="assets/images/misc/fire_red.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${totalHexes} hex (${formatWaterDamageRate(totalHpPerBomb)} HP/bomb)</div>`;
+      content += `<div style="color: #F7375C; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;"><img src="assets/images/misc/impact.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${totalHexes} hex (${formatWaterDamageRate(totalHpPerBomb)} HP/bomb)</div>`;
       }
       if (!vitalsOnly) {
       content += `<div style="display: flex; align-items: center; gap: 10px; margin-top: 8px;">
@@ -839,7 +921,7 @@ export class TooltipSystem {
         </div>
         <div style="flex: 1; display: flex; flex-direction: column; gap: 2px; line-height: 1.2; min-width: 0;">
           <div style="font-weight: bold; color: #FFD700; font-size: 13px;">Target ring: ${targetRing} (${ringHexCount} hex${ringHexCount !== 1 ? 'es' : ''})</div>
-          <div style="color: #AAAAAA; font-size: 11px;">${isPlacedOnMap ? 'Click tower to change target ring' : 'Target ring is kept when stored in inventory'}</div>
+          ${isPlacedOnMap ? '<div style="color: #AAAAAA; font-size: 11px;">Click tower to configure</div>' : ''}
         </div>
       </div>`;
       }
@@ -856,29 +938,30 @@ export class TooltipSystem {
       );
       const chargeMode = normalizeChargeMode(tower.chargeMode ?? CONFIG.CHARGE_MODE_DEFAULT);
       const impactHexes = getChargeImpactZone(0, 0, chargeMode);
-      const perHexPower = getChargePerHexPower(tower.powerLevel, chargeMode)
-        * waterPowerMultiplier
-        * getHeroPowerBomberDamageMultiplier(gameState)
-        * getHeroPowerChargeTowerMultiplier(gameState)
-        * superchargePower;
-      const totalHpPerBomb = getChargeTotalHpPerBomb(tower.powerLevel, chargeMode)
-        * waterPowerMultiplier
-        * getHeroPowerBomberDamageMultiplier(gameState)
-        * getHeroPowerChargeTowerMultiplier(gameState)
-        * superchargePower;
+      const chargeBasePerHex = getChargePerHexPower(tower.powerLevel, chargeMode);
+      const perHexPower = applyRunPowerScale(chargeBasePerHex, 'charge');
+      const totalHpPerBomb = applyRunPowerScale(
+        getChargeTotalHpPerBomb(tower.powerLevel, chargeMode),
+        'charge'
+      );
       const totalHexes = impactHexes.length;
       const ringCount = getChargeImpactLevel(chargeMode);
       const modeLabel = getChargeModeLabel(chargeMode);
-      const modeLetter = modeLabel.charAt(0).toUpperCase();
+      const modeIcon = getChargeModeIcon(chargeMode);
+      const chargeModeBadge = {
+        area: { background: 'rgba(0, 217, 255, 0.32)', border: '#5ce8ff' },
+        balanced: { background: 'rgba(45, 200, 55, 0.38)', border: '#6cff62' },
+        power: { background: 'rgba(247, 55, 92, 0.38)', border: '#ff6b85' },
+      }[chargeMode] || { background: 'rgba(45, 200, 55, 0.38)', border: '#6cff62' };
       const targetDistance = clampChargeTargetDistance(
         tower.chargeTargetDistance ?? CONFIG.CHARGE_TARGET_DEFAULT
       );
       const isPlacedOnMap = Number.isFinite(tower.q) && Number.isFinite(tower.r);
 
-      content += `<div style="color: #FFC41D; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Speed: <span style="display: inline-flex; align-items: center; gap: 2px;">${speedGraphics}</span> <span style="margin-left: 12px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_orange.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatEveryInterval(attackInterval)}</span></div>`;
-      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> <span style="margin-left: 12px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_blue.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatWaterDamageRate(perHexPower)} HP/hex</span></div>`;
+      content += `<div style="color: #FFC41D; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Speed: <span style="display: inline-flex; align-items: center; gap: 2px;">${speedGraphics}</span> <span style="margin-left: 2px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_orange.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatEveryInterval(attackInterval)}</span></div>`;
+      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: flex-start; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> ${powerAmountHtml(perHexPower, chargeBasePerHex, 'HP/hex')}</div>`;
       if (!vitalsOnly) {
-      content += `<div style="color: #F7375C; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;"><img src="assets/images/misc/fire_red.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${totalHexes} hex${totalHexes !== 1 ? 'es' : ''} (${ringCount} rings, ${formatWaterDamageRate(totalHpPerBomb)} total HP/bomb)</div>`;
+      content += `<div style="color: #F7375C; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;"><img src="assets/images/misc/fire_red.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${totalHexes} hex${totalHexes !== 1 ? 'es' : ''} (${ringCount} rings, ${formatWaterDamageRate(totalHpPerBomb)} HP/bomb)</div>`;
       }
       if (!vitalsOnly) {
       content += `<div style="display: flex; align-items: center; gap: 10px; margin-top: 8px;">
@@ -887,16 +970,18 @@ export class TooltipSystem {
         </div>
         <div style="flex: 1; display: flex; flex-direction: column; gap: 2px; line-height: 1.2; min-width: 0;">
           <div style="font-weight: bold; color: #FFD700; font-size: 13px;">Target hex: ${targetDistance} (up to ${CONFIG.CHARGE_TARGET_MAX})</div>
-          <div style="color: #AAAAAA; font-size: 11px;">${isPlacedOnMap ? 'Click tower to change target hex or impact mode' : 'Target hex and impact mode are kept in inventory'}</div>
+          ${isPlacedOnMap ? '<div style="color: #AAAAAA; font-size: 11px;">Click tower to configure</div>' : ''}
         </div>
       </div>`;
       content += `<div style="display: flex; align-items: center; gap: 10px; margin-top: 8px;">
         <div style="flex-shrink: 0; width: 52px; min-width: 52px; height: 44px; display: flex; align-items: center; justify-content: center; overflow: visible;">
-          <div style="min-width: 40px; padding: 0 8px; height: 40px; border-radius: 8px; border: 2px solid rgba(85, 255, 95, 0.9); display: flex; align-items: center; justify-content: center; color: #9AFF8E; font-weight: bold; font-size: 18px;">${modeLetter}</div>
+          <div style="width: 44px; height: 40px; border-radius: 6px; border: 2px solid ${chargeModeBadge.border}; background: ${chargeModeBadge.background}; display: flex; align-items: center; justify-content: center;">
+            <img src="${assetUrl(modeIcon)}" alt="" style="height: 28px; width: auto; max-width: 36px; object-fit: contain; image-rendering: pixelated;" />
+          </div>
         </div>
         <div style="flex: 1; display: flex; flex-direction: column; gap: 2px; line-height: 1.2; min-width: 0;">
           <div style="font-weight: bold; color: #FFD700; font-size: 13px;">Impact mode: ${modeLabel}</div>
-          <div style="color: #AAAAAA; font-size: 11px;">Area = less power per hex · Balance = standard · Power = more power per hex</div>
+          ${isPlacedOnMap ? '<div style="color: #AAAAAA; font-size: 11px;">Click tower to configure</div>' : ''}
         </div>
       </div>`;
       }
@@ -912,64 +997,62 @@ export class TooltipSystem {
         gameState,
         intervalNow
       );
-      const basePower = getPulsingPower(tower.powerLevel);
-      // Matches towerSystem: burst = power × interval, so long-run average DPS per hex in the AoE = power × water (not power/interval).
-      const extinguishingPowerPerSecond = basePower * waterPowerMultiplier * getHeroPowerPulsingTowerMultiplier(gameState) * superchargePower;
-      const pulseRadius = 1 + getTowerRangeHexBonusForGameState(
-        gameState,
-        typeof window !== 'undefined' ? window.gameLoop : null
-      ) + superchargeRange;
+      const pulsingBasePower = getPulsingPower(tower.powerLevel);
+      const perHexPower = applyRunPowerScale(pulsingBasePower, 'pulsing');
+      const pulseRadius = baselinePowerStats
+        ? 1
+        : 1 + getTowerRangeHexBonusForGameState(
+          gameState,
+          typeof window !== 'undefined' ? window.gameLoop : null
+        ) + superchargeRange;
       const pulseHexCount = 1 + 3 * pulseRadius * (pulseRadius + 1);
-      content += `<div style="color: #FFC41D; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Speed: <span style="display: inline-flex; align-items: center; gap: 2px;">${speedGraphics}</span> <span style="margin-left: 12px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_orange.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatEveryInterval(attackInterval)}</span></div>`;
-      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> <span style="margin-left: 12px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_blue.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatWaterDamageRate(extinguishingPowerPerSecond)} HP/s</span></div>`;
+      content += `<div style="color: #FFC41D; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Speed: <span style="display: inline-flex; align-items: center; gap: 2px;">${speedGraphics}</span> <span style="margin-left: 2px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_orange.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatEveryInterval(attackInterval)}</span></div>`;
+      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: flex-start; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> ${powerAmountHtml(perHexPower, pulsingBasePower, 'HP/hex')}</div>`;
       if (!vitalsOnly) {
-      content += `<div style="color: #88FF88; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;"><img src="assets/images/misc/range.png?v=2" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> AoE: ${pulseHexCount} hex${pulseHexCount !== 1 ? 'es' : ''} (radius ${pulseRadius})</div>`;
+      const hpPerBomb = perHexPower * attackInterval;
+      content += `<div style="color: #F7375C; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;"><img src="assets/images/misc/impact.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${pulseHexCount} hex${pulseHexCount !== 1 ? 'es' : ''} (${formatWaterDamageRate(hpPerBomb)} HP/bomb)</div>`;
       }
     } else {
       // Other towers: Range and Power (jet, spread, rain)
       const rangeGraphics = createLevelGraphics(tower.rangeLevel, rangeSlots, 'assets/images/misc/range.png?v=2', '#00FF00');
       const powerGraphics = createLevelGraphics(tower.powerLevel, powerSlots, 'assets/images/misc/power.png', '#00D9FF');
-      let basePower = 0;
+      let configPower = 0;
       let rangeValue = 0;
       const rangeHexBonus = getTowerRangeHexBonusForGameState(
         gameState,
         typeof window !== 'undefined' ? window.gameLoop : null
       ) + superchargeRange;
       if (tower.type === 'rain') {
-        basePower = getRainPower(tower.powerLevel);
-        basePower *= getHeroPowerRainTowerMultiplier(gameState);
-        rangeValue = getRainRange(tower.rangeLevel) + rangeHexBonus;
+        configPower = getRainPower(tower.powerLevel);
+        rangeValue = getRainRange(tower.rangeLevel) + (baselinePowerStats ? 0 : rangeHexBonus);
       } else if (tower.type === 'spread') {
-        basePower = getSpreadTowerPower(tower.powerLevel);
-        rangeValue = getSpreadTowerRange(tower.rangeLevel) + rangeHexBonus;
+        configPower = getSpreadTowerPower(tower.powerLevel);
+        rangeValue = getSpreadTowerRange(tower.rangeLevel) + (baselinePowerStats ? 0 : rangeHexBonus);
       } else {
-        basePower = getTowerPower(tower.powerLevel);
-        rangeValue = getTowerRange(tower.rangeLevel) + rangeHexBonus;
+        configPower = getTowerPower(tower.powerLevel);
+        rangeValue = getTowerRange(tower.rangeLevel) + (baselinePowerStats ? 0 : rangeHexBonus);
       }
-      let heroJetMultiplier = 1;
-      let heroSpreadMultiplier = 1;
-      if (tower.type === 'jet') {
-        heroJetMultiplier = getHeroPowerJetMultiplier(gameState);
-        basePower *= heroJetMultiplier;
-      } else if (tower.type === 'spread') {
-        heroSpreadMultiplier = getHeroPowerSpreadMultiplier(gameState);
-        basePower *= heroSpreadMultiplier;
+      let scaledPower = configPower;
+      if (!baselinePowerStats) {
+        if (tower.type === 'rain') {
+          scaledPower *= getHeroPowerRainTowerMultiplier(gameState);
+        } else if (tower.type === 'jet') {
+          scaledPower *= getHeroPowerJetMultiplier(gameState);
+        } else if (tower.type === 'spread') {
+          scaledPower *= getHeroPowerSpreadMultiplier(gameState);
+        }
+        scaledPower *= waterPowerMultiplier * superchargePower;
       }
-      const extinguishingPowerPerSecond = basePower * waterPowerMultiplier * superchargePower;
+      const extinguishingPowerPerSecond = scaledPower;
       const rangeForLabel = Math.round(rangeValue * 100) / 100;
       const rangeUnitLabel = tower.type === 'rain'
         ? (rangeForLabel === 1 ? 'hex ring' : 'hex rings')
         : (rangeForLabel === 1 ? 'hex' : 'hexes');
-      content += `<div style="color: #00FF00; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Range: <span style="display: inline-flex; align-items: center; gap: 2px;">${rangeGraphics}</span> <span style="margin-left: 12px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_green.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatDisplayHundredths(rangeValue)} ${rangeUnitLabel}</span></div>`;
-      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> <span style="margin-left: 12px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_blue.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatWaterDamageRate(extinguishingPowerPerSecond)} HP/s</span></div>`;
+      content += `<div style="color: #00FF00; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Range: <span style="display: inline-flex; align-items: center; gap: 2px;">${rangeGraphics}</span> <span style="margin-left: 2px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_green.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatDisplayHundredths(rangeValue)} ${rangeUnitLabel}</span></div>`;
+      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: flex-start; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> ${powerAmountHtml(extinguishingPowerPerSecond, configPower, 'HP/s')}</div>`;
     }
     
     if (!vitalsOnly) {
-    const usageBlurb = usageBlurbs[tower.type];
-    if (usageBlurb) {
-      content += `<div style="color: #FFFFFF; margin-top: 10px; font-size: 13px; line-height: 1.35;">${usageBlurb}</div>`;
-    }
-
     const chargedAttrs = getTowerSuperchargedAttrs(gameState, tower.type);
     if (chargedAttrs.length) {
       const labels = chargedAttrs.map((id) => getSuperchargeAttributeDef(id)?.label || id);
@@ -984,6 +1067,7 @@ export class TooltipSystem {
     }
     
     // Add placement-phase instruction (matches inventory style: non-italic, white, smaller)
+    /*
     const placementHint = CONFIG.TOWER_SELECT_MODE === 'click'
       ? 'During placement phase, drag or click to move. Right-click to select, right-click again to store in inventory.'
       : 'During placement phase, drag or click to move, or right-click to store in inventory.';
@@ -991,7 +1075,10 @@ export class TooltipSystem {
       ? 'During waves, click to select tower.'
       : 'During waves, right-click to select tower.';
     content += `<div style="color: #AAAAAA; margin-top: 12px; font-size: 11px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 8px;">${placementHint} ${waveSelectHint}</div>`;
+    */
     }
+
+    content += getHeroBlessingEnhancementTooltipHtmlForTower(gameState || this.gameState, tower);
 
     content += `</div>`;
 
@@ -1020,8 +1107,8 @@ export class TooltipSystem {
       hintVelocity: this._hintHealthRatioVelocity(0, 0, maxHealth),
     });
     content += `</div></div>`;
-    content += `<div style="color: #FFFFFF; margin-top: 8px; font-size: 15px;">If the grove burns down, it's game over!</div>`;
-    content += `<div style="color: #AAAAAA; margin-top: 6px; font-size: 12px;">The grove includes the surrounding ring of trees. Make sure to protect all 7 hex tiles!</div>`;
+    content += `<div style="color: #FFFFFF; margin-top: 8px; font-size: 15px;">Protect all 7 hexes of the Grove from fire!</div>`;
+    //content += `<div style="color: #AAAAAA; margin-top: 6px; font-size: 12px;">The grove includes the surrounding ring of trees. Make sure to protect all 7 hex tiles!</div>`;
     
     return content;
   }
@@ -1055,6 +1142,7 @@ export class TooltipSystem {
         <img src="${assetUrl(`assets/images/items/${typeConfig.sprite}`)}" style="width: 48px; height: auto; image-rendering: crisp-edges;" />
         <div style="flex: 1; display: flex; flex-direction: column; gap: 2px; line-height: 1.2; min-width: 0;">
           <div style="font-weight: bold; font-size: 14px; color: #FFFFFF;">${typeConfig.name}</div>
+          <div class="tooltip-extinguish-type">${formatExtinguishTypeTooltipLine(EXTINGUISH_TYPE_WATER)}</div>
           ${healthRow}
           ${damageRow}
           ${waterRow}
@@ -1078,12 +1166,13 @@ export class TooltipSystem {
     const power = formatWaterDamageRate(getEffectiveSuppressionBombPower(this.gameState, level));
     
     let content = `<div style="font-weight: bold; color: #FFFFFF; margin-bottom: 8px; font-size: 14px;">Suppression Bomb Level ${level}</div>`;
-    content += `<div style="margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">` +
+    content += `<div class="tooltip-suppression-meta-row" style="margin-bottom: 4px;">` +
       `<span style="color: #F7375C; display: inline-flex; align-items: center; gap: 4px;">Uses: <img src="assets/images/misc/health.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${usesRemaining}/${totalUses}</span>` +
-      `<span style="margin-left: 12px; color: #00D9FF; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_blue.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${power} HP</span>` +
+      `<span style="color: #00D9FF; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_blue.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${power} HP</span>` +
+      `<span class="tooltip-extinguish-type">${formatExtinguishTypeTooltipLine(EXTINGUISH_TYPE_SUPPRESSION)}</span>` +
       `</div>`;
     content += `<div style="color: #FFFFFF; margin-top: 8px; font-size: 15px; line-height: 1.5;">Triggered when adjacent to a burning hex. Explodes and extinguishes fire in a ${radius}-ring area (${hexCount} hexes) with ${power} HP.</div>`;
-    content += `<div style="color: #FFFFFF; margin-top: 12px; font-size: 11px;">During placement phase, drag to move or right-click to store in inventory.</div>`;
+    content += getHeroBlessingEnhancementTooltipHtmlForItem(this.gameState, 'suppression-bomb');
     
     return content;
   }
@@ -1092,7 +1181,7 @@ export class TooltipSystem {
    * Generate HTML content for a tower tooltip in inventory/shop (matches map tooltip; optional cost for shop).
    * @param {Object} towerData - { type, rangeLevel?, powerLevel?, shield? }
    * @param {Object} gameState - Game state (for power-up calculations)
-   * @param {{ cost?: number, vitalsOnly?: boolean }} options - Optional cost to show (shop only); vitalsOnly omits usage, placement, and instance-mode helper text
+   * @param {{ cost?: number, vitalsOnly?: boolean, baselinePowerStats?: boolean }} options - cost = shop (shows baseline power unless baselinePowerStats overridden); vitalsOnly omits usage/placement/mode helper text
    * @returns {string} HTML content
    */
   getTowerTooltipContentForInventory(towerData, gameState = null, options = {}) {
@@ -1107,14 +1196,18 @@ export class TooltipSystem {
       maxHealth,
       shield: towerData.shield ?? null,
       broken: !!towerData.broken,
-      sentinelMode: towerData.sentinelMode ?? CONFIG.SENTINEL_MODE_DEFAULT,
+      sentinelMode: normalizeSentinelMode(towerData.sentinelMode ?? CONFIG.SENTINEL_MODE_DEFAULT),
       perimeterRing: clampPerimeterRing(towerData.perimeterRing ?? CONFIG.PERIMETER_RING_DEFAULT),
       chargeTargetDistance: clampChargeTargetDistance(
         towerData.chargeTargetDistance ?? CONFIG.CHARGE_TARGET_DEFAULT
       ),
       chargeMode: normalizeChargeMode(towerData.chargeMode ?? CONFIG.CHARGE_MODE_DEFAULT),
     };
-    let html = this.getTowerTooltipContent(virtualTower, gameState, options);
+    const shopPreview = options.cost != null;
+    let html = this.getTowerTooltipContent(virtualTower, gameState, {
+      ...options,
+      baselinePowerStats: options.baselinePowerStats ?? shopPreview,
+    });
     if (options.cost != null) {
       const costStep = getTowerShopCostIncrease(towerData.type);
       const lockedPrice = gameState?.player?.towerPriceLockedByType?.[towerData.type];
@@ -1125,7 +1218,7 @@ export class TooltipSystem {
           `Cost increases by $${costStep} each purchase`
         );
       } else if (priceLocked) {
-        html += `<div style="color: #AAAAAA; margin-top: 8px; font-size: 12px;">Price locked for this run</div>`;
+        html += shopPriceLockedNote(getTowerBaseShopCost(towerData.type));
       }
     }
     return html;
@@ -1134,7 +1227,8 @@ export class TooltipSystem {
   /**
    * Generate HTML content for a suppression bomb tooltip in inventory/shop (matches map tooltip; optional cost for shop).
    * @param {Object} bombData - { level }
-   * @param {{ cost?: number }} options - Optional cost to show (shop only)
+   * @param {{ cost?: number, placementDragHint?: boolean, gameState?: object }} options
+   * placementDragHint — placement-phase drag hint (player inventory only, not shop/map).
    * @returns {string} HTML content
    */
   getSuppressionBombTooltipContentForInventory(bombData, options = {}) {
@@ -1143,6 +1237,7 @@ export class TooltipSystem {
       usesRemaining: bombData.usesRemaining,
       totalUses: bombData.totalUses,
     });
+    html = appendPlacementDragHintIfRequested(html, options);
     const gs = options.gameState ?? this.gameState;
     const lvl = Math.max(1, Math.round(Number(bombData?.level) || 1));
     const costStep = Math.max(0, Math.floor(Number(CONFIG.SUPPRESSION_BOMB_COST_INCREASE_PER_PURCHASE) || 0));
@@ -1154,8 +1249,91 @@ export class TooltipSystem {
         `Cost increases by $${costStep} each purchase`
       );
     } else if (options.cost != null && priceLocked) {
-      html += `<div style="color: #AAAAAA; margin-top: 8px; font-size: 12px;">Price locked for this run</div>`;
+      html += shopPriceLockedNote(getSuppressionBombCost(lvl));
     }
+    return html;
+  }
+
+  /**
+   * @param {object|null|undefined} [hexelixir]
+   * @returns {string}
+   */
+  getHexelixirTooltipContent(hexelixir) {
+    void hexelixir;
+    let html = `<div style="font-weight: bold; color: #FFFFFF; margin-bottom: 8px; font-size: 14px;">Hexelixir</div>`;
+    html += getHexelixirTooltipDescriptionHtml();
+    return html;
+  }
+
+  /**
+   * @param {object|null} [gameState]
+   * @param {{ cost?: number, placementDragHint?: boolean }} [options]
+   * @returns {string}
+   */
+  getHexelixirTooltipContentForInventory(gameState = null, options = {}) {
+    void gameState;
+    let html = `<div style="font-weight: bold; color: #FFFFFF; margin-bottom: 8px; font-size: 14px;">Hexelixir</div>`;
+    html += getHexelixirTooltipDescriptionHtml();
+    const costStep = Math.max(0, Math.floor(Number(CONFIG.HEXELIXIR_COST_INCREASE_PER_PURCHASE) || 0));
+    if (options.cost != null && costStep > 0) {
+      html += shopOriginalCostNote(
+        Math.max(0, Math.floor(Number(CONFIG.HEXELIXIR_COST) || 0)),
+        `Cost increases by $${costStep.toLocaleString()} each purchase`
+      );
+    }
+    html = appendPlacementDragHintIfRequested(html, options);
+    return html;
+  }
+
+  /**
+   * @param {object|null} [gameState]
+   * @param {{ cost?: number }} [options]
+   * @returns {string}
+   */
+  getTimepieceTooltipContentForInventory(gameState = null, options = {}) {
+    void gameState;
+    let html = `<div style="font-weight: bold; color: #FFFFFF; margin-bottom: 8px; font-size: 14px;">Timepiece</div>`;
+    html += `<div style="color: #FFFFFF; margin-top: 8px; font-size: 15px; line-height: 1.5;">Use during a wave to restart that wave from the beginning with no star penalty. Tower damage and items collected during the wave are kept.</div>`;
+    const costStep = Math.max(0, Math.floor(Number(CONFIG.TIMEPIECE_COST_INCREASE_PER_PURCHASE) || 0));
+    if (options.cost != null && costStep > 0) {
+      html += shopOriginalCostNote(
+        Math.max(0, Math.floor(Number(CONFIG.TIMEPIECE_COST) || 0)),
+        `Cost increases by $${costStep.toLocaleString()} each purchase`
+      );
+    }
+    return html;
+  }
+
+  /**
+   * @param {object|null|undefined} [emp]
+   * @returns {string}
+   */
+  getEmpTooltipContent(emp) {
+    void emp;
+    let html = `<div style="font-weight: bold; color: #FFFFFF; margin-bottom: 4px; font-size: 14px;">E.M.P.</div>`;
+    html += `<div class="tooltip-extinguish-type" style="margin-bottom: 8px;">${formatExtinguishTypeTooltipLine(EXTINGUISH_TYPE_SUPPRESSION)}</div>`;
+    html += getEmpTooltipDescriptionHtml();
+    return html;
+  }
+
+  /**
+   * @param {object|null} [gameState]
+   * @param {{ cost?: number, placementDragHint?: boolean }} [options]
+   * @returns {string}
+   */
+  getEmpTooltipContentForInventory(gameState = null, options = {}) {
+    void gameState;
+    let html = `<div style="font-weight: bold; color: #FFFFFF; margin-bottom: 4px; font-size: 14px;">E.M.P.</div>`;
+    html += `<div class="tooltip-extinguish-type" style="margin-bottom: 8px;">${formatExtinguishTypeTooltipLine(EXTINGUISH_TYPE_SUPPRESSION)}</div>`;
+    html += getEmpTooltipDescriptionHtml();
+    const costStep = Math.max(0, Math.floor(Number(CONFIG.EMP_COST_INCREASE_PER_PURCHASE) || 0));
+    if (options.cost != null && costStep > 0) {
+      html += shopOriginalCostNote(
+        Math.max(0, Math.floor(Number(CONFIG.EMP_COST) || 0)),
+        `Cost increases by $${costStep.toLocaleString()} each purchase`
+      );
+    }
+    html = appendPlacementDragHintIfRequested(html, options);
     return html;
   }
 
@@ -1240,7 +1418,8 @@ export class TooltipSystem {
 
     if (towerType === 'suppression_bundle') {
       const name = 'Suppression Bomb Bundle';
-      const description = 'Buy in bulk and save! A random assortment of 10 Suppression Bombs.';
+      const description =
+        'Buy in bulk and save! 10 random Suppression Bombs.';
       const costStep = Math.max(0, Math.floor(Number(CONFIG.SUPPRESSION_BOMB_COST_INCREASE_PER_PURCHASE) || 0));
       const priceLocked = Number.isFinite(gameState?.player?.suppressionBundlePriceLocked)
         && gameState.player.suppressionBundlePriceLocked > 0;
@@ -1249,37 +1428,11 @@ export class TooltipSystem {
         ? shopOriginalCostNote(CONFIG.SUPPRESSION_BUNDLE_COST, `Cost increases by $${costStep} each bomb purchased`)
         : '';
       const lockedNote = !omitCost && priceLocked
-        ? `<div style="color: #AAAAAA; margin-top: 8px; font-size: 12px;">Price locked for this run</div>`
+        ? shopPriceLockedNote(CONFIG.SUPPRESSION_BUNDLE_COST)
         : '';
       return `
       <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
-        <img src="assets/images/items/suppression_bundle.png" style="width: 32px; height: auto; image-rendering: pixelated;" alt="" />
-        <div style="flex: 1;">
-          <div style="font-weight: bold; margin-bottom: 2px; color: #FFFFFF; font-size: 14px;">${title}</div>
-        </div>
-      </div>
-      <div style="color: #FFFFFF; font-size: 15px; line-height: 1.5;">${description}</div>
-      ${costIncreaseNote}
-      ${lockedNote}
-    `;
-    }
-
-    if (towerType === 'shield_bundle') {
-      const name = 'Shield Bundle';
-      const description = 'Buy in bulk and save! A random assortment of 10 Shields.';
-      const costStep = Math.max(0, Math.floor(Number(CONFIG.SHIELD_COST_INCREASE_PER_PURCHASE) || 0));
-      const priceLocked = Number.isFinite(gameState?.player?.shieldBundlePriceLocked)
-        && gameState.player.shieldBundlePriceLocked > 0;
-      const title = name;
-      const costIncreaseNote = !omitCost && costStep > 0 && !priceLocked
-        ? shopOriginalCostNote(CONFIG.SHIELD_BUNDLE_COST, `Cost increases by $${costStep} each shield purchased`)
-        : '';
-      const lockedNote = !omitCost && priceLocked
-        ? `<div style="color: #AAAAAA; margin-top: 8px; font-size: 12px;">Price locked for this run</div>`
-        : '';
-      return `
-      <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
-        <img src="assets/images/items/shield_bundle.png" style="width: 32px; height: auto; image-rendering: pixelated;" alt="" />
+        <img src="${assetUrl(getSuppressionBundleItemSpritePath())}" style="width: 32px; height: auto; image-rendering: pixelated;" alt="" />
         <div style="flex: 1;">
           <div style="font-weight: bold; margin-bottom: 2px; color: #FFFFFF; font-size: 14px;">${title}</div>
         </div>
@@ -1291,25 +1444,27 @@ export class TooltipSystem {
     }
 
     if (towerType === 'shield') {
-      const lvl = level ?? 1;
+      const lvl = 1;
       const costStep = Math.max(0, Math.floor(Number(CONFIG.SHIELD_COST_INCREASE_PER_PURCHASE) || 0));
       const priceLocked = Number.isFinite(gameState?.player?.shieldPriceLockedByLevel?.[lvl])
         && gameState.player.shieldPriceLockedByLevel[lvl] > 0;
       const hp = formatDisplayHundredths(getEffectiveShieldHealth(lvl, this.gameState));
-      const name = `Shield Level ${lvl}`;
+      const shieldSprite = getShieldItemSpriteFilename();
+      const name = 'Shield';
       const description = `Apply to any tower for +${hp} HP of fire protection`;
       const title = name;
       const costIncreaseNote = !omitCost && costStep > 0 && !priceLocked
         ? shopOriginalCostNote(getShieldCost(lvl), `Cost increases by $${costStep} each purchase`)
         : '';
       const lockedNote = !omitCost && priceLocked
-        ? `<div style="color: #AAAAAA; margin-top: 8px; font-size: 12px;">Price locked for this run</div>`
+        ? shopPriceLockedNote(getShieldCost(lvl))
         : '';
       return `
       <div style="font-weight: bold; color: #FFFFFF; margin-bottom: 8px; font-size: 14px;">${title}</div>
       <div style="color: ${CONFIG.COLOR_SHIELD}; font-size: 15px; line-height: 1.5;">${description}</div>
       ${costIncreaseNote}
       ${lockedNote}
+      ${getHeroBlessingEnhancementTooltipHtmlForItem(gameState || this.gameState, 'shield')}
     `;
     }
 
@@ -1321,7 +1476,7 @@ export class TooltipSystem {
         ? shopOriginalCostNote(CONFIG.TOWN_UPGRADE_COST, `Cost increases by $${costStep} each purchase`)
         : '';
       const lockedNote = !omitCost && priceLocked
-        ? `<div style="color: #AAAAAA; margin-top: 8px; font-size: 12px;">Price locked for this run</div>`
+        ? shopPriceLockedNote(CONFIG.TOWN_UPGRADE_COST)
         : '';
       return `
       <div style="font-weight: bold; color: #FFFFFF; margin-bottom: 8px; font-size: 14px;">${title}</div>
@@ -1343,7 +1498,7 @@ export class TooltipSystem {
         ? shopOriginalCostNote(CONFIG.UPGRADE_PLAN_COST, `Cost increases by $${costStep} each purchase`)
         : '';
       const lockedNote = !omitCost && priceLocked
-        ? `<div style="color: #AAAAAA; margin-top: 8px; font-size: 12px;">Price locked for this run</div>`
+        ? shopPriceLockedNote(CONFIG.UPGRADE_PLAN_COST)
         : '';
       return `
       <div style="font-weight: bold; color: #FFFFFF; margin-bottom: 8px; font-size: 14px;">${title}</div>
@@ -1400,7 +1555,7 @@ export class TooltipSystem {
         ? shopOriginalCostNote(CONFIG.TOWER_REPAIR_COST, `Cost increases by $${costStep} each purchase`)
         : '';
       const lockedNote = !omitCost && priceLocked
-        ? `<div style="color: #AAAAAA; margin-top: 8px; font-size: 12px;">Price locked for this run</div>`
+        ? shopPriceLockedNote(CONFIG.TOWER_REPAIR_COST)
         : '';
       return `
       <div style="font-weight: bold; color: #FFFFFF; margin-bottom: 8px; font-size: 14px;">${title}</div>
@@ -1433,6 +1588,19 @@ export class TooltipSystem {
     `;
     }
 
+    if (towerType === 'tower_sellback') {
+      const costStep = Math.max(0, Math.floor(Number(CONFIG.TOWER_REPAIR_COST_INCREASE_PER_PURCHASE) || 0));
+      const title = 'Tower Sellback';
+      const costIncreaseNote = !omitCost && costStep > 0
+        ? shopOriginalCostNote(CONFIG.TOWER_SELLBACK_COST, `Cost increases by $${costStep} each purchase`)
+        : '';
+      return `
+      <div style="font-weight: bold; color: #FFFFFF; margin-bottom: 8px; font-size: 14px;">${title}</div>
+      <div style="color: #FFFFFF; font-size: 15px; line-height: 1.5;">Sell a tower back to the shop and recieve all upgrade plans spent on it.</div>
+      ${costIncreaseNote}
+    `;
+    }
+
     if (['water_pressure', 'xp_boost', 'tower_health', 'spread_resistance', 'fire_resistance', 'tower_speed', 'temp_power_up_spawn_boost', 'increased_rares'].includes(towerType)) {
       const powerUp = CONFIG.POWER_UPS[towerType];
       if (!powerUp) {
@@ -1449,8 +1617,10 @@ export class TooltipSystem {
       const originalCostNote = omitCost
         ? ''
         : priceLocked
-          ? `<div style="color: #AAAAAA; margin-top: 8px; font-size: 12px;">Price locked for this run</div>`
-          : shopOriginalCostNote(baseCost, `Cost increases by $${increase} each purchase`);
+          ? shopPriceLockedNote(baseCost)
+          : (increase > 0
+            ? shopOriginalCostNote(baseCost, `Cost increases by $${increase} each purchase`)
+            : '');
       if (graphicFilename) {
         return `
         <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
@@ -1489,8 +1659,8 @@ export class TooltipSystem {
       content += `<div style="color: #FFFFFF; font-size: 14px; line-height: 1.45; margin-bottom: 8px;">Drag onto an empty, unburned hex outside the Ancient Grove. It stays for the rest of the run and cannot be moved. Paths still run through it. Fire and vortexes cannot cross it or land on it.</div>`;
     }
     content += `<div style="font-size: 13px; color: #D6F4FF; line-height: 1.45;">These sigils are made of a pure hydrophobic material that can never burn, and a technological property known as "quantum origin array" causes the placement be replicated in the exact same spot in every realm.</div>`;
-    const healPct = Math.round((Number(CONFIG.SIXAGON_HEAL_REGROW_BONUS) || 0.25) * 100);
-    content += `<div style="font-size: 13px; color: #B8FFC8; line-height: 1.45; margin-top: 6px;">Towers spraying this hex are fed a healing vine. While the vine holds, that tower regrows health ${healPct}% faster.</div>`;
+    const vineBonusMult = 1 + (Number(CONFIG.SIXAGON_HEAL_REGROW_BONUS) || 0.5);
+    content += `<div style="font-size: 13px; color: #B8FFC8; line-height: 1.45; margin-top: 6px;">Towers spraying this hex gain ${formatSixagonHealVineStatus(1, vineBonusMult)}. Extra vines from other Sixagons stack multiplicatively.</div>`;
     return content;
   }
 
@@ -1519,7 +1689,19 @@ export class TooltipSystem {
     });
     content += buildTooltipWaterHitRateRow(this.gameState, site.q, site.r);
     content += `</div></div>`;
-    content += `<div style="color: #FFFFFF; margin-top: 8px; font-size: 15px; line-height: 1.5;">Protect dig sites from burning down to receive a bonus at the end of the wave group.</div>`;
+    const wg = Math.max(
+      1,
+      Math.floor(Number(this.gameState?.waveSystem?.currentWaveGroup ?? this.gameState?.wave?.currentGroup) || 1),
+    );
+    const protectionBonus = getDigSiteProtectionBonusCurrency(site.type, wg);
+    const noDamageBonus = getDigSiteNoDamageBonusCurrency(site.type, wg);
+    const protectionText = protectionBonus > 0
+      ? ` Keep it standing for a $${protectionBonus.toLocaleString()} bonus.`
+      : '';
+    const noDamageText = noDamageBonus > 0
+      ? ` Keep it at full health (no fire damage) for an extra $${noDamageBonus.toLocaleString()} bonus.`
+      : '';
+    content += `<div style="color: #FFFFFF; margin-top: 8px; font-size: 15px; line-height: 1.5;">Protect dig sites from burning down to receive a bonus at the end of the wave group.${protectionText}${noDamageText}</div>`;
     
     return content;
   }
@@ -1549,18 +1731,16 @@ export class TooltipSystem {
     content += buildTooltipWaterHitRateRow(this.gameState, item.q, item.r);
     content += `</div></div>`;
     const blurb = kind === 'crate'
-      ? 'A small smoldering crate with a modest reward inside. It shocks any tower currently extinguishing it, but only lightly.'
+      ? 'A small smoldering crate with a modest reward inside. It shocks any tower currently extinguishing it.'
       : kind === 'chest'
-        ? 'A smaller smoldering chest with a modest reward inside. It shocks any tower currently extinguishing it, but not as hard as a Burning Vault.'
+        ? 'A smaller smoldering chest with a modest reward inside. It shocks any tower currently extinguishing it.'
         : 'A smoldering treasure chest appears, holding a powerful reward inside. It shocks any tower currently extinguishing it.';
     content += `<div style="font-size: 14px; color: #FFFFFF; line-height: 1.4; margin-bottom: 6px;">${blurb}</div>`;
-    const reflect = Math.max(0, Number(cfg?.targetingTowerDamageFraction) || 0);
-    if (reflect > 0) {
-      const pct = reflect * 100;
-      const pctLabel = Number.isInteger(pct) ? String(pct) : String(Math.round(pct * 10) / 10);
+    const zapDps = Math.max(0, Number(cfg?.targetingTowerDamagePerSecond) || 0);
+    if (zapDps > 0) {
       content += `<div style="padding: 8px; background: rgba(0, 0, 0, 0.2); border-left: 3px solid #FF4D88; border-radius: 4px; margin-bottom: 6px;">`;
       content += `<p style="color: #eee; margin: 0; font-size: 13px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">`;
-      content += `<span style="display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/damage.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${pctLabel}% of incoming damage to each targeting tower</span>`;
+      content += `<span style="display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/damage.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatWaterDamageRate(zapDps)} HP/s to each targeting tower</span>`;
       content += `</p></div>`;
     }
     content += `<div style="font-size: 12px; color: #AAAAAA; margin-top: 6px;">Open with water before this wave group ends</div>`;
@@ -1581,8 +1761,7 @@ export class TooltipSystem {
     const remaining = Math.max(0, item.health || 0);
     const flooded = Math.max(0, maxHealth - remaining);
     const renderer = this.gameState?.renderer || null;
-    const lore = levelCfg.lore ||
-      'Flood this entrance with water to flush rewards up from the dungeon below.';
+    const lore = 'A locked burning dungeon entrance. Flood it with water before this wave group ends to flush out its treasures.';
 
     let content = `<div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">`;
     content += `<img src="assets/images/items/${sprite}" style="width: 48px; height: auto; image-rendering: crisp-edges;" />`;
@@ -1607,7 +1786,6 @@ export class TooltipSystem {
       : '100% chance of treasure';
     content += `<p style="color: ${emptyTone}; margin: 0; font-size: 13px;">${emptyLabel}</p>`;
     content += `</div>`;
-    content += `<div style="font-size: 12px; color: #AAAAAA; margin-top: 6px;">Flood with water before this wave group ends. Each flood spawns two new entrances, treasure or not. Fire cannot burn the entrance.</div>`;
 
     return content;
   }
@@ -1661,7 +1839,6 @@ export class TooltipSystem {
     content += `<span style="display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/damage.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatDisplayHundredths(dps)} HP/s</span>`;
     content += `<span style="display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;"><img src="assets/images/misc/clock.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> Moves every ${formatDisplayHundredths(moveInterval)}s</span>`;
     content += `</p></div>`;
-    content += `<div style="font-size: 12px; color: #AAAAAA; margin-top: 6px;">Moves along the path at a fixed interval, spawning fire in its path.${isFast ? ' Can leap over slower vortexes on the path.' : ''}</div>`;
 
     return content;
   }
@@ -2056,13 +2233,14 @@ export class TooltipSystem {
       `;
     }
     if (item.itemType === 'shield') {
-      const level = Math.min(4, Math.max(1, Math.round(Number(item.value) || 1)));
+      const level = clampShieldLevel(item.value || 1);
       const hp = formatDisplayHundredths(getEffectiveShieldHealth(level, this.gameState));
+      const shieldSprite = getShieldItemSpriteFilename();
       return `
         <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
-          <img src="assets/images/items/shield_${level}.png" style="width: 48px; height: auto; image-rendering: pixelated;" />
+          <img src="assets/images/items/${shieldSprite}" style="width: 48px; height: auto; image-rendering: pixelated;" />
           <div style="flex: 1; display: flex; flex-direction: column; gap: 2px; line-height: 1.2; min-width: 0;">
-            <div style="font-weight: bold; font-size: 14px; color: #FFFFFF;">Shield Level ${level}</div>
+            <div style="font-weight: bold; font-size: 14px; color: #FFFFFF;">Shield</div>
             <div style="font-size: 14px; color: ${CONFIG.COLOR_SHIELD};">Apply to any tower for +${hp} HP of fire protection</div>
             ${healthRow}
             ${waterRow}
@@ -2082,9 +2260,10 @@ export class TooltipSystem {
           <img src="assets/images/items/suppression_${level}.png" style="width: 48px; height: auto; image-rendering: pixelated;" />
           <div style="flex: 1; display: flex; flex-direction: column; gap: 2px; line-height: 1.2; min-width: 0;">
             <div style="font-weight: bold; font-size: 14px; color: #FFFFFF;">Suppression Bomb Level ${level}</div>
-            <div style="margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">
+            <div class="tooltip-suppression-meta-row" style="margin-bottom: 4px;">
               <span style="color: #F7375C; display: inline-flex; align-items: center; gap: 4px;">Uses: <img src="assets/images/misc/health.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${totalUses}/${totalUses}</span>
-              <span style="margin-left: 12px; color: #00D9FF; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_blue.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${power} HP</span>
+              <span style="color: #00D9FF; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_blue.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${power} HP</span>
+              <span class="tooltip-extinguish-type">${formatExtinguishTypeTooltipLine(EXTINGUISH_TYPE_SUPPRESSION)}</span>
             </div>
             ${healthRow}
             ${waterRow}

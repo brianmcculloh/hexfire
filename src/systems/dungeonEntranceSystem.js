@@ -18,7 +18,10 @@ import {
   endDungeonRewardPause,
   isDungeonFloodResultOpen,
 } from '../utils/dungeonRewardUI.js';
-import { pickRandomUnlockedPermanentPowerUpId } from '../utils/rewardPoolUnlocks.js';
+import {
+  filterRewardBundleParts,
+  filterWeightedRewardBundlePool,
+} from '../utils/rewardPoolUnlocks.js';
 import { rngLayout, rngLoot } from '../utils/rng.js';
 
 let dungeonEntranceIdCounter = 0;
@@ -40,22 +43,7 @@ const FLOOD_GEYSER_MS = 1700;
 const FLOOD_REWARD_DELAY_MS = 500;
 
 function resolveDungeonRewardBundle(gameState, bundle) {
-  const resolved = [];
-  for (const part of Array.isArray(bundle) ? bundle : []) {
-    if (!part || !part.type) continue;
-    if (part.type === 'permanent_power_up_random') {
-      const powerUpId = pickRandomUnlockedPermanentPowerUpId(gameState);
-      if (!powerUpId) continue;
-      resolved.push({
-        type: 'permanent_power_up',
-        powerUpId,
-        count: part.count != null && part.count > 0 ? Math.floor(part.count) : 1,
-      });
-      continue;
-    }
-    resolved.push({ ...part });
-  }
-  return resolved;
+  return filterRewardBundleParts(gameState, bundle);
 }
 
 export class DungeonEntranceSystem {
@@ -412,7 +400,7 @@ export class DungeonEntranceSystem {
    * @returns {object[][]}
    */
   _rollRewardChoices(level, count) {
-    const pool = [...(CONFIG.DUNGEON_ENTRANCE_REWARD_POOLS?.[level] || [])];
+    const pool = [...filterWeightedRewardBundlePool(this.gameState, CONFIG.DUNGEON_ENTRANCE_REWARD_POOLS?.[level] || [])];
     const choices = [];
     const n = Math.max(1, Math.floor(count) || 3);
 

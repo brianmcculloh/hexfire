@@ -141,6 +141,10 @@ export class GridSystem {
             towerId: null,
             hasSuppressionBomb: false,
             suppressionBombId: null,
+            hasEmp: false,
+            empId: null,
+            hasHexelixir: false,
+            hexelixirId: null,
             hasWaterTank: false,
             waterTankId: null,
             hasTempPowerUpItem: false,
@@ -417,6 +421,8 @@ export class GridSystem {
       !hex.hasDigSite &&
       !hex.hasTower &&
       !hex.hasSuppressionBomb &&
+      !hex.hasEmp &&
+      !hex.hasHexelixir &&
       !hex.hasWaterTank &&
       !hex.hasTempPowerUpItem &&
       !hex.hasMysteryItem &&
@@ -471,6 +477,8 @@ export class GridSystem {
       !hex.hasDungeonEntrance &&
       !hex.hasArtifactItem &&
       !hex.hasSuppressionBomb &&
+      !hex.hasEmp &&
+      !hex.hasHexelixir &&
       !hex.hasSixagon &&
       !hex.hasHexalonSample &&
       !hex.pendingHexalonSample
@@ -493,6 +501,8 @@ export class GridSystem {
       !hex.hasDigSite &&
       !hex.hasTower &&
       !hex.hasSuppressionBomb &&
+      !hex.hasEmp &&
+      !hex.hasHexelixir &&
       !hex.hasWaterTank &&
       !hex.hasTempPowerUpItem &&
       !hex.hasMysteryItem &&
@@ -540,6 +550,60 @@ export class GridSystem {
    */
   removeSuppressionBomb(q, r) {
     this.setHex(q, r, { hasSuppressionBomb: false, suppressionBombId: null });
+  }
+
+  /**
+   * Same footprint rules as suppression bombs.
+   * @param {number} q
+   * @param {number} r
+   * @returns {boolean}
+   */
+  canPlaceEmp(q, r) {
+    return this.canPlaceSuppressionBomb(q, r);
+  }
+
+  /**
+   * @param {number} q
+   * @param {number} r
+   * @param {string} empId
+   */
+  placeEmp(q, r, empId) {
+    this.setHex(q, r, { hasEmp: true, empId });
+  }
+
+  /**
+   * @param {number} q
+   * @param {number} r
+   */
+  removeEmp(q, r) {
+    this.setHex(q, r, { hasEmp: false, empId: null });
+  }
+
+  /**
+   * Same footprint rules as E.M.P.
+   * @param {number} q
+   * @param {number} r
+   * @returns {boolean}
+   */
+  canPlaceHexelixir(q, r) {
+    return this.canPlaceSuppressionBomb(q, r);
+  }
+
+  /**
+   * @param {number} q
+   * @param {number} r
+   * @param {string} hexelixirId
+   */
+  placeHexelixir(q, r, hexelixirId) {
+    this.setHex(q, r, { hasHexelixir: true, hexelixirId });
+  }
+
+  /**
+   * @param {number} q
+   * @param {number} r
+   */
+  removeHexelixir(q, r) {
+    this.setHex(q, r, { hasHexelixir: false, hexelixirId: null });
   }
 
   /**

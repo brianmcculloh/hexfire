@@ -1,27 +1,32 @@
 ---
-description: Mute all game audio when testing Hexfire in the Cursor browser
+description: Never play any sound in the Cursor browser
 alwaysApply: true
 ---
 
-# Mute audio during browser testing
+# Never play sound in the Cursor browser
 
-Whenever you open Hexfire in the Cursor browser to test or simulate the game, silence all audio before interacting. Do not leave music or sound effects playing.
+NEVER play music, SFX, ambient, or any other audio in the Cursor browser. Not for Hexfire, not for any other page, not for a split second after reload.
 
-As soon as `window.AudioManager` exists, run:
+This is mandatory on every browser turn:
+
+1. Before `browser_navigate` / reload, inject a mute script with CDP `Page.addScriptToEvaluateOnNewDocument` so media cannot produce sound when the page starts.
+2. Immediately after the page is up, mute Hexfire in-memory (do not write the player's saved audio settings):
 
 ```js
 const am = window.AudioManager;
-am.setSFXEnabled(false);
-am.setMusicEnabled(false);
-am.setSFXVolume(0);
-am.setMusicVolume(0);
-am.stopMusic?.();
-am.stopAmbient?.();
-document.querySelectorAll('audio').forEach((el) => {
+if (am) {
+  am.setSFXEnabled(false);
+  am.setMusicEnabled(false);
+  am.setSFXVolume(0);
+  am.setMusicVolume(0);
+  am.stopMusic?.();
+  am.stopAmbient?.();
+}
+document.querySelectorAll('audio, video').forEach((el) => {
   el.muted = true;
   el.volume = 0;
   el.pause();
 });
 ```
 
-Re-apply this after any reload. Do not change the player's saved audio settings to do it.
+3. Re-apply both steps after every reload. If audio starts, mute first and stop interacting until it is silent.

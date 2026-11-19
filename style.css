@@ -1,4 +1,6 @@
 :root {
+    /* Map Towers list: keep panel bottom this far above the viewport (synced in towerStatusPanel.js). */
+    --map-towers-viewport-bottom-inset: 60px;
     /* Arrow cursors: hotspot 0 0 (top-left). Plus/X: hotspot 16 16 (center for crosshair targeting) */
     --cursor-default: url('assets/images/ui/cursor-default.png') 0 0, auto;
     --cursor-drag: url('assets/images/ui/cursor-drag.png') 0 0, auto;
@@ -207,19 +209,19 @@ body.tutorial-mode.tutorial-steps-complete .inventory-item {
     cursor: var(--cursor-default) !important;
 }
 
-/* Gameplay tips: same blocked-click cursor as the tutorial. Only the current action is allowed. */
-body.hint-active button,
-body.hint-active a[href],
-body.hint-active [role="button"],
-body.hint-active .cta-button,
-body.hint-active .tab-button,
-body.hint-active .scenario-dropdown-option,
-body.hint-active .scenario-dropdown-selected,
-body.hint-active .inventory-item {
+/* Gameplay tips: blocked-click cursor only on "takeover" hints (not soft / backdrop-dismiss tips). */
+body.hint-active:not(.hint-active-soft) button,
+body.hint-active:not(.hint-active-soft) a[href],
+body.hint-active:not(.hint-active-soft) [role="button"],
+body.hint-active:not(.hint-active-soft) .cta-button,
+body.hint-active:not(.hint-active-soft) .tab-button,
+body.hint-active:not(.hint-active-soft) .scenario-dropdown-option,
+body.hint-active:not(.hint-active-soft) .scenario-dropdown-selected,
+body.hint-active:not(.hint-active-soft) .inventory-item {
     cursor: var(--cursor-x) !important;
 }
-body.hint-active .hint-allowed,
-body.hint-active .hint-allowed * {
+body.hint-active:not(.hint-active-soft) .hint-allowed,
+body.hint-active:not(.hint-active-soft) .hint-allowed * {
     cursor: var(--cursor-default) !important;
     pointer-events: auto !important;
 }
@@ -234,14 +236,14 @@ body.hint-active .hint-allowed * {
     }
 }
 
-body.hint-active .hint-click-target {
+body.hint-active:not(.hint-active-soft) .hint-click-target {
     position: relative;
     z-index: 3;
     animation: hintClickTargetBrighten 1.05s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    body.hint-active .hint-click-target {
+    body.hint-active:not(.hint-active-soft) .hint-click-target {
         animation: none;
         filter: brightness(1.25) saturate(1.1);
     }
@@ -324,6 +326,26 @@ body {
     touch-action: none;
     overscroll-behavior: none;
     cursor: inherit; /* Use body's custom cursor */
+}
+
+/* Per-hex HP/s on the water-power map (DOM so font size is not scaled by the canvas CTM). */
+.water-power-hex-labels {
+    position: absolute;
+    pointer-events: none;
+    z-index: 4;
+    overflow: hidden;
+}
+
+.water-power-hex-label {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    font-family: "Exo 2", system-ui, sans-serif;
+    font-weight: 700;
+    color: #ffffff;
+    line-height: 1;
+    text-align: center;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
 }
 
 /* Screen shake animation for boss abilities */
@@ -1655,6 +1677,17 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     overflow: visible;
 }
 
+/*
+ * Hero blessing hologram — inventory / HUD canvases mirror the map foil blit.
+ * Source <img>s are opacity:0 (still laid out); canvases inherit their box/transform.
+ * Blit uses object-fit:contain so aspect matches the underlying icon.
+ */
+.hero-blessing-holo-canvas {
+    pointer-events: none;
+    image-rendering: -webkit-optimize-contrast;
+    image-rendering: auto;
+}
+
 /* Sixagon art is a tight hex. 25% larger than the 64px item icons, nudged down to sit in the frame like upgrade plans. */
 .inventory-item.sixagon-inventory-card .icon {
     margin-top: 11px;
@@ -1690,6 +1723,39 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 .inventory-item .icon .icon-inner .emoji-icon {
     font-size: 32px;
     line-height: 1;
+}
+
+/* Shop tab cards: icons 10% larger */
+#shopGridTowers .inventory-item .icon .icon-inner,
+#shopGridItems .inventory-item .icon .icon-inner,
+#shopGridPowerups .inventory-item .icon .icon-inner {
+    transform: translate(-50%, -50%) scale(1.1);
+}
+
+#shopGridTowers .inventory-item .icon .icon-inner .emoji-icon,
+#shopGridItems .inventory-item .icon .icon-inner .emoji-icon,
+#shopGridPowerups .inventory-item .icon .icon-inner .emoji-icon {
+    font-size: 35.2px;
+}
+
+/* Player inventory (+ scenario placement strip): icons 10% larger */
+#inventoryGrid .inventory-item .icon .icon-inner,
+#inventoryGridArtifacts .inventory-item .icon .icon-inner,
+.placement-scenario-inventory .inventory-item .icon .icon-inner {
+    transform: translate(-50%, -50%) scale(1.1);
+}
+
+#inventoryGrid .inventory-item .icon .icon-inner .emoji-icon,
+#inventoryGridArtifacts .inventory-item .icon .icon-inner .emoji-icon,
+.placement-scenario-inventory .inventory-item .icon .icon-inner .emoji-icon {
+    font-size: 35.2px;
+}
+
+/* Timepiece inventory only: +10% scale & 10px lower vs other inventory icons (beats #inventoryGrid … scale rule) */
+#inventoryGrid .inventory-item#timepiece-inventory .icon .icon-inner,
+#inventoryGridArtifacts .inventory-item#timepiece-inventory .icon .icon-inner,
+.placement-scenario-inventory .inventory-item#timepiece-inventory .icon .icon-inner {
+    transform: translate(-50%, calc(-50% + 10px)) scale(1.331);
 }
 
 .inventory-item .name {
@@ -1751,7 +1817,12 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 }
 
 /* Inventory tab only: shift upgrade plan scroll art down (shop unchanged) */
-#upgrade-plan-inventory > .icon, #movement-token-inventory > .icon, #specialty-plan-inventory > .icon, #tree-juice-inventory > .icon {
+#upgrade-plan-inventory > .icon,
+#movement-token-inventory > .icon,
+#specialty-plan-inventory > .icon,
+#tree-juice-inventory > .icon,
+#hexelixir-to-place > .icon,
+#scenario-tree-juice > .icon {
     margin-top: 10px;
 }
 
@@ -1976,6 +2047,301 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     overflow: visible;
     padding-top: 30px;
 }
+
+.group-feat-banner {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 30px;
+    width: max-content;
+    max-width: none;
+    margin: 7px auto 10px;
+    padding: 0 16px;
+    box-sizing: border-box;
+    pointer-events: none;
+    position: relative;
+    z-index: 3;
+}
+
+.group-feat-row {
+    --feat-color: #FEEF1A;
+    --feat-extrude-1: #5a3a00;
+    --feat-extrude-2: #2a1600;
+    --feat-glow: rgba(254, 239, 26, 0.55);
+    --feat-glow-soft: rgba(254, 239, 26, 0.28);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 1px;
+    flex: 0 0 auto;
+    line-height: 1;
+}
+
+.group-feat-row--defender {
+    --feat-color: #5CFF4A;
+    --feat-extrude-1: #145a0a;
+    --feat-extrude-2: #0a2a04;
+    --feat-glow: rgba(92, 255, 74, 0.55);
+    --feat-glow-soft: rgba(92, 255, 74, 0.28);
+}
+
+.group-feat-row--hunter {
+    --feat-color: #FF3A3A;
+    --feat-extrude-1: #5a0a0a;
+    --feat-extrude-2: #2a0404;
+    --feat-glow: rgba(255, 58, 58, 0.55);
+    --feat-glow-soft: rgba(255, 58, 58, 0.28);
+}
+
+.group-feat-row--protector {
+    --feat-color: #4AF8FF;
+    --feat-extrude-1: #0a4a6e;
+    --feat-extrude-2: #042838;
+    --feat-glow: rgba(74, 248, 255, 0.55);
+    --feat-glow-soft: rgba(74, 248, 255, 0.28);
+}
+
+.group-feat-title-row {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    pointer-events: auto;
+    cursor: var(--cursor-default);
+}
+
+.group-feat-title-icon {
+    width: auto;
+    height: 30px;
+    flex-shrink: 0;
+    object-fit: contain;
+    image-rendering: crisp-edges;
+    pointer-events: none;
+}
+
+.group-feat-title {
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-weight: 400;
+    font-size: 30px;
+    letter-spacing: 0.04em;
+    line-height: 1.05;
+    white-space: nowrap;
+    color: var(--feat-color);
+    -webkit-text-stroke: 2px #140200;
+    paint-order: stroke fill;
+    text-shadow:
+        0 3px 0 var(--feat-extrude-1),
+        0 6px 0 var(--feat-extrude-2),
+        0 0 12px var(--feat-glow),
+        0 0 28px var(--feat-glow-soft);
+    transform: translateY(0.14em);
+    pointer-events: none;
+}
+
+.group-feat-row--missed {
+    opacity: 0.18;
+    transition: opacity 0.25s ease;
+}
+
+.group-feat-banner.is-pending .group-feat-row--missed {
+    opacity: 0;
+    transition: none;
+}
+
+.group-feat-row--hit .group-feat-title-row,
+.group-feat-row--hit .group-feat-streak-line {
+    opacity: 0;
+}
+
+.group-feat-row--hit.is-in .group-feat-title-row {
+    animation: group-feat-title-pop 0.55s cubic-bezier(0.22, 1.4, 0.36, 1) both;
+}
+
+.group-feat-row--hit.is-in .group-feat-streak-line {
+    animation: group-feat-streak-in 0.55s cubic-bezier(0.22, 1.4, 0.36, 1) both;
+}
+
+.group-feat-streak-line {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    line-height: 1;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.group-feat-streak-cluster {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: center;
+    gap: 6px;
+    line-height: 1;
+    transform: translateY(-3px);
+}
+
+.group-feat-cash {
+    font-size: 18px;
+    letter-spacing: 0;
+    line-height: 1;
+    color: #00FF88;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+    white-space: nowrap;
+    pointer-events: auto;
+    cursor: var(--cursor-default);
+    display: inline-block;
+    transform-origin: center center;
+}
+
+.group-feat-cash.group-feat-cash--streak-applied-pulse {
+    animation: group-feat-cash-streak-pulse 0.55s cubic-bezier(0.22, 1.4, 0.36, 1) both;
+}
+
+.group-feat-streaking {
+    font-family: "Exo 2", sans-serif;
+    font-weight: 700;
+    font-size: 11px;
+    letter-spacing: 0;
+    line-height: 1.15;
+    text-transform: none;
+    color: var(--feat-color);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+}
+
+.group-feat-streak-mult {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 0;
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-weight: 400;
+    font-size: 22px;
+    letter-spacing: 0.04em;
+    line-height: 1;
+    color: var(--feat-color);
+    -webkit-text-stroke: 1.5px #140200;
+    paint-order: stroke fill;
+    text-shadow:
+        0 2px 0 var(--feat-extrude-1),
+        0 4px 0 var(--feat-extrude-2),
+        0 0 10px var(--feat-glow);
+    transform: translateY(0.12em);
+}
+
+.group-feat-streak-mult-x,
+.group-feat-streak-ticker,
+.group-feat-streak-ticker-viewport,
+.group-feat-streak-ticker-digit {
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-weight: 400;
+    letter-spacing: 0.04em;
+}
+
+.group-feat-streak-mult-x {
+    flex: none;
+    -webkit-text-stroke: 1.5px #140200;
+    paint-order: stroke fill;
+    text-shadow:
+        0 2px 0 var(--feat-extrude-1),
+        0 4px 0 var(--feat-extrude-2),
+        0 0 10px var(--feat-glow);
+}
+
+.group-feat-streak-ticker {
+    display: inline-block;
+    flex: none;
+    vertical-align: baseline;
+    overflow: hidden;
+    height: 1em;
+    line-height: 1;
+}
+
+.group-feat-streak-ticker-viewport {
+    display: block;
+    overflow: hidden;
+    height: 1em;
+    line-height: 1;
+}
+
+.group-feat-streak-ticker-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    will-change: transform;
+}
+
+.group-feat-streak-ticker-digit {
+    display: block;
+    flex: none;
+    height: 1em;
+    line-height: 1;
+    text-align: center;
+    color: inherit;
+    -webkit-text-stroke: 1.5px #140200;
+    paint-order: stroke fill;
+    text-shadow:
+        0 2px 0 var(--feat-extrude-1),
+        0 4px 0 var(--feat-extrude-2),
+        0 0 10px var(--feat-glow);
+}
+
+@keyframes group-feat-title-pop {
+    0% { transform: scale(0.72); opacity: 0; }
+    70% { transform: scale(1.08); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes group-feat-streak-in {
+    0% { transform: scale(0.72); opacity: 0; }
+    70% { transform: scale(1.08); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes group-feat-cash-streak-pulse {
+    0% { transform: scale(0.82); filter: brightness(1); }
+    45% { transform: scale(1.14); filter: brightness(1.4); }
+    100% { transform: scale(1); filter: brightness(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .group-feat-streak-ticker-rail {
+        will-change: auto;
+    }
+    .group-feat-row--hit.is-in .group-feat-title-row,
+    .group-feat-row--hit.is-in .group-feat-streak-line {
+        animation: none;
+        opacity: 1;
+        transform: none;
+    }
+    .group-feat-row--hit.is-in .group-feat-title-row .group-feat-title {
+        transform: translateY(0.14em);
+    }
+}
+
+.collection-award-streak-peak {
+    position: absolute;
+    bottom: 20px;
+    left: 17px;
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-size: 18px;
+    font-weight: 400;
+    line-height: 1;
+    color: #FF67E7;
+    text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.85), -1px -1px 2px rgba(0, 0, 0, 0.5);
+    z-index: 1000;
+    pointer-events: none;
+    transform: translateY(0.21em);
+}
+
+.collection-award-item .icon-inner img {
+    height: 72px;
+    width: auto;
+}
 .wave-complete-header-container > div:not(.wave-complete-star-rating) {
     top: calc(50% + 15px) !important;
 }
@@ -1983,6 +2349,63 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 /* Stars sit above the title; don't clip them at the modal content box. */
 #waveCompleteModal:not(.placement-phase) .modal-frame-content {
     overflow: visible;
+}
+
+/* Timepiece rewind — full viewport over HUD + canvas; map fades in underneath */
+.timepiece-cinematic {
+    position: fixed;
+    inset: 0;
+    z-index: 1500;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    contain: layout style;
+}
+
+.timepiece-cinematic-backdrop {
+    position: absolute;
+    inset: 0;
+    background: #000;
+    opacity: 0;
+    will-change: opacity;
+}
+
+.timepiece-cinematic-icon {
+    position: relative;
+    z-index: 2;
+    width: auto;
+    height: auto;
+    max-width: min(520px, 72vw);
+    max-height: min(520px, 72vh);
+    transform: translateY(10px);
+    object-fit: contain;
+    image-rendering: -webkit-optimize-contrast;
+    image-rendering: auto;
+    opacity: 0;
+    filter: drop-shadow(0 0 48px rgba(232, 197, 71, 0.35));
+    will-change: opacity, transform, left, top, width;
+    pointer-events: none;
+}
+
+/* Inventory → center screen (fixed layer above backdrop) */
+.timepiece-cinematic-icon.timepiece-cinematic-icon--flying {
+    position: fixed;
+    z-index: 1502;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    transform: none;
+}
+
+.timepiece-cinematic-icon.timepiece-cinematic-icon--centered {
+    position: fixed;
+    z-index: 1502;
+    left: 50%;
+    top: 50%;
+    max-width: min(520px, 72vw);
+    max-height: min(520px, 72vh);
+    transform: translate(-50%, calc(-50% + 10px));
 }
 
 /* Clash-style wave-complete star showcase (center pops, then fly to the title) */
@@ -2623,13 +3046,14 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     transform: translateX(0) scale(1);
 }
 
+/* Sprite only — size + viewport crop on img (pill unchanged); max-height not tied to small wrapper */
 .modal-overlay.artifact-trader-modal > .wave-complete-hero-graphic.artifact-trader-portrait img {
-    width: 240px !important;
-    max-height: calc(100% - 52px);
+    width: 375px !important;
+    max-height: min(62vh, 500px) !important;
     height: auto;
-    left: 0 !important;
+    left: -72px !important;
     top: auto;
-    bottom: 52px;
+    bottom: -40px;
     object-fit: contain;
     object-position: left bottom;
     transform: scaleX(-1);
@@ -2719,6 +3143,8 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 .wave-complete-stat-celebrate {
     animation: waveCompleteStatCelebratePulse 1.15s ease-in-out infinite;
     transform-origin: center center;
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-weight: 400;
 }
 
 .wave-complete-high-score {
@@ -2730,27 +3156,52 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     width: auto;
     white-space: nowrap;
     text-align: center;
-    font-weight: bold;
+    font-weight: 400;
     color: #FFD700;
     text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
     z-index: 2;
     pointer-events: none;
     letter-spacing: 0;
-    font-family: "Exo 2", sans-serif;
+    font-family: "Luckiest Guy", Impact, sans-serif;
+}
+
+/* Stack qty on dig-site reward rows in wave-complete modals */
+.wave-complete-reward-stack-badge {
+    font-family: "Luckiest Guy", Impact, sans-serif !important;
+    font-weight: 400 !important;
+    transform: translateY(0.1em);
+}
+
+/* Fires extinguished: count + par on one line (Luckiest Guy), “par” tucked under par digits */
+.wave-complete-extinguish-count {
+    display: inline-flex;
+    align-items: center;
+    line-height: 1;
+    white-space: nowrap;
+    /* Single baseline nudge for the whole figure (avoid per-span transforms fighting flex centering). */
+    transform: translateY(0.21em);
+}
+
+.wave-complete-extinguish-count .modal-luckiest-figure {
+    transform: none;
+    line-height: 1;
+    display: block;
 }
 
 .wave-complete-par-label {
     position: relative;
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    line-height: 1;
 }
 
 .wave-complete-par-word {
     position: absolute;
-    top: calc(100% + 1px);
+    top: calc(100% - 5px);
     left: 50%;
     transform: translateX(-50%);
     color: rgba(148, 163, 184, 0.92);
-    font-size: 11px;
+    font-size: 10px;
     font-weight: normal;
     font-family: "Exo 2", sans-serif;
     line-height: 1;
@@ -4261,6 +4712,21 @@ body > .character-speech-bubble {
     min-width: 126px;
 }
 
+/* Perimeter, sentinel, and charge tower unlock art — 50% larger in the Unlocks gallery only */
+.meta-progression-gallery-icon-wrap:has(.meta-progression-tower-icon--perimeter),
+.meta-progression-gallery-icon-wrap:has(.meta-progression-tower-icon--sentinel),
+.meta-progression-gallery-icon-wrap:has(.meta-progression-tower-icon--charge) {
+    width: 135px;
+    min-width: 135px;
+}
+
+.meta-progression-gallery-icon-wrap .meta-progression-tower-icon--perimeter,
+.meta-progression-gallery-icon-wrap .meta-progression-tower-icon--sentinel,
+.meta-progression-gallery-icon-wrap .meta-progression-tower-icon--charge {
+    transform: scale(1.5);
+    transform-origin: center center;
+}
+
 .meta-burning-stack img {
     position: absolute;
     width: 78px;
@@ -5149,9 +5615,58 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 14px;
+    gap: 26px;
     margin: 8px auto 16px;
     flex-wrap: wrap;
+}
+
+#confirmModal .modal-purchase-tower-icon {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: visible;
+    margin-right: 2px;
+}
+
+/* Tower shop purchase confirms — room for 2× art (rain arms, jet barrel) */
+#confirmModal.modal-overlay.confirm-modal-purchase.confirm-modal-tower-purchase.active > .modal.modal-frame-9patch {
+    width: 660px;
+    min-width: 660px;
+    max-width: min(660px, calc(100vw - 40px));
+}
+
+#confirmModal.confirm-modal-tower-purchase .modal-frame-content {
+    overflow-x: visible;
+    overflow-y: visible;
+}
+
+#confirmModal .modal-purchase-item-row.modal-purchase-item-row--tower,
+#confirmModal .modal-purchase-item-row:has(.modal-purchase-tower-icon) {
+    gap: 12px;
+    flex-wrap: nowrap;
+    max-width: none;
+    padding: 0 16px;
+    overflow: visible;
+}
+
+#confirmModal .modal-purchase-item-row.modal-purchase-item-row--tower .modal-purchase-tower-icon,
+#confirmModal .modal-purchase-item-row:has(.modal-purchase-tower-icon) .modal-purchase-tower-icon {
+    margin-right: 4px;
+    min-width: 108px;
+    padding: 0 8px;
+    overflow: visible;
+}
+
+#confirmModal .modal-purchase-item-row.modal-purchase-item-row--tower .modal-quantity-times,
+#confirmModal .modal-purchase-item-row:has(.modal-purchase-tower-icon) .modal-quantity-times {
+    margin-left: 36px;
+    margin-right: 4px;
+    flex-shrink: 0;
+}
+
+#confirmModal .modal-purchase-tower-icon [style*="turretRotatePivot"] {
+    transform-origin: center center;
 }
 
 #confirmModal .modal-purchase-item-row .modal-item-icon,
@@ -5364,7 +5879,14 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 #confirmModal .token-voucher-bundle-qty,
 #confirmModal .token-voucher-bundle-payout,
 #confirmModal .auto-shields-confirm-count,
-#confirmModal .artifact-trader-reward-count {
+#confirmModal .artifact-trader-reward-count,
+.placement-scenario-currency-amount,
+.placement-boss-reward-amount,
+.scenario-currency-earned,
+.hexalon-sample-bonus,
+.group-feat-cash,
+.save-slot-currency,
+.overlay-top-stats .floating-stat-currency {
     font-family: "Luckiest Guy", Impact, sans-serif !important;
     font-weight: 400 !important;
     text-transform: none;
@@ -5441,11 +5963,9 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 .bottom-edge-power-ups .power-up-indicator[data-index="8"] img { animation-delay: 2.4s; }
 .bottom-edge-power-ups .power-up-indicator[data-index="9"] img { animation-delay: 2.7s; }
 
-/* Animate transform (compositor-only) instead of `top`, which forced a layout +
-   paint pass every animation frame for each visible power-up indicator. */
 @keyframes powerUpFloat {
-    0%, 100% { transform: translateX(-50%) translateY(0); }
-    50% { transform: translateX(-50%) translateY(-6px); }
+    0%, 100% { top: 0px; } /* Image at default position - shows less */
+    50% { top: -6px; } /* Image moves up - shows more of it */
 }
 
 .bottom-edge-power-ups .power-up-indicator img {
@@ -5489,6 +6009,12 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 .bottom-edge-power-ups .power-up-separator {
     width: 24px; /* Gap between permanent and temporary power-ups */
     flex-shrink: 0;
+}
+
+/* Hero blessing on map HUD: keep icons visible (no holo canvas); subtle foil shimmer on the sprite. */
+.bottom-edge-power-ups .power-up-indicator.hero-blessed img {
+    filter: drop-shadow(0 0 5px rgba(120, 220, 255, 0.55))
+        drop-shadow(0 0 10px rgba(200, 140, 255, 0.35));
 }
 
 /* Tooltips for bottom-edge power-ups now use the centralized #game-tooltip system */
@@ -6160,6 +6686,34 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     pointer-events: none;
 }
 
+.sentinel-mode-btn-icon-stack {
+    position: relative;
+    width: 44px;
+    height: 36px;
+    flex-shrink: 0;
+    pointer-events: none;
+}
+
+.sentinel-mode-btn-icon-stack .sentinel-mode-btn-icon {
+    position: absolute;
+    height: 28px;
+    max-height: 28px;
+    max-width: 34px;
+}
+
+.sentinel-mode-btn-icon-stack .sentinel-mode-btn-icon:nth-child(1) {
+    left: 0;
+    top: 0;
+    z-index: 1;
+}
+
+.sentinel-mode-btn-icon-stack .sentinel-mode-btn-icon:nth-child(2) {
+    left: 12px;
+    top: 8px;
+    z-index: 2;
+    filter: drop-shadow(-2px -1px 1px rgba(0, 0, 0, 0.55));
+}
+
 .sentinel-mode-btn-icon--vortex {
     animation: sentinel-mode-vortex-spin 2.8s linear infinite;
 }
@@ -6217,6 +6771,8 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 .perimeter-mode-buttons {
     display: grid;
     grid-template-columns: 1fr 1fr;
+    grid-template-rows: repeat(5, auto);
+    grid-auto-flow: column;
     gap: 6px;
 }
 
@@ -6307,6 +6863,8 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 .charge-mode-buttons {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
+    grid-template-rows: repeat(4, auto);
+    grid-auto-flow: column;
     gap: 5px;
 }
 
@@ -6443,27 +7001,27 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     color: #9aff8e;
 }
 
-/* Area — red */
+/* Area — blue */
 .charge-mode-impact-btn--area.charge-mode-impact-btn--active {
-    background: rgba(247, 55, 92, 0.38);
-    border-color: #ff6b85;
+    background: rgba(0, 217, 255, 0.32);
+    border-color: #5ce8ff;
 }
 
 .charge-mode-impact-btn--area.charge-mode-impact-btn--active .charge-mode-impact-btn-label {
-    color: #ffd0d8;
+    color: #d0f8ff;
 }
 
 .charge-mode-impact-btn--area.charge-mode-impact-btn--inactive {
-    border-color: rgba(247, 55, 92, 0.35);
+    border-color: rgba(0, 217, 255, 0.35);
 }
 
 .charge-mode-impact-btn--area.charge-mode-impact-btn--inactive:hover {
-    background: rgba(247, 55, 92, 0.28);
-    border-color: rgba(255, 107, 133, 0.85);
+    background: rgba(0, 217, 255, 0.24);
+    border-color: rgba(92, 232, 255, 0.85);
 }
 
 .charge-mode-impact-btn--area.charge-mode-impact-btn--inactive:hover .charge-mode-impact-btn-label {
-    color: #ff9eb0;
+    color: #9eefff;
 }
 
 /* Balance — green */
@@ -6489,27 +7047,27 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     color: #9aff8e;
 }
 
-/* Power — blue */
+/* Power — red */
 .charge-mode-impact-btn--power.charge-mode-impact-btn--active {
-    background: rgba(0, 217, 255, 0.32);
-    border-color: #5ce8ff;
+    background: rgba(247, 55, 92, 0.38);
+    border-color: #ff6b85;
 }
 
 .charge-mode-impact-btn--power.charge-mode-impact-btn--active .charge-mode-impact-btn-label {
-    color: #d0f8ff;
+    color: #ffd0d8;
 }
 
 .charge-mode-impact-btn--power.charge-mode-impact-btn--inactive {
-    border-color: rgba(0, 217, 255, 0.35);
+    border-color: rgba(247, 55, 92, 0.35);
 }
 
 .charge-mode-impact-btn--power.charge-mode-impact-btn--inactive:hover {
-    background: rgba(0, 217, 255, 0.24);
-    border-color: rgba(92, 232, 255, 0.85);
+    background: rgba(247, 55, 92, 0.28);
+    border-color: rgba(255, 107, 133, 0.85);
 }
 
 .charge-mode-impact-btn--power.charge-mode-impact-btn--inactive:hover .charge-mode-impact-btn-label {
-    color: #9eefff;
+    color: #ff9eb0;
 }
 
 .charge-mode-btn--disabled .charge-mode-btn-label {
@@ -8944,8 +9502,17 @@ body.game-over-map-locked #sidePanelToggle {
     user-select: none;
 }
 
-/* Inventory icon-inner centering does not apply once the node is cloned into the ghost.
-   Without this, the sixagon image hangs off the top-left of the 48px box. */
+/* Inventory icon-inner centering does not apply once cloned into the ghost. */
+.tower-drag-ghost .icon-inner {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
 .tower-drag-ghost.sixagon-drag-ghost .icon-inner {
     position: absolute;
     top: 50%;
@@ -9461,7 +10028,11 @@ body.game-not-started .overlay-top-stats {
     transform: translateY(0.22em);
 }
 .overlay-top-stats .floating-stat-currency {
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-weight: 400;
+    font-size: 22px;
     color: #00FF88;
+    transform: translateY(0.22em);
 }
 .overlay-top-stats .floating-stat-level {
     display: inline-flex;
@@ -9666,7 +10237,7 @@ body.game-not-started .water-power-legend {
     position: relative;
     z-index: 100;
     width: 100%;
-    max-width: 160px;
+    max-width: 140px;
     box-sizing: border-box;
     padding: 4px 0 0 8px;
     pointer-events: auto;
@@ -9675,7 +10246,7 @@ body.game-not-started .water-power-legend {
 
 /* Room for the settings gear that sits just to the right of a card */
 .tower-status-panel:has(.tower-settings-gear) {
-    max-width: 210px;
+    max-width: 190px;
 }
 
 .tower-status-header-row {
@@ -9689,8 +10260,9 @@ body.game-not-started .water-power-legend {
 .tower-status-scroll-area {
     /* Grow only as tall as the towers need; start scrolling once it fills the available space.
        Using max-height (not a fixed height) keeps the empty area below the cards from covering
-       the canvas — so the bottom-left hero portrait stays hoverable when only a few towers exist. */
-    max-height: calc(100vh - 580px);
+       the canvas — so the bottom-left hero portrait stays hoverable when only a few towers exist.
+       --map-towers-scroll-max-height is updated by syncMapTowersScrollMaxHeight(). */
+    max-height: var(--map-towers-scroll-max-height, calc(100vh - 580px));
     overflow-y: auto;
     overflow-x: hidden;
     padding-right: 2px;
@@ -9716,6 +10288,32 @@ body.game-not-started .water-power-legend {
 
 .tower-status-scroll-area:has(.tower-settings-gear) {
     padding-right: 48px;
+}
+
+/* Scroll edge fade — classes toggled in towerStatusPanel.js when more content is off-screen */
+.tower-status-scroll-area--fade-top:not(.tower-status-scroll-area--fade-bottom) {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 100%);
+}
+.tower-status-scroll-area--fade-bottom:not(.tower-status-scroll-area--fade-top) {
+    -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 22px), transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 22px), transparent 100%);
+}
+.tower-status-scroll-area--fade-top.tower-status-scroll-area--fade-bottom {
+    -webkit-mask-image: linear-gradient(
+        to bottom,
+        transparent 0,
+        #000 22px,
+        #000 calc(100% - 22px),
+        transparent 100%
+    );
+    mask-image: linear-gradient(
+        to bottom,
+        transparent 0,
+        #000 22px,
+        #000 calc(100% - 22px),
+        transparent 100%
+    );
 }
 
 .tower-status-list {
@@ -9751,19 +10349,16 @@ body.game-not-started .water-power-legend {
     top: 50%;
     width: 28px;
     transform: translateY(-50%);
-    opacity: 0;
-    pointer-events: none;
+    opacity: 1;
+    pointer-events: auto;
     transition: opacity 0.15s ease, transform 0.15s ease;
 }
 
-.tower-status-row:hover .tower-settings-gear--status,
-.tower-status-row--settings-open .tower-settings-gear--status {
-    opacity: 1;
-    pointer-events: auto;
+.tower-settings-gear--status img {
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.9)) drop-shadow(0 0 3px rgba(0, 0, 0, 0.6));
 }
 
-.tower-status-row:hover .tower-settings-gear--status:hover,
-.tower-status-row--settings-open .tower-settings-gear--status:hover {
+.tower-settings-gear--status:hover {
     opacity: 0.85;
     transform: translateY(calc(-50% - 2px));
 }
@@ -11070,6 +11665,78 @@ body.hint-active .water-power-toggle * {
     font-variant-numeric: tabular-nums;
     text-align: left;
     flex-shrink: 0;
+}
+
+.tooltip-tower-header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding-bottom: 10px;
+    margin-bottom: 0;
+}
+
+.tooltip-tower-icon {
+    flex-shrink: 0;
+    width: 76px;
+    min-width: 76px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transform: translateX(-10px) scale(0.8);
+    transform-origin: center center;
+}
+
+.tooltip-tower-header-right {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    line-height: 1.2;
+    min-width: 0;
+    padding-left: 2px;
+    justify-content: center;
+}
+
+.tooltip-tower-vitals {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+}
+
+.tooltip-extinguish-type {
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.35;
+    white-space: nowrap;
+}
+
+.tooltip-extinguish-type-label {
+    color: #FFFFFF;
+    font-weight: 700;
+}
+
+.tooltip-extinguish-type-value {
+    font-size: 13px;
+    font-weight: 400;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+}
+
+/* Shared tints for WATER / SUPPRESSION keywords (tooltips + tower stats). */
+.extinguish-type-value--water {
+    color: #8EDBFF;
+}
+
+.extinguish-type-value--suppression {
+    color: #FFC896;
+}
+
+.tooltip-suppression-meta-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
 }
 
 .tooltip-hp-stack {
@@ -12512,9 +13179,9 @@ body.hint-active .water-power-toggle * {
     }
 }
 
-/* Tips: just right of bottom-center so he clears the settings note. */
-#hintArrow .cheebry-helper,
-.hint-arrow .cheebry-helper {
+/* Tips with a Got it button: larger Cheebry, bottom-center so he clears the settings note. */
+#hintArrow .tutorial-speech-bubble:has(.tutorial-speech-bubble-btn:not([style*="display: none"])) .cheebry-helper,
+.hint-arrow .tutorial-speech-bubble:has(.tutorial-speech-bubble-btn:not([style*="display: none"])) .cheebry-helper {
     right: auto;
     left: calc(50% + 6px);
     bottom: -23px;
@@ -12523,10 +13190,12 @@ body.hint-active .water-power-toggle * {
     transform: translateX(-50%);
 }
 
-/* Tutorial steps with no CTA: smaller Cheebry, tucked into the bottom-right corner.
+/* Tutorial steps and tips with no CTA: smaller Cheebry, tucked into the bottom-right corner.
    Top lines keep the normal right padding. A lead float (no shape) plus a gap float
    shorten only the lines beside him. Short copy uses .cheebry-pad-full instead. */
 #tutorialArrow .tutorial-speech-bubble.cheebry-pad-full:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))),
+#hintArrow .tutorial-speech-bubble.cheebry-pad-full:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))),
+.hint-arrow .tutorial-speech-bubble.cheebry-pad-full:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))),
 #tutorialHexIndicator .tutorial-speech-bubble.cheebry-pad-full,
 .tutorial-water-tank-bubble.cheebry-pad-full {
     padding-right: 63px;
@@ -12542,6 +13211,8 @@ body.hint-active .water-power-toggle * {
 }
 
 #tutorialArrow .tutorial-speech-bubble:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))):not(.cheebry-pad-full) .cheebry-corner-lead,
+#hintArrow .tutorial-speech-bubble:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))):not(.cheebry-pad-full) .cheebry-corner-lead,
+.hint-arrow .tutorial-speech-bubble:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))):not(.cheebry-pad-full) .cheebry-corner-lead,
 #tutorialHexIndicator .tutorial-speech-bubble:not(.cheebry-pad-full) .cheebry-corner-lead,
 .tutorial-water-tank-bubble:not(.cheebry-pad-full) .cheebry-corner-lead {
     display: block;
@@ -12553,6 +13224,8 @@ body.hint-active .water-power-toggle * {
 }
 
 #tutorialArrow .tutorial-speech-bubble:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))):not(.cheebry-pad-full) .cheebry-corner-gap,
+#hintArrow .tutorial-speech-bubble:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))):not(.cheebry-pad-full) .cheebry-corner-gap,
+.hint-arrow .tutorial-speech-bubble:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))):not(.cheebry-pad-full) .cheebry-corner-gap,
 #tutorialHexIndicator .tutorial-speech-bubble:not(.cheebry-pad-full) .cheebry-corner-gap,
 .tutorial-water-tank-bubble:not(.cheebry-pad-full) .cheebry-corner-gap {
     display: block;
@@ -12563,12 +13236,16 @@ body.hint-active .water-power-toggle * {
 }
 
 #tutorialArrow .tutorial-speech-bubble:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))) .tutorial-speech-bubble-text,
+#hintArrow .tutorial-speech-bubble:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))) .tutorial-speech-bubble-text,
+.hint-arrow .tutorial-speech-bubble:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))) .tutorial-speech-bubble-text,
 #tutorialHexIndicator .tutorial-speech-bubble .tutorial-speech-bubble-text,
 .tutorial-water-tank-bubble .tutorial-speech-bubble-text {
     display: block;
 }
 
 #tutorialArrow .tutorial-speech-bubble:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))) .cheebry-helper,
+#hintArrow .tutorial-speech-bubble:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))) .cheebry-helper,
+.hint-arrow .tutorial-speech-bubble:not(:has(.tutorial-speech-bubble-btn:not([style*="display: none"]))) .cheebry-helper,
 #tutorialHexIndicator .cheebry-helper,
 .tutorial-water-tank-bubble .cheebry-helper {
     height: 73.5px;
@@ -12729,10 +13406,11 @@ body.hint-active .water-power-toggle * {
 .tutorial-arrow.hint-placement-tilt .tutorial-arrow-icon {
     transform: rotate(0deg);
 }
-#hintArrow.hint-placement-tilt .cheebry-helper,
-.hint-arrow.hint-placement-tilt .cheebry-helper {
-    height: 96px;
-    bottom: -16px;
+/* Compact placement tips: smaller Cheebry, still centered above the footer (not corner-wrap). */
+#hintArrow.hint-placement-tilt .tutorial-speech-bubble:has(.tutorial-speech-bubble-btn:not([style*="display: none"])) .cheebry-helper,
+.hint-arrow.hint-placement-tilt .tutorial-speech-bubble:has(.tutorial-speech-bubble-btn:not([style*="display: none"])) .cheebry-helper {
+    height: 73.5px;
+    bottom: -10px;
     left: calc(50% + 4px);
     right: auto;
     --cheebry-rest: translateX(-50%);
@@ -14178,8 +14856,6 @@ body.hint-active .water-power-toggle * {
 
 .placement-boss-reward-amount {
     font-size: 26px;
-    font-weight: bold;
-    font-family: "Exo 2", sans-serif;
     line-height: 1;
     margin-bottom: 5px;
 }
@@ -14746,6 +15422,34 @@ body.hint-active .water-power-toggle * {
     opacity: 0.9;
 }
 
+.wave-complete-sample-icon {
+    width: 50px;
+    height: auto;
+    object-fit: contain;
+    image-rendering: auto;
+    display: block;
+}
+
+.wave-complete-sample-check {
+    width: 36px;
+    height: auto;
+    object-fit: contain;
+    image-rendering: auto;
+    display: block;
+    margin-bottom: 5px;
+    align-self: flex-start;
+}
+
+.wave-complete-sample-check--collected {
+    filter:
+        brightness(0)
+        invert(72%)
+        sepia(88%)
+        saturate(1200%)
+        hue-rotate(90deg)
+        brightness(1.15);
+}
+
 .map-progression-tooltip-par--met {
     color: #00ff88;
 }
@@ -14946,6 +15650,7 @@ body:has(.dungeon-reward-overlay) #confirmModal.modal-overlay.active {
     display: flex;
     align-items: center;
     justify-content: center;
+    gap: 5px;
     width: 100%;
     min-height: 62px;
     border: 2px solid transparent;
@@ -14956,14 +15661,82 @@ body:has(.dungeon-reward-overlay) #confirmModal.modal-overlay.active {
     cursor: var(--cursor-default);
 }
 
+.specialty-level-card--has-icon {
+    justify-content: flex-start;
+    padding: 5px 8px;
+}
+
+.specialty-level-card-icon {
+    width: 44px;
+    height: 44px;
+    object-fit: contain;
+    flex-shrink: 0;
+    pointer-events: none;
+}
+
+/* Keep a fixed 44px layout slot so text lines up; scale only the drawn icon */
+.specialty-level-card[data-level="1"] .specialty-level-card-icon {
+    transform: scale(0.72);
+}
+
+.specialty-level-card[data-level="2"] .specialty-level-card-icon {
+    transform: scale(0.9);
+}
+
+/* Specialty level tooltips: icon fills tooltip height, always full brightness */
+.specialty-tooltip-level {
+    display: flex;
+    align-items: stretch;
+    gap: 12px;
+}
+
+.specialty-tooltip-level-icon-wrap {
+    position: relative;
+    flex: 0 0 112.5px;
+    width: 112.5px;
+    align-self: stretch;
+    min-height: 100px;
+}
+
+.specialty-tooltip-level-icon {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    opacity: 1 !important;
+    filter: none !important;
+    pointer-events: none;
+}
+
+/* Match card icon scale: level 1 = 72%, level 2 = 90% */
+.specialty-tooltip-level[data-level="1"] .specialty-tooltip-level-icon {
+    transform: scale(0.72);
+}
+
+.specialty-tooltip-level[data-level="2"] .specialty-tooltip-level-icon {
+    transform: scale(0.9);
+}
+
+.specialty-tooltip-level-body {
+    flex: 1;
+    min-width: 0;
+}
+
 .specialty-level-card-text {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 4px;
+    min-width: 0;
     pointer-events: none;
     text-align: center;
+}
+
+.specialty-level-card--has-icon .specialty-level-card-text {
+    align-items: flex-start;
+    text-align: left;
 }
 
 .specialty-level-card-level {
@@ -15214,7 +15987,7 @@ body:has(.dungeon-reward-overlay) #confirmModal.modal-overlay.active {
 #specialtyModal .artifact-trader-reward-count {
     font-family: "Luckiest Guy", Impact, sans-serif;
     font-weight: 400;
-    font-size: 20px;
+    font-size: 15px;
 }
 
 #specialtyModal .artifact-trader-reward-stack img {
@@ -15252,7 +16025,7 @@ body:has(.dungeon-reward-overlay) #confirmModal.modal-overlay.active {
 .specialty-column--time .artifact-trader-reward-count {
     position: static;
     font-family: "Luckiest Guy", Impact, sans-serif;
-    font-size: 16px;
+    font-size: 11px;
     font-weight: 400;
     line-height: 1;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
@@ -15432,9 +16205,9 @@ button.tower-stats-header-trigger.label {
 
 .tower-stats-metric {
     display: grid;
-    grid-template-columns: 54px 268px minmax(0, 1fr);
+    grid-template-columns: 62px 262px minmax(0, 1fr);
     align-items: center;
-    column-gap: 6px;
+    column-gap: 9px;
 }
 
 .tower-stats-metric-label {
@@ -15442,15 +16215,15 @@ button.tower-stats-header-trigger.label {
     font-size: 10px;
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.03em;
+    letter-spacing: 0.02em;
     line-height: 1.15;
-    width: 54px;
+    width: 62px;
     flex-shrink: 0;
-    white-space: pre-line;
+    white-space: nowrap;
 }
 
 .tower-stats-metric-bar-wrap {
-    width: 268px;
+    width: 262px;
     flex-shrink: 0;
 }
 
@@ -15472,13 +16245,31 @@ button.tower-stats-header-trigger.label {
     padding-left: 2px;
 }
 
+.tower-stats-extinguish-type {
+    margin-top: 2px;
+    margin-bottom: 0;
+    padding-top: 0;
+    color: rgba(203, 213, 225, 0.92);
+    font-family: "Exo 2", sans-serif;
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.35;
+}
+
+.tower-stats-extinguish-type-value {
+    font-size: 13px;
+    font-weight: 400;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+}
+
 .tower-stats-metric-value--varies {
     cursor: help;
 }
 
 .tower-stats-usage {
-    margin-top: 4px;
-    padding-top: 6px;
+    margin-top: 2px;
+    padding-top: 0;
     color: rgba(203, 213, 225, 0.92);
     font-family: "Exo 2", sans-serif;
     font-size: 14px;
@@ -15487,7 +16278,16 @@ button.tower-stats-header-trigger.label {
 }
 
 .tower-stats-usage-label {
+    color: #FFFFFF;
     font-weight: 700;
+}
+
+.tower-stats-description {
+    color: rgba(203, 213, 225, 0.92);
+    font-family: "Exo 2", sans-serif;
+    font-size: 10px;
+    font-weight: 400;
+    line-height: 1.4;
 }
 
 .tower-stats-metric-fill {
@@ -16698,7 +17498,7 @@ body:has(#superchargeOptionsModal.active) #confirmModal.modal-overlay.active {
     }
 }
 
-/* First-receipt item reveal. Sits above modals, tips, and tooltips. */
+/* Item intro reveal. Sits above modals, tips, and tooltips. */
 .item-reveal-overlay {
     position: fixed;
     inset: 0;

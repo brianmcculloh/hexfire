@@ -137,10 +137,7 @@ function shopPurchaseLabel(p) {
     return p.level != null ? `Suppression Bomb Level ${escapeHtml(String(p.level))}` : 'Suppression Bomb';
   }
   if (c === 'suppression_bundle') return 'Suppression Bomb Bundle';
-  if (c === 'shield_bundle') return 'Shield Bundle';
-  if (c === 'shield') {
-    return p.level != null ? `Shield Level ${escapeHtml(String(p.level))}` : 'Shield';
-  }
+  if (c === 'shield') return 'Shield';
   if (c === 'power_up') return p.powerUpId ? powerUpName(p.powerUpId) : 'Power-up';
   const labels = {
     town_health: 'Tree Juice',

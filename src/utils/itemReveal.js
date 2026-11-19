@@ -1,5 +1,5 @@
-// First-receipt reveal for rare run items. Core gameplay, not a tip: it cannot be turned off.
-// Each id shows once per run, the moment it is first granted, above every other screen.
+// Item-intro reveal for rare run items. Core gameplay, not a tip: it cannot be turned off.
+// Shows every time the item is granted. Simultaneous grants queue as separate screens.
 
 import { assetUrl } from './assetUrl.js';
 
@@ -134,24 +134,32 @@ function prefersReducedMotion() {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
 }
 
-function anotherScreenHoldsPause() {
+/**
+ * Modals and gameplay flows that should stay in front of post–item-reveal inventory tips.
+ * @param {object|null|undefined} gameState
+ * @returns {boolean}
+ */
+export function isScreenBlockingPostRevealTips(gameState) {
   if (document.querySelector('.modal-overlay.active')) return true;
   if (document.querySelector('.dungeon-reward-overlay, .dungeon-empty-overlay')) return true;
-  const gs = gameStateRef;
-  if (!gs) return true;
+  if (!gameState) return false;
   if (
-    gs.isDungeonRewardMode ||
-    gs.isUpgradeSelectionMode ||
-    gs.isBundleReceiptMode ||
-    gs.isRepairSelectionMode ||
-    gs.isPartsRecycleMode
+    gameState.isDungeonRewardMode ||
+    gameState.isUpgradeSelectionMode ||
+    gameState.isBundleReceiptMode ||
+    gameState.isRepairSelectionMode ||
+    gameState.isPartsRecycleMode
   ) {
     return true;
   }
-  if (gs.progressionSystem?.isComboLevelUpRevealPending?.()) return true;
-  if (gs.progressionSystem?.inLevelUpFlow) return true;
-  if (gs.waveSystem?._artifactTraderMidWaveSession) return true;
+  if (gameState.progressionSystem?.isComboLevelUpRevealPending?.()) return true;
+  if (gameState.progressionSystem?.inLevelUpFlow) return true;
+  if (gameState.waveSystem?._artifactTraderMidWaveSession) return true;
   return false;
+}
+
+function anotherScreenHoldsPause() {
+  return isScreenBlockingPostRevealTips(gameStateRef) || !gameStateRef;
 }
 
 function holdGameForReveal() {
@@ -495,7 +503,7 @@ function ensureOverlay() {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'item-reveal-dismiss cta-button cta-blue';
-  button.textContent = 'Hell yeah!';
+  button.textContent = 'Let\'s go!';
 
   frame.append(raysWash, rays, raysFine, halo, fxCanvas, spriteWrap);
   column.append(title, frame, nameEl, descEl, button);
@@ -503,9 +511,9 @@ function ensureOverlay() {
   document.body.appendChild(overlay);
 
   overlay.addEventListener('click', (e) => {
-    if (e.target?.closest?.('.item-reveal-frame')) return;
-    const onButton = !!e.target?.closest?.('.item-reveal-dismiss');
-    dismissItemReveal({ playSound: !onButton });
+    if (!e.target?.closest?.('.item-reveal-dismiss')) return;
+    // The global button handler already plays the click sound.
+    dismissItemReveal({ playSound: false });
   });
 }
 
@@ -534,7 +542,9 @@ function presentItemReveal(gameState, itemId) {
   overlay.classList.remove('is-open');
   overlay.setAttribute('aria-hidden', 'false');
   overlay.style.display = 'flex';
+  if (column) column.style.animation = 'none';
   void overlay.offsetWidth;
+  if (column) column.style.animation = '';
   overlay.classList.add('is-open');
 
   stopFx?.();
@@ -549,16 +559,13 @@ function presentItemReveal(gameState, itemId) {
 }
 
 /**
- * Show the reveal the first time this item is granted during the run.
- * Later grants of the same id do nothing. A second new id waits until this one closes.
+ * Show the item intro whenever this item is granted.
+ * If another intro is already open, this one waits until that one closes.
  * @param {object|null|undefined} gameState
  * @param {string} itemId
  */
 export function maybeRevealItem(gameState, itemId) {
   if (!gameState?.player || !ITEM_REVEALS[itemId]) return;
-  const seen = ensureSeen(gameState);
-  if (seen.has(itemId)) return;
-  seen.add(itemId);
   if (openId) {
     queue.push(itemId);
     return;
@@ -566,15 +573,25 @@ export function maybeRevealItem(gameState, itemId) {
   presentItemReveal(gameState, itemId);
 }
 
+function notifyInventoryHintAfterReveal(itemId) {
+  const hints = gameStateRef?.hintSystem;
+  if (!hints) return;
+  if (itemId === 'specialty_plans') hints.notify?.('firstSpecialtyPlanInventory');
+  else if (itemId === 'sixagon') hints.notify?.('firstSixagonInventory');
+}
+
 function dismissItemReveal({ playSound = true } = {}) {
   if (!openId) return;
   if (playSound) window.AudioManager?.playSFX?.('button1');
+  const dismissedId = openId;
   const next = queue.shift();
   if (next && gameStateRef) {
+    notifyInventoryHintAfterReveal(dismissedId);
     presentItemReveal(gameStateRef, next);
     return;
   }
   hideItemReveal(true);
+  notifyInventoryHintAfterReveal(dismissedId);
 }
 
 /**
@@ -614,11 +631,17 @@ export function seedLegacyItemReveals(gameState) {
     specs && typeof specs === 'object'
       ? Object.values(specs).some((v) => (Number(v) || 0) > 0)
       : false;
-  if (plans > 0 || anySpecialty) seen.add('specialty_plans');
+  if (plans > 0 || anySpecialty) {
+    seen.add('specialty_plans');
+    gameState.hintSystem?.dismissOrExpire?.('firstSpecialtyPlanInventory');
+  }
 
   const inv = Math.max(0, Math.floor(Number(gameState.player.inventory?.sixagons) || 0));
   const placed = gameState.sixagonSystem?.getAll?.()?.length || 0;
-  if (inv > 0 || placed > 0) seen.add('sixagon');
+  if (inv > 0 || placed > 0) {
+    seen.add('sixagon');
+    gameState.hintSystem?.dismissOrExpire?.('firstSixagonInventory');
+  }
 
   const ownedPasses = gameState.player.runShopPricePasses;
   if (Array.isArray(ownedPasses)) {

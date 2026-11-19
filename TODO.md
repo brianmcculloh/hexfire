@@ -2,111 +2,127 @@
 
 Queue:
 
-Next playtest balance considerations
-    --added default tower - more money
-    --towers increase from the start - less money
-    --power ups are much more expensive - less money
-    --sixagons were added - easier
-    --burning crates added, and chests/vaults now appear later - easier
-    --blackfyre spread rates increased from 0.2 to 0.3 - harder
-    --fire abysses were added - harder
-    --heroes throw more beneficial things onto the map - more money
-    --added hexalon samples - more money
-    --wave group 29 felt too easy last time, so see if that's still the case
+Bug: check if tips are reset and specialty is gained, does the sequencing result in the game resuming during spending the specialty plans?
 
-Full hotkey pass (pause, resume, etc.)
-    --hotkey overlay toggle window
+Need to do a hunter run and see how easy that is to accomplish, and make sure the required minimum number is doable but still feels hard and somewhat hurts chances of getting the other two awards.
 
-Fix AI descriptions everywhere
+Current/next playtest notes:
+    --increased starting currency to 20k and increased tower prices across the board
+    --reduced award amounts and streak amounts after wg10 this run because i had too much money
+    --reworked shields and suppression bombs - burning containers weren't really hurting towers a lot but they were stacked with shields so see if same thing happens next run
 
-Rewrite lore to be much more succinct
+Lore rewrite (rewrite each character as i progress through the next playtest)
+    --left off on The Grove Incarnate group 25
+        --tie the end speech into the next beginning speech better
+    --hero power speech
+    --boss speech
+    --victory speeches
+    --artifact trader speech
 
-Mobile
+New items/mechanics to add:
+--Tower types should be taken into acount for special spawning items - some should only be able to be hit with suppression, and some only with water
+--Samples and awards can be used/spent on super powerful items
+--Awards threshold requirements can be called "decorations" or "accolades"
+--items that call forth a random set of 3 heroes allowing the player to choose one to help with the current wave (can they stack for wave group 5?)
+--Add Trifecta awards that the player receives for getting all three awards for any group
 
-Multiplayer:
+After we finish our mechanics runs, do some runs for balance without changing any major mechanics
+    --do all three archetype runs and try some hybrid runs
+After the balance runs are done let's stress test for bugs
+
+quests unlockable with certain award reqs (wait for usage to reset on 11/4)
+    --each side of the main map has a quest opening
+        --they should be tied to specific character lore, but they should be new neutral characters
+        --you can only accept one at a time and can only be filling one requirement at a time.
+            --if you stop collecting for one and switch to the other, should the original one reset?
+    --when a quest is accepted it is achieved by hitting all requirements
+        --example: 10,000 fires, 100 vortexes, 10 hunter awards, etc.
+    --quests grant research (better term?)
+        --velocity: increases speed of projectiles
+        --immunity: rain and spread towers immune to burning containers
+        --adaptivity: jet towers concentrate all of their total area power on actual fires (including items)
+        --gravity: pulsing towers have a 50% fall off ring beyond the first ring
+        --rigidity: all shield amounts are doubled
+        --explosivity: all suppresion bombs get +2 uses and double damage
+    --they should boost existing archetypes like vortext hunter, suppressor, treasure hunter, etc.
+    --questgiver sprites can literally be floating outside the map edge they're tied to
+    --towers currently boosted:
+        --jet       1
+        --spread    1
+        --rain      1
+        --pulsing   1
+        --perimeter 1
+        --bomber    1
+        --sentinel  1
+        --charge    1
+    -questgiver scroll ideas
+        --no empty dungeons
+        --level one tower boost
+
+special objects that do cool things when extinguished:
+    --deal damage to all vortexes
+    --extinguish 50 random fires
+    --refill shields of all towers by 25%
+    --heal all towers to full
+    --etc.
+
+Future enhancements: (to be worked on after beta testing)
+--Bounties
+--Cut scenes
+--Mobile
+--Multiplayer:
 Start the game at the same time, 30 seconds placement phase, can earn pause tokens in 10 second increments to use. the game is in multiplayer mode and confirm modals no longer puase the game. if a player gets disconnected it "freezes" the game, which makes it paused but unplayable. the player should be able to rejoin. there needs to be chat. they can both agree to freeze the game for a certain length of time or until they both agree to unfreeze it. turn this into a bracket tournament weekly. this might not work though because a single game takes of 7 hours to complete, so instead... maybe you play your wave group 30 starting state against other players just for wave group 30 (same seed) to see who lasts the longest.
-
-Next playtest balancing:
-    --at the end of the run, answer these questions
-        --was money too easy or hard to come by?
-        --did the player get through 3 of the specialties? ideally that should be the upper limit.
-        --did meta and wave unlocks feel correct?
-        --do we need to change vortex spawn rates?
-    Notes:
-        --vortex health felt too easy on wave group 18, and some of the earlier and later ones around that
-        --too easy to get money to buy things, reduce all money, and maybe increase jet tower cost - DONE
-        --vortexes got a lot harder on group 19 (this felt good and challenging!)
-        --many shop items increase in cost now and the artifact trader has passes available, so see how this feels on next run
-        --had all artifacts by wave group 27
-        --even with the OP money and towers from this run, wave group 30 was still really hard and wrecked the health of all towers
-            --this is probably a good thing since it makes tower durability power ups more important
-
-
-Next playtest needs:
-    --how do vortexes feel since resources have been nerfed
-    --new specialty level
-    --superchargers
-    --new passes items
-    --new rewards pools across the board
-    --artifacts are less common slightly
-    
-
-Quests:
-    --randomly appear on one of the 6 corners of the map
-    --disappear at the end of each wave
-    --open up one complete side of the map with a mini "playfield" like sonic spinball?
-    --actual accepted quests stack up in quest log until completed
-    --they each give a random specific quest:
-        --extinguish 10 vortexes
-        --collect 5 gifts of the grove
-        --collect 10 temporary power ups
-        --destroy 10 water tanks
-        --clear first ring of hexes around all spawners at the same time
-        --clear paths and grove of all fires for at least 1 second
-        --flood two dungeon entrances in the same wave
-        --protect three dig sites from taking any damage in the same wave group
-        --destroy x burning vaults in the same wave
-        --destroy a vortex when it's on an adjacent grove hex
-        --complete a wave without any towers losing any HP (losing shield is fine)
-
-Difficulty settings - harder difficulties:
+--Difficulty settings - harder difficulties:
     --increased spread rates
     --increased random spawn rates
     --increased fire health
     --increased fire damage
     --increased vortex spawn rates
     --increased vortex speeds
+    --shorter average path lengths
 
-Reset meta progression and play through without any unlocks
-    --does everything feel locked correctly and unlocking at the right time?
-    --is the game harder/easier without things unlocked during a playthrough?
-
-
-Achievements/Badges
---x fires extinguished for a single wave
---x number of waves complete with 0 grove damage taken
---x fires extinguished at one time (within 1 second) - let's add some crazy combos like monster kill, ultra kill, etc.
---x water tanks destroyed in a single wave
---x total map items collected in a single wave
---100% items collected per wave (no items left at the end and none destroyed by fire) - this can be kept track of like a streak
---0 fires currently burning on the map
---100% of unoccupied hexes currently burning (excluding occupied hexes)
---single tower used for an entire wave
---can you beat a wave without using any towers?
---no rotations for a whole run?
---water coverage on 100% of the map (via water power overlay)
-
+Achievements/Bounties (are these separate?)
+    --randomly appear on one of the 6 corners of the map? (maybe too similar to quest mechanic)
+    --open up one complete side of the map with a mini "playfield" like sonic spinball?
+    --actual accepted bounties stack up in bounty log until completed
+    --they each give a random specific bounty:
+        --clear first ring of hexes around all spawners at the same time
+        --clear paths and grove of all fires for at least 1 second
+        --flood two dungeon entrances in the same wave (gets harder on higher wave groups)
+        --destroy x burning vaults in the same wave
+        --destroy x amount of vortexes when on an adjacent grove hex
+        --complete a wave without any towers losing any HP (losing shield is fine)
+        --defeat a specific boss without using any tree juice or items?
+        --x fires extinguished for a single wave
+        --x number of waves complete with 0 grove damage taken
+        --x fires extinguished at one time (within 1 second) - let's add some crazy combos like monster kill, ultra kill, etc.
+        --x water tanks destroyed in a single wave
+        --x total map items collected in a single wave
+        --100% items collected per wave (no items left at the end and none destroyed by fire) - this can be kept track of like a streak
+        --0 fires currently burning on the map
+        --100% of unoccupied hexes currently burning (excluding occupied hexes)
+        --single tower used for an entire wave
+        --can you beat a wave without using any towers?
+        --no rotations for a whole run?
+        --water coverage on 100% of the map (via water power overlay)
+        --x total temporary power ups active at one time
+        --get a 5/10/20 award streak
+        --a run with 100% award rate (every group has at least 1 award)
+        --all three awards for a single group
 
 
 Polish:
-keyboard shortcuts (escape, enter, quick save, pause, resume, sidebar toggle, menu)
+add hotkeys to pause/resume/start buttons
+setting to hide all hotkey hints from displaying
+confirm dialog checkmarks for "don't show again" for each dialog type
 organize the settings screen better
-
-    
-if any of the end game bosses feel too easy, make their power be that they strike all 7 grove hexes every 1 second for 5 seconds every 20 seconds (on and off effect)
-    -- also can have bosses that target specific player tower types, or rotate between striking one tower type, then another, etc.
-    -- also can have bosses that spawn vortexes randomly on any path
-    -- what about a boss that adds or removes time from the timer?
+Advanced tower stats that show things like total max stopping power, versatility, etc.
+Add tower keywords to statistics descriptions:
+    periodic, projectile, rotatable, auto-rotating, configurable, etc.
+final performance optimization pass
+Full hotkey pass (pause, resume, etc.)
+    --hotkey overlay toggle window
+Fix AI descriptions everywhere
 
 
 Future Ideas:
@@ -153,8 +169,8 @@ Starseed — Seed Sower (grove fire damage −25%)
 Leelia — Twirling (rain towers +25%)
 Rendwhisp — Flight (bomber towers +25%)
 Hothymar — Suppression (suppression bombs 2× damage)
-Finchly — Singing (spread resistance +25%; secondary if Spread Resistance locked: vortexes move 25% slower)
-Gaelwynn — Safety (fire resistance +25%; secondary if Fire Resistance locked: vortex spawn chance −25%)
+Finchly — Singing (spread resistance +50%)
+Gaelwynn — Safety (fire resistance +50%; secondary if Fire Resistance locked: vortex spawn rate ×2, vortex speed ×0.5)
 Lord Finstable — Windfall (Gifts of the Grove spawns +25%)
 Ael — Muster (pulsing towers +25%)
 Dornthyr — The Blessing of Stonekeep (permanent power-ups +10%)
@@ -166,7 +182,7 @@ Calistys — Sentry (sentinel towers attack 25% faster; secondary if Sentinel To
 Mareveth — Wisdom (all XP collected is doubled)
 Queen Ardent — Longevity (all temp power-ups last +10 seconds)
 Frostwing — Fortune (all money collected on the map is doubled)
-Grove Incarnate — The Ancient Blessing (throws a tree juice and one of each water item onto random unburned hexes every 60s; groups 22–29)
+Grove Incarnate — The Ancient Blessing (throws 2 tree juices and 3 of each water item onto random hexes every 60s; groups 22–29)
 
 alternate hero power ideas:
 --burning vault health halved

@@ -3,6 +3,7 @@ import {
   clampPerimeterRing,
   clampChargeTargetDistance,
   normalizeChargeMode,
+  normalizeSentinelMode,
 } from '../config.js';
 import { axialToPixel } from './hexMath.js';
 import { assetUrl } from './assetUrl.js';
@@ -94,6 +95,15 @@ export function towerTypeHasSettings(type) {
     || type === CONFIG.TOWER_TYPE_CHARGE;
 }
 
+/** Fill numeric picker buttons down each column instead of across rows. */
+export function layoutNumericControlGrid(container, itemCount, columns) {
+  if (!container) return;
+  const cols = Math.max(1, columns | 0);
+  const rows = Math.max(1, Math.ceil(Math.max(0, itemCount) / cols));
+  container.style.gridTemplateRows = `repeat(${rows}, auto)`;
+  container.style.gridAutoFlow = 'column';
+}
+
 export function isTowerSettingsBlocked(gameState) {
   const ih = gameState?.inputHandler;
   return !!(
@@ -156,17 +166,18 @@ export function writePerimeterRing(gameState, tower, ring) {
 }
 
 export function readSentinelMode(tower) {
-  return tower?.sentinelMode || CONFIG.SENTINEL_MODE_DEFAULT;
+  return normalizeSentinelMode(tower?.sentinelMode || CONFIG.SENTINEL_MODE_DEFAULT);
 }
 
 export function writeSentinelMode(gameState, tower, modeId) {
-  const valid = (CONFIG.SENTINEL_MODES || []).some((mode) => mode.id === modeId);
+  const normalized = normalizeSentinelMode(modeId);
+  const valid = (CONFIG.SENTINEL_MODES || []).some((mode) => mode.id === normalized);
   if (!valid) return;
   if (isPlacedTower(gameState, tower)) {
-    gameState.towerSystem.setSentinelMode(tower.id, modeId);
+    gameState.towerSystem.setSentinelMode(tower.id, normalized);
     return;
   }
-  if (tower?.type === CONFIG.TOWER_TYPE_SENTINEL) tower.sentinelMode = modeId;
+  if (tower?.type === CONFIG.TOWER_TYPE_SENTINEL) tower.sentinelMode = normalized;
 }
 
 export function readChargeMode(tower) {
@@ -229,6 +240,24 @@ const setAllEnabledByType = new Map();
 
 export function isSetAllEnabled(type) {
   return setAllEnabledByType.get(type) === true;
+}
+
+/** @returns {Record<string, true>|null} Types with Set all on (omit when all off). */
+export function serializeSetAllEnabledByType() {
+  const out = {};
+  for (const [type, on] of setAllEnabledByType) {
+    if (on) out[type] = true;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** Restore Set all toggles after load. */
+export function restoreSetAllEnabledByType(data) {
+  setAllEnabledByType.clear();
+  if (!data || typeof data !== 'object') return;
+  for (const [type, on] of Object.entries(data)) {
+    if (on === true) setAllEnabledByType.set(type, true);
+  }
 }
 
 /**
@@ -469,7 +498,7 @@ export function makeTowerSettingsGearButton(gameState, tower, getAnchorRect) {
   btn.type = 'button';
   btn.className = 'tower-settings-gear';
   btn.setAttribute('aria-label', 'Tower settings');
-  btn.innerHTML = `<img src="${assetUrl('assets/images/ui/icon-gear.png')}" alt="" draggable="false" />`;
+  btn.innerHTML = `<img src="${assetUrl('assets/images/ui/icon-settings.png')}" alt="" draggable="false" />`;
 
   const tooltipSystemOf = (gs) => gs?.inputHandler?.tooltipSystem;
 

@@ -24,6 +24,9 @@ import {
   getSuppressionBombShopCost,
   getShieldPurchasesForLevel,
   getSuppressionBombPurchasesForLevel,
+  getSuppressionBombMaxLevel,
+  clampShieldLevel,
+  getShieldItemSpriteFilename,
 } from '../config.js';
 import { createModalFloatingImage, createModalFloatingText } from './modal.js';
 import { grantTreeJuice } from './treeJuiceUI.js';
@@ -35,6 +38,11 @@ import {
 } from './shopPricePasses.js';
 import { rngLoot } from './rng.js';
 import { isMetaItemUnlocked } from './metaProgression.js';
+import {
+  filterRewardBundleParts,
+  isWeightedRewardBundlePoolRowEligible,
+  isWeightedRewardUnlockedInRun,
+} from './rewardPoolUnlocks.js';
 import { grantSixagons } from '../systems/sixagonSystem.js';
 import { maybeRevealItem } from './itemReveal.js';
 import { assetUrl } from './assetUrl.js';
@@ -83,12 +91,15 @@ function pickRandomRewardFromPool(poolKey, options = {}) {
       }
       const legacy = rngLoot().pick(pickFrom);
       if (Array.isArray(legacy) && legacy.length > 0) {
-        return JSON.parse(JSON.stringify(legacy));
+        const filtered = filterRewardBundleParts(gameState, legacy);
+        if (filtered.length > 0) return filtered;
       }
     }
     // Weighted shape: [{ weight, rewards: [...] }, ...]
     const eligibleRows = pool.filter(
-      (row) => !traderRewardRowBlocked(row?.rewards, blocked, gameState)
+      (row) =>
+        isWeightedRewardBundlePoolRowEligible(gameState, row) &&
+        !traderRewardRowBlocked(row?.rewards, blocked, gameState)
     );
     // Never fall back to rows that contain an already-used pass on this trader screen.
     const rows = eligibleRows.length > 0
@@ -103,13 +114,15 @@ function pickRandomRewardFromPool(poolKey, options = {}) {
       for (const row of rows) {
         roll -= (row?.weight || 1);
         if (roll <= 0 && Array.isArray(row?.rewards) && row.rewards.length > 0) {
-          return JSON.parse(JSON.stringify(row.rewards));
+          const filtered = filterRewardBundleParts(gameState, row.rewards);
+          if (filtered.length > 0) return filtered;
         }
       }
       // Float leftover after the last row, or a zero-reward row: use the last valid pool entry.
       for (let i = rows.length - 1; i >= 0; i--) {
         if (Array.isArray(rows[i]?.rewards) && rows[i].rewards.length > 0) {
-          return JSON.parse(JSON.stringify(rows[i].rewards));
+          const filtered = filterRewardBundleParts(gameState, rows[i].rewards);
+          if (filtered.length > 0) return filtered;
         }
       }
     }
@@ -141,9 +154,17 @@ function rewardBundleHasBlockedPass(rewards, blockedPassIds) {
   return false;
 }
 
+function rewardBundleHasLockedPoolParts(rewards, gameState) {
+  if (!Array.isArray(rewards)) return false;
+  return rewards.some(
+    (part) => part?.type && part.type !== 'permanent_power_up_random' && !isWeightedRewardUnlockedInRun(gameState, part)
+  );
+}
+
 function traderRewardRowBlocked(rewards, blockedPassIds, gameState) {
   return rewardBundleHasBlockedPass(rewards, blockedPassIds)
-    || rewardBundleHasLockedSuperchargers(rewards, gameState);
+    || rewardBundleHasLockedSuperchargers(rewards, gameState)
+    || rewardBundleHasLockedPoolParts(rewards, gameState);
 }
 
 function rewardPartMergeKey(part) {
@@ -847,6 +868,7 @@ function createTradeArrowElement() {
 function applyRewardBundleToPlayer(gameState, rewardBundle) {
   for (const part of rewardBundle) {
     if (!part || !part.type) continue;
+    if (!isWeightedRewardUnlockedInRun(gameState, part)) continue;
     const n = part.count != null && part.count > 0 ? Math.floor(part.count) : 1;
     if (part.type === 'upgrade_plans') {
       gameState.player.upgradePlans = (gameState.player.upgradePlans || 0) + n;
@@ -868,7 +890,7 @@ function applyRewardBundleToPlayer(gameState, rewardBundle) {
         gameState.towerSystem?.refreshAllTowerMaxHealth?.();
       }
     } else if (part.type === 'shield') {
-      const level = Math.min(4, Math.max(1, Math.round(Number(part.level || 1))));
+      const level = clampShieldLevel(part.level || 1);
       if (!Array.isArray(gameState.player?.inventory?.purchasedShields)) {
         gameState.player.inventory.purchasedShields = [];
       }
@@ -953,9 +975,9 @@ function createTraderRewardIconElement(part, unitIndex = 0, gameState = null) {
     img.alt = 'Upgrade plans';
     img.dataset.traderReward = 'upgrade_plans';
   } else if (part.type === 'shield') {
-    const level = Math.min(4, Math.max(1, Math.round(Number(part.level || 1))));
-    img.src = `assets/images/items/shield_${level}.png`;
-    img.alt = `Shield level ${level}`;
+    const level = clampShieldLevel(part.level || 1);
+    img.src = `assets/images/items/${getShieldItemSpriteFilename(level)}`;
+    img.alt = 'Shield';
     img.dataset.traderReward = 'shield';
     img.dataset.traderRewardLevel = String(level);
   } else if (part.type === 'suppression_bomb') {
@@ -1058,8 +1080,10 @@ export function getRewardBundleCurrentShopValue(bundle, gameState = null) {
   const shieldOwned = {};
   /** @type {Record<number, number>} */
   const bombOwned = {};
-  for (let lv = 1; lv <= 4; lv++) shieldOwned[lv] = getShieldPurchasesForLevel(gameState, lv);
-  for (let lv = 1; lv <= 5; lv++) bombOwned[lv] = getSuppressionBombPurchasesForLevel(gameState, lv);
+  shieldOwned[1] = getShieldPurchasesForLevel(gameState, 1);
+  for (let lv = 1; lv <= getSuppressionBombMaxLevel(); lv++) {
+    bombOwned[lv] = getSuppressionBombPurchasesForLevel(gameState, lv);
+  }
 
   for (const part of bundle) {
     if (!part?.type) continue;
@@ -1101,13 +1125,13 @@ export function getRewardBundleCurrentShopValue(bundle, gameState = null) {
       continue;
     }
     if (part.type === 'shield') {
-      const level = Math.min(4, Math.max(1, Math.round(Number(part.level || 1))));
-      let owned = Math.max(0, Math.floor(Number(shieldOwned[level]) || 0));
+      const level = clampShieldLevel(part.level || 1);
+      let owned = Math.max(0, Math.floor(Number(shieldOwned[1]) || 0));
       for (let i = 0; i < n; i++) {
         total += getShieldShopCost(level, owned, gameState);
         owned += 1;
       }
-      shieldOwned[level] = owned;
+      shieldOwned[1] = owned;
       continue;
     }
     if (part.type === 'suppression_bomb') {

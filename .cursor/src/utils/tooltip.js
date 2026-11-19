@@ -416,8 +416,8 @@ export class TooltipSystem {
     content += `<div style="color: #FFFFFF;">Level: ${townLevel}</div>`;
     content += `<div style="display: flex; align-items: center; gap: 6px; color: #FFFFFF;"><img src="assets/images/misc/health.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${currentHealth} / ${maxHealth} (${healthPercent}%)</div>`;
     content += `</div></div>`;
-    content += `<div style="color: #FFFFFF; margin-top: 8px; font-size: 15px;">If the grove burns down, it's game over!</div>`;
-    content += `<div style="color: #AAAAAA; margin-top: 6px; font-size: 12px;">The grove includes the surrounding ring of trees. Make sure to protect all 7 hex tiles!</div>`;
+    content += `<div style="color: #FFFFFF; margin-top: 8px; font-size: 15px;">Protect all 7 hexes of the Grove from fire!</div>`;
+    //content += `<div style="color: #AAAAAA; margin-top: 6px; font-size: 12px;">The grove includes the surrounding ring of trees. Make sure to protect all 7 hex tiles!</div>`;
     
     return content;
   }

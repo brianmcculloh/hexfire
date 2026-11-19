@@ -1,8 +1,9 @@
 // Burning Crate / Chest / Vault — high-health map objects; fire refills them, water drains them.
-// Towers currently applying water are shocked back (per-kind fraction) along tesla bolts.
-// Crates and chests share this system (same hex flag, zaps, and sounds) with the chest reward pool.
+// Towers currently targeting one are shocked at a fixed HP/s (per kind) along tesla bolts.
+// Crates, chests, and vaults share this system (same hex flag, zaps, and sounds).
+// Each kind rolls its own reward pool.
 
-import { CONFIG, getFireTypeConfig, getPowerUpMultiplier, addPlayerScore, getPowerUpGraphicFilename, getWaterTankTypeConfig, resolveWaterTankTypeIdFromPoolRow, getHeroPowerFireDamageResistanceMultiplier, clampSuppressionBombLevel, getSuppressionBombMaxLevel, getSuppressionBombRadius, isWaterTankTypeAvailableAtWaveGroup, getBurningContainerConfig, normalizeBurningContainerKind, getTowerDisplayName } from '../config.js';
+import { CONFIG, getFireTypeConfig, getPowerUpMultiplier, addPlayerScore, getPowerUpGraphicFilename, getWaterTankTypeConfig, resolveWaterTankTypeIdFromPoolRow, getHeroPowerFireDamageResistanceMultiplier, clampSuppressionBombLevel, clampShieldLevel, getShieldItemSpriteFilename, getSuppressionBombMaxLevel, isWaterTankTypeAvailableAtWaveGroup, getBurningContainerConfig, getBurningContainerZapDps, normalizeBurningContainerKind } from '../config.js';
 import { isMetaItemUnlocked } from '../utils/metaProgression.js';
 import { filterWeightedRewardPool, resolveRewardPoolTowerType, rollRandomTowerUpgradeLevels } from '../utils/rewardPoolUnlocks.js';
 import { getHexesInRing, hexDistance, hexKey, isInBounds } from '../utils/hexMath.js';
@@ -150,34 +151,34 @@ export class BurningVaultSystem {
 
     if (rngSim().nextFloat() >= chance) return;
 
-    const locs = this.getValidSpawnLocations();
+    const spawners = this.gameState.fireSpawnerSystem?.getAllSpawners?.() || [];
+    let locs = this.getValidSpawnLocations();
+    if (spawners.length) {
+      locs = locs.filter(
+        (loc) => isWithinBurningContainerSpawnerSpawnRings(loc.q, loc.r, spawners),
+      );
+    }
     if (locs.length === 0) return;
 
-    const loc = this._pickSpawnLocation(locs);
+    const loc = this._pickSpawnLocation(locs, spawners);
     if (!loc) return;
     this.spawnBurningVault(loc.q, loc.r, { notifyAppear: true, kind });
   }
 
   /**
-   * Prefer hexes nearer a fire spawner. The adjacent ring weighs the most, and
-   * each ring farther out is less likely, spread across those rings so spawns
-   * are not piled on the hexes touching the spawner. The falloff is tuned so
-   * the average distance is about half of the old mild bias.
+   * Prefer hexes nearer a fire spawner (rings 1–3 only). Ring 1 weighs the most;
+   * each ring farther out is less likely. Spawner hex (distance 0) is never valid.
    * @param {{ q: number, r: number }[]} locs
+   * @param {{ q: number, r: number }[]} spawners
    */
-  _pickSpawnLocation(locs) {
-    const spawners = this.gameState.fireSpawnerSystem?.getAllSpawners?.() || [];
+  _pickSpawnLocation(locs, spawners = []) {
     if (!spawners.length) return rngSim().pick(locs);
 
     const ringScale = burningContainerSpawnRingScale(spawners.length);
     const weights = new Array(locs.length);
     for (let i = 0; i < locs.length; i++) {
       const loc = locs[i];
-      let nearest = Infinity;
-      for (let s = 0; s < spawners.length; s++) {
-        const d = hexDistance(loc.q, loc.r, spawners[s].q, spawners[s].r);
-        if (d < nearest) nearest = d;
-      }
+      const nearest = nearestFireSpawnerHexDistance(loc.q, loc.r, spawners);
       weights[i] = burningContainerSpawnWeight(nearest, ringScale);
     }
     return weightedPick(locs, weights, rngSim());
@@ -201,7 +202,7 @@ export class BurningVaultSystem {
     const cur = this.waterPowerOnVaults.get(id) || 0;
     this.waterPowerOnVaults.set(id, cur + strength);
 
-    if (towerId && burningContainerDamageReflectFraction(item) > 0) {
+    if (towerId && burningContainerZapDps(item) > 0) {
       this.registerTargetingTower(id, towerId);
     }
   }
@@ -220,110 +221,8 @@ export class BurningVaultSystem {
     }
     const item = this.items.get(vaultId);
     const linger = Math.max(0.05, Number(getBurningContainerConfig(item?.kind)?.zapLingerSeconds) || 0.5);
-    const isNew = !map.has(towerId);
     map.set(towerId, linger);
     this._zapRefreshedThisFrame.add(towerId);
-    if (isNew) this.considerReflectHazardHint({ vaultId });
-  }
-
-  /**
-   * One-time warning when a targeting tower would take splash from a nearby
-   * suppression bomb or water tank.
-   * @param {{ vaultId?: string, bomb?: { q: number, r: number, level?: number, isActive?: boolean }, tank?: { q: number, r: number, typeId?: string, isActive?: boolean } }} [source]
-   */
-  considerReflectHazardHint(source = {}) {
-    const hints = this.gameState.hintSystem;
-    if (!hints || hints.hasSeen?.('firstBurningContainerSplash')) return;
-    const item = this._targetedContainerInSplashRange(source);
-    if (!item) return;
-    const { containerName, towerName } = this._splashHintNames(item);
-    hints.notify?.('burningContainerSplashDamage', {
-      q: item.q,
-      r: item.r,
-      burningVaultId: item.id,
-      containerName,
-      towerName,
-    });
-  }
-
-  /**
-   * Plural container type and one targeting tower, for the splash warning copy.
-   * @param {object} item
-   */
-  _splashHintNames(item) {
-    const cfgName = getBurningContainerConfig(item?.kind)?.name || 'Burning Crate';
-    const containerName = /s$/i.test(cfgName) ? cfgName : `${cfgName}s`;
-    const targeting = this._targetingTowersFor(item);
-    const tower = targeting.length
-      ? targeting[Math.floor(Math.random() * targeting.length)]
-      : null;
-    const display = getTowerDisplayName(tower?.type);
-    const towerName = display ? display.toLowerCase() : 'tower';
-    return { containerName, towerName };
-  }
-
-  _targetingTowersFor(item) {
-    const tmap = this.targetingTowers.get(item?.id);
-    const out = [];
-    if (!tmap) return out;
-    const towers = this.gameState.towerSystem;
-    for (const towerId of tmap.keys()) {
-      const tower = towers?.getTower(towerId);
-      if (tower?.isActive) out.push(tower);
-    }
-    return out;
-  }
-
-  /**
-   * @param {{ vaultId?: string, bomb?: object, tank?: object }} source
-   */
-  _targetedContainerInSplashRange({ vaultId, bomb, tank } = {}) {
-    const items = vaultId
-      ? [this.items.get(vaultId)].filter(Boolean)
-      : this.items.values();
-    for (const item of items) {
-      if (!item?.isActive) continue;
-      if (burningContainerDamageReflectFraction(item) <= 0) continue;
-      if (!this._containerHasTargetingTower(item)) continue;
-      if (bomb) {
-        if (this._bombReachesContainer(bomb, item)) return item;
-        continue;
-      }
-      if (tank) {
-        if (this._tankReachesContainer(tank, item)) return item;
-        continue;
-      }
-      if (this._anySplashReachesContainer(item)) return item;
-    }
-    return null;
-  }
-
-  _containerHasTargetingTower(item) {
-    return this._targetingTowersFor(item).length > 0;
-  }
-
-  _bombReachesContainer(bomb, item) {
-    if (!bomb || bomb.isActive === false) return false;
-    const radius = getSuppressionBombRadius(bomb.level);
-    return hexDistance(bomb.q, bomb.r, item.q, item.r) <= radius;
-  }
-
-  _tankReachesContainer(tank, item) {
-    if (!tank || tank.isActive === false) return false;
-    const rings = Math.max(0, Math.floor(Number(getWaterTankTypeConfig(tank.typeId)?.explosionRings) || 0));
-    return hexDistance(tank.q, tank.r, item.q, item.r) <= rings;
-  }
-
-  _anySplashReachesContainer(item) {
-    const bombs = this.gameState.suppressionBombSystem?.getAllSuppressionBombs?.() || [];
-    for (let i = 0; i < bombs.length; i++) {
-      if (this._bombReachesContainer(bombs[i], item)) return true;
-    }
-    const tanks = this.gameState.waterTankSystem?.getAllWaterTanks?.() || [];
-    for (let i = 0; i < tanks.length; i++) {
-      if (this._tankReachesContainer(tanks[i], item)) return true;
-    }
-    return false;
   }
 
   /**
@@ -343,6 +242,33 @@ export class BurningVaultSystem {
   }
 
   /**
+   * Towers that apply water to every hex in `affectedHexes` (continuous or pulsed).
+   * Bomber/charge lines and sentinel/perimeter bombs do not.
+   * @param {object} tower
+   */
+  _towerSpraysAffectedHexes(tower) {
+    const t = tower?.type;
+    return t === CONFIG.TOWER_TYPE_JET
+      || t === CONFIG.TOWER_TYPE_SPREAD
+      || t === CONFIG.TOWER_TYPE_RAIN
+      || t === CONFIG.TOWER_TYPE_PULSING;
+  }
+
+  /**
+   * Shock ticks while a spray tower covers the container, on the frame water
+   * lands, or during zap linger for projectile towers. Spray towers that turn
+   * away stop immediately.
+   * @param {object} tower
+   * @param {object} item
+   * @param {string} towerId
+   */
+  _towerTakesZap(tower, item, towerId) {
+    if (this._zapRefreshedThisFrame.has(towerId)) return true;
+    if (this._towerSpraysAffectedHexes(tower) && this._towerAimsAt(tower, item.q, item.r)) return true;
+    return !this._towerSpraysAffectedHexes(tower);
+  }
+
+  /**
    * Pause has no water hits. Aim refreshes bolts that still point at a container,
    * and bolts whose tower turned away are left to fade.
    */
@@ -359,7 +285,7 @@ export class BurningVaultSystem {
         const hex = this.gridSystem.getHex(h.q, h.r);
         if (!hex?.hasBurningVault || !hex.burningVaultId) continue;
         const item = this.items.get(hex.burningVaultId);
-        if (item?.isActive && burningContainerDamageReflectFraction(item) > 0) {
+        if (item?.isActive && burningContainerZapDps(item) > 0) {
           this.registerTargetingTower(hex.burningVaultId, tower.id);
         }
       }
@@ -380,8 +306,8 @@ export class BurningVaultSystem {
 
     this.items.forEach((item) => {
       if (!item.isActive) return;
-      const reflect = burningContainerDamageReflectFraction(item);
-      const tmap = reflect > 0 ? this.targetingTowers.get(item.id) : null;
+      const zapDps = burningContainerZapDps(item);
+      const tmap = zapDps > 0 ? this.targetingTowers.get(item.id) : null;
       if (!tmap || tmap.size === 0) return;
       const lingerMax = Math.max(0.05, Number(getBurningContainerConfig(item.kind)?.zapLingerSeconds) || 0.65);
       expired.length = 0;
@@ -463,12 +389,16 @@ export class BurningVaultSystem {
     const normalized = normalizeBurningContainerKind(kind);
     const source = normalized === 'vault'
       ? (CONFIG.BURNING_VAULT_REWARD_POOL || [])
-      : (CONFIG.BURNING_CHEST_REWARD_POOL || []);
+      : normalized === 'crate'
+        ? (CONFIG.BURNING_CRATE_REWARD_POOL || [])
+        : (CONFIG.BURNING_CHEST_REWARD_POOL || []);
     let pool = filterWeightedRewardPool(this.gameState, source);
     if (!pool.length) {
       pool = normalized === 'vault'
         ? [{ type: 'currency', weight: 1, minValue: 800, maxValue: 2000 }]
-        : [{ type: 'currency', weight: 1, minValue: 50, maxValue: 140 }];
+        : normalized === 'crate'
+          ? [{ type: 'currency', weight: 1, minValue: 20, maxValue: 60 }]
+          : [{ type: 'currency', weight: 1, minValue: 50, maxValue: 140 }];
     }
     const totalWeight = pool.reduce((sum, row) => sum + (row.weight || 1), 0);
     if (totalWeight <= 0) return null;
@@ -509,14 +439,9 @@ export class BurningVaultSystem {
       return { ok: !!id, preview: id ? powerPreview(powerUpId) : null };
     }
     if (type === 'shield') {
-      let level = 1;
-      if (selected.level != null && Number.isFinite(Number(selected.level))) {
-        level = Math.min(4, Math.max(1, Math.round(Number(selected.level))));
-      } else {
-        level = rngLoot().intRange(1, 4);
-      }
+      const level = clampShieldLevel(selected.level != null ? selected.level : 1);
       const id = this.gameState.currencyItemSystem?.spawnCurrencyItem(q, r, 'shield', level, true, { fromBurningVault: true, vaultThrow });
-      return { ok: !!id, preview: id ? itemPreview(`shield_${level}.png`) : null };
+      return { ok: !!id, preview: id ? itemPreview(getShieldItemSpriteFilename(level)) : null };
     }
     if (type === 'suppression_bomb') {
       let level = 1;
@@ -910,8 +835,8 @@ export class BurningVaultSystem {
   /**
    * Per-frame fire refill / water drain. Water accumulator is HP this frame
    * (towers add power×dt or burst amounts); fire is DPS × dt.
-   * Each tower currently targeting this container takes
-   * incoming water HP × targetingTowerDamageFraction.
+   * Each tower currently targeting this container takes a fixed shock HP/s,
+   * independent of incoming water and of how many towers are spraying.
    * @param {number} deltaTime
    */
   updateHealth(deltaTime) {
@@ -946,11 +871,9 @@ export class BurningVaultSystem {
       item.health += fireDps * dt - waterHp;
       item.health = Math.max(0, Math.min(item.maxHealth, item.health));
 
-      const reflect = burningContainerDamageReflectFraction(item);
-      const tmap = reflect > 0 ? this.targetingTowers.get(item.id) : null;
+      const zapDps = burningContainerZapDps(item);
+      const tmap = zapDps > 0 ? this.targetingTowers.get(item.id) : null;
       if (tmap && tmap.size) {
-        const reflectedHp = Math.max(0, waterHp) * reflect;
-        const reflectedDps = reflectedHp / dt;
         const expired = [];
         const lingerMax = Math.max(0.05, Number(getBurningContainerConfig(item.kind)?.zapLingerSeconds) || 0.65);
         tmap.forEach((remaining, towerId) => {
@@ -959,18 +882,22 @@ export class BurningVaultSystem {
             expired.push(towerId);
             return;
           }
-          const next = remaining - dt;
-          if (next <= 0) {
+          const aimed = this._towerAimsAt(tower, item.q, item.r);
+          const refreshed = this._zapRefreshedThisFrame.has(towerId);
+          const keepAimed = this._towerSpraysAffectedHexes(tower) && aimed;
+          let next = remaining - dt;
+          if (keepAimed) {
+            next = lingerMax;
+          } else if (next <= 0) {
             expired.push(towerId);
             return;
           }
           tmap.set(towerId, next);
 
-          if (reflectedHp > 0) {
-            zapDamageByTower.set(towerId, (zapDamageByTower.get(towerId) || 0) + reflectedHp);
+          const shocking = this._towerTakesZap(tower, item, towerId);
+          if (shocking && zapDps > 0) {
+            zapDamageByTower.set(towerId, (zapDamageByTower.get(towerId) || 0) + zapDps * dt);
           }
-          const aimed = this._towerAimsAt(tower, item.q, item.r);
-          const refreshed = this._zapRefreshedThisFrame.has(towerId);
           this._activeZapLinks.push({
             vaultId: item.id,
             kind: normalizeBurningContainerKind(item.kind),
@@ -979,7 +906,7 @@ export class BurningVaultSystem {
             towerId,
             towerQ: tower.q,
             towerR: tower.r,
-            dps: reflectedDps,
+            dps: shocking ? zapDps : 0,
             fade: (aimed || refreshed) ? 1 : Math.max(0, next / lingerMax),
           });
         });
@@ -1054,6 +981,13 @@ export class BurningVaultSystem {
 }
 
 /**
+ * Max hex distance from the nearest fire spawner for random crate/chest/vault spawns.
+ * Distance 1 = first ring around the spawner (spawner itself is 0 and never valid).
+ * Matches fire spread spawner influence (rings 1–3).
+ */
+const MAX_BURNING_CONTAINER_SPAWN_DISTANCE_FROM_SPAWNER = 3;
+
+/**
  * Center grove hex is ring 1. The grove cluster is rings 1–2, and the two rings
  * around it are 3 and 4. Chests and vaults cannot spawn before ring 5.
  */
@@ -1082,8 +1016,31 @@ function burningContainerSpawnRingScale(spawnerCount) {
   return SPAWN_NEAR_SPAWNER_RING_SCALE_BY_COUNT[index];
 }
 
+/** @param {{ q: number, r: number }[]} spawners */
+function nearestFireSpawnerHexDistance(q, r, spawners) {
+  let nearest = Infinity;
+  for (let s = 0; s < spawners.length; s++) {
+    const d = hexDistance(q, r, spawners[s].q, spawners[s].r);
+    if (d < nearest) nearest = d;
+  }
+  return nearest;
+}
+
+/** @param {{ q: number, r: number }[]} spawners */
+function isWithinBurningContainerSpawnerSpawnRings(q, r, spawners) {
+  const d = nearestFireSpawnerHexDistance(q, r, spawners);
+  return d >= 1 && d <= MAX_BURNING_CONTAINER_SPAWN_DISTANCE_FROM_SPAWNER;
+}
+
 function burningContainerSpawnWeight(distToSpawner, ringScale) {
-  if (!Number.isFinite(distToSpawner) || distToSpawner < 1) return 1;
+  if (
+    !Number.isFinite(distToSpawner)
+    || distToSpawner < 1
+    || distToSpawner > MAX_BURNING_CONTAINER_SPAWN_DISTANCE_FROM_SPAWNER
+  ) {
+    return 0;
+  }
+  if (distToSpawner === 1) return 1;
   return Math.pow(ringScale, distToSpawner - 1);
 }
 
@@ -1093,11 +1050,11 @@ function burningContainerMetaId(_kind) {
 }
 
 /**
- * Fraction of this frame's incoming water HP dealt back to each targeting tower.
+ * Fixed shock HP/s dealt to each tower currently targeting this container.
  * 0 disables the shock.
  */
-function burningContainerDamageReflectFraction(item) {
-  return Math.max(0, Number(getBurningContainerConfig(item?.kind)?.targetingTowerDamageFraction) || 0);
+function burningContainerZapDps(item) {
+  return getBurningContainerZapDps(item?.kind);
 }
 
 /** Reward types that can drop several separate pickups via `count` or minCount/maxCount. */

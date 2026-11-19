@@ -11,6 +11,7 @@ import {
 import { aggregateRunStatsForWaveGroup } from '../systems/runStatsSystem.js';
 import { createMapStarRatingElement, getGroupStarResult, getWaveStarResultsForGroup } from '../systems/starSystem.js';
 import { assetUrl } from './assetUrl.js';
+import { areHexalonSamplesUnlocked } from '../systems/hexalonSampleSystem.js';
 import { closeModalOverlay, crossfadeModalOverlays, playModalEnterAnimation } from './modal.js';
 
 const PERFECT_ICON_SRC = 'assets/images/misc/perfect.png';
@@ -245,10 +246,12 @@ function buildMapProgressionTooltipHtml(waveGroup, mapName, state, gameState) {
   const starBlock = buildGroupStarBreakdownHtml(gameState, waveGroup, groupStars);
   if (starBlock) lines.splice(1, 0, starBlock);
 
-  const samplesNeeded = Math.max(1, Math.floor(Number(CONFIG.HEXALON_SAMPLE?.samplesPerGroup) || wavesPerGroup));
-  const samplesCollected = countHexalonSamplesForGroup(gameState, waveGroup);
-  const sampleRow = `<div class="map-progression-tooltip-row map-progression-tooltip-row--samples"><span>Samples</span>${buildHexalonSampleSlotsHtml(samplesCollected, samplesNeeded)}</div>`;
-  lines.splice(starBlock ? 2 : 1, 0, sampleRow);
+  if (areHexalonSamplesUnlocked(gameState)) {
+    const samplesNeeded = Math.max(1, Math.floor(Number(CONFIG.HEXALON_SAMPLE?.samplesPerGroup) || wavesPerGroup));
+    const samplesCollected = countHexalonSamplesForGroup(gameState, waveGroup);
+    const sampleRow = `<div class="map-progression-tooltip-row map-progression-tooltip-row--samples"><span>Samples</span>${buildHexalonSampleSlotsHtml(samplesCollected, samplesNeeded)}</div>`;
+    lines.splice(starBlock ? 2 : 1, 0, sampleRow);
+  }
 
   if (stats.currencySpent > 0) {
     lines.push(

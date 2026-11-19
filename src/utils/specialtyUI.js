@@ -30,6 +30,15 @@ const SPECIALTY_ICON_SRC = {
   health: 'assets/images/misc/specialty-health.png',
 };
 
+/** Level icons: assets/images/specialties/{id}_{level}.png */
+const SPECIALTY_IDS_WITH_LEVEL_ICONS = new Set(/** @type {SpecialtyId[]} */ (['time', 'power', 'money', 'health']));
+
+/** @param {SpecialtyId} specialtyId @param {number} level */
+function getSpecialtyLevelIconSrc(specialtyId, level) {
+  if (!SPECIALTY_IDS_WITH_LEVEL_ICONS.has(specialtyId)) return null;
+  return `assets/images/specialties/${specialtyId}_${level}.png`;
+}
+
 const SPECIALTY_LEVEL_FLOAT_COLOR = {
   time: '#FFD700',
   power: '#00D4FF',
@@ -116,10 +125,21 @@ function buildSpecialtyLevelTooltipHtml(specialtyId, levelIndex) {
   const def = getSpecialtyLevelDef(specialtyId, levelIndex);
   if (!spec || !def) return '';
   const effect = getSpecialtyLevelEffectDescription(specialtyId, levelIndex);
+  const iconSrc = getSpecialtyLevelIconSrc(specialtyId, levelIndex);
+  const iconHtml = iconSrc
+    ? `<div class="specialty-tooltip-level-icon-wrap" aria-hidden="true">
+         <img class="specialty-tooltip-level-icon" src="${escapeHtml(iconSrc)}" alt="" draggable="false" />
+       </div>`
+    : '';
   return `
-    <div style="font-weight: bold; color: #FFFFFF; margin-bottom: 6px; font-size: 14px;">${escapeHtml(spec.name)} — Level ${def.roman}</div>
-    <div style="color: #FFFFFF; font-size: 13px; line-height: 1.45; margin-bottom: 8px;">${escapeHtml(spec.summary)}</div>
-    <div style="color: #FFFFFF; font-size: 13px; line-height: 1.45;">${escapeHtml(effect)}</div>
+    <div class="specialty-tooltip-level" data-level="${String(levelIndex)}">
+      ${iconHtml}
+      <div class="specialty-tooltip-level-body">
+        <div style="font-weight: bold; color: #FFFFFF; margin-bottom: 6px; font-size: 14px;">${escapeHtml(spec.name)} — Level ${def.roman}</div>
+        <div style="color: #FFFFFF; font-size: 13px; line-height: 1.45; margin-bottom: 8px;">${escapeHtml(spec.summary)}</div>
+        <div style="color: #FFFFFF; font-size: 13px; line-height: 1.45;">${escapeHtml(effect)}</div>
+      </div>
+    </div>
   `;
 }
 
@@ -190,6 +210,18 @@ export function renderSpecialtyTree(gameState) {
       btn.dataset.level = String(levelDef.level);
       const keyword = getSpecialtyLevelKeyword(levelDef.level);
       btn.setAttribute('aria-label', `${spec.name} level ${levelDef.roman} ${keyword}`);
+
+      const levelIconSrc = getSpecialtyLevelIconSrc(specialtyId, levelDef.level);
+      if (levelIconSrc) {
+        btn.classList.add('specialty-level-card--has-icon');
+        const levelIcon = document.createElement('img');
+        levelIcon.className = 'specialty-level-card-icon';
+        levelIcon.src = levelIconSrc;
+        levelIcon.alt = '';
+        levelIcon.setAttribute('aria-hidden', 'true');
+        levelIcon.draggable = false;
+        btn.appendChild(levelIcon);
+      }
 
       const textWrap = document.createElement('span');
       textWrap.className = 'specialty-level-card-text';

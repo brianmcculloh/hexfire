@@ -10,8 +10,8 @@ const META_ITEM_ALIASES = {
   perimeter_tower: 'perimeter_tower',
   charge: 'charge_tower',
   charge_tower: 'charge_tower',
-  dig_site: 'dig_sites',
-  dig_sites: 'dig_sites',
+  hexalon_sample: 'hexalon_samples',
+  hexalon_samples: 'hexalon_samples',
   burning_vault: 'burning_vaults',
   burning_vaults: 'burning_vaults',
   burning_chest: 'burning_vaults',
@@ -64,6 +64,7 @@ export function normalizeMetaProgression(raw = {}) {
     rawIds.map((id) => {
       if (id === 'pulsing_tower') return 'bomber_tower';
       if (id === 'burning_chest' || id === 'burning_chests' || id === 'burning_crate' || id === 'burning_crates') return 'burning_vaults';
+      if (id === 'suppression_bomb_5') return 'suppression_bomb_4';
       return id;
     })
   );
@@ -213,10 +214,15 @@ function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
+const META_GALLERY_LARGE_TOWER_TYPES = new Set(['perimeter', 'sentinel', 'charge']);
+
 function getMetaUnlockIconHtml(def) {
   if (def.iconType === 'tower' && def.towerType) {
+    const towerTypeClass = META_GALLERY_LARGE_TOWER_TYPES.has(def.towerType)
+      ? ` meta-progression-tower-icon--${def.towerType}`
+      : '';
     if (typeof window !== 'undefined' && typeof window.createTowerIconHTML === 'function') {
-      return `<div class="meta-progression-tower-icon">${window.createTowerIconHTML(def.towerType, 1, 1, true)}</div>`;
+      return `<div class="meta-progression-tower-icon${towerTypeClass}">${window.createTowerIconHTML(def.towerType, 1, 1, true)}</div>`;
     }
     return `<img src="${assetUrl(`assets/images/towers/${def.towerType}_power_1.png`)}" alt="${escapeHtml(def.name)}" class="placement-new-item-icon" />`;
   }

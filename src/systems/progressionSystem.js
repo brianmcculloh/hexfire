@@ -1,6 +1,7 @@
 // Progression System - Manages XP, leveling, and upgrades
 
-import { CONFIG, getFireTypeConfig, getLevelThreshold, getPlayerLevel, getComboXpLevelSpanCap, getTowerUnlockStatus, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, getTowerPower, getSpreadTowerPower, getPulsingPower, getRainPower, getPulsingAttackInterval, getBomberAttackInterval, getSentinelAttackInterval, getSentinelPower, getPerimeterShotIntervalSeconds, getPerimeterPower, getChargeAttackInterval, getChargePerHexPower, getPowerUpGraphicFilename, getBomberImpactSplashLabel, formatWaterDamageRate, formatEveryInterval, getHeroPowerXpGainMultiplier, getTowerDisplayName, getUpgradePlanCostForStep, getUpgradePlanCostToMax, getTowerTrackMaxLevel, canTowerBeUpgraded } from '../config.js';
+import { CONFIG, getFireTypeConfig, getLevelThreshold, getPlayerLevel, getComboXpLevelSpanCap, getTowerUnlockStatus, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, getTowerPower, getSpreadTowerPower, getPulsingPower, getRainPower, getPulsingAttackInterval, getBomberAttackInterval, getSentinelAttackInterval, getSentinelBaselinePowerPerImpactHex, getPerimeterShotIntervalSeconds, getPerimeterPower, getChargeAttackInterval, getChargePerHexPower, getPowerUpGraphicFilename, getBomberImpactSplashLabel, formatWaterDamageRate, formatEveryInterval, getHeroPowerXpGainMultiplier, getTowerDisplayName, getUpgradePlanCostForStep, getUpgradePlanCostToMax, getTowerTrackMaxLevel, canTowerBeUpgraded, getSuppressionBundleItemSpritePath } from '../config.js';
+import { assetUrl } from '../utils/assetUrl.js';
 import { isMetaItemUnlocked } from '../utils/metaProgression.js';
 import { isShopItemSeen } from '../utils/shopSeenItems.js';
 import { awardSpecialtyPlansForLevels } from '../utils/specialtyUI.js';
@@ -564,7 +565,7 @@ export class ProgressionSystem {
    * @returns {Array} Array of unlock objects with towerType, unlockLevel, and optional level
    */
   getNewlyUnlockedItems(previousLevel, newLevel) {
-    const allUnlockTypes = ['jet', 'rain', 'shield', 'spread', 'suppression_bomb', 'suppression_bundle', 'shield_bundle', 'town_health', 'upgrade_token', 'pulsing', 'bomber', 'perimeter', 'charge'];
+    const allUnlockTypes = ['jet', 'rain', 'shield', 'spread', 'suppression_bomb', 'suppression_bundle', 'town_health', 'upgrade_token', 'pulsing', 'bomber', 'perimeter', 'charge'];
     const newlyUnlocked = [];
     
     // Initialize newlyUnlockedItems if it doesn't exist
@@ -578,8 +579,8 @@ export class ProgressionSystem {
       // For suppression_bomb and shield, check each level individually
       if (towerType === 'suppression_bomb' || towerType === 'shield') {
         const maxLevel = towerType === 'suppression_bomb'
-          ? (CONFIG.SUPPRESSION_BOMB_MAX_LEVEL || 5)
-          : 4;
+          ? (CONFIG.SUPPRESSION_BOMB_MAX_LEVEL || 4)
+          : 1;
         for (let level = 1; level <= maxLevel; level++) {
           if (!isMetaItemUnlocked(this.gameState, `${towerType}_${level}`)) continue;
           const currentStatus = getTowerUnlockStatus(towerType, newLevel, level, false);
@@ -674,7 +675,7 @@ export class ProgressionSystem {
         break;
       case 'pulsing':
         name = 'Pulsing Tower';
-        description = 'Periodic AOE to adjacent hexes';
+        description = 'Periodic AOE on the tower hex and surrounding hexes';
         stats = `Range: Adjacent | Power: 4/s`;
         break;
       case 'rain':
@@ -704,17 +705,17 @@ export class ProgressionSystem {
           const uses = CONFIG[`SUPPRESSION_BOMB_USES_LEVEL_${level}`] || 1;
           stats = `Level ${level} unlocked: 3 rings (37 hexes), ${uses} use${uses > 1 ? 's' : ''}`;
         } else {
-          stats = 'Level 1-5 available (3 rings; uses scale by level)';
+          stats = 'Level 1-4 available (3 rings; uses scale by level)';
         }
         break;
       case 'shield':
-        name = 'Shields';
+        name = 'Shield';
         description = 'Protect your towers from fire damage';
         if (level !== null) {
-          const hp = CONFIG[`SHIELD_HEALTH_LEVEL_${level}`];
-          stats = `Level ${level} unlocked: ${hp} HP protection`;
+          const hp = CONFIG.SHIELD_HEALTH_LEVEL_1;
+          stats = `Unlocked: +${hp} HP fire protection`;
         } else {
-          stats = 'Level 1-4 available (50-500 HP)';
+          stats = `+${CONFIG.SHIELD_HEALTH_LEVEL_1} HP fire protection`;
         }
         break;
       case 'town_health':
@@ -722,15 +723,16 @@ export class ProgressionSystem {
         description = 'Use from inventory to raise grove max health and restore the grove to 100%';
         stats = `+${CONFIG.TOWN_HEALTH_PER_UPGRADE} max HP and full heal per use`;
         break;
+      case 'timepiece':
+        name = 'Timepiece';
+        description = 'Restart the active wave from the beginning with no star penalty';
+        stats = 'Keeps towers, items, and currency gained during the wave';
+        break;
       case 'suppression_bundle':
         name = 'Suppression Bomb Bundle';
-        description = 'Buy in bulk and save! A random assortment of 10 Suppression Bombs.';
+        description =
+          'Buy in bulk and save! 10 random Suppression Bombs.';
         stats = `Shop bundle — $${CONFIG.SUPPRESSION_BUNDLE_COST}`;
-        break;
-      case 'shield_bundle':
-        name = 'Shield Bundle';
-        description = 'Buy in bulk and save! A random assortment of 10 Shields.';
-        stats = `Shop bundle — $${CONFIG.SHIELD_BUNDLE_COST}`;
         break;
       case 'upgrade_plan':
       case 'upgrade_token':
@@ -767,9 +769,8 @@ export class ProgressionSystem {
     }
 
     if (unlock.towerType === 'shield') {
-      const shieldLevel = unlock.level || 1;
       const img = document.createElement('img');
-      img.src = `assets/images/items/shield_${shieldLevel}.png`;
+      img.src = `assets/images/items/${CONFIG.SHIELD_ITEM_SPRITE || 'shield.png'}`;
       img.className = 'collectible-sprite-smooth';
       img.style.cssText = 'width: 75px; height: auto;';
       iconDiv.appendChild(img);
@@ -790,17 +791,7 @@ export class ProgressionSystem {
 
     if (unlock.towerType === 'suppression_bundle') {
       const img = document.createElement('img');
-      img.src = 'assets/images/items/suppression_bundle.png';
-      img.className = 'collectible-sprite-smooth';
-      img.style.cssText = 'width: 75px; height: auto;';
-      iconDiv.appendChild(img);
-      iconDiv.style.cssText = 'display: flex; justify-content: center; align-items: center;';
-      return iconDiv;
-    }
-
-    if (unlock.towerType === 'shield_bundle') {
-      const img = document.createElement('img');
-      img.src = 'assets/images/items/shield_bundle.png';
+      img.src = assetUrl(getSuppressionBundleItemSpritePath());
       img.className = 'collectible-sprite-smooth';
       img.style.cssText = 'width: 75px; height: auto;';
       iconDiv.appendChild(img);
@@ -875,8 +866,8 @@ export class ProgressionSystem {
 
     const unlockName = document.createElement('div');
     let displayName = (unlockInfo.name || '').toUpperCase();
-    if (unlock.towerType === 'shield' && unlock.level) {
-      displayName = `SHIELDS (LEVEL ${unlock.level})`;
+    if (unlock.towerType === 'shield') {
+      displayName = 'SHIELD';
     } else if (unlock.towerType === 'suppression_bomb' && unlock.level) {
       displayName = `SUPPRESSION BOMBS (LEVEL ${unlock.level})`;
     } else if (unlock.towerType === 'upgrade_plan' || unlock.towerType === 'upgrade_token') {
@@ -1061,13 +1052,10 @@ export class ProgressionSystem {
         this.gameState,
         { omitShopCost: true }
       ) || '';
-      if (rewardTooltipHtml) {
-        rewardTooltipHtml += `<div style="font-size: 11px; color: #FFFFFF; margin-top: 8px;">Click to upgrade towers</div>`;
-      } else {
+      if (!rewardTooltipHtml) {
         rewardTooltipHtml = `
         <div style="font-weight: bold; color: #FFFFFF; margin-bottom: 8px; font-size: 14px;">Upgrade Plans</div>
         <div style="color: #FFFFFF; font-size: 15px; line-height: 1.5;">Upgrade one tower at any time</div>
-        <div style="font-size: 11px; color: #FFFFFF; margin-top: 8px;">Click to upgrade towers</div>
       `;
       }
       const tooltipContent = rewardTooltipHtml;
@@ -1192,21 +1180,11 @@ export class ProgressionSystem {
       const buttonWrapper = document.createElement('div');
       buttonWrapper.className = 'level-up-actions';
       
-      const mapBtn = document.createElement('button');
-      mapBtn.type = 'button';
-      mapBtn.className = 'choice-btn cta-button cta-purple level-up-action-btn';
-      mapBtn.textContent = 'Upgrade Towers';
-      mapBtn.style.whiteSpace = 'nowrap';
-      mapBtn.onclick = () => {
-        this.startMapSelection();
-      };
-      buttonWrapper.appendChild(mapBtn);
-
       const laterBtn = document.createElement('button');
       laterBtn.type = 'button';
       laterBtn.className = 'choice-btn cta-button cta-blue level-up-action-btn';
       laterBtn.id = 'levelUpSkipBtn';
-      laterBtn.textContent = 'Later';
+      laterBtn.textContent = 'Continue';
       laterBtn.onclick = (e) => {
         e.stopPropagation();
         this.closeUpgradeModal();
@@ -1697,12 +1675,12 @@ export class ProgressionSystem {
         };
       }
       if (isSentinel) {
-        const currentPower = getSentinelPower(currentLevel);
-        const upgradedPower = getSentinelPower(upgradedLevel);
+        const currentPower = getSentinelBaselinePowerPerImpactHex(currentLevel);
+        const upgradedPower = getSentinelBaselinePowerPerImpactHex(upgradedLevel);
         return {
           currentValue: `${formatWaterDamageRate(currentPower)}`,
           upgradedValue: `${formatWaterDamageRate(upgradedPower)}`,
-          suffix: ' HP/bomb',
+          suffix: ' HP/hex',
         };
       }
       if (isPerimeter) {
@@ -3225,13 +3203,11 @@ export class ProgressionSystem {
       case 'suppression_bomb':
         return level ? `Suppression Bomb Level ${level}` : 'Suppression Bomb';
       case 'shield':
-        return level ? `Shield Level ${level}` : 'Shield';
+        return 'Shield';
       case 'town_health':
         return 'Tree Juice';
       case 'suppression_bundle':
         return 'Suppression Bomb Bundle';
-      case 'shield_bundle':
-        return 'Shield Bundle';
       case 'upgrade_plan':
         return 'Upgrade Plans';
       case 'tower_speed':
@@ -3250,7 +3226,7 @@ export class ProgressionSystem {
 
   checkAndShowUnlocks(previousLevel, newLevel) {
     // Check all tower types to see if any unlocked
-    const allUnlockTypes = ['jet', 'rain', 'shield', 'spread', 'suppression_bomb', 'suppression_bundle', 'shield_bundle', 'town_health', 'upgrade_token', 'pulsing', 'bomber', 'perimeter', 'charge'];
+    const allUnlockTypes = ['jet', 'rain', 'shield', 'spread', 'suppression_bomb', 'suppression_bundle', 'town_health', 'upgrade_token', 'pulsing', 'bomber', 'perimeter', 'charge'];
     
     // Initialize newlyUnlockedItems if it doesn't exist
     if (!this.gameState.player.newlyUnlockedItems) {
@@ -3269,8 +3245,8 @@ export class ProgressionSystem {
       // For suppression_bomb and shield, check each level individually
       if (towerType === 'suppression_bomb' || towerType === 'shield') {
         const maxLevel = towerType === 'suppression_bomb'
-          ? (CONFIG.SUPPRESSION_BOMB_MAX_LEVEL || 5)
-          : 4;
+          ? (CONFIG.SUPPRESSION_BOMB_MAX_LEVEL || 4)
+          : 1;
         for (let level = 1; level <= maxLevel; level++) {
           if (!isMetaItemUnlocked(this.gameState, `${towerType}_${level}`)) continue;
           // Check if this level should be unlocked at the current level

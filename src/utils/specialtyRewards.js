@@ -153,13 +153,14 @@ export function getSpecialtyMilestoneRewardBundle(gameState, specialtyId, milest
     if (n > 0) bundle.push({ type: 'tree_juice', count: n });
   }
 
-  const sixagons = Math.max(0, Math.floor(Number(cfg.sixagon) || 0));
-  if (sixagons > 0) bundle.push({ type: 'sixagon', count: sixagons });
-
   const passes = Array.isArray(cfg.passes) ? cfg.passes : [];
   for (const passId of passes) {
     if (passId) bundle.push({ type: passId, count: 1 });
   }
+
+  const sixagons = Math.max(0, Math.floor(Number(cfg.sixagon) || 0));
+  if (sixagons > 0) bundle.push({ type: 'sixagon', count: sixagons });
+
   return bundle;
 }
 
@@ -205,15 +206,15 @@ export function getSpecialtyMilestoneDescription(gameState, specialtyId, milesto
     if (n > 0) parts.push(`${n} tree juice${n === 1 ? '' : 's'}`);
   }
 
-  const sixagons = Math.max(0, Math.floor(Number(cfg.sixagon) || 0));
-  if (sixagons === 1) parts.push('a Sixagon');
-  else if (sixagons > 1) parts.push(`${sixagons} Sixagons`);
-
   const passes = Array.isArray(cfg.passes) ? cfg.passes : [];
   for (const passId of passes) {
     const name = CONFIG.SHOP_PRICE_PASSES?.[passId]?.name || passId;
     if (name) parts.push(name);
   }
+
+  const sixagons = Math.max(0, Math.floor(Number(cfg.sixagon) || 0));
+  if (sixagons === 1) parts.push('a Sixagon');
+  else if (sixagons > 1) parts.push(`${sixagons} Sixagons`);
 
   if (parts.length === 0) return '';
   if (parts.length === 1) return `${parts[0]}.`;
@@ -248,19 +249,70 @@ export function getSpecialtyMilestoneTooltipHtml(gameState, specialtyId, milesto
 const MILESTONE_OVERLAP_PX = 18;
 /** Power-up icons tuck this much less than other rewards so the xN labels underneath stay apart. */
 const POWER_UP_OVERLAP_RELIEF_PX = 10;
+/** Power-path mastery: tuck permanent power-ups 5px more than other paths. */
+const POWER_MASTERY_POWER_UP_EXTRA_OVERLAP_PX = 5;
+/** Extra tuck for upgrade plans, passes, and Sixagons on all mastery tracks. */
+const MILESTONE_PLAN_PASS_SIXAGON_EXTRA_OVERLAP_PX = 10;
+/** Loosen pass tuck so they do not cover the reward to their left (vs. the extra tuck above). */
+const MILESTONE_PASS_OVERLAP_RELIEF_PX = 10;
 const MILESTONE_WRAP_AT = 0;
 
+/** @param {string} kind */
+function isShopPassRewardKind(kind) {
+  return !!(kind && CONFIG.SHOP_PRICE_PASSES?.[kind]);
+}
+
 /**
- * Power-up stacks keep the same tuck as other rewards, minus {@link POWER_UP_OVERLAP_RELIEF_PX}.
- * @param {HTMLElement | null | undefined} row
+ * @param {HTMLElement} unit
+ * @returns {string}
  */
-function loosenSpecialtyPowerUpOverlap(row) {
+function specialtyRewardUnitKind(unit) {
+  const el = unit.querySelector('[data-trader-reward]');
+  return el?.getAttribute('data-trader-reward') || '';
+}
+
+/**
+ * Power-up stacks keep the same tuck as other rewards, minus relief (px).
+ * @param {HTMLElement | null | undefined} row
+ * @param {number} [reliefPx]
+ */
+function loosenSpecialtyPowerUpOverlap(row, reliefPx = POWER_UP_OVERLAP_RELIEF_PX) {
   if (!row) return;
+  const relief = Math.max(0, Number(reliefPx) || 0);
   row.querySelectorAll('.artifact-trader-reward-unit').forEach((unit) => {
     if (!unit.querySelector('[data-trader-reward="permanent_power_up"]')) return;
     const margin = Number.parseFloat(unit.style.marginLeft);
     if (!Number.isFinite(margin) || margin >= 0) return;
-    unit.style.marginLeft = `${margin + POWER_UP_OVERLAP_RELIEF_PX}px`;
+    unit.style.marginLeft = `${margin + relief}px`;
+  });
+}
+
+/**
+ * @param {HTMLElement | null | undefined} row
+ * @param {SpecialtyId} specialtyId
+ */
+function applySpecialtyMilestoneOverlapTuning(row, specialtyId) {
+  if (!row) return;
+  const powerRelief =
+    specialtyId === 'power'
+      ? POWER_UP_OVERLAP_RELIEF_PX - POWER_MASTERY_POWER_UP_EXTRA_OVERLAP_PX
+      : POWER_UP_OVERLAP_RELIEF_PX;
+  loosenSpecialtyPowerUpOverlap(row, powerRelief);
+
+  row.querySelectorAll('.artifact-trader-reward-unit').forEach((unit, index) => {
+    if (index <= 0) return;
+    const kind = specialtyRewardUnitKind(unit);
+    let extra = 0;
+    if (kind === 'upgrade_plans' || kind === 'sixagon' || isShopPassRewardKind(kind)) {
+      extra += MILESTONE_PLAN_PASS_SIXAGON_EXTRA_OVERLAP_PX;
+    }
+    const margin = Number.parseFloat(unit.style.marginLeft);
+    if (!Number.isFinite(margin) || margin >= 0) return;
+    let next = margin;
+    if (extra > 0) next -= extra;
+    if (isShopPassRewardKind(kind)) next += MILESTONE_PASS_OVERLAP_RELIEF_PX;
+    if (next === margin) return;
+    unit.style.marginLeft = `${next}px`;
   });
 }
 
@@ -308,6 +360,7 @@ export function buildSpecialtyMilestonePreview(gameState, specialtyId, milestone
           unit.style.position = 'relative';
           unit.style.zIndex = String(i + 2);
         });
+        applySpecialtyMilestoneOverlapTuning(row, 'money');
       } else {
         wrap.appendChild(moneyWrap);
       }
@@ -323,7 +376,7 @@ export function buildSpecialtyMilestonePreview(gameState, specialtyId, milestone
     overlapPx: MILESTONE_OVERLAP_PX,
     alwaysShowCount: specialtyId === 'power',
   });
-  loosenSpecialtyPowerUpOverlap(row);
+  applySpecialtyMilestoneOverlapTuning(row, specialtyId);
   row.classList.add('specialty-milestone-reward-row');
   wrap.appendChild(row);
   return wrap;

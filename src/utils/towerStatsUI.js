@@ -9,26 +9,29 @@ import {
   getSpreadTowerPower,
   getRainPower,
   getPulsingPower,
-  getPulsingAttackInterval,
-  getBomberAttackInterval,
   getBomberPower,
   getBomberMaxDistance,
   getBomberImpactZone,
-  getSentinelAttackInterval,
-  getSentinelPower,
+  getSentinelBaselinePowerPerImpactHex,
   getSentinelImpactZone,
-  getPerimeterShotIntervalSeconds,
   getPerimeterPower,
-  getChargeAttackInterval,
-  getChargeTotalHpPerBomb,
   getChargePerHexPower,
   getChargeImpactZone,
+  getPulsingAttackInterval,
+  getBomberAttackInterval,
+  getSentinelAttackInterval,
+  getPerimeterShotIntervalSeconds,
+  getChargeAttackInterval,
   getTowerDisplayName,
   formatWaterDamageRate,
   formatDisplayHundredths,
+  formatEveryInterval,
   getTowerUnlockStatus,
   getPlayerLevel,
   getTowerBaseHealth,
+  getTowerExtinguishType,
+  getExtinguishTypeDisplayName,
+  formatExtinguishTypeValueHtml,
 } from '../config.js';
 import { getHexLine, getSpreadTowerTargets, getHexesInRadius } from '../utils/hexMath.js';
 import { isMetaItemUnlocked } from './metaProgression.js';
@@ -36,6 +39,15 @@ import { closeModalOverlay, playModalEnterAnimation } from './modal.js';
 
 const MAX_LEVEL = 4;
 const CHARGE_STATS_MODE = CONFIG.CHARGE_MODE_BALANCED;
+
+/** Tower stats modal only — slightly cooler / darker than HUD shop green. */
+const CURRENCY_STAT_COLOR = '#00C8A0';
+/** Tower stats range bars — slightly warmer than pure #00FF00. */
+const RANGE_STAT_COLOR = '#2DDB2D';
+/** Matches tower tooltip Speed row label (#FFC41D). */
+const SPEED_STAT_COLOR = '#FFC41D';
+
+const TOWER_TYPES_WITH_SPEED = new Set(['pulsing', 'bomber', 'sentinel', 'perimeter', 'charge']);
 
 /** Left-to-right, top-to-bottom (2×4 grid), sorted by cost. */
 const TOWER_TYPES_BY_COST = [
@@ -51,11 +63,11 @@ const TOWER_TYPES_BY_COST = [
 
 const STAT_ROWS = [
   { key: 'totalPower', label: 'POWER', color: '#00D9FF' },
-  { key: 'powerPerHex', label: 'PER HEX', color: '#006EB8' },
-  { key: 'range', label: 'RANGE', color: '#00FF00' },
+  { key: 'range', label: 'RANGE', color: RANGE_STAT_COLOR },
   { key: 'area', label: 'AREA', color: '#F7375C' },
   { key: 'health', label: 'HEALTH', color: '#ff30cf' },
-  { key: 'cost', label: 'AFFORD-\nABILITY', color: '#FFC41D' },
+  { key: 'speed', label: 'SPEED', color: SPEED_STAT_COLOR, periodicOnly: true },
+  { key: 'cost', label: 'AFFORDABLE', color: CURRENCY_STAT_COLOR },
 ];
 
 /** Short role summary shown below stats on the tower comparison modal. */
@@ -70,18 +82,25 @@ const TOWER_USAGE_SUMMARY = {
   sentinel: 'Versatile auto-targeting modes',
 };
 
+/** Full tower description, formerly shown on map and inventory hover tooltips. */
+const TOWER_DESCRIPTION = {
+  jet: 'Short-range single stream with high power and durability. Rotateable.',
+  spread: 'Multiple streams of water covering a directional area with standard power and range. Rotateable.',
+  rain: 'Constant water targeting a large area on the map with standard power.',
+  pulsing: 'Periodic water bursts on the tower hex and surrounding hexes, with high power.',
+  bomber: 'Periodic water bombs from 5–10 hexes away. Full power on the target hex. Impact upgrades strengthen the outer rings. Rotateable.',
+  sentinel: 'Periodic water bombs targeting map objects by mode. Auto-rotating turret.',
+  perimeter: 'Water bombs sweep clockwise around a selected hex ring. Auto-rotating turret.',
+  charge: 'Directional charge shots to a selected target hex. Choose Area (less power per hex), Balance (standard), or Power (more power per hex) impact. Rotateable.',
+};
+
 /**
  * @typedef {{ compare: number, text: string, title?: string }} StatDisplay
  */
 
 /** @param {number} n */
-function formatHpPerSec(n) {
-  return `${formatWaterDamageRate(n)} HP/s`;
-}
-
-/** @param {number} n */
 function formatHpPerHex(n) {
-  return `${formatWaterDamageRate(n)} HP`;
+  return `${formatWaterDamageRate(n)} HP/hex`;
 }
 
 /** @param {number} n */
@@ -241,112 +260,72 @@ function getTowerAreaBounds(towerType) {
 }
 
 /** @param {string} towerType */
-function getTowerTotalPowerBounds(towerType) {
+function usesContinuousSprayPerHex(towerType) {
+  return towerType === 'jet' || towerType === 'spread' || towerType === 'rain' || towerType === 'pulsing';
+}
+
+/**
+ * Single per-hex power figure for the comparison modal (max upgrades).
+ * Bomber uses the mean HP per bomb across its blast hexes.
+ * @param {string} towerType
+ */
+function getTowerPowerPerHexStatValue(towerType) {
   switch (towerType) {
-    case 'jet': {
-      const area = getTowerAreaBounds('jet').max;
-      return { min: getTowerPower(MAX_LEVEL) * area, max: getTowerPower(MAX_LEVEL) * area };
-    }
-    case 'spread': {
-      const area = getTowerAreaBounds('spread').max;
-      return { min: getSpreadTowerPower(MAX_LEVEL) * area, max: getSpreadTowerPower(MAX_LEVEL) * area };
-    }
-    case 'rain': {
-      const area = getTowerAreaBounds('rain').max;
-      return { min: getRainPower(MAX_LEVEL) * area, max: getRainPower(MAX_LEVEL) * area };
-    }
-    case 'pulsing': {
-      const area = getTowerAreaBounds('pulsing').max;
-      return { min: getPulsingPower(MAX_LEVEL) * area, max: getPulsingPower(MAX_LEVEL) * area };
-    }
+    case 'jet':
+      return getTowerPower(MAX_LEVEL);
+    case 'spread':
+      return getSpreadTowerPower(MAX_LEVEL);
+    case 'rain':
+      return getRainPower(MAX_LEVEL);
+    case 'pulsing':
+      return getPulsingPower(MAX_LEVEL);
     case 'bomber': {
       const hexes = getBomberImpactZone(0, 0, MAX_LEVEL, 0);
-      const perBomb = hexes.reduce(
+      if (!hexes.length) return 0;
+      const total = hexes.reduce(
         (sum, hex) => sum + getBomberPower(MAX_LEVEL) * hex.powerMultiplier,
         0
       );
-      const dps = perBomb / getBomberAttackInterval(MAX_LEVEL);
-      return { min: dps, max: dps };
+      return total / hexes.length;
     }
-    case 'sentinel': {
-      const hexes = getSentinelImpactZone(0, 0);
-      const perBomb = hexes.reduce(
-        (sum, hex) => sum + getSentinelPower(MAX_LEVEL) * hex.powerMultiplier,
-        0
-      );
-      const dps = perBomb / getSentinelAttackInterval(MAX_LEVEL);
-      return { min: dps, max: dps };
-    }
-    case 'perimeter': {
-      const dps = getPerimeterPower(MAX_LEVEL) / getPerimeterShotIntervalSeconds(MAX_LEVEL);
-      return { min: dps, max: dps };
-    }
-    case 'charge': {
-      const interval = getChargeAttackInterval(MAX_LEVEL);
-      const dps = getChargeTotalHpPerBomb(MAX_LEVEL, CHARGE_STATS_MODE) / interval;
-      return { min: dps, max: dps };
-    }
+    case 'sentinel':
+      return getSentinelBaselinePowerPerImpactHex(MAX_LEVEL);
+    case 'perimeter':
+      return getPerimeterPower(MAX_LEVEL);
+    case 'charge':
+      return getChargePerHexPower(MAX_LEVEL, CHARGE_STATS_MODE);
     default:
-      return { min: 0, max: 0 };
+      return 0;
   }
 }
 
-/** @param {string} towerType */
-function getTowerPowerPerHexBounds(towerType) {
-  switch (towerType) {
-    case 'jet':
-      return { min: getTowerPower(MAX_LEVEL), max: getTowerPower(MAX_LEVEL) };
-    case 'spread':
-      return { min: getSpreadTowerPower(MAX_LEVEL), max: getSpreadTowerPower(MAX_LEVEL) };
-    case 'rain':
-      return { min: getRainPower(MAX_LEVEL), max: getRainPower(MAX_LEVEL) };
-    case 'pulsing':
-      return { min: getPulsingPower(MAX_LEVEL), max: getPulsingPower(MAX_LEVEL) };
-    case 'bomber': {
-      const hexes = getBomberImpactZone(0, 0, MAX_LEVEL, 0);
-      const perHit = hexes.map((hex) => getBomberPower(MAX_LEVEL) * hex.powerMultiplier);
-      return { min: Math.min(...perHit), max: Math.max(...perHit) };
-    }
-    case 'sentinel': {
-      const power = getSentinelPower(MAX_LEVEL);
-      return { min: power, max: power };
-    }
-    case 'perimeter': {
-      const power = getPerimeterPower(MAX_LEVEL);
-      return { min: power, max: power };
-    }
-    case 'charge': {
-      const power = getChargePerHexPower(MAX_LEVEL, CHARGE_STATS_MODE);
-      return { min: power, max: power };
-    }
-    default:
-      return { min: 0, max: 0 };
-  }
+/** @param {number} n */
+function formatRangeHexCount(n) {
+  const v = formatDisplayHundredths(n);
+  const num = Number(n);
+  return `${v} hex${num === 1 ? '' : 'es'}`;
 }
 
 /** @param {string} towerType */
 function buildTowerRangeStat(towerType) {
   const { min, max } = getTowerRangeBounds(towerType);
-  if (towerType === 'rain') {
-    const rings = max;
-    const text =
-      min === max
-        ? `${formatDisplayHundredths(rings)} hex ring${rings === 1 ? '' : 's'}`
-        : `${formatDisplayHundredths(min)}–${formatDisplayHundredths(max)} hex rings`;
-    return { compare: max, text };
-  }
+  const lo = Math.min(min, max);
+  const hi = Math.max(min, max);
   if (towerType === 'perimeter') {
-    const text =
-      min === max
-        ? `${max} ring${max === 1 ? '' : 's'}`
-        : `${min}–${max} rings`;
     return {
-      compare: max,
-      text,
-      title: `Target ring can be set from ${min} to ${max} (${min * 6}–${max * 6} hexes around the tower).`,
+      compare: hi,
+      text: formatRangeHexCount(hi),
+      title: `Target ring can be set from ${lo} to ${hi} hexes from the tower (${lo * 6}–${hi * 6} hexes on the ring).`,
     };
   }
-  return statFromRange(min, max, (n) => `${formatDisplayHundredths(n)} hex${n === 1 ? '' : 'es'}`);
+  if (towerType === 'rain') {
+    return {
+      compare: hi,
+      text: formatRangeHexCount(hi),
+      title: `Covers all hexes within ${formatRangeHexCount(hi)} of the tower.`,
+    };
+  }
+  return statFromRange(lo, hi, formatRangeHexCount);
 }
 
 /** @param {string} towerType */
@@ -355,9 +334,12 @@ function buildTowerAreaStat(towerType) {
   if (towerType === 'perimeter') {
     const minRing = CONFIG.PERIMETER_RING_MIN ?? 1;
     const maxRing = getMapMaxHexRing();
+    const lo = Math.min(min, max);
+    const hi = Math.max(min, max);
     return {
-      ...statFromRangeSharedUnit(min, max, (n) => String(Math.round(n)), 'hexes'),
-      title: `Hexes hit over one full ring sweep—from ring ${minRing} (${formatHexCount(min)}) to the map edge (ring ${maxRing}, ${formatHexCount(max)}).`,
+      compare: (lo + hi) / 2,
+      text: `${Math.round(lo)} - ${Math.round(hi)} hexes`,
+      title: `Hexes hit over one full ring sweep—from ring ${minRing} (${formatHexCount(lo)}) to the map edge (ring ${maxRing}, ${formatHexCount(hi)}).`,
     };
   }
   return statFromRange(min, max, formatHexCount);
@@ -365,32 +347,52 @@ function buildTowerAreaStat(towerType) {
 
 /** @param {string} towerType */
 function buildTowerTotalPowerStat(towerType) {
-  const { min, max } = getTowerTotalPowerBounds(towerType);
-  if (towerType === 'bomber') {
-    return {
-      ...statFromRange(min, max, formatHpPerSec),
-      title: 'Average HP per second across the blast; strongest on the target hex, weaker in each outer ring.',
-    };
+  const value = getTowerPowerPerHexStatValue(towerType);
+  const stat = statFromValue(value, formatHpPerHex);
+  if (towerType === 'sentinel') {
+    stat.title =
+      'HP on each hex in a bomb’s 7-hex splash (attack power budget ÷ 7). Matches tower tooltips for comparing with other towers.';
+    return stat;
   }
-  return statFromRange(min, max, formatHpPerSec);
+  if (towerType === 'bomber') {
+    stat.title =
+      'Average HP per bomb across all hexes in the blast (center hexes hit harder; outer rings are weaker).';
+  } else if (usesContinuousSprayPerHex(towerType)) {
+    stat.title = 'Sustained extinguishing on each covered hex (HP per second per hex).';
+  } else {
+    stat.title = 'HP delivered to each hex when a bomb hits it (before speed and ring timing).';
+  }
+  return stat;
 }
 
 /** @param {string} towerType */
-function usesPerSecondPowerPerHex(towerType) {
-  return towerType === 'jet' || towerType === 'spread' || towerType === 'rain' || towerType === 'pulsing';
+function getTowerMaxSpeedAttackIntervalSeconds(towerType) {
+  switch (towerType) {
+    case 'pulsing':
+      return getPulsingAttackInterval(MAX_LEVEL);
+    case 'bomber':
+      return getBomberAttackInterval(MAX_LEVEL);
+    case 'sentinel':
+      return getSentinelAttackInterval(MAX_LEVEL);
+    case 'perimeter':
+      return getPerimeterShotIntervalSeconds(MAX_LEVEL);
+    case 'charge':
+      return getChargeAttackInterval(MAX_LEVEL);
+    default:
+      return null;
+  }
 }
 
 /** @param {string} towerType */
-function buildTowerPowerPerHexStat(towerType) {
-  const { min, max } = getTowerPowerPerHexBounds(towerType);
-  const formatOne = usesPerSecondPowerPerHex(towerType) ? formatHpPerSec : formatHpPerHex;
-  if (towerType === 'bomber') {
-    return {
-      ...statFromRangeSharedUnit(min, max, formatWaterDamageRate, 'HP'),
-      title: 'HP on the target hex vs. outer rings—full power at the center, less with each ring outward.',
-    };
-  }
-  return statFromRange(min, max, formatOne);
+function buildTowerSpeedStat(towerType) {
+  if (!TOWER_TYPES_WITH_SPEED.has(towerType)) return null;
+  const interval = getTowerMaxSpeedAttackIntervalSeconds(towerType);
+  if (interval == null || interval <= 0) return null;
+  return {
+    compare: 1 / interval,
+    text: formatEveryInterval(interval),
+    title: 'Time between attacks at max speed upgrade (no run power-ups).',
+  };
 }
 
 /** @typedef {'hidden' | 'mystery' | 'visible'} TowerStatsCardMode */
@@ -407,7 +409,7 @@ function getTowerStatsCardMode(gameState, towerType) {
   return unlocked ? 'visible' : 'mystery';
 }
 
-/** @returns {Array<{ type: string, name: string, cost: number, totalPower: StatDisplay, powerPerHex: StatDisplay, range: StatDisplay, area: StatDisplay, health: StatDisplay, costStat: StatDisplay }>} */
+/** @returns {Array<{ type: string, name: string, cost: number, totalPower: StatDisplay, range: StatDisplay, area: StatDisplay, health: StatDisplay, speed: StatDisplay | null, costStat: StatDisplay }>} */
 export function computeTowerComparisonStats() {
   return TOWER_TYPES_BY_COST.map(({ type, cost }) => {
     const health = getTowerBaseHealth(type);
@@ -415,12 +417,17 @@ export function computeTowerComparisonStats() {
       type,
       name: type === 'charge' ? 'Charge Tower (Balance Mode)' : getTowerDisplayName(type),
       usage: TOWER_USAGE_SUMMARY[type] ?? '',
+      description: TOWER_DESCRIPTION[type] ?? '',
       cost,
       totalPower: buildTowerTotalPowerStat(type),
-      powerPerHex: buildTowerPowerPerHexStat(type),
       range: buildTowerRangeStat(type),
       area: buildTowerAreaStat(type),
+      extinguishType: {
+        compare: 0,
+        text: getExtinguishTypeDisplayName(getTowerExtinguishType(type)),
+      },
       health: statFromValue(health, formatHealth),
+      speed: buildTowerSpeedStat(type),
       costStat: statFromValue(cost, formatCost),
     };
   });
@@ -433,6 +440,47 @@ export function computeTowerComparisonStats() {
 function statBarWidthPercent(value, max) {
   if (!max || max <= 0) return 0;
   return Math.max(0, Math.min(100, (value / max) * 100));
+}
+
+/**
+ * Visual-only bar width for stats where one outlier flattens everyone else (power, speed).
+ * Keeps 0 → 0% and max → 100%; mid values get a concave boost (ratio^exponent, exponent < 1).
+ * Displayed numeric labels stay exact — only the bar fill changes.
+ */
+const VISUAL_STAT_BAR_CURVE = {
+  totalPower: 0.55,
+  speed: 0.55,
+};
+
+/**
+ * @param {number} value
+ * @param {number} max
+ * @param {'totalPower'|'speed'} statKey
+ */
+function visualStatBarWidthPercent(value, max, statKey) {
+  const exponent = VISUAL_STAT_BAR_CURVE[statKey];
+  if (exponent == null || exponent >= 1) return statBarWidthPercent(value, max);
+  const ratio = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
+  return Math.max(0, Math.min(100, 100 * Math.pow(ratio, exponent)));
+}
+
+/**
+ * Fixed speed bar widths (modal only) so the slowest tower matches other short reference bars.
+ * Charge max-level interval is honest in the label; bar aligns ~pulsing range / sentinel affordable.
+ */
+const SPEED_BAR_VISUAL_WIDTH_PCT = {
+  charge: 5,
+};
+
+/**
+ * @param {string} towerType
+ * @param {number} compare
+ * @param {number} max
+ */
+function getSpeedBarWidthPercent(towerType, compare, max) {
+  const fixed = SPEED_BAR_VISUAL_WIDTH_PCT[towerType];
+  if (Number.isFinite(fixed)) return Math.max(0, Math.min(100, fixed));
+  return visualStatBarWidthPercent(compare, max, 'speed');
 }
 
 /** Budget bars use 5–100% so the most expensive tower still shows a sliver of color. */
@@ -496,10 +544,13 @@ export function renderTowerStatsModal(gameState) {
   const maxCost = Math.max(...allStats.map((s) => s.cost));
   const maxima = {
     totalPower: Math.max(...allStats.map((s) => s.totalPower.compare), 1),
-    powerPerHex: Math.max(...allStats.map((s) => s.powerPerHex.compare), 1),
     range: Math.max(...allStats.map((s) => s.range.compare), 1),
     area: Math.max(...allStats.map((s) => s.area.compare), 1),
     health: Math.max(...allStats.map((s) => s.health.compare), 1),
+    speed: Math.max(
+      ...allStats.filter((s) => s.speed).map((s) => s.speed.compare),
+      1
+    ),
   };
 
   list.replaceChildren();
@@ -537,14 +588,20 @@ export function renderTowerStatsModal(gameState) {
     title.textContent = isMystery ? '???' : tower.name;
     body.appendChild(title);
 
-    for (const { key, label, color } of STAT_ROWS) {
+    for (const { key, label, color, periodicOnly } of STAT_ROWS) {
+      if (periodicOnly && !TOWER_TYPES_WITH_SPEED.has(tower.type)) continue;
       const statKey = key === 'cost' ? 'costStat' : key;
       const stat = tower[statKey];
+      if (!stat) continue;
       const pct = isMystery
         ? 0
         : key === 'cost'
           ? getBudgetBarWidthPercent(tower.type, tower.cost, minCost, maxCost)
-          : statBarWidthPercent(stat.compare, maxima[key]);
+          : key === 'speed'
+            ? getSpeedBarWidthPercent(tower.type, stat.compare, maxima[key])
+            : key === 'totalPower'
+              ? visualStatBarWidthPercent(stat.compare, maxima[key], key)
+              : statBarWidthPercent(stat.compare, maxima[key]);
 
       const statRow = document.createElement('div');
       statRow.className = 'tower-stats-metric';
@@ -585,11 +642,27 @@ export function renderTowerStatsModal(gameState) {
       body.appendChild(statRow);
     }
 
+    if (!isMystery) {
+      const typeRow = document.createElement('div');
+      typeRow.className = 'tower-stats-extinguish-type';
+      typeRow.innerHTML =
+        `<span class="tower-stats-usage-label">Type:</span> ` +
+        formatExtinguishTypeValueHtml(getTowerExtinguishType(tower.type), 'stats');
+      body.appendChild(typeRow);
+    }
+
     if (!isMystery && tower.usage) {
       const usageRow = document.createElement('div');
       usageRow.className = 'tower-stats-usage';
       usageRow.innerHTML = `<span class="tower-stats-usage-label">Usage:</span> ${tower.usage}`;
       body.appendChild(usageRow);
+    }
+
+    if (!isMystery && tower.description) {
+      const descriptionRow = document.createElement('div');
+      descriptionRow.className = 'tower-stats-description';
+      descriptionRow.textContent = tower.description;
+      body.appendChild(descriptionRow);
     }
 
     row.appendChild(iconSlot);

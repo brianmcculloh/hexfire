@@ -435,7 +435,7 @@ export class RunStatsTracker {
    * @param {string} text - Combo phrase
    * @param {number} hexCount - Contiguous hexes in the combo
    * @param {number} xpAwarded - Boosted XP granted
-   * @param {number} baseXp - Tier baseline × wave group, before XP power-up boosts
+   * @param {number} baseXp - Tier baseline after wave-group scaling, before XP power-up boosts
    */
   recordCombo(tierId, text, hexCount, xpAwarded, baseXp) {
     const id = String(tierId || 'unknown').toLowerCase();
@@ -470,7 +470,7 @@ export class RunStatsTracker {
    * @param {string} text - Combo phrase
    * @param {number} count - Vortexes in the combo chain
    * @param {number} xpAwarded - Boosted XP granted
-   * @param {number} baseXp - Tier baseline × wave group, before XP power-up boosts
+   * @param {number} baseXp - Tier baseline after wave-group scaling, before XP power-up boosts
    */
   recordVortexCombo(tierId, text, count, xpAwarded, baseXp) {
     const id = String(tierId || 'unknown').toLowerCase();
@@ -528,6 +528,10 @@ export class RunStatsTracker {
     if (!this.data.waveStarTracking) this.data.waveStarTracking = emptyWaveStarTracking();
     this.data.waveStarTracking.dungeonsFlooded =
       (Math.max(0, Math.floor(Number(this.data.waveStarTracking.dungeonsFlooded)) || 0)) + 1;
+    if (this.gameState?.wave) {
+      this.gameState.wave.dungeonsFloodedThisGroup =
+        (Math.max(0, Math.floor(Number(this.gameState.wave.dungeonsFloodedThisGroup) || 0)) || 0) + 1;
+    }
   }
 
   recordVortexExtinguishedThisWave() {

@@ -1,4 +1,4 @@
-import { CONFIG } from '../config.js';
+import { CONFIG, getShieldItemSpriteFilename, clampShieldLevel } from '../config.js';
 import { showConfirmModal } from './modal.js';
 
 let activeOverlay = null;
@@ -310,7 +310,7 @@ function buildAutoShieldConfirmIconHtml(gameState) {
     .map(
       ({ level, count }) => `
       <div class="auto-shields-confirm-stack">
-        <img src="assets/images/items/shield_${level}.png" alt="" class="auto-shields-confirm-shield-icon" draggable="false" />
+        <img src="assets/images/items/${getShieldItemSpriteFilename()}" alt="" class="auto-shields-confirm-shield-icon" draggable="false" />
         <span class="auto-shields-confirm-count">x${count}</span>
       </div>`
     )

@@ -11,7 +11,7 @@ export class ShieldSystem {
   /**
    * Apply a shield to a tower (stackable). New HP fills existing max first; max rises only on overflow.
    * @param {string} towerId - Tower ID
-   * @param {number} shieldLevel - Shield level (1-4)
+   * @param {number} shieldLevel - Shield tier (always normalized to 1)
    * @returns {boolean} True if shield was applied successfully
    */
   applyShieldToTower(towerId, shieldLevel) {
@@ -80,10 +80,7 @@ export class ShieldSystem {
     const stats = {
       total: towersWithShields.length,
       byLevel: {
-        1: towersWithShields.filter(t => t.shield.level === 1).length,
-        2: towersWithShields.filter(t => t.shield.level === 2).length,
-        3: towersWithShields.filter(t => t.shield.level === 3).length,
-        4: towersWithShields.filter(t => t.shield.level === 4).length,
+        1: towersWithShields.length,
       },
       totalHealth: towersWithShields.reduce((sum, t) => sum + t.shield.health, 0),
       totalMaxHealth: towersWithShields.reduce((sum, t) => sum + t.shield.maxHealth, 0),

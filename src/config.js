@@ -202,7 +202,8 @@ export const CONFIG = {
    *
    * Combo tiers (highest matching minHexes wins). Colors: bright aqua → electric neon green.
    * sfxKey maps to AUDIO_SFX_PATHS; replace paths when unique combo SFX are added.
-   * xp is baseline per wave group (actual award = xp × current wave group; see getComboXpForWaveGroup).
+   * xp is baseline per wave group (actual award = xp × wave group × FIRE_COMBO_XP_WAVE_GROUP_MULTIPLIER;
+   * see getComboXpForWaveGroup).
    */
   COMBO_TIERS: [
     { id: 'god', minHexes: 169, text: 'god combo!', color: '#FEEF1A', sfxKey: 'combo_god', xp: 10000 },
@@ -210,6 +211,12 @@ export const CONFIG = {
     { id: 'monster', minHexes: 91, text: 'monster combo!', color: '#9831FF', sfxKey: 'combo_monster', xp: 5000 },
     { id: 'giant', minHexes: 61, text: 'giant combo!', color: '#28DFFF', sfxKey: 'combo_giant', xp: 2500 },
   ],
+
+  /**
+   * Extra wave-group scale for fire combos (vortex does not use this).
+   * Award = baseline × wave group × this, with no wave-group cap.
+   */
+  FIRE_COMBO_XP_WAVE_GROUP_MULTIPLIER: 2,
 
   /**
    * Vortex combos: chain of vortex extinguishes where each is within VORTEX_COMBO_WINDOW_MS
@@ -223,7 +230,8 @@ export const CONFIG = {
   VORTEX_COMBO_WINDOW_MS: 250,
 
   /**
-   * Wave-group multiplier ceiling for vortex combo XP. Fire combos stay × wave group with no cap.
+   * Wave-group multiplier ceiling for vortex combo XP.
+   * Fire combos use × wave group × FIRE_COMBO_XP_WAVE_GROUP_MULTIPLIER with no cap.
    * Without this, WG30 is a 30× multiplier on 20k–230k baselines (600k–6.9M before boosts).
    */
   VORTEX_COMBO_XP_WAVE_GROUP_CAP: 10,
@@ -321,7 +329,7 @@ export const CONFIG = {
   })(),
 
   // Debug starting items (upgrade plans, movement tokens, suppression bombs, shields, repair supplies, parts/token vouchers, superchargers, tree juice)
-  // Examples: { type: 'upgrade_plan', count: 5 }; { type: 'movement_token', count: 10 }; { type: 'suppression_bomb', level: 1, count: 2 }; { type: 'shield', level: 2, count: 1 }; { type: 'repair_supplies', count: 6 } (alias: tower_repair); { type: 'parts_voucher', count: 3 }; { type: 'token_voucher', count: 1 }; { type: 'supercharger', count: 10 }; { type: 'tree_juice', count: 8 }
+  // Examples: { type: 'upgrade_plan', count: 5 }; { type: 'movement_token', count: 10 }; { type: 'suppression_bomb', level: 1, count: 2 }; { type: 'shield', count: 1 }; { type: 'repair_supplies', count: 6 } (alias: tower_repair); { type: 'parts_voucher', count: 3 }; { type: 'token_voucher', count: 1 }; { type: 'supercharger', count: 10 }; { type: 'tree_juice', count: 8 }
   DEBUG_STARTING_ITEMS: [
     // { type: 'repair_supplies', count: 6 },
     // { type: 'upgrade_plan', count: 99 },
@@ -367,7 +375,7 @@ export const CONFIG = {
   WAVES_PER_GROUP: 5,
 
   /**
-   * One Hexalon Sample per wave, from wave group 1-1.
+   * One Hexalon Sample per wave once unlocked via meta progression ({@link CONFIG.META_PROGRESSION_UNLOCKS}.hexalon_samples).
    * The spawn time is chosen when the wave starts. The vial cannot appear until
    * skipFirstSeconds into the clock, and not in the last skipLastSeconds.
    * previewLeadSeconds before that, an open hex is chosen and dug up. During the
@@ -427,6 +435,27 @@ export const CONFIG = {
   /** Final survival wave (30-1): added to random ignition chance every {@link FINAL_SURVIVAL_FIRE_SPREAD_RAMP_INTERVAL_SEC}. */
   FINAL_SURVIVAL_IGNITION_CHANCE_INCREMENT_PER_STEP: 0.002, // increased from .001 to .002 after last run
   WAVE_GROUP_BONUS_REWARD: 1000,
+
+  /**
+   * Wave-group awards shown on the group-complete screen.
+   * Defender: no fire or vortex spread onto or within the grove this group (strikes OK).
+   * Hunter: flood count is inverse of this group's dungeon entrance level
+   * (level 1 → 5 floods, level 5 → 1 flood).
+   * Protector: every dig site that appeared survived at 100% health.
+   * Each award earned this group pays {@link GROUP_FEAT_AWARD_PER_WAVE_GROUP} × the wave group.
+   * Streak bonus (consecutive groups): see {@link GROUP_FEAT_STREAK_BONUS_FIRST_MARGINAL} and
+   * {@link GROUP_FEAT_STREAK_BONUS_STEP_GROWTH} (no streak cash at x1).
+   */
+  GROUP_FEAT_AWARD_PER_WAVE_GROUP: 1000,
+
+  /**
+   * First streak cash step when you hit x2 (no streak bonus at x1).
+   * Each later step adds {@link GROUP_FEAT_STREAK_BONUS_STEP_GROWTH} more than the previous step.
+   */
+  GROUP_FEAT_STREAK_BONUS_FIRST_MARGINAL: 1000,
+
+  /** Extra streak cash added per consecutive earn (x3 step = first + this, x4 = previous + this, …). */
+  GROUP_FEAT_STREAK_BONUS_STEP_GROWTH: 500,
 
   /** Cash per vortex extinguished when this wave beats the stored personal best. */
   VORTEX_PERSONAL_BEST_BONUS_PER: 100,
@@ -564,30 +593,30 @@ export const CONFIG = {
     ['cinder', 'cinder'],
     ['cinder', 'flame'], 
     ['cinder', 'cinder', 'flame'],
-    ['flame', 'flame'], // wave group 5
-    ['cinder', 'flame', 'flame'],
-    ['flame', 'blaze'],
+    ['cinder', 'flame', 'flame'], // wave group 5
+    ['flame', 'flame', 'flame'],
+    ['flame', 'flame', 'blaze'],
     ['flame', 'blaze', 'blaze'], 
     ['blaze', 'blaze', 'blaze'],
-    ['blaze', 'firestorm'], // wave group 10
-    ['blaze', 'blaze', 'firestorm'],
+    ['blaze', 'blaze', 'firestorm'], // wave group 10
+    ['blaze', 'firestorm', 'firestorm'],
     ['blaze', 'blaze', 'firestorm', 'firestorm'],
     ['blaze', 'firestorm', 'firestorm', 'firestorm'],
-    ['firestorm', 'firestorm', 'inferno'],
+    ['firestorm', 'firestorm', 'firestorm', 'inferno'],
     ['firestorm', 'firestorm', 'inferno', 'inferno'], // wave group 15
     ['firestorm', 'firestorm', 'inferno', 'inferno', 'inferno'],
     ['firestorm', 'inferno', 'inferno', 'inferno', 'inferno', 'inferno'],
     ['inferno', 'inferno', 'inferno', 'inferno', 'inferno', 'inferno', 'inferno'],
-    ['inferno', 'inferno', 'inferno', 'inferno', 'cataclysm'], 
-    ['inferno', 'inferno', 'inferno', 'cataclysm', 'cataclysm'], // wave group 20
-    ['inferno', 'inferno', 'cataclysm', 'cataclysm', 'cataclysm'],
+    ['inferno', 'inferno', 'inferno', 'inferno', 'inferno', 'cataclysm'], 
+    ['inferno', 'inferno', 'inferno', 'inferno', 'cataclysm', 'cataclysm'], // wave group 20
+    ['inferno', 'inferno', 'inferno', 'cataclysm', 'cataclysm', 'cataclysm'],
     ['cataclysm', 'cataclysm', 'cataclysm', 'cataclysm', 'cataclysm'],
-    ['cataclysm', 'cataclysm', 'cataclysm', 'blackfyre'],
+    ['cataclysm', 'cataclysm', 'cataclysm', 'cataclysm', 'blackfyre'],
     ['cataclysm', 'cataclysm', 'cataclysm', 'blackfyre', 'blackfyre'],
     ['cataclysm', 'cataclysm', 'cataclysm', 'cataclysm', 'blackfyre', 'blackfyre'], // wave group 25
     ['cataclysm', 'cataclysm', 'cataclysm', 'blackfyre', 'blackfyre', 'blackfyre'],
     ['cataclysm', 'cataclysm', 'cataclysm', 'cataclysm', 'blackfyre', 'blackfyre', 'blackfyre'],
-    ['cataclysm', 'blackfyre', 'blackfyre', 'blackfyre', 'blackfyre'],
+    ['cataclysm', 'cataclysm', 'blackfyre', 'blackfyre', 'blackfyre', 'blackfyre'],
     ['cataclysm', 'blackfyre', 'blackfyre', 'blackfyre', 'blackfyre', 'blackfyre'],
     ['blackfyre', 'blackfyre', 'blackfyre', 'blackfyre', 'blackfyre', 'blackfyre'], // wave group 30
   ],
@@ -833,7 +862,7 @@ export const CONFIG = {
   SCORE_RATE_MULTIPLIER: 0.5,
   /** Level-1 Jet towers placed in inventory at the start of a new run. Not a shop purchase, so Jet prices stay at their base. */
   STARTING_TOWERS: 1,
-  STARTING_CURRENCY: 10000,
+  STARTING_CURRENCY: 20000,
   STARTING_UPGRADE_PLANS: 0, // RESET TO 0
   STARTING_SPECIALTY_PLANS: 0,
   STARTING_SUPERCHARGERS: 0,
@@ -949,17 +978,17 @@ export const CONFIG = {
   TOWER_TYPE_PULSING: 'pulsing',
   TOWER_TYPE_RAIN: 'rain',
   TOWER_TYPE_BOMBER: 'bomber',
-  TOWER_TYPE_SENTINEL: 'sentinel',
+  TOWER_TYPE_SENTINEL: 'sentinel', 
   TOWER_TYPE_PERIMETER: 'perimeter',
   TOWER_TYPE_CHARGE: 'charge',
-  TOWER_COST_JET: 2000,     // baseline single-line DPS anchor (L1 ≈ 6/sec)
-  TOWER_COST_SPREAD: 3000,  // ~3× jet; 5-line coverage at ~½ DPS per line
-  TOWER_COST_RAIN: 4000,    // ~4× jet; multi-hex AoE (~5 DPS/hex)
-  TOWER_COST_PULSING: 6000, // ~6× jet; ring burst (~10 DPS/hex avg at L1)
-  TOWER_COST_PERIMETER: 20000, // ring-targeted water bombs; one hex per shot around selected ring
-  TOWER_COST_BOMBER: 20000, // long-range AoE bombs; per-hit DPS low, utility high
-  TOWER_COST_CHARGE: 30000, // directional unlimited-range charge shots; fixed 7-hex impact cluster
-  TOWER_COST_SENTINEL: 50000, // multi-target bombs; map-wide support
+  TOWER_COST_JET: 5000,     // baseline single-line DPS anchor (L1 ≈ 6/sec)
+  TOWER_COST_SPREAD: 6000,  // ~3× jet; 5-line coverage at ~½ DPS per line
+  TOWER_COST_RAIN: 6000,    // ~4× jet; multi-hex AoE (~5 DPS/hex)
+  TOWER_COST_PULSING: 10000, // ~6× jet; 7-hex burst including center (~10 DPS/hex avg at L1)
+  TOWER_COST_PERIMETER: 40000, // ring-targeted water bombs; one hex per shot around selected ring
+  TOWER_COST_BOMBER: 30000, // long-range AoE bombs; per-hit DPS low, utility high
+  TOWER_COST_CHARGE: 50000, // directional unlimited-range charge shots; fixed 7-hex impact cluster
+  TOWER_COST_SENTINEL: 80000, // multi-target bombs; map-wide support
 
   /**
    * After each shop purchase of a tower type, its price rises by this fraction of that type's base cost.
@@ -1042,6 +1071,13 @@ export const CONFIG = {
    */
   WATER_EXPLOSION_VISIBILITY_DIM_AT_MIN: 0.5,
 
+  /**
+   * At min Water visibility, jet and spread streams are multiplied by this so they
+   * drop off less and stay slightly brighter. Lerps to 1 at max visibility (max look unchanged).
+   * Bomber, sentinel, and charge use the reciprocal, so they dim by the same factor.
+   */
+  WATER_JET_STREAM_VISIBILITY_LIFT_AT_MIN: 1.25,
+
   /** Multiplier on pulsing tower blast FX opacity (0–1+; >1 allowed for punch). */
   /** Global alpha for pulsing-tower water-burst FX (kept moderate so map shows between pulses). */
   PULSING_WATER_BURST_ALPHA_SCALE: 0.95,
@@ -1049,10 +1085,11 @@ export const CONFIG = {
   SENTINEL_ATTACK_INTERVAL_LEVEL_2: 3,
   SENTINEL_ATTACK_INTERVAL_LEVEL_3: 2,
   SENTINEL_ATTACK_INTERVAL_LEVEL_4: 1,
-  SENTINEL_POWER_LEVEL_1: 8,
-  SENTINEL_POWER_LEVEL_2: 10,
-  SENTINEL_POWER_LEVEL_3: 12,
-  SENTINEL_POWER_LEVEL_4: 14,
+  /** Total water HP budget per sentinel attack (one salvo), before run multipliers. Split evenly across every bomb in that volley (see createSentinelVolley). */
+  SENTINEL_POWER_LEVEL_1: 70,
+  SENTINEL_POWER_LEVEL_2: 98,
+  SENTINEL_POWER_LEVEL_3: 133,
+  SENTINEL_POWER_LEVEL_4: 175,
 
   /** Perimeter tower: ms between successive shots along the selected hex ring. */
   PERIMETER_SHOT_INTERVAL_MS_LEVEL_1: 250,
@@ -1078,14 +1115,14 @@ export const CONFIG = {
 
   /** Subtract from turret aim (degrees) so barrel lines up with in-flight bombs; tweak in-game feel. */
   PERIMETER_TURRET_AIM_LAG_DEG: 10,
-  CHARGE_ATTACK_INTERVAL_LEVEL_1: 4,
-  CHARGE_ATTACK_INTERVAL_LEVEL_2: 3,
-  CHARGE_ATTACK_INTERVAL_LEVEL_3: 2,
-  CHARGE_ATTACK_INTERVAL_LEVEL_4: 1,
-  CHARGE_POWER_LEVEL_1: 10,
-  CHARGE_POWER_LEVEL_2: 13,
-  CHARGE_POWER_LEVEL_3: 16,
-  CHARGE_POWER_LEVEL_4: 19,
+  CHARGE_ATTACK_INTERVAL_LEVEL_1: 16,
+  CHARGE_ATTACK_INTERVAL_LEVEL_2: 12,
+  CHARGE_ATTACK_INTERVAL_LEVEL_3: 8,
+  CHARGE_ATTACK_INTERVAL_LEVEL_4: 4,
+  CHARGE_POWER_LEVEL_1: 40,
+  CHARGE_POWER_LEVEL_2: 52,
+  CHARGE_POWER_LEVEL_3: 64,
+  CHARGE_POWER_LEVEL_4: 76,
   CHARGE_TRAVEL_SPEED: 2,
   CHARGE_TARGET_DEFAULT: 5,
   CHARGE_TARGET_MIN: 1,
@@ -1096,13 +1133,13 @@ export const CONFIG = {
   CHARGE_MODE_DEFAULT: 'balanced',
 
   /** Per-hex power multiplier by impact mode (balanced = 1.0; applied to every hex in the zone). */
-  CHARGE_MODE_TOTAL_HP_MULTIPLIER_POWER: 1.1,
+  CHARGE_MODE_TOTAL_HP_MULTIPLIER_POWER: 1.4,
   CHARGE_MODE_TOTAL_HP_MULTIPLIER_BALANCED: 1.0,
-  CHARGE_MODE_TOTAL_HP_MULTIPLIER_AREA: 0.9,
+  CHARGE_MODE_TOTAL_HP_MULTIPLIER_AREA: 0.7,
   CHARGE_MODES: [
-    { id: 'area', label: 'Area', icon: 'assets/images/misc/impact.png', tooltip: '4-ring splash (37 hexes); less power per hex.' },
+    { id: 'area', label: 'Area', icon: 'assets/images/misc/power.png', tooltip: '4-ring splash (37 hexes); less power per hex.' },
     { id: 'balanced', label: 'Balance', icon: 'assets/images/misc/range.png', tooltip: '3-ring splash (19 hexes); standard power per hex.' },
-    { id: 'power', label: 'Power', icon: 'assets/images/misc/power.png', tooltip: '2-ring splash (7 hexes); more power per hex.' },
+    { id: 'power', label: 'Power', icon: 'assets/images/misc/impact.png', tooltip: '2-ring splash (7 hexes); more power per hex.' },
   ],
 
   SENTINEL_MODE_GIFTS: 'gifts',
@@ -1119,14 +1156,19 @@ export const CONFIG = {
   /** Default targeting mode for newly placed sentinels (until the player changes it). */
   SENTINEL_MODE_DEFAULT: 'grove',
   SENTINEL_MODES: [
-    { id: 'grove', label: 'Grove', buttonLabel: 'Grove', icon: 'assets/images/items/town.png', tooltip: 'Shoots water bombs at the center hex of the Ancient Grove.' },
+    { id: 'grove', label: 'Grove', buttonLabel: 'Grove', icon: 'assets/images/items/town.png', tooltip: 'Shoots water bombs at all 7 hexes of the Ancient Grove.' },
     { id: 'towers', label: 'Towers', buttonLabel: 'Towers', icon: 'assets/images/towers/jet_range_1.png', iconRotateDeg: 90, iconScale: 1.21, tooltip: 'Shoots one water bomb at every other tower on the map.' },
-    { id: 'spawners', label: 'Spawners', buttonLabel: 'Spawners', icon: 'assets/images/items/flame_spawner.png', tooltip: 'Shoots water bombs at every fire spawner on the map.' },
-    { id: 'dig_sites', label: 'Dig Sites', buttonLabel: 'Dig Sites', icon: 'assets/images/items/dig_site_1.png', tooltip: 'Shoots water bombs at every Dig Site on the map.' },
+    {
+      id: 'spawners',
+      label: 'Spawners & Dig Sites',
+      buttonLabel: 'Spawners',
+      icon: 'assets/images/items/flame_spawner.png',
+      icons: ['assets/images/items/flame_spawner.png', 'assets/images/items/dig_site_1.png'],
+      tooltip: 'Shoots water bombs at all Fire Spawners and Dig Sites on the map.',
+    },
     { id: 'vortex', label: 'Vortexes', buttonLabel: 'Vortexes', icon: 'assets/images/items/vortex_squall.png', tooltip: 'Shoots water bombs at every Vortex on the map.' },
     { id: 'gifts', label: 'Items', buttonLabel: 'Items', icon: 'assets/images/items/mystery_common.png', tooltip: 'Shoots water bombs at all Gifts of the Grove (and their contents) and Artifacts on the map.' },
     { id: 'water', label: 'Water', buttonLabel: 'Water', icon: 'assets/images/items/water_bucket.png', tooltip: 'Shoots water bombs at every water bucket, tank, and vat on the map.' },
-    { id: 'burning_vaults', label: 'Burning Vaults', buttonLabel: 'Vaults', icon: 'assets/images/items/burning_crate.png?v=2', tooltip: 'Shoots water bombs at every Burning Crate, Chest, and Vault on the map.' },
     { id: 'power_ups', label: 'Power Ups', buttonLabel: 'Power Ups', icon: 'assets/images/power_ups/water_pressure.png', tooltip: 'Shoots water bombs at every temporary power-up on the map.' },
     { id: 'random', label: 'Random', buttonLabel: 'Random', icon: 'assets/images/artifacts/die_white.png', tooltip: 'Chooses a random mode each time it shoots.' },
   ],
@@ -1142,8 +1184,8 @@ export const CONFIG = {
     jet: 200,
     spread: 20,
     rain: 20,
-    pulsing: 100,
-    bomber: 70,
+    pulsing: 120,
+    bomber: 100,
     sentinel: 30,
     perimeter: 60,
     charge: 20,
@@ -1152,10 +1194,11 @@ export const CONFIG = {
   /** HP per second restored when a tower or the grove is not burning. */
   HEALTH_REGROW_RATE: 0.5,
   /**
-   * Extra tower health regrow while a Sixagon heal vine is attached.
-   * 0.25 = +25% of the normal regrow rate (specialty included).
+   * Extra tower health regrow per attached Sixagon heal vine.
+   * 0.50 = +50% of the current regrow rate (specialty included).
+   * Stacks multiplicatively: one vine is 1.5×, two are 1.5×1.5 = 2.25×.
    */
-  SIXAGON_HEAL_REGROW_BONUS: 0.25,
+  SIXAGON_HEAL_REGROW_BONUS: 0.50,
   /**
    * Seconds the vine and the regrow bonus stay up after water stops landing,
    * so pulses and bombs still show the vine between hits. Same idea as
@@ -1193,73 +1236,76 @@ export const CONFIG = {
   },
 
   /**
-   * Fires to extinguish this wave for a Perfect rating. Index 0 = wave 1.
-   * One value per FIRE_SPAWN_PROBABILITIES row (30 groups × 5). Later waves reuse the last value.
-   * Groups 1–23 rise in a straight line into the late game.
-   * Groups 24–30 follow waves 116–135 of the 1 Jun 2026 run (about 5% under that stretch, wave 5 high).
-   * Waves 136–145 are left out: the running total resets there, including a stored 0 on wave 142.
+   * Smooth baseline fires to extinguish for Perfect (index 0 = wave 1). One value per
+   * FIRE_SPAWN_PROBABILITIES row (30 groups × 5). {@link getWaveExtinguishPar} applies a
+   * sawtooth within each group: wave 5 uses this baseline; waves 1–4 ramp evenly and reset
+   * lower at each new group (aligned with spread ramping). Group 30 untimed — no par.
+   * {@link buildJaggedWaveExtinguishPar} applies {@link JAGGED_PAR_CEILING_MULTIPLIER} to wave 5
+   * (and re-steps waves 2–4) while keeping wave-1 floors unchanged.
+   * Regenerate baseline: scripts/generate-wave-extinguish-par.mjs
    */
+  WAVE_EXTINGUISH_PAR_CEILING_MULTIPLIER: 1.25,
   WAVE_EXTINGUISH_PAR: [
     // Wave group 1
-    15, 15, 15, 25, 50,
+    219, 278, 342, 345, 355,
     // Wave group 2
-    25, 25, 25, 40, 75,
+    343, 326, 323, 335, 303,
     // Wave group 3
-    35, 35, 35, 55, 100,
+    304, 282, 253, 249, 294,
     // Wave group 4
-    40, 45, 45, 65, 125,
+    337, 391, 410, 416, 409,
     // Wave group 5
-    50, 55, 55, 80, 150,
+    390, 362, 337, 326, 300,
     // Wave group 6
-    60, 65, 60, 95, 180,
+    280, 267, 270, 314, 366,
     // Wave group 7
-    65, 75, 70, 110, 205,
+    414, 499, 584, 598, 648,
     // Wave group 8
-    75, 80, 80, 120, 230,
+    714, 726, 680, 678, 651,
     // Wave group 9
-    85, 90, 90, 135, 255,
+    638, 658, 675, 683, 703,
     // Wave group 10
-    90, 100, 100, 150, 280,
+    694, 720, 777, 757, 729,
     // Wave group 11
-    100, 110, 105, 165, 305,
+    720, 651, 632, 702, 742,
     // Wave group 12
-    110, 120, 115, 175, 330,
+    783, 852, 901, 912, 965,
     // Wave group 13
-    115, 130, 125, 190, 360,
+    1027, 1036, 1107, 1077, 999,
     // Wave group 14
-    125, 140, 135, 205, 385,
+    900, 910, 930, 943, 1019,
     // Wave group 15
-    135, 145, 145, 220, 410,
+    1081, 1067, 1049, 1045, 1031,
     // Wave group 16
-    140, 155, 150, 230, 435,
+    1078, 1145, 1319, 1437, 1535,
     // Wave group 17
-    150, 165, 160, 245, 460,
+    1706, 1926, 1930, 1933, 2005,
     // Wave group 18
-    160, 175, 170, 260, 485,
+    2052, 2074, 2176, 2176, 2128,
     // Wave group 19
-    165, 185, 180, 275, 515,
+    2030, 1860, 1728, 1769, 1856,
     // Wave group 20
-    175, 195, 190, 285, 540,
+    1915, 2054, 2243, 2164, 2012,
     // Wave group 21
-    185, 200, 195, 300, 565,
+    1911, 1814, 1660, 1766, 1866,
     // Wave group 22
-    190, 210, 205, 315, 590,
+    1999, 2126, 2347, 2230, 2115,
     // Wave group 23
-    200, 220, 215, 330, 615,
+    1904, 1682, 1509, 1549, 1517,
     // Wave group 24
-    210, 220, 160, 340, 640,
+    1660, 1649, 1592, 1573, 1642,
     // Wave group 25
-    205, 195, 195, 390, 775,
+    1530, 1576, 1575, 1625, 1637,
     // Wave group 26
-    205, 245, 260, 395, 910,
+    1693, 1610, 1669, 1584, 1545,
     // Wave group 27
-    340, 375, 365, 555, 775,
+    1479, 1568, 1373, 1338, 1283,
     // Wave group 28
-    385, 425, 410, 630, 1180,
+    1204, 1102, 1237, 1211, 1207,
     // Wave group 29
-    430, 470, 460, 700, 1315,
-    // Wave group 30
-    470, 520, 505, 770, 1445,
+    1168, 1203, 1220, 1359, 1519,
+    // Wave group 30 (untimed survival — no Perfect extinguish par)
+    0, 0, 0, 0, 0,
   ],
 
   /** Per wave group in the grove protection formula: $250 + wave group × this. No-spread pays that same total. */
@@ -1280,7 +1326,7 @@ export const CONFIG = {
   /** Extra $ added to the shop price after each Repair Supplies purchase this run. */
   TOWER_REPAIR_COST_INCREASE_PER_PURCHASE: 150,
 
-  /** Extra $ added to each shield level (and the shield bundle) after each shield unit purchased this run. */
+  /** Extra $ added to shield shop price after each shield purchased this run. */
   SHIELD_COST_INCREASE_PER_PURCHASE: 25,
 
   /** Extra $ added to each suppression bomb level (and the bomb bundle) after each bomb unit purchased this run. */
@@ -1316,7 +1362,7 @@ export const CONFIG = {
       id: 'item_pass',
       sprite: 'item_pass.png',
       name: 'Item Pass',
-      description: 'Locks Suppression Bomb and Shield shop prices (all levels and bundles) at the current rates for the rest of this run.',
+      description: 'Locks Suppression Bomb and Shield shop prices at the current rates for the rest of this run.',
       shopValue: 5000,
     },
     powerup_pass: {
@@ -1387,10 +1433,12 @@ export const CONFIG = {
     { type: 'rain', unlockLevel: 0 }, // reset to 0
     { type: 'suppression_bomb', level: 1, unlockLevel: 0 },
     { type: 'suppression_bomb', level: 2, unlockLevel: 16 },
-    { type: 'suppression_bomb', level: 3, unlockLevel: 27 },
-    { type: 'suppression_bomb', level: 4, unlockLevel: 33 },
-    { type: 'suppression_bomb', level: 5, unlockLevel: 50 },
+    { type: 'suppression_bomb', level: 3, unlockLevel: 33 },
+    { type: 'suppression_bomb', level: 4, unlockLevel: 50 },
     { type: 'suppression_bundle', unlockLevel: 34 },
+    { type: 'emp', unlockLevel: 65 },
+    { type: 'hexelixir', unlockLevel: 60 },
+    { type: 'timepiece', unlockLevel: 70 },
     { type: 'spread', unlockLevel: 0 },
     { type: 'pulsing', unlockLevel: 10 },
     { type: 'bomber', unlockLevel: 15 },
@@ -1398,10 +1446,6 @@ export const CONFIG = {
     { type: 'sentinel', unlockLevel: 25 },
     { type: 'charge', unlockLevel: 30 },
     { type: 'shield', level: 1, unlockLevel: 10 },
-    { type: 'shield', level: 2, unlockLevel: 20 },
-    { type: 'shield', level: 3, unlockLevel: 30 },
-    { type: 'shield', level: 4, unlockLevel: 38 },
-    { type: 'shield_bundle', unlockLevel: 38 },
     { type: 'town_health', unlockLevel: 24 },
     { type: 'tower_sellback', unlockLevel: 37 },
     { type: 'parts_voucher', unlockLevel: 36 },
@@ -1422,13 +1466,7 @@ export const CONFIG = {
   // (lowest thresholds first), so a deep first run doesn't dump every unlock at once.
   META_PROGRESSION_MAX_UNLOCKS_PER_RUN: 2,
   META_PROGRESSION_UNLOCKS: {
-    dig_sites: {
-      name: 'Dig Sites',
-      description: 'Dig sites can now appear during waves and grant rewards at the end of wave groups.',
-      requiredCompletedWaveGroup: 10,
-      iconCategory: 'items',
-      iconSprite: 'dig_site_1.png',
-    },
+
     artifacts: {
       name: 'Artifacts',
       description: 'Artifacts can now appear as timed map pickups during waves.',
@@ -1442,50 +1480,46 @@ export const CONFIG = {
       iconType: 'tower',
       towerType: 'perimeter',
     },
-    parts_voucher: {
-      name: 'Parts Voucher',
-      description: 'Parts Vouchers can now be purchased to recycle broken towers for currency.',
+
+    suppression_bundle: {
+      name: 'Suppression Bomb Bundle',
+      description: 'Suppression Bomb Bundles can now appear in the shop available for purchase.',
       requiredCompletedWaveGroup: 13,
       iconCategory: 'items',
-      iconSprite: 'parts_voucher.png',
+      iconSprite: 'suppression_bundle.png?v=2',
+    },
+    sentinel_tower: {
+      name: 'Sentinel Tower',
+      description: 'The Sentinel Tower is now part of the shop once your run level unlocks it.',
+      requiredCompletedWaveGroup: 15,
+      iconType: 'tower',
+      towerType: 'sentinel',
     },
     burning_vaults: {
       name: 'Burning Containers',
       description: 'Burning Crates, Chests, and Vaults can now appear on the map.',
-      requiredCompletedWaveGroup: 14,
+      requiredCompletedWaveGroup: 16,
       iconCategory: 'items',
       iconSprite: 'burning_vault.png',
       /** Crate sits furthest back-left; chest overlaps it; vault sits in front, down and to the right. */
       iconSprites: ['burning_crate.png?v=2', 'burning_chest.png', 'burning_vault.png'],
     },
+    
+    hexalon_samples: {
+      name: 'Hexalon Samples',
+      description: 'Hexalon Samples can appear during waves. Collect a full set each wave group for a cash bonus.',
+      requiredCompletedWaveGroup: 17,
+      iconCategory: 'items',
+      iconSprite: 'hexalon_sample.png',
+    },
     tower_sellback: {
       name: 'Tower Sellback',
       description: 'Tower Sellback can now be purchased to refund an owned tower for its spent upgrade plans.',
-      requiredCompletedWaveGroup: 15,
+      requiredCompletedWaveGroup: 18,
       iconCategory: 'items',
       iconSprite: 'sellback.png',
     },
-    suppression_bundle: {
-      name: 'Suppression Bomb Bundle',
-      description: 'Suppression Bomb Bundles can now appear in the shop available for purchase.',
-      requiredCompletedWaveGroup: 16,
-      iconCategory: 'items',
-      iconSprite: 'suppression_bundle.png',
-    },
-    shield_bundle: {
-      name: 'Shield Bundle',
-      description: 'Shield Bundles can now appear in the shop available for purchase.',
-      requiredCompletedWaveGroup: 17,
-      iconCategory: 'items',
-      iconSprite: 'shield_bundle.png',
-    },
-    sentinel_tower: {
-      name: 'Sentinel Tower',
-      description: 'The Sentinel Tower is now part of the shop once your run level unlocks it.',
-      requiredCompletedWaveGroup: 18,
-      iconType: 'tower',
-      towerType: 'sentinel',
-    },
+    
     spread_resistance: {
       name: 'Spread Resistance',
       description: 'Spread Resistance can now appear as a temporary power-up and permanent shop upgrade.',
@@ -1493,59 +1527,70 @@ export const CONFIG = {
       iconType: 'power_up',
       powerUpId: 'spread_resistance',
     },
-    token_voucher: {
-      name: 'Token Voucher',
-      description: 'Token Vouchers can now be purchased to sell movement tokens back to the shop.',
-      requiredCompletedWaveGroup: 20,
-      iconCategory: 'items',
-      iconSprite: 'token_voucher.png',
-    },
     charge_tower: {
       name: 'Charge Tower',
       description: 'The Charge Tower is now part of the shop once your run level unlocks it.',
-      requiredCompletedWaveGroup: 21,
+      requiredCompletedWaveGroup: 20,
       iconType: 'tower',
       towerType: 'charge',
     },
+
     fire_resistance: {
       name: 'Fire Resistance',
       description: 'Fire Resistance can now appear as a temporary power-up and permanent shop upgrade.',
-      requiredCompletedWaveGroup: 22,
+      requiredCompletedWaveGroup: 21,
       iconType: 'power_up',
       powerUpId: 'fire_resistance',
     },
-    power_up_magnet: {
-      name: 'Power-Up Magnet',
-      description: 'Power-Up Magnet can now be purchased when it is unlocked during a run.',
-      requiredCompletedWaveGroup: 23,
-      iconType: 'power_up',
-      powerUpId: 'temp_power_up_spawn_boost',
-    },
-    increased_rares: {
-      name: 'Increased Rares',
-      description: 'Increased Rares can now appear as a temporary power-up and permanent shop upgrade.',
-      requiredCompletedWaveGroup: 24,
-      iconType: 'power_up',
-      powerUpId: 'increased_rares',
-    },
-    suppression_bomb_5: {
-      name: 'Suppression Bomb Level 5',
-      description: 'Suppression Bomb Level 5 can now appear in the shop available for purchase.',
-      requiredCompletedWaveGroup: 25,
+    token_voucher: {
+      name: 'Token Voucher',
+      description: 'Token Vouchers can now be purchased to sell movement tokens back to the shop.',
+      requiredCompletedWaveGroup: 22,
       iconCategory: 'items',
-      iconSprite: 'suppression_5.png',
+      iconSprite: 'token_voucher.png',
     },
+   
     range_extender: {
       name: 'Range Extender',
       description: 'Range Extender can appear as a temporary map pickup.',
-      requiredCompletedWaveGroup: 26,
+      requiredCompletedWaveGroup: 23,
       iconType: 'power_up',
       powerUpId: 'range_extender',
+    },
+    suppression_bomb_4: {
+      name: 'Suppression Bomb Level 4',
+      description: 'Suppression Bomb Level 4 can now appear in the shop available for purchase.',
+      requiredCompletedWaveGroup: 24,
+      iconCategory: 'items',
+      iconSprite: 'suppression_4.png',
+    },
+
+    power_up_magnet: {
+      name: 'Power-Up Magnet',
+      description: 'Power-Up Magnet can now be purchased when it is unlocked during a run.',
+      requiredCompletedWaveGroup: 25,
+      iconType: 'power_up',
+      powerUpId: 'temp_power_up_spawn_boost',
+    },
+    parts_voucher: {
+      name: 'Parts Voucher',
+      description: 'Parts Vouchers can now be purchased to recycle broken towers for currency.',
+      requiredCompletedWaveGroup: 26,
+      iconCategory: 'items',
+      iconSprite: 'parts_voucher.png',
+    },
+
+    increased_rares: {
+      name: 'Increased Rares',
+      description: 'Increased Rares can now appear as a temporary power-up and permanent shop upgrade.',
+      requiredCompletedWaveGroup: 27,
+      iconType: 'power_up',
+      powerUpId: 'increased_rares',
     },
     superchargers: {
       name: 'Superchargers',
       description: 'Superchargers can now appear as rewards. Collect enough to unlock a 5th upgrade level on one attribute of a tower type.',
-      requiredCompletedWaveGroup: 27,
+      requiredCompletedWaveGroup: 28,
       iconCategory: 'items',
       iconSprite: 'supercharger.png',
     },
@@ -1554,7 +1599,7 @@ export const CONFIG = {
 
   // ========================================================================
   // CONSUMABLES — SUPPRESSION BOMBS & SHIELDS
-  // Shop costs, radii, uses, power, and shield HP by level.
+  // Shop costs, radii, uses, power, and shield HP.
   // ========================================================================
 
   SUPPRESSION_BOMB_TYPE: 'suppression_bomb',
@@ -1563,44 +1608,81 @@ export const CONFIG = {
   SUPPRESSION_BOMB_COST_LEVEL_1: 200,
   SUPPRESSION_BOMB_COST_LEVEL_2: 300,
   SUPPRESSION_BOMB_COST_LEVEL_3: 400,
-  SUPPRESSION_BOMB_COST_LEVEL_4: 500,
-  SUPPRESSION_BOMB_COST_LEVEL_5: 1000,
+  SUPPRESSION_BOMB_COST_LEVEL_4: 1000,
 
   /** Highest suppression bomb level (shop, inventory, clamps). */
-  SUPPRESSION_BOMB_MAX_LEVEL: 5,
+  SUPPRESSION_BOMB_MAX_LEVEL: 4,
 
-  /** Shop: bundle of 10 random-level suppression bombs (equal odds among unlocked levels). */
+  /** Shop: bundle of 10 random-level suppression bombs (see weight constants below). */
   SUPPRESSION_BUNDLE_COST: 2500,
+  /** Bundle roll: L1–L3 share this weight (equal odds among each other when unlocked). */
+  SUPPRESSION_BUNDLE_WEIGHT_LEVELS_1_3: 20,
+  /** Bundle roll: L4 weight; each of L1–L3 is (WEIGHT_LEVELS_1_3 / this)× as likely as L4. */
+  SUPPRESSION_BUNDLE_WEIGHT_LEVEL_4: 1,
+  /** Shop/meta bundle icon; bump `?v=` when replacing art. */
+  SUPPRESSION_BUNDLE_ITEM_SPRITE: 'suppression_bundle.png?v=2',
 
-  /** Shop: bundle of 10 random-level shields (equal odds per level). */
-  SHIELD_BUNDLE_COST: 1800,
   SUPPRESSION_BOMB_RADIUS_LEVEL_1: 3,
   SUPPRESSION_BOMB_RADIUS_LEVEL_2: 3,
   SUPPRESSION_BOMB_RADIUS_LEVEL_3: 3,
   SUPPRESSION_BOMB_RADIUS_LEVEL_4: 3,
-  SUPPRESSION_BOMB_RADIUS_LEVEL_5: 3,
   SUPPRESSION_BOMB_FIXED_RADIUS: 3,
   SUPPRESSION_BOMB_USES_LEVEL_1: 1,
-  SUPPRESSION_BOMB_USES_LEVEL_2: 3,
-  SUPPRESSION_BOMB_USES_LEVEL_3: 6,
-  SUPPRESSION_BOMB_USES_LEVEL_4: 10,
-  SUPPRESSION_BOMB_USES_LEVEL_5: 1,
+  SUPPRESSION_BOMB_USES_LEVEL_2: 4,
+  SUPPRESSION_BOMB_USES_LEVEL_3: 10,
+  SUPPRESSION_BOMB_USES_LEVEL_4: 1,
   SUPPRESSION_BOMB_EXPLOSION_DELAY: 4, // Countdown: 3, 2, 1... (was 2, now 4)
+
+  /** E.M.P. — electro-magnetic pulse (map-wide extinguish shockwave). */
+  EMP_TYPE: 'emp',
+  EMP_COST: 20000,
+  EMP_COST_INCREASE_PER_PURCHASE: 5000,
+  EMP_EXPLOSION_DELAY: 4, // Same 3-2-1 style countdown as suppression bombs
+  /** Ms between outward extinguishing rings (full map coverage from placement hex). */
+  EMP_RING_STEP_MS: 38,
+  EMP_ARC_DURATION_MS: 849,
+  EMP_RING_VISUAL_MS: 970,
+  /** Extinguish power per hex (instant full extinguish on any fire type). */
+  EMP_EXTINGUISH_POWER: 999999,
+
+  /** Hexelixir — heals all towers and refills shields (map vines + inventory). */
+  HEXELIXIR_TYPE: 'hexelixir',
+  HEXELIXIR_COST: 20000,
+  HEXELIXIR_COST_INCREASE_PER_PURCHASE: 5000,
+
+  /** Timepiece — rewinds the active wave to its start (no star/currency penalty). */
+  TIMEPIECE_TYPE: 'timepiece',
+  TIMEPIECE_COST: 50000,
+  TIMEPIECE_COST_INCREASE_PER_PURCHASE: 25000,
+  /** Shop/inventory/cinematic sprite; bump `?v=` when replacing art. */
+  TIMEPIECE_ITEM_SPRITE: 'timepiece.png?v=2',
+  HEXELIXIR_ACTIVATION_DELAY: 4,
+  /** Seconds to restore tower HP and shield HP after activation. */
+  HEXELIXIR_HEAL_DURATION: 3,
+  /** Vine fade tail after heal completes (matches sixagon linger feel). */
+  HEXELIXIR_VINE_LINGER_SECONDS: 0.65,
+  MAP_HEXELIXIR_SPRITE_SCALE: 1.51875,
+
+  /** Map sprite size multipliers (× {@link CONFIG.HEX_RADIUS}) for placed items and drag previews. */
+  MAP_SUPPRESSION_BOMB_SPRITE_SCALE: 1.2,
+  MAP_EMP_SPRITE_SCALE: 1.875,
+  MAP_SIXAGON_SPRITE_SCALE: 1.72,
+
+  /** Scale pop when a Sixagon is confirmed on the map (ms, peak uniform scale). */
+  SIXAGON_PLACE_PULSE_DURATION_MS: 640,
+  SIXAGON_PLACE_PULSE_PEAK_SCALE: 1.46,
+  MAP_SHIELD_SPRITE_SCALE: 1.7,
 
   /** Extinguish power applied per hex in the impact zone (not affected by Water Pressure). */
   SUPPRESSION_BOMB_POWER_LEVEL_1: 250,
   SUPPRESSION_BOMB_POWER_LEVEL_2: 250,
   SUPPRESSION_BOMB_POWER_LEVEL_3: 250,
-  SUPPRESSION_BOMB_POWER_LEVEL_4: 250,
-  SUPPRESSION_BOMB_POWER_LEVEL_5: 5600,
-  SHIELD_COST_LEVEL_1: 100,
-  SHIELD_COST_LEVEL_2: 200,
-  SHIELD_COST_LEVEL_3: 300,
-  SHIELD_COST_LEVEL_4: 400,
-  SHIELD_HEALTH_LEVEL_1: 30,
-  SHIELD_HEALTH_LEVEL_2: 70, // +40
-  SHIELD_HEALTH_LEVEL_3: 120, // +50
-  SHIELD_HEALTH_LEVEL_4: 180, // +60
+  SUPPRESSION_BOMB_POWER_LEVEL_4: 5600,
+  SHIELD_MAX_LEVEL: 1,
+  /** Map/shop/inventory shield sprite. */
+  SHIELD_ITEM_SPRITE: 'shield.png',
+  SHIELD_COST_LEVEL_1: 300,
+  SHIELD_HEALTH_LEVEL_1: 100,
 
 
   // ========================================================================
@@ -1628,6 +1710,9 @@ export const CONFIG = {
 
   // Screen shake for boss abilities (persisted in user settings). Per-ability `screenShake` lives in patterns.js.
   SCREEN_SHAKE_ENABLED: true,
+
+  /** Fire-breathe (Deathwing): each cast ignites this many more hexes than the previous (added to pattern `hexCount`). */
+  FIRE_BREATHE_HEX_INCREMENT_PER_CAST: 10,
 
   /** Gameplay tips (tutorial-style bubbles). On for new players; persisted in user settings. */
   ENABLE_HINTS: true,
@@ -1810,10 +1895,13 @@ export const CONFIG = {
     destroyed: 'assets/sounds/sfx/destroyed.wav',
     destroyed_dig_site: 'assets/sounds/sfx/destroyed-dig-site.wav',
     suppression_bomb_explodes: 'assets/sounds/sfx/suppression-bomb-explodes.wav',
+    emp: 'assets/sounds/sfx/emp.wav',
+    hexelixir: 'assets/sounds/sfx/hexelixir.wav',
     bomber_tower_shoots: 'assets/sounds/sfx/bomber-tower-shoots.wav',
     sentinel_tower_shoots: 'assets/sounds/sfx/sentinel-tower-shoots.wav',
     pulsing_tower_shoots: 'assets/sounds/sfx/pulsing-tower-shoots.wav',
     tree_juice: 'assets/sounds/sfx/tree-juice.wav',
+    timepiece: 'assets/sounds/sfx/timepiece.wav',
     water_tank_explodes: 'assets/sounds/sfx/water-tank-explodes.wav',
     water_tank_spawns: 'assets/sounds/sfx/water-tank-spawns.wav',
     mystery_box_spawns: 'assets/sounds/sfx/mystery-box-spawns.wav',
@@ -1836,7 +1924,7 @@ export const CONFIG = {
     loan: 'assets/sounds/sfx/loan.wav',
     repair1: 'assets/sounds/sfx/repair1.wav?v=2',
     repair2: 'assets/sounds/sfx/repair2.wav',
-    burning_vault_appears: 'assets/sounds/sfx/burning-vault-spawns.wav',
+    burning_vault_appears: 'assets/sounds/sfx/burning-vault-spawns.wav?v=2',
     burning_vault_collected: 'assets/sounds/sfx/burning-vault-collected.wav',
     burning_zap: 'assets/sounds/sfx/burning-zap.wav?v=3',
     dungeon_spawns: 'assets/sounds/sfx/dungeon-spawns.wav',
@@ -1864,8 +1952,16 @@ export const CONFIG = {
     vortex_extinguished: 'assets/sounds/sfx/vortex_extinguished.wav',
     alarm_vortex: 'assets/sounds/sfx/alarm-vortex.wav',
     collect: 'assets/sounds/sfx/collect.wav',
+    // Once per wave, when fires extinguished cross that wave's par. Drop par.wav here to enable it.
+    par: 'assets/sounds/sfx/par.wav',
     star_show: 'assets/sounds/sfx/star-show.wav',
     star_show_perfect: 'assets/sounds/sfx/star-show-perfect.wav',
+    defender: 'assets/sounds/sfx/defender.wav',
+    hunter: 'assets/sounds/sfx/hunter.wav',
+    protector: 'assets/sounds/sfx/protector.wav',
+    streak: 'assets/sounds/sfx/streak.wav',
+    streak_applied: 'assets/sounds/sfx/streak-applied.wav',
+    streak_applied_2: 'assets/sounds/sfx/streak-applied-2.wav',
     power_up_active: 'assets/sounds/sfx/power-up-active.wav',
     power_up_expires: 'assets/sounds/sfx/power-up-expires.wav',
     tower_select: 'assets/sounds/sfx/tower-select.wav',
@@ -2048,7 +2144,9 @@ export const CONFIG = {
   AOE_HEX_OVERLAY_PERIMETER: 'rgba(32, 58, 168, 0.46)',
   /** Hovered perimeter ring: 25% stronger than the base tint. */
   AOE_HEX_OVERLAY_PERIMETER_HOVER: 'rgba(32, 58, 168, 0.58)',
-  AOE_HEX_OVERLAY_CHARGE_IMPACT: 'rgba(85, 255, 95, 0.17)',
+  /** Charge 7-hex impact preview (placement, hover, distance picker, drag). ~2× prior alpha for grove contrast. */
+  AOE_HEX_OVERLAY_CHARGE_IMPACT: 'rgba(52, 248, 78, 0.45)',
+  AOE_HEX_OVERLAY_CHARGE_IMPACT_STROKE: 'rgba(22, 155, 52, 0.78)',
   AOE_HEX_OVERLAY_BOMBER_IMPACT: 'rgba(0, 140, 255, 0.22)',
   /** Hover preview of a water bucket/tank/vat blast (center + explosionRings). */
   AOE_HEX_OVERLAY_WATER_TANK: 'rgba(70, 175, 255, 0.30)',
@@ -2086,18 +2184,38 @@ export const CONFIG = {
    * Path colors still come from PathSystem.getMinimapPathColor; town uses {@link COLOR_TOWN}.
    */
   MINIMAP: {
-    /** All burning hexes (any fire type). */
-    FIRE: 'hsl(29, 89.20%, 56.50%)',
     /** Vortex marker only — hex fill is not overridden; black center dot. */
     VORTEX_DOT: 'hsl(0, 0%, 0%)',
-    /** All fire spawners (cataclysm-purple look). */
-    SPAWNER: 'hsl(0, 100.00%, 50.00%)',
-    /** Pickup items: water tanks, power-ups, artifacts, mystery, currency (same blue as COLOR_TOWER). */
-    ITEM: 'hsl(224, 100%, 60.6%)',
-    /** Dig sites, burning vaults, dungeon entrances. */
-    SITE: 'hsl(303, 100%, 64.1%)',    
+    /** Every fire spawner type. */
+    SPAWNER: 'hsl(0, 100%, 50%)',
+    /** Temp power-ups. Bright electric blue. */
+    TEMP_POWER_UP: 'hsl(205, 100%, 56%)',
+    /** Water buckets, tanks, and vats. Deeper blue than temp power-ups. */
+    WATER: 'hsl(228, 100%, 32%)',
+    /** Dig sites. Bright saturated orange. */
+    DIG_SITE: 'hsl(30, 100%, 58%)',
+    /** Burning crates, chests, and vaults. */
+    BURNING_CONTAINER: 'hsl(22, 100%, 52%)',
+    /** Minimap pulse between {@link BURNING_CONTAINER} and white (endpoint crossings per second). */
+    BURNING_CONTAINER_PULSE_CHANGES_PER_SECOND: 4,
+    /**
+     * Dig sites + dungeon entrances: same orange/purple ↔ white pulse at this rate.
+     * Omit or 0 to use one-third of {@link BURNING_CONTAINER_PULSE_CHANGES_PER_SECOND}.
+     */
+    DIG_SITE_AND_DUNGEON_PULSE_CHANGES_PER_SECOND: 0,
+    /** Gifts of the Grove, items spilled from them, and artifacts. */
+    GIFT: 'hsl(330, 100%, 64%)',
+    /** Dungeon entrances. Bright electric purple. */
+    DUNGEON: 'hsl(275, 100%, 66%)',
+    /** Hexalon Samples. */
+    HEXALON_SAMPLE: 'hsl(0, 0%, 96%)',
     /** Tower marker only — hex fill is not overridden; white center dot. */
     TOWER_DOT: 'hsl(0, 0%, 100%)',
+    /** Placed Sixagon — white hex fill + electric blue inner circle ({@link SIXAGON_DOT_RADIUS_FRACTION} of hex size). */
+    SIXAGON: 'hsl(0, 0%, 100%)',
+    SIXAGON_DOT: 'hsl(195, 100%, 72%)',
+    /** Inner circle radius as a fraction of each minimap hex radius (~tower dot at MARKER_DOT_RADIUS). */
+    SIXAGON_DOT_RADIUS_FRACTION: 0.52,
     /** Radius (CSS px) for tower / vortex center dots on the 200px minimap. */
     MARKER_DOT_RADIUS: 2.25,
   },
@@ -2388,8 +2506,7 @@ export const CONFIG = {
         { type: 'currency', weight: 120, minValue: 60, maxValue: 100 },
         { type: 'xp', weight: 20, minValue: 1000, maxValue: 10000 },
         { type: 'temp_power_up', weight: 20 },
-        { type: 'shield', level: 1, weight: 4 },
-        { type: 'shield', level: 2, weight: 2 },
+        { type: 'shield', level: 1, weight: 6 },
         { type: 'suppression_bomb', level: 2, weight: 2 },
         { type: 'suppression_bomb', level: 3, weight: 1 },
         { type: 'upgrade_plans', weight: 1 },
@@ -2410,8 +2527,7 @@ export const CONFIG = {
       dropPool: [
         { type: 'currency', weight: 120, minValue: 100, maxValue: 150 },
         { type: 'currency', weight: 40, minValue: 200, maxValue: 300 },
-        { type: 'shield', level: 3, weight: 12 },
-        { type: 'shield', level: 4, weight: 6 },
+        { type: 'shield', level: 1, weight: 18 },
         { type: 'suppression_bomb', level: 3, weight: 4 },
         { type: 'suppression_bomb', level: 4, weight: 2 },
         { type: 'permanent_power_up_random', weight: 1 },
@@ -2459,15 +2575,18 @@ export const CONFIG = {
      */
     spawnChancePerWaveGroup: 0.25, // increased from 0.15
     /**
-     * Share of the water damage landing on this vault that is dealt back to each tower
-     * currently targeting it. 1 = every targeting tower takes the full incoming hit.
-     * 0.5 = each takes half. 0 disables the shock (no damage, no bolts).
+     * Fixed shock HP/s to each tower currently targeting this container. Does not scale
+     * with incoming water or tower count. 0 disables the shock (no damage, no bolts).
      * Shields absorb it first, same as fire.
+     * Calibrated so a jet with no power-ups on an unburned hex, mastered Health specialty
+     * (1.6 HP/s regen), barely survives; without Health it dies. Vault vs power 4 (25 HP/s).
      */
-    targetingTowerDamageFraction: 1,
+    targetingTowerDamagePerSecond: 4.07,
     /**
      * Seconds a zap bolt stays up after a burst/projectile hit so pulsing/bomber/sentinel/charge/
-     * perimeter towers still show the shock between hits. Damage is dealt only when water lands.
+     * perimeter towers still show the shock between hits. Spray towers stop taking damage as
+     * soon as they turn away; projectile towers without spray hexes keep taking this DPS
+     * until the linger expires.
      */
     zapLingerSeconds: 0.65,
   },
@@ -2511,7 +2630,7 @@ export const CONFIG = {
    * Count 1, towers, and every other single reward stay on the vault hex.
    */
   BURNING_VAULT_REWARD_POOL: [
-    { type: 'temp_power_up_cluster', minCount: 15, maxCount: 30, weight: 100 },
+    { type: 'temp_power_up_cluster', minCount: 20, maxCount: 30, weight: 100 },
     { type: 'jet_tower', minUpgrades: 1, maxUpgrades: 2, weight: 60 },
     { type: 'jet_tower', minUpgrades: 2, maxUpgrades: 3, weight: 30 },
     { type: 'jet_tower', minUpgrades: 3, maxUpgrades: 4, weight: 20 },
@@ -2527,8 +2646,8 @@ export const CONFIG = {
   ],
 
   /**
-   * Lesser Burning Vault. Same fire/water/shock behavior, lower health and
-   * shock damage, and it starts earlier than vaults. Spawn chance is twice
+   * Lesser Burning Vault. Same fire/water/shock behavior, lower health, and it
+   * starts earlier than vaults. Spawn chance is twice
    * {@link BURNING_VAULT.baseSpawnChancePerTick}. Grows from this unlock, and
    * keeps rolling after vaults appear (crates do the same).
    */
@@ -2536,15 +2655,15 @@ export const CONFIG = {
     id: 'burning_chest',
     name: 'Burning Chest',
     sprite: 'burning_chest.png',
-    maxHealth: 1000, // half of BURNING_VAULT.maxHealth
+    maxHealth: 1500,
     /** First wave group chests can appear (crates start at 6, vaults at 14). */
     availableAtWaveGroup: 10,
     /** 2× {@link BURNING_VAULT.baseSpawnChancePerTick}. Grows from this unlock group. */
     baseSpawnChancePerTick: 0.0020,
     spawnChancePerWaveGroup: 0.25,
     spawnChanceCap: 0.09,
-    /** Share of incoming water damage reflected to each targeting tower. See {@link BURNING_VAULT.targetingTowerDamageFraction}. */
-    targetingTowerDamageFraction: 0.5,
+    /** See {@link BURNING_VAULT.targetingTowerDamagePerSecond}. Chest vs power 3 jet (19 HP/s) at 1500 HP. */
+    targetingTowerDamagePerSecond: 4.11,
     /** Slightly thinner shock bolt than a vault. Opacity stays the same. */
     zapBeamScale: 0.85,
     /** Map sprite scale against the base vault draw size. */
@@ -2553,23 +2672,23 @@ export const CONFIG = {
   },
 
   /**
-   * Weakest burning container. Same health, rewards, and spawn chance as a
-   * Burning Chest, but it appears earlier and shocks for only a quarter of
-   * incoming water damage. The bolt uses the chest color, drawn thinner.
-   * Keeps spawning after chests and vaults unlock, at this crate's own rate.
+   * Weakest burning container. Same spawn chance as a Burning Chest, but lower
+   * health, and it appears earlier and rolls {@link BURNING_CRATE_REWARD_POOL}. The bolt
+   * uses the chest color, drawn thinner. Keeps spawning after chests and vaults
+   * unlock, at this crate's own rate.
    */
   BURNING_CRATE: {
     id: 'burning_crate',
     name: 'Burning Crate',
     sprite: 'burning_crate.png?v=2',
-    maxHealth: 1000, // same as BURNING_CHEST.maxHealth
+    maxHealth: 1000,
     availableAtWaveGroup: 6,
     /** Same as {@link BURNING_CHEST.baseSpawnChancePerTick}. Grows from this unlock group. */
     baseSpawnChancePerTick: 0.0020,
     spawnChancePerWaveGroup: 0.25,
     spawnChanceCap: 0.09,
-    /** Share of incoming water damage reflected to each targeting tower. */
-    targetingTowerDamageFraction: 0.25,
+    /** See {@link BURNING_VAULT.targetingTowerDamagePerSecond}. Crate vs power 2 jet (14 HP/s). */
+    targetingTowerDamagePerSecond: 4.37,
     /** Another 25% thinner than 0.54. Opacity stays the same. */
     zapBeamScale: 0.405,
     /** Map sprite scale against the base vault draw size. */
@@ -2583,19 +2702,32 @@ export const CONFIG = {
    * No superchargers, specialty plans, or heavily upgraded towers.
    */
   BURNING_CHEST_REWARD_POOL: [
-    { type: 'currency', weight: 100, minValue: 50, maxValue: 100, minCount: 4, maxCount: 6 },
-    { type: 'currency', weight: 60, minValue: 100, maxValue: 200, minCount: 4, maxCount: 6 },
-    { type: 'temp_power_up_cluster', minCount: 6, maxCount: 8, weight: 35 },
-    { type: 'water_item_cluster', minCount: 7, maxCount: 10, weight: 30 },
-    { type: 'shield', level: 1, weight: 20, minCount: 3, maxCount: 4 },
-    { type: 'shield', level: 2, weight: 15, minCount: 3, maxCount: 4 },
-    { type: 'shield', level: 3, weight: 10, minCount: 3, maxCount: 4 },
-    { type: 'shield', level: 4, weight: 5, minCount: 3, maxCount: 4 },
-    { type: 'suppression_bomb', level: 1, weight: 20, minCount: 3, maxCount: 4 },
-    { type: 'suppression_bomb', level: 2, weight: 15, minCount: 3, maxCount: 4 },
-    { type: 'suppression_bomb', level: 3, weight: 10, minCount: 3, maxCount: 4 },
-    { type: 'suppression_bomb', level: 4, weight: 5, minCount: 3, maxCount: 4 },
-    { type: 'movement_token', weight: 25, minCount: 3, maxCount: 4 },
+    { type: 'currency', weight: 100, minValue: 50, maxValue: 100, minCount: 6, maxCount: 8 },
+    { type: 'currency', weight: 60, minValue: 100, maxValue: 200, minCount: 6, maxCount: 8 },
+    { type: 'temp_power_up_cluster', minCount: 10, maxCount: 14, weight: 35 },
+    { type: 'water_item_cluster', minCount: 10, maxCount: 15, weight: 30 },
+    { type: 'shield', level: 1, weight: 50, minCount: 4, maxCount: 5 },
+    { type: 'suppression_bomb', level: 1, weight: 20, minCount: 4, maxCount: 5 },
+    { type: 'suppression_bomb', level: 2, weight: 15, minCount: 4, maxCount: 5 },
+    { type: 'suppression_bomb', level: 3, weight: 10, minCount: 4, maxCount: 5 },
+    { type: 'suppression_bomb', level: 4, weight: 5, minCount: 4, maxCount: 5 },
+    { type: 'movement_token', weight: 25, minCount: 5, maxCount: 8 },
+  ],
+
+  /**
+   * One roll when a Burning Crate opens. A step below chests: less currency,
+   * shorter clusters, and only shields plus level 1–2 suppression bombs.
+   * Chests keep the higher counts, the bigger currency band, and levels 3–4.
+   */
+  BURNING_CRATE_REWARD_POOL: [
+    { type: 'currency', weight: 100, minValue: 20, maxValue: 50, minCount: 5, maxCount: 10 },
+    { type: 'currency', weight: 40, minValue: 40, maxValue: 80, minCount: 5, maxCount: 10 },
+    { type: 'temp_power_up_cluster', minCount: 4, maxCount: 7, weight: 25 },
+    { type: 'water_item_cluster', minCount: 4, maxCount: 8, weight: 35 },
+    { type: 'shield', level: 1, weight: 28, minCount: 2, maxCount: 3 },
+    { type: 'suppression_bomb', level: 1, weight: 20, minCount: 2, maxCount: 3 },
+    { type: 'suppression_bomb', level: 2, weight: 8, minCount: 2, maxCount: 3 },
+    { type: 'movement_token', weight: 12, minCount: 3, maxCount: 5 },
   ],
 
 
@@ -3062,7 +3194,7 @@ export const CONFIG = {
    * Each row is { weight, rewards }, where `rewards` is an array of reward parts:
    * - currency: { type: 'currency', amount, count? }
    * - upgrade plans: { type: 'upgrade_plans', count }
-   * - shield: { type: 'shield', level, count? }
+   * - shield: { type: 'shield', count? } (optional legacy `level` is ignored — single tier)
    * - suppression bomb: { type: 'suppression_bomb', level, count? }
    * - tree juice: { type: 'tree_juice', count? }
    * - movement token: { type: 'movement_token', count? }
@@ -3151,7 +3283,7 @@ export const CONFIG = {
         waveGroupMax: 6,
         /** Chance a flood returns no treasure. Two new entrances still spawn. */
         emptyChance: 0.25,
-        lore: 'A mysterious locked wooden entrance to an apparent dungeon far below.',
+        lore: 'A locked burning dungeon entrance. Flood it with water before this wave group ends to flush out its treasures.',
       },
       2: {
         level: 2,
@@ -3162,7 +3294,7 @@ export const CONFIG = {
         waveGroupMax: 12,
         /** Chance a flood returns no treasure. Two new entrances still spawn. */
         emptyChance: 0.2,
-        lore: 'A locked stone entrance to an ominous dungeon. Surely the rewards are greater than the previous wooden entrances you\'ve found.',
+        lore: 'A locked burning dungeon entrance. Flood it with water before this wave group ends to flush out its treasures.',
       },
       3: {
         level: 3,
@@ -3173,7 +3305,7 @@ export const CONFIG = {
         waveGroupMax: 18,
         /** Chance a flood returns no treasure. Two new entrances still spawn. */
         emptyChance: 0.15,
-        lore: 'Surely great spoils of war are locked behind this powerful dungeon entrance.',
+        lore: 'A locked burning dungeon entrance. Flood it with water before this wave group ends to flush out its treasures.',
       },
       4: {
         level: 4,
@@ -3184,7 +3316,7 @@ export const CONFIG = {
         waveGroupMax: 24,
         /** Chance a flood returns no treasure. Two new entrances still spawn. */
         emptyChance: 0.1,
-        lore: 'It will take a tremendous aount of water power to flood this dungeon, by the looks of the ironclad entrance.',
+        lore: 'A locked burning dungeon entrance. Flood it with water before this wave group ends to flush out its treasures.',
       },
       5: {
         level: 5,
@@ -3195,7 +3327,7 @@ export const CONFIG = {
         waveGroupMax: 9999,
         /** Never empty. Two new entrances still spawn. */
         emptyChance: 0,
-        lore: 'The strongest and sturdiest dungeon entrance yet. The deepest subterranean chambers in all of Hexalon are on the other side, waiting to be flooded.',
+        lore: 'A locked burning dungeon entrance. Flood it with water before this wave group ends to flush out its treasures.',
       },
     },
   },
@@ -3207,8 +3339,8 @@ export const CONFIG = {
    * `≈ $…` comments = baseline shop-value totals for comparing bundles.
    * Uses face currency + first-purchase/base shop prices only (ignores movement-token
    * and permanent power-up cost increases after prior buys):
-   *   shield L2=$200 L3=$300 L4=$400;
-   *   bomb L2=$100 L3=$150 L4=$200;
+   *   shield=$300;
+   *   bomb L2=$300 L3=$400 L4=$1000;
    *   movement token=$150; upgrade plans=$3000; tree juice (town defense)=$2000;
    *   repair supplies=$2000;
    *   water_pressure=$2000; xp_boost=$2000; tower_health=$3000; tower_speed=$4000.
@@ -3230,12 +3362,12 @@ export const CONFIG = {
     ],
     2: [
       { weight: 30, rewards: [{ type: 'currency', amount: 3000 }] },
-      { weight: 30, rewards: [{ type: 'currency', amount: 2000 }, { type: 'shield', level: 2, count: 2 }] },
+      { weight: 30, rewards: [{ type: 'currency', amount: 2000 }, { type: 'shield', level: 1, count: 2 }] },
       { weight: 30, rewards: [{ type: 'currency', amount: 2000 }, { type: 'suppression_bomb', level: 2, count: 2 }] },
-      { weight: 30, rewards: [{ type: 'currency', amount: 1000 }, { type: 'suppression_bomb', level: 3, count: 1 }, { type: 'shield', level: 3, count: 1 }] },
+      { weight: 30, rewards: [{ type: 'currency', amount: 1000 }, { type: 'suppression_bomb', level: 3, count: 1 }, { type: 'shield', level: 1, count: 1 }] },
       { weight: 15, rewards: [{ type: 'currency', amount: 1000 }, { type: 'upgrade_plans', count: 1 }] },
       { weight: 5, rewards: [{ type: 'upgrade_plans', count: 2 }] },
-      { weight: 10, rewards: [{ type: 'shield', level: 3, count: 4 }] },
+      { weight: 10, rewards: [{ type: 'shield', level: 1, count: 4 }] },
       { weight: 30, rewards: [{ type: 'suppression_bomb', level: 3, count: 4 }] },
       { weight: 10, rewards: [{ type: 'movement_token', level: 1, count: 8 }] },
       { weight: 10, rewards: [{ type: 'currency', amount: 1000 }, { type: 'movement_token', level: 1, count: 4 }] },
@@ -3246,7 +3378,7 @@ export const CONFIG = {
     ],
     3: [
       { weight: 30, rewards: [{ type: 'currency', amount: 8000 }] },
-      { weight: 30, rewards: [{ type: 'currency', amount: 5500 }, { type: 'shield', level: 2, count: 2 }, { type: 'shield', level: 3, count: 2 }, { type: 'shield', level: 4, count: 2 }] },
+      { weight: 30, rewards: [{ type: 'currency', amount: 5500 }, { type: 'shield', level: 1, count: 8 }] },
       { weight: 30, rewards: [{ type: 'currency', amount: 5500 }, { type: 'suppression_bomb', level: 4, count: 2 }, { type: 'movement_token', count: 2 }, { type: 'repair_supplies', count: 1}] },
       { weight: 10, rewards: [{ type: 'currency', amount: 3000 }, { type: 'tree_juice', count: 2 }] },
       { weight: 10, rewards: [{ type: 'currency', amount: 3000 }, { type: 'upgrade_plans', count: 2 }] },
@@ -3255,7 +3387,7 @@ export const CONFIG = {
       { weight: 10, rewards: [{ type: 'movement_token', level: 1, count: 15 }] },
       { weight: 3, rewards: [{ type: 'currency', amount: 3000 }, { type: 'permanent_power_up_random', count: 1 }] },
       { weight: 3, rewards: [{ type: 'permanent_power_up_random', count: 2 }] },
-      { weight: 8, rewards: [{ type: 'currency', amount: 2000 }, { type: 'suppression_bomb', level: 4, count: 1 }, { type: 'shield', level: 4, count: 1 }, { type: 'movement_token', count: 1 }, { type: 'tree_juice', count: 1 }, { type: 'upgrade_plans', count: 1 }] },
+      { weight: 8, rewards: [{ type: 'currency', amount: 2000 }, { type: 'suppression_bomb', level: 4, count: 1 }, { type: 'shield', level: 1, count: 1 }, { type: 'movement_token', count: 1 }, { type: 'tree_juice', count: 1 }, { type: 'upgrade_plans', count: 1 }] },
       { weight: 2, rewards: [{ type: 'upgrade_plans', count: 7 }] },
       { weight: 0.2, rewards: [{ type: 'upgrade_plans', count: 10 }] },
     ],
@@ -3266,7 +3398,7 @@ export const CONFIG = {
       { weight: 15, rewards: [{ type: 'movement_token', count: 30 }] },
       { weight: 10, rewards: [{ type: 'upgrade_plans', count: 7 }] },
       { weight: 30, rewards: [{ type: 'suppression_bomb', level: 4, count: 15 }] },
-      { weight: 30, rewards: [{ type: 'shield', level: 4, count: 15 }] },
+      { weight: 30, rewards: [{ type: 'shield', level: 1, count: 15 }] },
       { weight: 10, rewards: [{ type: 'repair_supplies', count: 8 }] },
       { weight: 10, rewards: [{ type: 'tree_juice', count: 4 }, { type: 'upgrade_plans', count: 4 }] },
       { weight: 20, rewards: [{ type: 'movement_token', count: 15 }, { type: 'repair_supplies', count: 6 }] },
@@ -3415,7 +3547,7 @@ export const CONFIG = {
         color: 'hsl(46, 100%, 60%)',
         waveGroupMin: 1,
         waveGroupMax: 6,
-        lore: 'A level I swirling vortex of fire slowly advancing towards the grove.',
+        lore: 'A level I swirling vortex of fire ever advancing towards the grove.',
       },
       2: {
         level: 2,
@@ -3430,7 +3562,7 @@ export const CONFIG = {
         color: 'hsl(16, 100%, 55%)',
         waveGroupMin: 7,
         waveGroupMax: 12,
-        lore: 'A level II swirling vortex of fire slowly advancing towards the grove.',
+        lore: 'A level II swirling vortex of fire ever advancing towards the grove.',
       },
       3: {
         level: 3,
@@ -3445,7 +3577,7 @@ export const CONFIG = {
         color: 'hsl(350, 100%, 55%)',
         waveGroupMin: 13,
         waveGroupMax: 18,
-        lore: 'A level III swirling vortex of fire slowly advancing towards the grove.',
+        lore: 'A level III swirling vortex of fire ever advancing towards the grove.',
       },
       4: {
         level: 4,
@@ -3460,7 +3592,7 @@ export const CONFIG = {
         color: 'hsl(310, 100%, 60%)',
         waveGroupMin: 19,
         waveGroupMax: 24,
-        lore: 'A level IV swirling vortex of fire slowly advancing towards the grove.',
+        lore: 'A level IV swirling vortex of fire ever advancing towards the grove.',
       },
       5: {
         level: 5,
@@ -3475,7 +3607,7 @@ export const CONFIG = {
         color: 'hsl(275, 100%, 60%)',
         waveGroupMin: 25,
         waveGroupMax: 9999,
-        lore: 'A level V swirling vortex of fire slowly advancing towards the grove.',
+        lore: 'A level V swirling vortex of fire ever advancing towards the grove.',
       },
       6: {
         level: 6,
@@ -3626,48 +3758,53 @@ export const CONFIG = {
       name: 'Minor Dig Site',
       sprite: 'dig_site_1.png',
       health: 100,
-      startWaveGroup: 2, // Wave 1 of this group always spawns 1 of this type
-      spawnChance: 0.30, // Later waves: chance to spawn 1 additional site of this type
-      noDamageBonusCurrency: 300,
+      startWaveGroup: 1, // Wave 1 of this group always spawns 1 of this type
+      spawnChance: 0.375, // Later waves: chance to spawn 1 additional site of this type
+      /** Survive the wave group: this × wave group (WG10 = $500). */
+      protectionBonusPerWaveGroup: 50,
+      /** No fire damage this group: this × wave group (WG10 = $1000). */
+      noDamageBonusPerWaveGroup: 100,
     },
     2: {
       name: 'Major Dig Site',
       sprite: 'dig_site_2.png',
       health: 200,
       startWaveGroup: 6, // Wave 1 of this group always spawns 1 of this type
-      spawnChance: 0.20, // Later waves: chance to spawn 1 additional site of this type
-      noDamageBonusCurrency: 500,
+      spawnChance: 0.25, // Later waves: chance to spawn 1 additional site of this type
+      protectionBonusPerWaveGroup: 75,
+      noDamageBonusPerWaveGroup: 150,
     },
     3: {
       name: 'Ancient Dig Site',
       sprite: 'dig_site_3.png',
       health: 300,
       startWaveGroup: 9, // Wave 1 of this group always spawns 1 of this type
-      spawnChance: 0.10, // Later waves: chance to spawn 1 additional site of this type
-      noDamageBonusCurrency: 700,
+      spawnChance: 0.125, // Later waves: chance to spawn 1 additional site of this type
+      protectionBonusPerWaveGroup: 100,
+      noDamageBonusPerWaveGroup: 200,
     },
   },
 
   // Dig site reward pools (weighted random, one reward per surviving dig site at group end)
   // Weights are normalized; one entry is chosen per roll.
-  // Optional `count` (default 1): stacks of the same reward, e.g. { type: 'shield', level: 4, count: 2, weight: 10 }.
+  // Optional `count` (default 1): stacks of the same reward, e.g. { type: 'shield', count: 2, weight: 10 }.
   // For `currency`, amount is multiplied by count in one roll. UI shows one icon with an xN badge when count > 1.
   // `artifact_random` grants one unowned artifact (skipped if Artifacts are locked or none remain).
   DIG_SITE_REWARD_POOLS: {
     1: [ // Minor Dig Site
       { type: 'currency', amount: 400, weight: 30 },
       { type: 'currency', amount: 600, weight: 50 },
-      { type: 'artifact_random', weight: 17.39 }, // was 25; artifact chance −25%
+      { type: 'artifact_random', weight: 43 }, // ~35% (was ~30%)
     ],
-    2: [ // Major Dig Site  
+    2: [ // Major Dig Site
       { type: 'currency', amount: 1000, weight: 70 },
       { type: 'currency', amount: 800, weight: 30 },
-      { type: 'artifact_random', weight: 24.14 }, // was 35; artifact chance −25%
+      { type: 'artifact_random', weight: 61 }, // ~38% (was ~33%)
     ],
     3: [ // Ancient Dig Site
       { type: 'currency', amount: 2500, weight: 50 },
       { type: 'currency', amount: 2000, weight: 30 },
-      { type: 'artifact_random', weight: 32.43 }, // was 50; artifact chance −25%
+      { type: 'artifact_random', weight: 87 }, // ~52% (was ~47%)
     ],
   },
 

@@ -1,7 +1,6 @@
 // Dig Site System - Manages dig site spawning, health, and water vs fire damage
 
 import { CONFIG, getFireTypeConfig, getPowerUpMultiplier, getHeroPowerRareSpawnMultiplier, getHeroPowerFireDamageResistanceMultiplier } from '../config.js';
-import { isMetaItemUnlocked } from '../utils/metaProgression.js';
 import { hexDistance } from '../utils/hexMath.js';
 import { rngLayout } from '../utils/rng.js';
 
@@ -15,6 +14,13 @@ export class DigSiteSystem {
     this.digSites = new Map(); // Map<siteId, DigSiteData>
     // Track cumulative water power hitting each dig site
     this.waterPowerOnSites = new Map(); // Map<siteId, waterPower>
+    /** Site IDs that took net fire damage on the last {@link updateHealth} pass (burn toasts). */
+    this._digSiteIdsWithNetFireDamage = new Set();
+  }
+
+  /** @returns {ReadonlySet<string>} */
+  getDigSiteIdsWithNetFireDamage() {
+    return this._digSiteIdsWithNetFireDamage;
   }
 
 
@@ -131,14 +137,13 @@ export class DigSiteSystem {
   /**
    * Generate dig sites for a wave (called at the start of each wave).
    * Dig sites persist through the wave group and accumulate each wave.
-   * Wave 1 of a type's startWaveGroup always spawns 1 of that type (like dungeon entrances).
+   * Wave 1 of every wave group always spawns 1 site of the lowest unlocked type.
+   * Wave 1 of a type's startWaveGroup also spawns 1 of that type when it newly unlocks (like dungeon entrances).
    * Later waves roll spawnChance for additional sites of each available type.
    * After the earliest startWaveGroup, every wave has at least one dig site.
    * @param {number} waveGroup - Current wave group number (1-indexed)
    */
   generateDigSites(waveGroup) {
-    if (!isMetaItemUnlocked(this.gameState, 'dig_sites')) return;
-
     // No dig sites on the final untimed survival wave group (group 30).
     const survivalGroup = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP) || 30));
     const wg = Math.max(1, Math.floor(Number(waveGroup) || 0));
@@ -159,6 +164,14 @@ export class DigSiteSystem {
       this.gameState?.waveSystem?.waveInGroup ?? this.gameState?.wave?.waveInGroup ?? 1
     ) || 0));
     const isFirstWaveOfGroup = wig <= 1;
+
+    // One dig site at the start of every wave group (before per-type intro/chance rolls).
+    if (isFirstWaveOfGroup && this.getAllDigSites().length === 0) {
+      const groupStartType = this._getEarliestAvailableDigSiteType(wg);
+      if (groupStartType != null) {
+        this._spawnDigSiteAtRandomLocation(validLocations, groupStartType);
+      }
+    }
 
     let earliestStartWaveGroup = Infinity;
     Object.keys(CONFIG.DIG_SITE_TYPES).forEach((siteTypeKey) => {
@@ -195,6 +208,32 @@ export class DigSiteSystem {
   }
 
   /**
+   * If dig sites are unlocked for this wave group but the map has none, spawn one at random
+   * (used when loading saves from before guaranteed group-start dig sites).
+   * @param {number} waveGroup
+   * @param {{ skipSpawnBounce?: boolean }} [options]
+   * @returns {boolean} Whether a site was spawned
+   */
+  ensureDigSitePresent(waveGroup, options = {}) {
+    if (this.gameState?.tutorialMode) return false;
+
+    const survivalGroup = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP) || 30));
+    const wg = Math.max(1, Math.floor(Number(waveGroup) || 0));
+    if (wg >= survivalGroup) return false;
+    if (this.getAllDigSites().length > 0) return false;
+
+    const siteType = this._getEarliestAvailableDigSiteType(wg);
+    if (siteType == null) return false;
+
+    const validLocations = this.getValidSpawnLocations();
+    if (!validLocations.length) return false;
+
+    const randomIndex = rngLayout().int(validLocations.length);
+    const location = validLocations[randomIndex];
+    return this.spawnDigSite(location.q, location.r, siteType, options) != null;
+  }
+
+  /**
    * Spawn a dig site at specific coordinates
    * @param {number} q - Hex q coordinate
    * @param {number} r - Hex r coordinate
@@ -203,8 +242,6 @@ export class DigSiteSystem {
    * @returns {string|null} Site ID or null if spawn failed
    */
   spawnDigSite(q, r, type, options = {}) {
-    if (!isMetaItemUnlocked(this.gameState, 'dig_sites')) return null;
-
     const survivalGroup = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP) || 30));
     const currentGroup = Math.max(
       1,
@@ -273,6 +310,8 @@ export class DigSiteSystem {
     const dt = Math.max(0, Number(deltaTime) || 0);
     if (dt <= 0) return;
 
+    this._digSiteIdsWithNetFireDamage.clear();
+
     const sitesToRemove = [];
 
     this.digSites.forEach(site => {
@@ -304,8 +343,13 @@ export class DigSiteSystem {
       const damageThisFrame = Math.max(0, fireHp - waterHp);
 
       if (damageThisFrame > 0) {
+        this._digSiteIdsWithNetFireDamage.add(site.id);
         this.gameState.runStats?.addDigSiteDamage?.(site.id, site.type, damageThisFrame);
         site.health = Math.max(0, site.health - damageThisFrame);
+        const hints = this.gameState.hintSystem;
+        if (hints && !hints.hasSeen?.('firstDigSiteDamaged')) {
+          hints.notify?.('digSiteDamaged', { q: site.q, r: site.r, digSiteId: site.id });
+        }
 
         if (site.health <= 0) {
           if (window.AudioManager) {

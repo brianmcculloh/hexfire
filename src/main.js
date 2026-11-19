@@ -1,6 +1,6 @@
 // Main Entry Point - Initializes and starts the game
 
-import { CONFIG, getWaveExtinguishPar, getFireTypeConfig, getSuppressionBombCost, getSuppressionBombTotalUses, getSuppressionBombMaxLevel, clampSuppressionBombLevel, getEffectiveSuppressionBombPower, getShieldCost, getShieldHealth, getLevelThreshold, getLevelTierSpritePath, getTowerUnlockStatus, getPlayerLevel, getTowerPower, getPulsingPower, getPulsingAttackInterval, getRainPower, getBomberPower, getBomberAttackInterval, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, addPlayerScore, getPowerUpGraphicFilename, getPermanentPowerUpShopPurchaseCost, getPermanentPowerUpShopCostIncrease, getPowerUpShopPurchases, getMovementTokenShopCost, getPartsVoucherShopCost, getUpgradePlanShopCost, getTownUpgradeShopCost, getTowerRepairShopCost, getTowerSellbackShopCost, getEscalatingShopBulkCost, getShieldShopCost, getSuppressionBombShopCost, getShieldBundleShopCost, getSuppressionBundleShopCost, getShieldPurchasesForLevel, getSuppressionBombPurchasesForLevel, getTotalShieldUnitsPurchased, getTotalSuppressionBombUnitsPurchased, getTowerShopCost, getTowerPurchasesForType, getTowerBaseShopCost, getArtifactById, isTowerRepairShopUnlocked, getWaveGroupName, formatActiveWaveTimerText, formatClockMinutesSeconds, formatWaveGroupSlotDisplay, formatPowerUpStackEffectSummary, getPermanentPowerUpDescription, getTempPowerUpDescription, resolveWaterTankTypeIdFromPoolRow, isWaterTankTypeAvailableAtWaveGroup, getSentinelTurretSizeMultiplier, getPerimeterTurretSizeMultiplier, getPerimeterTurretOffsetPx, getChargeTurretHeightMultiplier, getChargeTurretAspectRatio, getChargeTurretOffsetPx, getHealthBarFillColor, applyCurrencyGainBonuses, formatWaterDamageRate, getTowerSuperchargedAttrs, getTowerReachedSuperchargeLevelAttrs, canTowerBeUpgraded } from './config.js';
+import { CONFIG, getWaveExtinguishPar, getFireTypeConfig, getSuppressionBombCost, getSuppressionBombTotalUses, getSuppressionBombMaxLevel, clampSuppressionBombLevel, normalizePurchasedSuppressionBombs, getEffectiveSuppressionBombPower, getShieldCost, getShieldHealth, getShieldItemSpriteFilename, clampShieldLevel, getSuppressionBundleItemSpritePath, getLevelThreshold, getLevelTierSpritePath, getTowerUnlockStatus, getPlayerLevel, getTowerPower, getPulsingPower, getPulsingAttackInterval, getRainPower, getBomberPower, getBomberAttackInterval, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, addPlayerScore, getPowerUpGraphicFilename, getPermanentPowerUpShopPurchaseCost, getPermanentPowerUpShopCostIncrease, getPowerUpShopPurchases, getMovementTokenShopCost, getPartsVoucherShopCost, getUpgradePlanShopCost, getTownUpgradeShopCost, getTowerRepairShopCost, getTowerSellbackShopCost, getEscalatingShopBulkCost, getShieldShopCost, getSuppressionBombShopCost, getEmpShopCost, getHexelixirShopCost, getSuppressionBundleShopCost, pickRandomSuppressionBundleLevel, getShieldPurchasesForLevel, getSuppressionBombPurchasesForLevel, getEmpPurchasesForRun, getHexelixirPurchasesForRun, getTimepiecePurchasesForRun, getTimepieceShopCost, getTotalSuppressionBombUnitsPurchased, getTowerShopCost, getTowerPurchasesForType, getTowerBaseShopCost, getArtifactById, isTowerRepairShopUnlocked, getWaveGroupName, formatActiveWaveTimerText, formatClockMinutesSeconds, formatWaveGroupSlotDisplay, formatPowerUpStackEffectSummary, getPermanentPowerUpDescription, getTempPowerUpDescription, resolveWaterTankTypeIdFromPoolRow, isWaterTankTypeAvailableAtWaveGroup, getSentinelTurretSizeMultiplier, getPerimeterTurretSizeMultiplier, getPerimeterTurretOffsetPx, getChargeTurretHeightMultiplier, getChargeTurretAspectRatio, getChargeTurretOffsetPx, getHealthBarFillColor, applyCurrencyGainBonuses, formatWaterDamageRate, getTowerSuperchargedAttrs, getTowerReachedSuperchargeLevelAttrs, canTowerBeUpgraded, getHeroBlessingVisualTargets, isItemHeroBlessedVisually, getHeroBlessingEnhancementTooltipHtmlForItem } from './config.js';
 import { filterWeightedRewardPool } from './utils/rewardPoolUnlocks.js';
 import {
   showConfirmModal,
@@ -23,11 +23,21 @@ import { PathSystem } from './systems/pathSystem.js';
 import { TowerSystem } from './systems/towerSystem.js';
 import { WaveSystem } from './systems/waveSystem.js';
 import {
+  emptyGroupFeatStreaks,
+  GROUP_FEAT_IDS,
+  GROUP_FEAT_LABELS,
+  getGroupFeatSpriteUrl,
+  groupFeatAwardCollectionTooltipHtml,
+  hasAnyGroupFeatAwardsThisRun,
+} from './systems/groupFeatSystem.js';
+import {
   normalizeMaxFiresExtinguishedByWave,
   normalizeMaxVortexesExtinguishedByWave,
 } from './systems/waveGroupStatsBuilder.js';
 import { ProgressionSystem } from './systems/progressionSystem.js';
 import { SuppressionBombSystem } from './systems/suppressionBombSystem.js';
+import { EmpSystem } from './systems/empSystem.js';
+import { HexelixirSystem } from './systems/hexelixirSystem.js';
 import { ShieldSystem } from './systems/shieldSystem.js';
 import { WaterTankSystem } from './systems/waterTankSystem.js';
 import { TempPowerUpItemSystem } from './systems/tempPowerUpItemSystem.js';
@@ -42,7 +52,8 @@ import { VortexSystem } from './systems/vortexSystem.js';
 import { ArtifactSystem } from './systems/artifactSystem.js';
 import { SixagonSystem } from './systems/sixagonSystem.js';
 import { forceCloseItemReveal, isItemRevealEventTarget } from './utils/itemReveal.js';
-import { HexalonSampleSystem, getHexalonSampleStack } from './systems/hexalonSampleSystem.js';
+import { fitCheebryCornerWrap } from './utils/cheebryCorner.js';
+import { HexalonSampleSystem, areHexalonSamplesUnlocked, getHexalonSampleStack } from './systems/hexalonSampleSystem.js';
 import { HintSystem } from './systems/hintSystem.js';
 import { BossSystem } from './systems/bossSystem.js';
 import { HeroAbilitySystem } from './systems/heroAbilitySystem.js';
@@ -51,11 +62,11 @@ import { ComboSystem } from './systems/comboSystem.js';
 import { Renderer } from './utils/renderer.js';
 import { InputHandler, CURSOR_DEFAULT, CURSOR_DRAG, CURSOR_PLUS, CURSOR_X, setBodyCursor } from './utils/inputHandler.js';
 import { NotificationSystem, normalizeNotificationLevel, showActionToast } from './utils/notifications.js';
-import { normalizeTooltipLevel } from './utils/tooltip.js';
+import { normalizeTooltipLevel, shopOriginalCostNote, shopPriceLockedNote } from './utils/tooltip.js';
 import { saveGame, loadGame, renameSave, deleteSave, hasSaveData, getSaveInfo, warmSaveListSummaries, applyLoadedState, repairStoredSave, saveTutorialState, loadTutorialState, clearTutorialState, formatTimestamp } from './utils/saveLoad.js';
 import { setLocalStorageItemWithRetry, trimLeaderboard, trimRunHistory } from './utils/localStorageQuota.js';
 import { submitFeedbackReport } from './utils/feedbackReport.js';
-import { initTowerStatusPanel } from './utils/towerStatusPanel.js';
+import { initTowerStatusPanel, syncMapTowersScrollMaxHeight } from './utils/towerStatusPanel.js';
 import { initSentinelModeUI } from './utils/sentinelModeUI.js';
 import { initPerimeterModeUI } from './utils/perimeterModeUI.js';
 import { initChargeModeUI } from './utils/chargeModeUI.js';
@@ -99,6 +110,7 @@ import { wireTowerStatsModal, openTowerStatsModal, closeTowerStatsModal, attachT
 import { attachTowerSettingsGear } from './utils/towerSettingsShared.js';
 import { wireSuperchargeModal, handleSuperchargerInventoryClick } from './utils/towerSuperchargeUI.js';
 import { grantTreeJuice, handleTreeJuiceInventoryClick, TREE_JUICE_COLOR } from './utils/treeJuiceUI.js';
+import { grantTimepiece, getTimepieceIconSrc, handleTimepieceInventoryClick, TIMEPIECE_COLOR } from './utils/timepieceUI.js';
 import { AudioManager } from './utils/audioManager.js';
 import { initTextEffects, processTextWaveElements } from './utils/textEffects.js';
 import { setStoryVortexFxActive } from './utils/storyVortexFx.js';
@@ -107,6 +119,11 @@ import { setStoryCollectiblesFxActive } from './utils/storyCollectiblesFx.js';
 import { axialToPixel, pixelToAxial } from './utils/hexMath.js';
 import { assetUrl } from './utils/assetUrl.js';
 import { getTempPowerUpTimeReference } from './utils/tempPowerUpClock.js';
+import {
+  invalidateHeroBlessingDomSync,
+  markHeroBlessingTarget,
+  repairBottomEdgePowerUpHudHolos,
+} from './utils/heroBlessingVisual.js';
 import {
   getArtifactMuseumLoanBlockReason,
   getOrRollArtifactMuseumFindersFee,
@@ -193,6 +210,8 @@ const gameState = {
   pathSystem: null,
   towerSystem: null,
   suppressionBombSystem: null,
+  empSystem: null,
+  hexelixirSystem: null,
   shieldSystem: null,
   waterTankSystem: null,
   digSiteSystem: null,
@@ -263,10 +282,14 @@ const gameState = {
     upgradePlansPurchased: 0, // Shop buys this run (drives escalating UPGRADE_PLAN_COST)
     townHealthUpgradesPurchased: 0, // Shop Tree Juice buys this run (drives escalating TOWN_UPGRADE_COST)
     treeJuice: 0, // Tree Juice (stack); use from inventory to raise grove max HP and restore to 100%
+    timepiece: 0, // Timepiece (stack); use during a wave to rewind to wave start
+    timepiecePurchases: 0,
     towerRepairsPurchased: 0, // Shop Repair Supplies buys this run (drives escalating TOWER_REPAIR_COST)
     towerSellbacksPurchased: 0, // Shop Tower Sellback buys this run (same step as repair supplies)
     shieldPurchasesByLevel: { 1: 0, 2: 0, 3: 0, 4: 0 },
-    suppressionBombPurchasesByLevel: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+    suppressionBombPurchasesByLevel: { 1: 0, 2: 0, 3: 0, 4: 0 },
+    empPurchases: 0,
+    hexelixirPurchases: 0,
     runShopPricePasses: [], // Artifact-trader passes acquired this run (locks shop prices)
     upgradePlanPriceLocked: null,
     townUpgradePriceLocked: null,
@@ -292,7 +315,7 @@ const gameState = {
     seenShopItems: new Set(), // Track which shop items the player has seen after unlocking
     newlyUnlockedItems: new Set(), // Track items that just unlocked and need visual highlighting
     announcedUnlocks: new Set(), // Discovery UIs already shown this run (level-up card or unlock modal)
-    itemRevealsSeen: new Set(), // First-receipt reveals already shown this run (sixagon, specialty plans)
+    itemRevealsSeen: new Set(), // Legacy save field; intros now show on every grant
   },
   // Town progression
   townLevel: 1,
@@ -309,7 +332,12 @@ const gameState = {
     scenarioNumber: null, // Scenario number (if in scenario mode)
     scenarioName: null, // Scenario name (if in scenario mode)
     hexalonSamplesThisGroup: 0,
+    hexalonSampleCollectedThisWave: false,
+    dungeonsFloodedThisGroup: 0,
   },
+  groupFeatStreaks: emptyGroupFeatStreaks(),
+  groupFeatAwardCounts: emptyGroupFeatStreaks(),
+  groupFeatStreakPeaks: emptyGroupFeatStreaks(),
   
   // Scenario-specific unlocks (null when not in scenario mode)
   scenarioUnlockedItems: null,
@@ -458,6 +486,13 @@ function initializeDebugStartingTowers() {
   if (!gameState.player.inventory.purchasedSuppressionBombs) {
     gameState.player.inventory.purchasedSuppressionBombs = [];
   }
+
+  if (!gameState.player.inventory.purchasedEmps) {
+    gameState.player.inventory.purchasedEmps = [];
+  }
+  if (!gameState.player.inventory.purchasedHexelixirs) {
+    gameState.player.inventory.purchasedHexelixirs = [];
+  }
   
   // Initialize purchasedShields array if it doesn't exist
   if (!gameState.player.inventory.purchasedShields) {
@@ -516,12 +551,13 @@ function initializeDebugStartingTowers() {
           }
         }
       } else if (itemConfig.type === 'shield') {
-        // Shields need a level
-        if (itemConfig.level && itemConfig.count > 0) {
-          for (let i = 0; i < itemConfig.count; i++) {
+        const n = Math.max(0, Math.floor(Number(itemConfig.count) || 0));
+        if (n > 0) {
+          const level = clampShieldLevel(itemConfig.level ?? 1);
+          for (let i = 0; i < n; i++) {
             gameState.player.inventory.purchasedShields.push({
               type: 'shield',
-              level: itemConfig.level
+              level,
             });
           }
         }
@@ -629,6 +665,8 @@ function init() {
   gameState.fireSystem = new FireSystem(gameState.gridSystem, gameState.pathSystem, gameState);
   gameState.towerSystem = new TowerSystem(gameState.gridSystem, gameState.fireSystem, gameState);
   gameState.suppressionBombSystem = new SuppressionBombSystem(gameState.gridSystem, gameState.fireSystem, gameState);
+  gameState.empSystem = new EmpSystem(gameState.gridSystem, gameState.fireSystem, gameState);
+  gameState.hexelixirSystem = new HexelixirSystem(gameState.gridSystem, gameState);
   gameState.shieldSystem = new ShieldSystem(gameState.towerSystem, gameState);
   gameState.waterTankSystem = new WaterTankSystem(gameState.gridSystem, gameState.fireSystem, gameState);
   gameState.tempPowerUpItemSystem = new TempPowerUpItemSystem(gameState.gridSystem, gameState.fireSystem, gameState);
@@ -804,6 +842,7 @@ function init() {
   
   // Setup suppression bomb system to award XP and score on fire extinguished
   gameState.suppressionBombSystem.setOnFireExtinguished(handleFireExtinguished);
+  gameState.empSystem.setOnFireExtinguished(handleFireExtinguished);
   
   // Setup water tank system to award XP and score on fire extinguished
   gameState.waterTankSystem.setOnFireExtinguished(handleFireExtinguished);
@@ -1785,6 +1824,9 @@ function init() {
   window.switchInventorySubTab = switchInventorySubTab;
   window.buyTower = buyTower;
   window.buySuppressionBomb = buySuppressionBomb;
+  window.buyEmp = buyEmp;
+  window.buyHexelixir = buyHexelixir;
+  window.buyTimepiece = buyTimepiece;
   window.buyTownHealthUpgrade = buyTownHealthUpgrade;
   window.buyUpgradePlan = buyUpgradePlan;
   window.buyMovementToken = buyMovementToken;
@@ -2063,7 +2105,7 @@ function init() {
             message: '',
             confirmText: 'Purchase',
             cancelText: 'Cancel',
-            itemIcon: `<img src="assets/images/items/shield_1.png" style="width: 64px; height: auto; image-rendering: pixelated;" />`,
+            itemIcon: `<img src="assets/images/items/${getShieldItemSpriteFilename(1)}" style="width: 64px; height: auto; image-rendering: pixelated;" />`,
             cost: cost,
             maxQuantity: 1,
             lockQuantity: true,
@@ -2184,7 +2226,7 @@ function init() {
                 message: '',
                 confirmText: 'Purchase',
                 cancelText: 'Cancel',
-                itemIcon: `<img src="assets/images/items/shield_1.png" style="width: 64px; height: auto; image-rendering: pixelated;" />`,
+                itemIcon: `<img src="assets/images/items/${getShieldItemSpriteFilename(1)}" style="width: 64px; height: auto; image-rendering: pixelated;" />`,
                 cost: cost,
                 maxQuantity: 1,
                 lockQuantity: true,
@@ -3024,7 +3066,7 @@ const CONFIRM_LABELS = new Set([
   'okay',
   'yes',
   "let's go",
-  'hell yeah',
+  "let's go",
   'purchase',
   'play',
   'send feedback',
@@ -3046,7 +3088,7 @@ function isConfirmShortcutButton(btn) {
   const label = shortcutButtonLabel(btn);
   if (CONFIRM_LABELS.has(label)) return true;
   if (label.startsWith('yes,') || label.startsWith('yes ')) return true;
-  if (label.startsWith("let's go") || label.startsWith('hell yeah')) return true;
+  if (label.startsWith("let's go") || label.startsWith("let's go")) return true;
   if (label.startsWith('confirm') || label.startsWith('purchase')) return true;
   if (label.startsWith('continue') || label.startsWith('claim')) return true;
   if (label.startsWith('quick save') || label.startsWith('quick load')) return true;
@@ -3988,6 +4030,10 @@ function setupUI() {
       positionLeftOverlayToggle();
       requestAnimationFrame(positionLeftOverlayToggle);
       setTimeout(positionLeftOverlayToggle, 320);
+      if (!collapsed) {
+        syncMapTowersScrollMaxHeight();
+        requestAnimationFrame(syncMapTowersScrollMaxHeight);
+      }
       if (window.AudioManager) window.AudioManager.playSFX(collapsed ? 'close' : 'open');
       if (collapsed && typeof window.updateFloatingTopStats === 'function') {
         window.updateFloatingTopStats();
@@ -5762,6 +5808,7 @@ function applyWaveJumpAfterVictory(targetWaveGroup, targetWaveNumber) {
     gameState.wave.waveInGroup = waveInGroup;
     gameState.wave.isActive = false;
     gameState.wave.isPlacementPhase = true;
+    gameState.wave.dungeonsFloodedThisGroup = 0;
   }
   
   // Generate paths for this wave (use absolute wave number)
@@ -7077,12 +7124,9 @@ function placeDebugDropItems() {
           const powerUpId = tempSys.getRandomPowerUpId();
           if (powerUpId) didSpawn = !!tempSys.spawnTempPowerUpItem(q, r, powerUpId);
         } else if (entry.type === 'shield') {
-          let level;
-          if (entry.level != null && Number.isFinite(Number(entry.level))) {
-            level = Math.min(4, Math.max(1, Math.round(Number(entry.level))));
-          } else {
-            level = Math.floor(Math.random() * 4) + 1;
-          }
+          const level = clampShieldLevel(
+            entry.level != null && Number.isFinite(Number(entry.level)) ? entry.level : 1
+          );
           didSpawn = !!currencySys.spawnCurrencyItem(q, r, 'shield', level);
         } else if (entry.type === 'suppression_bomb') {
           let level;
@@ -7915,10 +7959,14 @@ function startNewGame() {
   gameState.player.upgradePlansPurchased = 0;
   gameState.player.townHealthUpgradesPurchased = 0;
   gameState.player.treeJuice = 0;
+  gameState.player.timepiece = 0;
   gameState.player.towerRepairsPurchased = 0;
   gameState.player.towerSellbacksPurchased = 0;
   gameState.player.shieldPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  gameState.player.suppressionBombPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  gameState.player.suppressionBombPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  gameState.player.empPurchases = 0;
+  gameState.player.hexelixirPurchases = 0;
+  gameState.player.timepiecePurchases = 0;
   gameState.player.runShopPricePasses = [];
   gameState.player.upgradePlanPriceLocked = null;
   gameState.player.townUpgradePriceLocked = null;
@@ -7939,6 +7987,8 @@ function startNewGame() {
   gameState.player.inventory = {
     purchasedTowers: createStartingJetTowers(),
     purchasedSuppressionBombs: [],
+    purchasedEmps: [],
+    purchasedHexelixirs: [],
     purchasedShields: [],
     storedTowers: [],
     collectedArtifactIds: [],
@@ -7987,6 +8037,10 @@ function startNewGame() {
   gameState.wave.forceDungeonEmpty = false;
   gameState.wave.pendingGroupRewards = null;
   gameState.wave.lastStarResult = null;
+  gameState.wave.dungeonsFloodedThisGroup = 0;
+  gameState.groupFeatStreaks = emptyGroupFeatStreaks();
+  gameState.groupFeatAwardCounts = emptyGroupFeatStreaks();
+  gameState.groupFeatStreakPeaks = emptyGroupFeatStreaks();
   gameState.wave.townBonusAward = 0;
   gameState.wave.townNoSpreadBonusAward = 0;
   gameState.wave.perfectBonusAward = 0;
@@ -8023,6 +8077,8 @@ function startNewGame() {
   
   if (gameState.suppressionBombSystem) {
     gameState.suppressionBombSystem.clearAllSuppressionBombs();
+    gameState.empSystem?.clearAllEmps?.();
+    gameState.hexelixirSystem?.clearAllHexelixirs?.();
   }
   if (gameState.sixagonSystem) {
     gameState.sixagonSystem.clearAll();
@@ -8627,10 +8683,14 @@ function resetGameStateForTutorial() {
   gameState.player.upgradePlansPurchased = 0;
   gameState.player.townHealthUpgradesPurchased = 0;
   gameState.player.treeJuice = 0;
+  gameState.player.timepiece = 0;
   gameState.player.towerRepairsPurchased = 0;
   gameState.player.towerSellbacksPurchased = 0;
   gameState.player.shieldPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  gameState.player.suppressionBombPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  gameState.player.suppressionBombPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  gameState.player.empPurchases = 0;
+  gameState.player.hexelixirPurchases = 0;
+  gameState.player.timepiecePurchases = 0;
   gameState.player.runShopPricePasses = [];
   gameState.player.upgradePlanPriceLocked = null;
   gameState.player.townUpgradePriceLocked = null;
@@ -8693,7 +8753,12 @@ function resetGameStateForTutorial() {
   gameState.wave.scenarioNumber = null;
   gameState.wave.scenarioName = null;
   gameState.wave.forceDungeonEmpty = false;
-  gameState.wave.lastStarResult = null;  if (gameState.waveSystem) {
+  gameState.wave.lastStarResult = null;
+  gameState.wave.dungeonsFloodedThisGroup = 0;
+  gameState.groupFeatStreaks = emptyGroupFeatStreaks();
+  gameState.groupFeatAwardCounts = emptyGroupFeatStreaks();
+  gameState.groupFeatStreakPeaks = emptyGroupFeatStreaks();
+  if (gameState.waveSystem) {
     gameState.waveSystem.currentWaveGroup = 1;
     gameState.waveSystem.waveInGroup = 1;
     gameState.waveSystem.introducedFireTypes = new Set();
@@ -8719,6 +8784,8 @@ function resetGameStateForTutorial() {
   if (gameState.fireSystem) gameState.fireSystem.clearAllFires();
   if (gameState.towerSystem) gameState.towerSystem.clearAllTowers();
   if (gameState.suppressionBombSystem) gameState.suppressionBombSystem.clearAllSuppressionBombs();
+  if (gameState.empSystem) gameState.empSystem.clearAllEmps();
+  if (gameState.hexelixirSystem) gameState.hexelixirSystem.clearAllHexelixirs();
   if (gameState.sixagonSystem) gameState.sixagonSystem.clearAll();
   if (gameState.waterTankSystem) gameState.waterTankSystem.clearAllWaterTanks();
   if (gameState.tempPowerUpItemSystem) gameState.tempPowerUpItemSystem.clearAllItems();
@@ -9068,162 +9135,6 @@ function ensureTutorialShieldShopItemVisible(itemEl = document.getElementById('s
   const itemOffsetTop = itemRect.top - parentRect.top + scrollParent.scrollTop;
   const targetTop = itemOffsetTop - parentRect.height / 2 + itemRect.height / 2;
   scrollParent.scrollTop = Math.max(0, targetTop);
-}
-
-const CHEEBRY_CORNER_GAP_W = 56;
-const CHEEBRY_CORNER_GAP_H = 72;
-/** Extra right padding on the full-height fallback, minus the bubble's normal 18px. */
-const CHEEBRY_CORNER_BOOST = 45;
-
-function ensureCheebryCornerFloats(bubble) {
-  let lead = bubble.querySelector(':scope > .cheebry-corner-lead');
-  let gap = bubble.querySelector(':scope > .cheebry-corner-gap');
-  if (!lead) {
-    lead = document.createElement('span');
-    lead.className = 'cheebry-corner-lead';
-    lead.setAttribute('aria-hidden', 'true');
-    bubble.insertBefore(lead, bubble.firstChild);
-  }
-  if (!gap) {
-    gap = document.createElement('span');
-    gap.className = 'cheebry-corner-gap';
-    gap.setAttribute('aria-hidden', 'true');
-    if (lead.nextSibling) bubble.insertBefore(gap, lead.nextSibling);
-    else bubble.appendChild(gap);
-  }
-  return { lead, gap };
-}
-
-function cheebryCornerBaseMax(bubble) {
-  if (bubble.closest('#tutorialArrow')) {
-    const inline = parseFloat(bubble.style.maxWidth);
-    return Number.isFinite(inline) && inline > 0 ? inline : 350;
-  }
-  if (!bubble.dataset.cheebryBaseMax) {
-    const computed = parseFloat(getComputedStyle(bubble).maxWidth);
-    bubble.dataset.cheebryBaseMax = String(Number.isFinite(computed) && computed > 0 ? computed : 280);
-  }
-  return parseFloat(bubble.dataset.cheebryBaseMax);
-}
-
-function cheebryLineOverlap(textEl, img) {
-  if (!img || img.clientWidth < 10) return 0;
-  const range = document.createRange();
-  range.selectNodeContents(textEl);
-  const cheebry = img.getBoundingClientRect();
-  let overlap = 0;
-  for (const line of range.getClientRects()) {
-    if (line.width < 1 || line.bottom <= cheebry.top + 2 || line.top >= cheebry.bottom) continue;
-    const into = line.right - (cheebry.left - 6);
-    if (into > overlap) overlap = into;
-  }
-  return overlap;
-}
-
-/**
- * No-button tutorial bubbles: keep the top lines full width and indent only
- * the lines that sit beside Cheebry. Short copy keeps the full-height right pad.
- * Safe to call every frame — it remeasures only when the copy or width changes.
- */
-function fitCheebryCornerWrap(bubble) {
-  if (!bubble || bubble.getClientRects().length === 0) return;
-  const textEl = bubble.querySelector('.tutorial-speech-bubble-text');
-  if (!textEl) return;
-  const btn = bubble.querySelector('.tutorial-speech-bubble-btn');
-  const hasButton = !!(btn && btn.style.display !== 'none');
-  const isCorner = bubble.classList.contains('tutorial-water-tank-bubble')
-    || bubble.classList.contains('tutorial-hex-indicator-bubble')
-    || (!!bubble.closest('#tutorialArrow') && !hasButton);
-  if (!isCorner) {
-    bubble.classList.remove('cheebry-pad-full');
-    delete bubble.dataset.cheebryFit;
-    delete bubble.dataset.cheebryFitSig;
-    return;
-  }
-
-  const baseMax = cheebryCornerBaseMax(bubble);
-  const boxSizing = getComputedStyle(bubble).boxSizing;
-  const sig = `${textEl.textContent}|${Math.round(baseMax)}|${boxSizing}`;
-  if (bubble.dataset.cheebryFitSig === sig && bubble.dataset.cheebryFit) {
-    applyCheebryCornerFit(bubble, bubble.dataset.cheebryFit);
-    return;
-  }
-
-  const { lead, gap } = ensureCheebryCornerFloats(bubble);
-  const wideMax = boxSizing === 'border-box' ? baseMax : baseMax + CHEEBRY_CORNER_BOOST;
-
-  // Measure the full-height pad first. If the whole message sits beside him, keep it.
-  bubble.classList.add('cheebry-pad-full');
-  bubble.style.maxWidth = `${baseMax}px`;
-  const paddedHeight = textEl.getBoundingClientRect().height;
-  if (paddedHeight <= CHEEBRY_CORNER_GAP_H + 4) {
-    const fit = JSON.stringify({ padFull: true, maxWidth: baseMax, lead: 0, gapH: CHEEBRY_CORNER_GAP_H, gapW: CHEEBRY_CORNER_GAP_W });
-    bubble.dataset.cheebryFitSig = sig;
-    bubble.dataset.cheebryFit = fit;
-    applyCheebryCornerFit(bubble, fit);
-    return;
-  }
-
-  bubble.classList.remove('cheebry-pad-full');
-  bubble.style.maxWidth = `${wideMax}px`;
-  let gapW = CHEEBRY_CORNER_GAP_W;
-  let gapH = CHEEBRY_CORNER_GAP_H;
-  gap.style.width = `${gapW}px`;
-  gap.style.height = `${gapH}px`;
-
-  // Largest lead that keeps the gap beside the copy, not hanging below it.
-  const placeLead = (leadPx) => {
-    lead.style.height = `${leadPx}px`;
-    const textRect = textEl.getBoundingClientRect();
-    const gapRect = gap.getBoundingClientRect();
-    return gapRect.bottom - textRect.bottom;
-  };
-  const fitLead = () => {
-    let lo = 0;
-    let hi = 320;
-    let best = 0;
-    for (let i = 0; i < 9; i++) {
-      const mid = Math.round((lo + hi) / 2);
-      if (placeLead(mid) <= 2) {
-        best = mid;
-        lo = mid + 1;
-      } else {
-        hi = mid - 1;
-      }
-    }
-    placeLead(best);
-    return best;
-  };
-
-  let leadPx = fitLead();
-  const img = bubble.querySelector('.cheebry-helper');
-  const overlap = cheebryLineOverlap(textEl, img);
-  if (overlap > 1) {
-    gapW = Math.min(88, Math.ceil(gapW + overlap));
-    gap.style.width = `${gapW}px`;
-    leadPx = fitLead();
-  }
-
-  const fit = JSON.stringify({ padFull: false, maxWidth: wideMax, lead: leadPx, gapH, gapW });
-  bubble.dataset.cheebryFitSig = sig;
-  bubble.dataset.cheebryFit = fit;
-  applyCheebryCornerFit(bubble, fit);
-}
-
-function applyCheebryCornerFit(bubble, fitJson) {
-  let fit;
-  try {
-    fit = JSON.parse(fitJson);
-  } catch {
-    return;
-  }
-  bubble.classList.toggle('cheebry-pad-full', !!fit.padFull);
-  if (fit.maxWidth) bubble.style.maxWidth = `${fit.maxWidth}px`;
-  if (fit.padFull) return;
-  const { lead, gap } = ensureCheebryCornerFloats(bubble);
-  lead.style.height = `${fit.lead || 0}px`;
-  gap.style.height = `${fit.gapH || CHEEBRY_CORNER_GAP_H}px`;
-  gap.style.width = `${fit.gapW || CHEEBRY_CORNER_GAP_W}px`;
 }
 
 /** Bold, colored item names and all-caps labels inside a tutorial speech bubble. */
@@ -10452,10 +10363,14 @@ function loadScenario(scenarioName) {
   gameState.player.upgradePlansPurchased = 0;
   gameState.player.townHealthUpgradesPurchased = 0;
   gameState.player.treeJuice = 0;
+  gameState.player.timepiece = 0;
   gameState.player.towerRepairsPurchased = 0;
   gameState.player.towerSellbacksPurchased = 0;
   gameState.player.shieldPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  gameState.player.suppressionBombPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  gameState.player.suppressionBombPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  gameState.player.empPurchases = 0;
+  gameState.player.hexelixirPurchases = 0;
+  gameState.player.timepiecePurchases = 0;
   gameState.player.runShopPricePasses = [];
   gameState.player.upgradePlanPriceLocked = null;
   gameState.player.townUpgradePriceLocked = null;
@@ -10527,6 +10442,10 @@ function loadScenario(scenarioName) {
   gameState.wave.scenarioName = scenario.name; // Store scenario name
   gameState.wave.forceDungeonEmpty = !!scenario.forceDungeonEmpty;
   gameState.wave.lastStarResult = null;
+  gameState.wave.dungeonsFloodedThisGroup = 0;
+  gameState.groupFeatStreaks = emptyGroupFeatStreaks();
+  gameState.groupFeatAwardCounts = emptyGroupFeatStreaks();
+  gameState.groupFeatStreakPeaks = emptyGroupFeatStreaks();
   gameState.wave.currentGroup = 1;
   gameState.wave.waveInGroup = 1;
   if (gameState.waveSystem) {
@@ -10552,6 +10471,8 @@ function loadScenario(scenarioName) {
   
   if (gameState.suppressionBombSystem) {
     gameState.suppressionBombSystem.clearAllSuppressionBombs();
+    gameState.empSystem?.clearAllEmps?.();
+    gameState.hexelixirSystem?.clearAllHexelixirs?.();
   }
   if (gameState.sixagonSystem) {
     gameState.sixagonSystem.clearAll();
@@ -11309,8 +11230,7 @@ async function handlePartsVoucherClick() {
     return;
   }
 
-  const hasBroken = (gameState.player.inventory.storedTowers || []).some((t) => t.broken);
-  if (!hasBroken) {
+  if (getBrokenInventoryTowers().length <= 0) {
     gameState.notificationSystem?.showToast('No broken towers to recycle', 3500, 'warning', { critical: true });
     return;
   }
@@ -11349,13 +11269,22 @@ function ensureBrokenTowerPartsValue(tower) {
   return value;
 }
 
-function applyPartsVoucherFromInventory(storedIndex, floatingTarget = null) {
+function applyPartsVoucherFromInventory(kindOrIndex, maybeIndex, maybeFloatingTarget = null) {
+  const kind = kindOrIndex === 'purchased' || kindOrIndex === 'stored' ? kindOrIndex : 'stored';
+  const index = kindOrIndex === 'purchased' || kindOrIndex === 'stored' ? maybeIndex : kindOrIndex;
+  const floatingTarget = kindOrIndex === 'purchased' || kindOrIndex === 'stored'
+    ? maybeFloatingTarget
+    : maybeIndex;
+
   if (gameState.wave.isActive) {
     gameState.notificationSystem?.showToast('You can only recycle towers between waves', 3500, 'warning', { critical: true });
     return;
   }
-  const list = gameState.player.inventory.storedTowers;
-  const tower = list?.[storedIndex];
+  const list =
+    kind === 'purchased'
+      ? gameState.player.inventory.purchasedTowers
+      : gameState.player.inventory.storedTowers;
+  const tower = list?.[index];
   if (!tower?.broken) return;
   const vouchers = gameState.player.partsVouchers || 0;
   if (vouchers <= 0) return;
@@ -11363,7 +11292,7 @@ function applyPartsVoucherFromInventory(storedIndex, floatingTarget = null) {
   const partsValueBase = ensureBrokenTowerPartsValue(tower);
   const partsValue = applyCurrencyGainBonuses(partsValueBase, gameState);
   gameState.player.partsVouchers = vouchers - 1;
-  list.splice(storedIndex, 1);
+  list.splice(index, 1);
   gameState.player.currency = (gameState.player.currency || 0) + partsValue;
   setPartsRecycleMode(false);
 
@@ -11891,8 +11820,21 @@ function alignInventorySpinTurretPivot(img) {
   img.dataset.pivotAligned = '1';
 }
 
+/** Shop purchase confirm modal — 2× tower preview (not the shop tile). */
+function createTowerPurchaseConfirmIconHTML(towerType, rangeLevel = 1, powerLevel = 1) {
+  return `<div class="modal-purchase-tower-icon">${createTowerIconHTML(
+    towerType,
+    rangeLevel,
+    powerLevel,
+    true,
+    false,
+    { isPurchaseConfirm: true }
+  )}</div>`;
+}
+
 function createTowerIconHTML(towerType, rangeLevel = 1, powerLevel = 1, isShop = false, freezeTurretAnimation = false, options = {}) {
   const isPlayerInventory = options?.playerInventory === true;
+  const isPurchaseConfirm = options?.isPurchaseConfirm === true;
   if (towerType === 'jet' || towerType === 'spread' || towerType === 'bomber' || towerType === 'charge' || towerType === 'rain' || towerType === 'pulsing' || towerType === 'sentinel' || towerType === 'perimeter') {
     const safePowerLevel = Math.min(4, Math.max(1, Math.floor(Number(powerLevel) || 1)));
     const safeRangeLevel = Math.min(4, Math.max(1, Math.floor(Number(rangeLevel) || 1)));
@@ -11916,8 +11858,8 @@ function createTowerIconHTML(towerType, rangeLevel = 1, powerLevel = 1, isShop =
     
     const baseSizeMap = HEX_RADIUS * baseSizeMultiplier;
     
-    // Inventory container size (card stays at 48px)
-    const containerSize = 48;
+    // Inventory container size (card stays at 48px); purchase confirm modal uses 2×
+    const containerSize = isShop && isPurchaseConfirm ? 96 : 48;
     
     // Graphics scale (reset to baseline, increased by 20% for inventory/shop)
     const graphicsScale = 2.52 * 1.2;
@@ -12086,6 +12028,12 @@ function createTowerIconHTML(towerType, rangeLevel = 1, powerLevel = 1, isShop =
       } else if (towerType === 'jet') {
         shopShiftX = -10;
       }
+      if (isPurchaseConfirm) {
+        if (towerType === 'spread') shopShiftX -= 14;
+        else if (towerType === 'perimeter' || towerType === 'charge') shopShiftX -= 16;
+        else if (towerType === 'bomber') shopShiftX -= 12;
+        else if (towerType === 'jet') shopShiftX -= 10;
+      }
     }
     let inventoryShiftX = 0;
     if (!isShop && (towerType === 'spread' || towerType === 'jet' || towerType === 'bomber')) {
@@ -12148,8 +12096,13 @@ function createTowerIconHTML(towerType, rangeLevel = 1, powerLevel = 1, isShop =
     const chargeSizeBoost = isChargeTurret
       ? (safeRangeLevel === 1 ? 0.9 : safeRangeLevel === 2 ? 0.95 : safeRangeLevel === 4 ? 1.1 : 1)
       : 1;
-    const turretWidthRounded = isChargeTurret ? Math.round(52 * (isShop ? 1.21 : 1.25) * chargeSizeBoost) : turretSizeRounded;
-    const turretHeightRounded = isChargeTurret ? Math.round(68 * (isShop ? 1.21 : 1.25) * chargeSizeBoost) : turretSizeRounded;
+    const purchaseConfirmChargeMul = isShop && isPurchaseConfirm ? 2.4 : 1; // 2× confirm scale + 20%
+    const turretWidthRounded = isChargeTurret
+      ? Math.round(52 * (isShop ? 1.21 : 1.25) * chargeSizeBoost * purchaseConfirmChargeMul)
+      : turretSizeRounded;
+    const turretHeightRounded = isChargeTurret
+      ? Math.round(68 * (isShop ? 1.21 : 1.25) * chargeSizeBoost * purchaseConfirmChargeMul)
+      : turretSizeRounded;
     // High-res illustrated art (not pixel art): same bilinear downscale as map/dungeon.
     // CSS brightness filters rasterize at 1× CSS px and look soft on Retina — omit them.
     const layerFit = 'object-fit: contain; object-position: center;';
@@ -12158,8 +12111,39 @@ function createTowerIconHTML(towerType, rangeLevel = 1, powerLevel = 1, isShop =
       ? `<img src="${assetUrl(`assets/images/towers/${baseFilename}`)}" alt="" style="position: absolute; width: ${baseSizeRounded}px; height: ${baseSizeRounded}px; ${layerFit} top: ${baseTopOffset}; left: 50%; transform: translate(-50%, -50%); ${crispSprite}" />`
       : '';
     
-    if (isRotatable || isPerimeterCannon) {
-      // Rotatable / perimeter cannon: shift turret forward (east-facing in inventory)
+    if (isPerimeterCannon) {
+      // Shop / power-1 inventory: turret-only — spin on cannon hub (centered). Power 2+ in player
+      // inventory: match map transform order — rotate around hex/base center, turret offset orbits.
+      const useMapStylePivot = showBaseLayer && isPlayerInventory;
+      const pivotSpinStyle = freezeTurretAnimation
+        ? ''
+        : ' animation: turretRotatePivot 8s linear infinite;';
+      const halfW = turretSizeRounded / 2;
+      const halfH = turretHeightRounded / 2;
+      const pivotTop = `calc(50% + ${turretAlignShiftY + (useMapStylePivot ? baseOffsetY : 0)}px)`;
+      const turretImgStyle = `position: absolute; width: ${turretSizeRounded}px; height: ${turretHeightRounded}px; ${layerFit} left: ${-halfW}px; top: ${-halfH}px; transform: rotate(90deg); ${crispSprite} pointer-events: none;`;
+      const turretSrc = assetUrl(`assets/images/towers/${turretFilename}`);
+      // Map: translate(hex center) → nudge → translate(offset along aim) → rotate(aim + 90°).
+      // Inventory spin: rotate at base center; inner translate is the east-facing offset (θ = 0).
+      const mapStyleOrbitRadiusPx = useMapStylePivot
+        ? turretShiftX / 2 - 1 + shopShiftX + inventoryShiftX + turretAlignShiftX
+        : 0;
+      const turretMountHtml = useMapStylePivot
+        ? `<div style="position: absolute; left: 0; top: 0; width: 0; height: 0; transform: translateX(${mapStyleOrbitRadiusPx}px);">
+            <img src="${turretSrc}" alt="" style="${turretImgStyle}" />
+          </div>`
+        : `<img src="${turretSrc}" alt="" style="${turretImgStyle}" />`;
+      return `
+        <div style="position: relative; width: ${containerSize}px; height: ${containerSize}px; margin: 0 auto; overflow: visible;">
+          ${baseImgHtml}
+          <div style="position: absolute; left: 50%; top: ${pivotTop}; width: 0; height: 0;${pivotSpinStyle}">
+            ${turretMountHtml}
+          </div>
+        </div>
+      `;
+    }
+    if (isRotatable) {
+      // Jet / spread / bomber / charge: east-facing in inventory, no spin
       return `
         <div style="position: relative; width: ${containerSize}px; height: ${containerSize}px; margin: 0 auto; overflow: visible;">
           ${baseImgHtml}
@@ -12333,8 +12317,8 @@ function createShopItemWithTooltip(icon, name, cost, description, isUnlocked, un
     const priceLocked = Number.isFinite(lockedPrice) && lockedPrice > 0;
     const increase = getPermanentPowerUpShopCostIncrease(powerUpId, gameState);
     const originalCostNote = priceLocked
-      ? `<div style="color: #AAAAAA; margin-top: 8px; font-size: 12px;">Price locked for this run</div>`
-      : `<div style="color: #AAAAAA; margin-top: 8px; font-size: 12px; line-height: 1.4;">Original cost: $${baseCost}<br>Cost increases by $${increase} each purchase</div>`;
+      ? shopPriceLockedNote(baseCost)
+      : (increase > 0 ? shopOriginalCostNote(baseCost, `Cost increases by $${increase} each purchase`) : '');
     
     if (graphicFilename) {
       tooltipContent = `
@@ -12377,16 +12361,22 @@ function createShopItemWithTooltip(icon, name, cost, description, isUnlocked, un
       const priceLocked = Number.isFinite(lockedPrice) && lockedPrice > 0;
       const step = Math.max(0, Math.floor(Number(costStep) || 0));
       if (priceLocked) {
-        originalCostNote = `<div style="color: #AAAAAA; margin-top: 8px; font-size: 12px;">Price locked for this run</div>`;
+        originalCostNote = shopPriceLockedNote(baseCost);
       } else if (step > 0) {
-        const base = Math.max(0, Math.floor(Number(baseCost) || 0));
-        originalCostNote = `<div style="color: #AAAAAA; margin-top: 8px; font-size: 12px; line-height: 1.4;">Original cost: $${base}<br>Cost increases by $${step} each purchase</div>`;
+        originalCostNote = shopOriginalCostNote(baseCost, `Cost increases by $${step} each purchase`);
       }
     } else if (itemType === 'tower_sellback') {
-      const base = Math.max(0, Math.floor(Number(CONFIG.TOWER_SELLBACK_COST) || 0));
       const step = Math.max(0, Math.floor(Number(CONFIG.TOWER_REPAIR_COST_INCREASE_PER_PURCHASE) || 0));
       if (step > 0) {
-        originalCostNote = `<div style="color: #AAAAAA; margin-top: 8px; font-size: 12px; line-height: 1.4;">Original cost: $${base}<br>Cost increases by $${step} each purchase</div>`;
+        originalCostNote = shopOriginalCostNote(CONFIG.TOWER_SELLBACK_COST, `Cost increases by $${step} each purchase`);
+      }
+    } else if (itemType === 'timepiece') {
+      const step = Math.max(0, Math.floor(Number(CONFIG.TIMEPIECE_COST_INCREASE_PER_PURCHASE) || 0));
+      if (step > 0) {
+        originalCostNote = shopOriginalCostNote(
+          CONFIG.TIMEPIECE_COST,
+          `Cost increases by $${step.toLocaleString()} each purchase`
+        );
       }
     }
     tooltipContent = `
@@ -12701,7 +12691,7 @@ function updateShopTowers(currency, playerLevel) {
         message: '',
         confirmText: 'Purchase',
         cancelText: 'Cancel',
-        itemIcon: createTowerIconHTML('jet', 1, 1, true),
+        itemIcon: createTowerPurchaseConfirmIconHTML('jet', 1, 1),
         ...towerPurchaseCostOptions('jet'),
       });
       const qty = shopPurchaseQty(confirmed);
@@ -12735,7 +12725,7 @@ function updateShopTowers(currency, playerLevel) {
         message: '',
         confirmText: 'Purchase',
         cancelText: 'Cancel',
-        itemIcon: createTowerIconHTML('spread', 1, 1, true),
+        itemIcon: createTowerPurchaseConfirmIconHTML('spread', 1, 1),
         ...towerPurchaseCostOptions('spread'),
       });
       const qty = shopPurchaseQty(confirmed);
@@ -12769,7 +12759,7 @@ function updateShopTowers(currency, playerLevel) {
         message: '',
         confirmText: 'Purchase',
         cancelText: 'Cancel',
-        itemIcon: createTowerIconHTML('rain', 1, 1, true),
+        itemIcon: createTowerPurchaseConfirmIconHTML('rain', 1, 1),
         ...towerPurchaseCostOptions('rain'),
       });
       const qty = shopPurchaseQty(confirmed);
@@ -12803,7 +12793,7 @@ function updateShopTowers(currency, playerLevel) {
         message: '',
         confirmText: 'Purchase',
         cancelText: 'Cancel',
-        itemIcon: createTowerIconHTML('pulsing', 1, 1, true),
+        itemIcon: createTowerPurchaseConfirmIconHTML('pulsing', 1, 1),
         ...towerPurchaseCostOptions('pulsing'),
       });
       const qty = shopPurchaseQty(confirmed);
@@ -12833,13 +12823,12 @@ function updateShopTowers(currency, playerLevel) {
       perimeterStatus.unlockLevel,
       perimeterStatus.unlocked && canAffordPerimeter ? async () => {
         const confirmed = await showConfirmModal({
-          title: 'Confirm Purchase',
-          message: 'Purchase Perimeter Tower',
-          confirmText: 'Confirm',
+          title: 'Purchase Perimeter Tower?',
+          message: '',
+          confirmText: 'Purchase',
           cancelText: 'Cancel',
-          itemIcon: createTowerIconHTML('perimeter', 1, 1, true),
+          itemIcon: createTowerPurchaseConfirmIconHTML('perimeter', 1, 1),
           ...towerPurchaseCostOptions('perimeter'),
-          allowQuantity: true,
         });
         const qty = shopPurchaseQty(confirmed);
         if (qty) buyShopItemTimes(qty, () => buyTower('perimeter'));
@@ -12873,7 +12862,7 @@ function updateShopTowers(currency, playerLevel) {
           message: '',
           confirmText: 'Purchase',
           cancelText: 'Cancel',
-          itemIcon: createTowerIconHTML('bomber', 1, 1, true),
+          itemIcon: createTowerPurchaseConfirmIconHTML('bomber', 1, 1),
           ...towerPurchaseCostOptions('bomber'),
         });
         const qty = shopPurchaseQty(confirmed);
@@ -12904,13 +12893,12 @@ function updateShopTowers(currency, playerLevel) {
       chargeStatus.unlockLevel,
       chargeStatus.unlocked && canAffordCharge ? async () => {
         const confirmed = await showConfirmModal({
-          title: 'Confirm Purchase',
-          message: 'Purchase Charge Tower',
-          confirmText: 'Confirm',
+          title: 'Purchase Charge Tower?',
+          message: '',
+          confirmText: 'Purchase',
           cancelText: 'Cancel',
-          itemIcon: createTowerIconHTML('charge', 1, 1, true),
+          itemIcon: createTowerPurchaseConfirmIconHTML('charge', 1, 1),
           ...towerPurchaseCostOptions('charge'),
-          allowQuantity: true,
         });
         const qty = shopPurchaseQty(confirmed);
         if (qty) buyShopItemTimes(qty, () => buyTower('charge'));
@@ -12943,7 +12931,7 @@ function updateShopTowers(currency, playerLevel) {
           message: '',
           confirmText: 'Purchase',
           cancelText: 'Cancel',
-          itemIcon: createTowerIconHTML('sentinel', 1, 1, true),
+          itemIcon: createTowerPurchaseConfirmIconHTML('sentinel', 1, 1),
           ...towerPurchaseCostOptions('sentinel'),
         });
         const qty = shopPurchaseQty(confirmed);
@@ -12967,12 +12955,16 @@ function updateShopItems(currency, playerLevel) {
   if (!shopGrid) return;
   
   shopGrid.innerHTML = '';
+  const tooltipSystem = gameState.inputHandler?.tooltipSystem;
   
   // Town Health Upgrade - always check with isWaveActive = false so items are immediately available
   const townHealthStatus = getTowerUnlockStatus('town_health', playerLevel, null, false);
   const townHealthPurchased = gameState.player.townHealthUpgradesPurchased || 0;
   const townUpgradeCost = getTownUpgradeShopCost(townHealthPurchased, gameState);
   const canAffordTownUpgrade = currency >= townUpgradeCost;
+  const townUpgradeTooltip = tooltipSystem
+    ? tooltipSystem.getLevelUpRewardTooltipContent({ towerType: 'town_health' }, gameState)
+    : null;
   const townUpgradeItem = createShopItemWithTooltip(
     `<img src="assets/images/items/town_defense.png" style="width: 56px; height: auto; image-rendering: pixelated;" />`,
     'Tree Juice',
@@ -12984,9 +12976,9 @@ function updateShopItems(currency, playerLevel) {
       const purchasedCount = gameState.player.townHealthUpgradesPurchased || 0;
       const cost = getTownUpgradeShopCost(purchasedCount, gameState);
       const confirmed = await showConfirmModal({
-        title: 'Confirm Purchase',
+        title: 'Purchase Tree Juice?',
         message: `Add Tree Juice to your inventory. Use it to add ${CONFIG.TOWN_HEALTH_PER_UPGRADE} max HP and restore the grove to 100%.`,
-        confirmText: 'Confirm',
+        confirmText: 'Purchase',
         cancelText: 'Cancel',
         itemIcon: `<img src="assets/images/items/town_defense.png" style="width: 64px; height: auto; image-rendering: pixelated;" />`,
         cost,
@@ -12997,13 +12989,108 @@ function updateShopItems(currency, playerLevel) {
       if (qty) buyTownHealthUpgrade(qty);
     } : null,
     canAffordTownUpgrade,
-    'town_health'
+    'town_health',
+    townUpgradeTooltip
   );
   townUpgradeItem.id = 'town-upgrade-shop';
   if (!townHealthStatus.unlocked) {
     townUpgradeItem.classList.add('locked');
   }
   shopGrid.appendChild(townUpgradeItem);
+
+  {
+    const hexStatus = getTowerUnlockStatus('hexelixir', playerLevel, null, false);
+    const hexCost = getHexelixirShopCost(gameState);
+    const canAffordHex = currency >= hexCost;
+    const hexDesc = 'Placed on any empty hex. Counts down 3-2-1, then sends healing vines to every tower on the map and fully restores all tower HP and shields (including inventory) over 3 seconds.';
+    const hexTooltip = tooltipSystem
+      ? tooltipSystem.getHexelixirTooltipContentForInventory(gameState, { cost: hexCost })
+      : null;
+    const hexItem = createShopItemWithTooltip(
+      `<img src="assets/images/items/hexelixir.png" style="width: 56px; height: auto; image-rendering: pixelated;" />`,
+      'Hexelixir',
+      hexCost,
+      hexDesc,
+      hexStatus.unlocked,
+      hexStatus.unlockLevel,
+      hexStatus.unlocked && canAffordHex ? async () => {
+        const purchasedCount = getHexelixirPurchasesForRun(gameState);
+        const confirmed = await showConfirmModal({
+          title: 'Purchase Hexelixir?',
+          message: '',
+          confirmText: 'Purchase',
+          cancelText: 'Cancel',
+          itemIcon: `<img src="assets/images/items/hexelixir.png" style="width: 64px; height: auto; image-rendering: pixelated;" />`,
+          cost: getHexelixirShopCost(gameState),
+          allowQuantity: true,
+          getPurchaseTotalCost: (qty) => getEscalatingShopBulkCost(
+            (count) => {
+              const base = Math.max(0, Math.floor(Number(CONFIG.HEXELIXIR_COST) || 0));
+              const step = Math.max(0, Math.floor(Number(CONFIG.HEXELIXIR_COST_INCREASE_PER_PURCHASE) || 0));
+              return base + Math.max(0, Math.floor(Number(count) || 0)) * step;
+            },
+            purchasedCount,
+            qty
+          ),
+        });
+        const qty = shopPurchaseQty(confirmed);
+        if (qty) buyShopItemTimes(qty, () => buyHexelixir());
+      } : null,
+      canAffordHex,
+      'hexelixir',
+      hexTooltip
+    );
+    hexItem.id = 'hexelixir-shop';
+    if (!hexStatus.unlocked) hexItem.classList.add('locked');
+    shopGrid.appendChild(hexItem);
+  }
+
+  {
+    const timepieceStatus = getTowerUnlockStatus('timepiece', playerLevel, null, false);
+    const timepieceCost = getTimepieceShopCost(gameState);
+    const canAffordTimepiece = currency >= timepieceCost;
+    const timepieceDesc = 'Use during a wave to restart that wave from the beginning with no star penalty. Tower damage and items collected during the wave are kept.';
+    const timepieceTooltip = tooltipSystem
+      ? tooltipSystem.getTimepieceTooltipContentForInventory(gameState, { cost: timepieceCost })
+      : null;
+    const timepieceItem = createShopItemWithTooltip(
+      `<img src="${getTimepieceIconSrc()}" style="width: 64px; height: auto; image-rendering: pixelated;" />`,
+      'Timepiece',
+      timepieceCost,
+      timepieceDesc,
+      timepieceStatus.unlocked,
+      timepieceStatus.unlockLevel,
+      timepieceStatus.unlocked && canAffordTimepiece ? async () => {
+        const purchasedCount = getTimepiecePurchasesForRun(gameState);
+        const confirmed = await showConfirmModal({
+          title: 'Purchase Timepiece?',
+          message: timepieceDesc,
+          confirmText: 'Purchase',
+          cancelText: 'Cancel',
+          itemIcon: `<img src="${getTimepieceIconSrc()}" style="width: 72px; height: auto; image-rendering: pixelated;" />`,
+          cost: getTimepieceShopCost(gameState),
+          allowQuantity: true,
+          getPurchaseTotalCost: (qty) => getEscalatingShopBulkCost(
+            (count) => {
+              const base = Math.max(0, Math.floor(Number(CONFIG.TIMEPIECE_COST) || 0));
+              const step = Math.max(0, Math.floor(Number(CONFIG.TIMEPIECE_COST_INCREASE_PER_PURCHASE) || 0));
+              return base + Math.max(0, Math.floor(Number(count) || 0)) * step;
+            },
+            purchasedCount,
+            qty
+          ),
+        });
+        const qty = shopPurchaseQty(confirmed);
+        if (qty) buyShopItemTimes(qty, () => buyTimepiece());
+      } : null,
+      canAffordTimepiece,
+      'timepiece',
+      timepieceTooltip
+    );
+    timepieceItem.id = 'timepiece-shop';
+    if (!timepieceStatus.unlocked) timepieceItem.classList.add('locked');
+    shopGrid.appendChild(timepieceItem);
+  }
   
   // Upgrade Plan Purchase - always check with isWaveActive = false so items are immediately available
   const upgradeTokenStatus = getTowerUnlockStatus('upgrade_token', playerLevel, null, false);
@@ -13011,6 +13098,9 @@ function updateShopItems(currency, playerLevel) {
   const upgradePlanCost = getUpgradePlanShopCost(upgradePlansPurchased, gameState);
   const canAffordUpgradeToken = currency >= upgradePlanCost;
   const upgradeTokenCount = gameState.player.upgradePlans || 0;
+  const upgradePlanTooltip = tooltipSystem
+    ? tooltipSystem.getLevelUpRewardTooltipContent({ towerType: 'upgrade_plan' }, gameState)
+    : null;
   const upgradeTokenItem = createShopItemWithTooltip(
     `<img src="assets/images/items/upgrade_token.png" style="width: 56px; height: auto; image-rendering: pixelated;" />`,
     'Upgrade Plans',
@@ -13035,7 +13125,8 @@ function updateShopItems(currency, playerLevel) {
       if (qty) buyUpgradePlan(qty);
     } : null,
     canAffordUpgradeToken,
-    'upgrade_token'
+    'upgrade_token',
+    upgradePlanTooltip
   );
   upgradeTokenItem.id = 'upgrade-token-shop';
   if (!upgradeTokenStatus.unlocked) {
@@ -13186,6 +13277,9 @@ function updateShopItems(currency, playerLevel) {
     const towerSellbacksPurchased = gameState.player.towerSellbacksPurchased || 0;
     const towerSellbackCost = getTowerSellbackShopCost(towerSellbacksPurchased);
     const canAffordSellback = currency >= towerSellbackCost;
+    const sellbackTooltip = tooltipSystem
+      ? tooltipSystem.getLevelUpRewardTooltipContent({ towerType: 'tower_sellback' }, gameState)
+      : null;
     const sellbackIcon = `<img src="assets/images/items/sellback.png" style="width: 56px; height: auto; image-rendering: pixelated;" />`;
     const sellbackItem = createShopItemWithTooltip(
       sellbackIcon,
@@ -13211,7 +13305,8 @@ function updateShopItems(currency, playerLevel) {
         if (qty) buyTowerSellback(qty);
       } : null,
       canAffordSellback,
-      'tower_sellback'
+      'tower_sellback',
+      sellbackTooltip
     );
     sellbackItem.id = 'tower-sellback-shop';
     if (!sellbackStatus.unlocked) {
@@ -13262,12 +13357,64 @@ function updateShopItems(currency, playerLevel) {
     repairShopItem.classList.add('locked');
   }
   shopGrid.appendChild(repairShopItem);
+
+  // Shields
+  {
+    const level = 1;
+    const shieldSprite = getShieldItemSpriteFilename(level);
+    const shieldStatus = getTowerUnlockStatus('shield', playerLevel, level, false);
+    const shieldPurchased = getShieldPurchasesForLevel(gameState, level);
+    const shieldCost = getShieldShopCost(level, shieldPurchased, gameState);
+    const canAfford = currency >= shieldCost;
+    const hp = getShieldHealth(level);
+    const shieldTooltip = tooltipSystem
+      ? tooltipSystem.getLevelUpRewardTooltipContent({ towerType: 'shield', level }, gameState)
+      : null;
+    const item = createShopItemWithTooltip(
+      `<img src="assets/images/items/${shieldSprite}" style="width: 56px; height: auto; image-rendering: pixelated;" />`,
+      'Shield',
+      shieldCost,
+      `Apply to any tower for +${hp} HP of fire protection`,
+      shieldStatus.unlocked,
+      shieldStatus.unlockLevel,
+      shieldStatus.unlocked && canAfford ? async () => {
+        const purchasedCount = getShieldPurchasesForLevel(gameState, level);
+        const confirmed = await showConfirmModal({
+          title: 'Purchase Shield?',
+          message: '',
+          confirmText: 'Purchase',
+          cancelText: 'Cancel',
+          itemIcon: `<img src="assets/images/items/${shieldSprite}" style="width: 64px; height: auto; image-rendering: pixelated;" />`,
+          cost: getShieldShopCost(level, purchasedCount, gameState),
+          allowQuantity: true,
+          getPurchaseTotalCost: (qty) => getEscalatingShopBulkCost(
+            (count) => getShieldShopCost(level, count, gameState),
+            purchasedCount,
+            qty
+          ),
+        });
+        const qty = shopPurchaseQty(confirmed);
+        if (qty) buyShopItemTimes(qty, () => buyShield(level));
+      } : null,
+      canAfford,
+      `shield_${level}`,
+      shieldTooltip
+    );
+    item.id = `shield-${level}-shop`;
+    if (!shieldStatus.unlocked) {
+      item.classList.add('locked');
+    }
+    // Tutorial step 23: shield must be clickable with default cursor
+    if (gameState.tutorialMode && getTutorialProgress() === 21) {
+      item.classList.add('tutorial-allowed');
+    }
+    shopGrid.appendChild(item);
+  }
   
   // Suppression Bombs (individual levels unlock separately)
-  const tooltipSystem = gameState.inputHandler?.tooltipSystem;
   const maxSuppressionLevel = getSuppressionBombMaxLevel();
   for (let level = 1; level <= maxSuppressionLevel; level++) {
-    // Meta gate for levels that have a META_PROGRESSION_UNLOCKS entry (e.g. suppression_bomb_5)
+    // Meta gate for levels that have a META_PROGRESSION_UNLOCKS entry (e.g. suppression_bomb_4)
     if (!isMetaItemUnlocked(gameState, `suppression_bomb_${level}`)) continue;
     // Always check unlock status with isWaveActive = false so items are immediately available when unlocked
     const suppressionBombStatus = getTowerUnlockStatus('suppression_bomb', playerLevel, level, false);
@@ -13321,8 +13468,9 @@ function updateShopItems(currency, playerLevel) {
     const bundleStatus = getTowerUnlockStatus('suppression_bundle', playerLevel, null, false);
     const bundleCost = getSuppressionBundleShopCost(getTotalSuppressionBombUnitsPurchased(gameState), gameState);
     const canAffordBundle = currency >= bundleCost;
-    const bundleIcon = `<img src="assets/images/items/suppression_bundle.png" style="width: 56px; height: auto; image-rendering: pixelated;" />`;
-    const bundleDescription = 'Buy in bulk and save! A random assortment of 10 Suppression Bombs.';
+    const bundleIcon = `<img src="${assetUrl(getSuppressionBundleItemSpritePath())}" style="width: 77px; height: auto; image-rendering: pixelated;" />`;
+    const bundleDescription =
+      'Buy in bulk and save! 10 random Suppression Bombs.';
     const bundleItem = createShopItemWithTooltip(
       bundleIcon,
       'Suppression Bomb Bundle',
@@ -13336,7 +13484,7 @@ function updateShopItems(currency, playerLevel) {
           message: '',
           confirmText: 'Purchase',
           cancelText: 'Cancel',
-          itemIcon: `<img src="assets/images/items/suppression_bundle.png" style="width: 64px; height: auto; image-rendering: pixelated;" />`,
+          itemIcon: `<img src="${assetUrl(getSuppressionBundleItemSpritePath())}" style="width: 88px; height: auto; image-rendering: pixelated;" />`,
           cost: getSuppressionBundleShopCost(getTotalSuppressionBombUnitsPurchased(gameState), gameState),
           skipCurrencyFloat: true,
         });
@@ -13357,98 +13505,53 @@ function updateShopItems(currency, playerLevel) {
     }
     shopGrid.appendChild(bundleItem);
   }
-  
-  // Shields (individual levels unlock separately)
-  for (let level = 1; level <= 4; level++) {
-    // Always check unlock status with isWaveActive = false so items are immediately available when unlocked
-    const shieldStatus = getTowerUnlockStatus('shield', playerLevel, level, false);
-    const shieldPurchased = getShieldPurchasesForLevel(gameState, level);
-    const shieldCost = getShieldShopCost(level, shieldPurchased, gameState);
-    const canAfford = currency >= shieldCost;
-    const hp = CONFIG[`SHIELD_HEALTH_LEVEL_${level}`];
-    const shieldTooltip = tooltipSystem
-      ? tooltipSystem.getLevelUpRewardTooltipContent({ towerType: 'shield', level }, gameState)
+
+  {
+    const empStatus = getTowerUnlockStatus('emp', playerLevel, null, false);
+    const empPurchased = getEmpPurchasesForRun(gameState);
+    const empCost = getEmpShopCost(gameState);
+    const canAffordEmp = currency >= empCost;
+    const empDesc = 'Placed on any empty hex. Counts down 3-2-1, then detonates a map-wide shockwave that extinguishes every fire and vortex.';
+    const empTooltip = tooltipSystem
+      ? tooltipSystem.getEmpTooltipContentForInventory(gameState, { cost: empCost })
       : null;
-    const item = createShopItemWithTooltip(
-      `<img src="assets/images/items/shield_${level}.png" style="width: 56px; height: auto; image-rendering: pixelated;" />`,
-      `Shield Level ${level}`,
-      shieldCost,
-      `Apply to any tower for +${hp} HP of fire protection`,
-      shieldStatus.unlocked,
-      shieldStatus.unlockLevel,
-      shieldStatus.unlocked && canAfford ? async () => {
-        const purchasedCount = getShieldPurchasesForLevel(gameState, level);
+    const empItem = createShopItemWithTooltip(
+      `<img src="assets/images/items/emp.png" style="width: 84px; height: auto; image-rendering: pixelated;" />`,
+      'E.M.P.',
+      empCost,
+      empDesc,
+      empStatus.unlocked,
+      empStatus.unlockLevel,
+      empStatus.unlocked && canAffordEmp ? async () => {
+        const purchasedCount = getEmpPurchasesForRun(gameState);
         const confirmed = await showConfirmModal({
-          title: 'Purchase Shield?',
+          title: 'Purchase E.M.P.?',
           message: '',
           confirmText: 'Purchase',
           cancelText: 'Cancel',
-          itemIcon: `<img src="assets/images/items/shield_${level}.png" style="width: 64px; height: auto; image-rendering: pixelated;" />`,
-          cost: getShieldShopCost(level, purchasedCount, gameState),
+          itemIcon: `<img src="assets/images/items/emp.png" style="width: 96px; height: auto; image-rendering: pixelated;" />`,
+          cost: getEmpShopCost(gameState),
           allowQuantity: true,
           getPurchaseTotalCost: (qty) => getEscalatingShopBulkCost(
-            (count) => getShieldShopCost(level, count, gameState),
+            (count) => {
+              const base = Math.max(0, Math.floor(Number(CONFIG.EMP_COST) || 0));
+              const step = Math.max(0, Math.floor(Number(CONFIG.EMP_COST_INCREASE_PER_PURCHASE) || 0));
+              return base + Math.max(0, Math.floor(Number(count) || 0)) * step;
+            },
             purchasedCount,
             qty
           ),
         });
         const qty = shopPurchaseQty(confirmed);
-        if (qty) buyShopItemTimes(qty, () => buyShield(level));
+        if (qty) buyShopItemTimes(qty, () => buyEmp());
       } : null,
-      canAfford,
-      `shield_${level}`,
-      shieldTooltip
+      canAffordEmp,
+      'emp',
+      empTooltip
     );
-    item.id = `shield-${level}-shop`;
-    if (!shieldStatus.unlocked) {
-      item.classList.add('locked');
-    }
-    // Tutorial step 23: shield level 1 must be clickable with default cursor
-    if (gameState.tutorialMode && getTutorialProgress() === 21 && level === 1) {
-      item.classList.add('tutorial-allowed');
-    }
-    shopGrid.appendChild(item);
-  }
-
-  if (isMetaItemUnlocked(gameState, 'shield_bundle')) {
-    const bundleStatus = getTowerUnlockStatus('shield_bundle', playerLevel, null, false);
-    const bundleCost = getShieldBundleShopCost(getTotalShieldUnitsPurchased(gameState), gameState);
-    const canAffordBundle = currency >= bundleCost;
-    const bundleIcon = `<img src="assets/images/items/shield_bundle.png" style="width: 56px; height: auto; image-rendering: pixelated;" />`;
-    const bundleDescription = 'Buy in bulk and save! A random assortment of 10 Shields.';
-    const bundleItem = createShopItemWithTooltip(
-      bundleIcon,
-      'Shield Bundle',
-      bundleCost,
-      bundleDescription,
-      bundleStatus.unlocked,
-      bundleStatus.unlockLevel,
-      bundleStatus.unlocked && canAffordBundle ? async () => {
-        const confirmed = await showConfirmModal({
-          title: 'Purchase Shield Bundle?',
-          message: '',
-          confirmText: 'Purchase',
-          cancelText: 'Cancel',
-          itemIcon: `<img src="assets/images/items/shield_bundle.png" style="width: 64px; height: auto; image-rendering: pixelated;" />`,
-          cost: getShieldBundleShopCost(getTotalShieldUnitsPurchased(gameState), gameState),
-          skipCurrencyFloat: true,
-        });
-        const qty = shopPurchaseQty(confirmed);
-        await runShopBundlePurchases(qty, buyShieldBundle);
-      } : null,
-      canAffordBundle,
-      'shield_bundle',
-      tooltipSystem
-        ? tooltipSystem.getLevelUpRewardTooltipContent({ towerType: 'shield_bundle' }, gameState)
-        : null,
-      null,
-      true
-    );
-    bundleItem.id = 'shield-bundle-shop';
-    if (!bundleStatus.unlocked) {
-      bundleItem.classList.add('locked');
-    }
-    shopGrid.appendChild(bundleItem);
+    empItem.id = 'emp-shop';
+    if (!empStatus.unlocked) empItem.classList.add('locked');
+    shopGrid.appendChild(empItem);
   }
 }
 
@@ -13541,7 +13644,7 @@ function groupInventoryItemsByLevel(items) {
   const map = new Map();
   if (!items) return map;
   for (const it of items) {
-    const lv = it.level;
+    const lv = it?.type === 'shield' ? clampShieldLevel(it.level) : it.level;
     map.set(lv, (map.get(lv) || 0) + 1);
   }
   return map;
@@ -13638,6 +13741,8 @@ function populateScenarioInventoryPlaceholder() {
   if (!placeholder) return;
   
   placeholder.innerHTML = '';
+  invalidateHeroBlessingDomSync();
+  const blessingTargets = getHeroBlessingVisualTargets(gameState);
   const borderColor = '#2a2a4a';
   
   const towerEntries = getSortedInventoryTowerEntries(gameState.player.inventory);
@@ -13647,6 +13752,7 @@ function populateScenarioInventoryPlaceholder() {
     attachTowerSettingsGear(div, gameState, tower);
     appendTowerTypeSuperchargerBadge(div, tower.type);
     appendInventorySuperchargeLevelBadges(div, tower);
+    applyHeroBlessingInventoryMark(div, `tower:${tower.type}`, blessingTargets);
     div.id = kind === 'stored' ? `scenario-stored-tower-${index}` : `scenario-tower-${index}`;
     if (tower.broken) {
       decorateBrokenInventoryTowerCard(div);
@@ -13666,6 +13772,7 @@ function populateScenarioInventoryPlaceholder() {
       const fullTooltipContent = gameState.inputHandler?.tooltipSystem?.getSuppressionBombTooltipContentForInventory(sampleBomb);
       const icon = `<img src="assets/images/items/suppression_${level}.png" style="height: 64px; width: auto; image-rendering: pixelated;" />`;
       const div = createInventoryItemWithTooltip(icon, `Suppression Bomb Level ${level}`, stats, fullTooltipContent || '', borderColor, null, 'item', fullTooltipContent);
+      applyHeroBlessingInventoryMark(div, 'item:suppression-bomb', blessingTargets);
       div.id = `scenario-bomb-level-${level}`;
       placeholder.appendChild(div);
     });
@@ -13691,8 +13798,10 @@ function populateScenarioInventoryPlaceholder() {
         gameState,
         { omitShopCost: true }
       );
-      const icon = `<img src="assets/images/items/shield_${level}.png" style="width: 64px; height: 64px; image-rendering: pixelated;" />`;
-      const div = createInventoryItemWithTooltip(icon, `Shield Level ${level}`, stats, fullTooltipContent || '', SHIELD_UI_COLOR, null, 'item', fullTooltipContent);
+      const shieldSprite = getShieldItemSpriteFilename(level);
+      const icon = `<img src="assets/images/items/${shieldSprite}" style="width: 64px; height: 64px; image-rendering: pixelated;" />`;
+      const div = createInventoryItemWithTooltip(icon, 'Shield', stats, fullTooltipContent || '', SHIELD_UI_COLOR, null, 'item', fullTooltipContent);
+      applyHeroBlessingInventoryMark(div, 'item:shield', blessingTargets);
       div.id = `scenario-shield-level-${level}`;
       placeholder.appendChild(div);
     });
@@ -13713,7 +13822,7 @@ function populateScenarioInventoryPlaceholder() {
   if (treeJuiceCount > 0) {
     const stats = stackCountLine(treeJuiceCount, TREE_JUICE_COLOR);
     const extraInfo = `<div style="font-size: 11px; color: #FFFFFF; margin-top: 8px;">Click to restore grove health</div>`;
-    const icon = `<img src="assets/images/items/town_defense.png" style="height: 64px; width: auto; image-rendering: pixelated;" />`;
+    const icon = `<img src="assets/images/items/town_defense.png" style="width: 56px; height: auto; image-rendering: pixelated;" />`;
     const div = createInventoryItemWithTooltip(icon, 'Tree Juice', stats, extraInfo, borderColor, null, 'item');
     div.id = 'scenario-tree-juice';
     placeholder.appendChild(div);
@@ -13814,12 +13923,31 @@ function decorateBrokenInventoryTowerCard(cardEl) {
   cardEl.appendChild(hammer);
 }
 
+/**
+ * Tag inventory/HUD nodes so the cheap blessing sync can toggle `.hero-blessed`.
+ * @param {HTMLElement|null|undefined} el
+ * @param {string} targetKey
+ * @param {{ towers?: ReadonlySet<string>, items?: ReadonlySet<string> }} targets
+ */
+function applyHeroBlessingInventoryMark(el, targetKey, targets) {
+  if (!el || !targetKey) return;
+  let blessed = false;
+  if (targetKey.startsWith('tower:')) {
+    blessed = !!targets?.towers?.has(targetKey.slice(6));
+  } else if (targetKey.startsWith('item:')) {
+    blessed = isItemHeroBlessedVisually(gameState, targetKey.slice(5), targets);
+  }
+  markHeroBlessingTarget(el, targetKey, blessed);
+}
+
 // Update inventory "Items" sub-tab (towers and placeable items)
 function updateInventoryItemsSubTab() {
   const inventoryGrid = document.getElementById('inventoryGrid');
   if (!inventoryGrid) return;
   
   inventoryGrid.innerHTML = '';
+  invalidateHeroBlessingDomSync();
+  const blessingTargets = getHeroBlessingVisualTargets(gameState);
   
   const borderColor = '#2a2a4a'; // Match shop border color (CSS default for .inventory-item)
   
@@ -13831,6 +13959,7 @@ function updateInventoryItemsSubTab() {
     const towerDiv = createInventoryItemWithTooltip(towerIcon, towerName, stats, fullTooltipContent || '', borderColor, null, 'tower', fullTooltipContent, undefined, getTooltip);
     appendTowerTypeSuperchargerBadge(towerDiv, tower.type);
     appendInventorySuperchargeLevelBadges(towerDiv, tower);
+    applyHeroBlessingInventoryMark(towerDiv, `tower:${tower.type}`, blessingTargets);
     towerDiv.id = kind === 'stored' ? `stored-tower-${index}` : `tower-to-place-${index}`;
     attachTowerDetailsButton(towerDiv, gameState);
     attachTowerSettingsGear(towerDiv, gameState, tower);
@@ -13856,7 +13985,7 @@ function updateInventoryItemsSubTab() {
         towerDiv.addEventListener('mouseleave', () => gameState.inputHandler?.resetCursorToDefault());
       }
     } else if (gameState.isPartsRecycleMode) {
-      const isBrokenTarget = kind === 'stored' && tower.broken;
+      const isBrokenTarget = !!tower.broken;
       if (isBrokenTarget) {
         towerDiv.classList.add('upgradeable-size-pulse');
         towerDiv.classList.add('repair-mode-repairable');
@@ -13930,11 +14059,14 @@ function updateInventoryItemsSubTab() {
       const stats = `${lvlLine}${stackCountLine(count, SUPPRESSION_BOMB_INVENTORY_COUNT_COLOR)}`;
       
       const tooltipSystem = gameState.inputHandler?.tooltipSystem;
-      const fullTooltipContent = tooltipSystem ? tooltipSystem.getSuppressionBombTooltipContentForInventory(sampleBomb) : null;
+      const fullTooltipContent = tooltipSystem
+        ? tooltipSystem.getSuppressionBombTooltipContentForInventory(sampleBomb, { placementDragHint: true })
+        : null;
       
       const suppressionBombIcon = `<img src="assets/images/items/suppression_${level}.png" style="height: 64px; width: auto; image-rendering: pixelated;" />`;
       
       const bombDiv = createInventoryItemWithTooltip(suppressionBombIcon, `Suppression Bomb Level ${level}`, stats, fullTooltipContent || '', borderColor, null, 'item', fullTooltipContent);
+      applyHeroBlessingInventoryMark(bombDiv, 'item:suppression-bomb', blessingTargets);
       bombDiv.id = `suppression-bomb-to-place-level-${level}`;
       
       if (gameState.isUpgradeSelectionMode || gameState.isRepairSelectionMode || gameState.isPartsRecycleMode || gameState.isTowerSellbackMode || gameState.inputHandler?.selectedShieldForPlacement) {
@@ -13947,6 +14079,46 @@ function updateInventoryItemsSubTab() {
       
       inventoryGrid.appendChild(bombDiv);
     });
+  }
+
+  const empCount = gameState.player.inventory.purchasedEmps?.length || 0;
+  if (empCount > 0) {
+    const borderColor = '#4CAF50';
+    const stats = stackCountLine(empCount, '#00E5FF');
+    const fullTooltipContent = gameState.inputHandler?.tooltipSystem?.getEmpTooltipContentForInventory(gameState, {
+      placementDragHint: true,
+    });
+    const empIcon = `<img src="assets/images/items/emp.png" style="height: 96px; width: auto; image-rendering: pixelated; transform: translateY(5px);" />`;
+    const empDiv = createInventoryItemWithTooltip(empIcon, 'E.M.P.', stats, fullTooltipContent || '', borderColor, null, 'item', fullTooltipContent);
+    empDiv.id = 'emp-to-place';
+    if (gameState.isUpgradeSelectionMode || gameState.isRepairSelectionMode || gameState.isPartsRecycleMode || gameState.isTowerSellbackMode || gameState.inputHandler?.selectedShieldForPlacement) {
+      empDiv.classList.add('upgrade-mode-dimmed');
+      if (gameState.isTowerSellbackMode) empDiv.classList.add('sellback-mode-blocked');
+      else if (gameState.inputHandler?.selectedShieldForPlacement) empDiv.classList.add('shield-mode-blocked');
+      empDiv.addEventListener('mouseenter', () => gameState.inputHandler?.setCursorForInventoryHover(false));
+      empDiv.addEventListener('mouseleave', () => gameState.inputHandler?.resetCursorToDefault());
+    }
+    inventoryGrid.appendChild(empDiv);
+  }
+
+  const hexelixirCount = gameState.player.inventory.purchasedHexelixirs?.length || 0;
+  if (hexelixirCount > 0) {
+    const borderColor = '#4CAF50';
+    const stats = stackCountLine(hexelixirCount, '#FF5CC8');
+    const fullTooltipContent = gameState.inputHandler?.tooltipSystem?.getHexelixirTooltipContentForInventory(gameState, {
+      placementDragHint: true,
+    });
+    const hexIcon = `<img src="assets/images/items/hexelixir.png" style="width: 56px; height: auto; image-rendering: pixelated;" />`;
+    const hexDiv = createInventoryItemWithTooltip(hexIcon, 'Hexelixir', stats, fullTooltipContent || '', borderColor, null, 'item', fullTooltipContent);
+    hexDiv.id = 'hexelixir-to-place';
+    if (gameState.isUpgradeSelectionMode || gameState.isRepairSelectionMode || gameState.isPartsRecycleMode || gameState.isTowerSellbackMode || gameState.inputHandler?.selectedShieldForPlacement) {
+      hexDiv.classList.add('upgrade-mode-dimmed');
+      if (gameState.isTowerSellbackMode) hexDiv.classList.add('sellback-mode-blocked');
+      else if (gameState.inputHandler?.selectedShieldForPlacement) hexDiv.classList.add('shield-mode-blocked');
+      hexDiv.addEventListener('mouseenter', () => gameState.inputHandler?.setCursorForInventoryHover(false));
+      hexDiv.addEventListener('mouseleave', () => gameState.inputHandler?.resetCursorToDefault());
+    }
+    inventoryGrid.appendChild(hexDiv);
   }
 
   const sixagonCard = createSixagonInventoryCard(gameState, {
@@ -13972,9 +14144,11 @@ function updateInventoryItemsSubTab() {
         { omitShopCost: true }
       );
       
-      const shieldIcon = `<img src="assets/images/items/shield_${level}.png" style="width: 64px; height: 64px; image-rendering: pixelated;" />`;
+      const shieldSprite = getShieldItemSpriteFilename(level);
+      const shieldIcon = `<img src="assets/images/items/${shieldSprite}" style="width: 64px; height: 64px; image-rendering: pixelated;" />`;
       
-      const shieldDiv = createInventoryItemWithTooltip(shieldIcon, `Shield Level ${level}`, stats, fullTooltipContent || '', borderColor, null, 'item', fullTooltipContent);
+      const shieldDiv = createInventoryItemWithTooltip(shieldIcon, 'Shield', stats, fullTooltipContent || '', borderColor, null, 'item', fullTooltipContent);
+      applyHeroBlessingInventoryMark(shieldDiv, 'item:shield', blessingTargets);
       shieldDiv.id = `shield-to-place-level-${level}`;
       attachAutoShieldsButton(shieldDiv, gameState);
       
@@ -14027,7 +14201,7 @@ function updateInventoryItemsSubTab() {
       gameState,
       { omitShopCost: true }
     );
-    const treeJuiceIcon = `<img src="assets/images/items/town_defense.png" style="height: 64px; width: auto; image-rendering: pixelated;" />`;
+    const treeJuiceIcon = `<img src="assets/images/items/town_defense.png" style="width: 56px; height: auto; image-rendering: pixelated;" />`;
     const treeJuiceDiv = createInventoryItemWithTooltip(
       treeJuiceIcon,
       'Tree Juice',
@@ -14048,6 +14222,33 @@ function updateInventoryItemsSubTab() {
       treeJuiceDiv.addEventListener('mouseleave', () => gameState.inputHandler?.resetCursorToDefault());
     }
     inventoryGrid.appendChild(treeJuiceDiv);
+  }
+
+  const timepieceCount = gameState.player.timepiece || 0;
+  if (timepieceCount > 0) {
+    const stats = stackCountLine(timepieceCount, TIMEPIECE_COLOR);
+    const timepieceIcon = `<img src="${getTimepieceIconSrc()}" class="timepiece-inventory-sprite" style="height: 64px; width: auto; image-rendering: pixelated;" />`;
+    const timepieceDiv = createInventoryItemWithTooltip(
+      timepieceIcon,
+      'Timepiece',
+      stats,
+      'Start the current wave over with no penalty.',
+      borderColor,
+      () => handleTimepieceInventoryClick(gameState),
+      'item',
+      null,
+      ''
+    );
+    timepieceDiv.id = 'timepiece-inventory';
+    timepieceDiv.style.cursor = 'var(--cursor-default)';
+    if (gameState.isUpgradeSelectionMode || gameState.isRepairSelectionMode || gameState.isPartsRecycleMode || gameState.isTowerSellbackMode || gameState.inputHandler?.selectedShieldForPlacement) {
+      timepieceDiv.classList.add('upgrade-mode-dimmed');
+      if (gameState.isTowerSellbackMode) timepieceDiv.classList.add('sellback-mode-blocked');
+      else if (gameState.inputHandler?.selectedShieldForPlacement) timepieceDiv.classList.add('shield-mode-blocked');
+      timepieceDiv.addEventListener('mouseenter', () => gameState.inputHandler?.setCursorForInventoryHover(false));
+      timepieceDiv.addEventListener('mouseleave', () => gameState.inputHandler?.resetCursorToDefault());
+    }
+    inventoryGrid.appendChild(timepieceDiv);
   }
 
   const specialtyPlanCount = gameState.player.specialtyPlans || 0;
@@ -14242,6 +14443,7 @@ function updateInventoryItemsSubTab() {
       (!gameState.player.inventory.purchasedShields || gameState.player.inventory.purchasedShields.length === 0) &&
       upgradePlanCount === 0 &&
       treeJuiceCount === 0 &&
+      timepieceCount === 0 &&
       specialtyPlanCount === 0 &&
       superchargerCount === 0 &&
       movementTokenCount === 0 &&
@@ -14344,7 +14546,9 @@ function updateInventoryArtifactsSubTab() {
   grid.innerHTML = '';
   const borderColor = '#2a2a4a';
   const passIds = getOwnedShopPricePassIds(gameState);
-  const hexalonSampleCount = getHexalonSampleStack(gameState);
+  const hexalonSampleCount = areHexalonSamplesUnlocked(gameState) ? getHexalonSampleStack(gameState) : 0;
+  const tokenVoucherCount = Math.max(0, Math.floor(Number(gameState.player.tokenVouchers) || 0));
+  const hasTokenVoucher = tokenVoucherCount > 0;
   const ids = gameState.player.inventory?.collectedArtifactIds;
   const list = Array.isArray(ids) ? [...ids] : [];
   const tooltipSystem = gameState.inputHandler?.tooltipSystem;
@@ -14353,7 +14557,7 @@ function updateInventoryArtifactsSubTab() {
     gameState.isRepairSelectionMode ||
     gameState.isPartsRecycleMode;
 
-  if (passIds.length > 0 || hexalonSampleCount > 0) {
+  if (passIds.length > 0 || hexalonSampleCount > 0 || hasTokenVoucher) {
     const passesHeader = document.createElement('div');
     passesHeader.className = 'collection-passes-header';
     passesHeader.style.cssText = 'grid-column: 1 / -1; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #8aa0c8; margin: 0 0 4px 2px;';
@@ -14411,12 +14615,89 @@ function updateInventoryArtifactsSubTab() {
       }
       grid.appendChild(div);
     });
+
+    if (hasTokenVoucher) {
+      const icon = `<img src="assets/images/items/token_voucher.png" alt="" class="collectible-sprite-smooth" />`;
+      const stackLine = tokenVoucherCount > 1 ? stackCountLine(tokenVoucherCount, '#4FC3F7') : '';
+      const getLiveTooltip = tooltipSystem
+        ? () => tooltipSystem.getLevelUpRewardTooltipContent(
+          { towerType: 'token_voucher' },
+          gameState,
+          { omitShopCost: true },
+        )
+        : null;
+      const voucherCard = createInventoryItemWithTooltip(
+        icon,
+        'Token Voucher',
+        stackLine,
+        '',
+        borderColor,
+        null,
+        'artifact',
+        null,
+        undefined,
+        getLiveTooltip,
+      );
+      voucherCard.id = 'token-voucher-collection';
+      voucherCard.classList.add('collection-pass-item');
+      if (selectionMode) voucherCard.classList.add('upgrade-mode-dimmed');
+      grid.appendChild(voucherCard);
+    }
+  }
+
+  const awardCounts = emptyGroupFeatStreaks(gameState.groupFeatAwardCounts);
+  const awardPeaks = emptyGroupFeatStreaks(gameState.groupFeatStreakPeaks);
+  const earnedAwardIds = GROUP_FEAT_IDS.filter((id) => (awardCounts[id] || 0) > 0);
+  const hasRunUnlocksSection = passIds.length > 0 || hexalonSampleCount > 0 || hasTokenVoucher;
+  if (earnedAwardIds.length > 0) {
+    const awardsHeader = document.createElement('div');
+    awardsHeader.className = 'collection-awards-header';
+    awardsHeader.style.cssText = `grid-column: 1 / -1; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #8aa0c8; margin: ${hasRunUnlocksSection ? '12px' : '0'} 0 4px 2px;`;
+    awardsHeader.textContent = 'Awards';
+    grid.appendChild(awardsHeader);
+
+    const awardCountColors = {
+      defender: '#5CFF4A',
+      hunter: '#FF3A3A',
+      protector: '#4AF8FF',
+    };
+
+    for (const awardId of earnedAwardIds) {
+      const count = Math.max(0, Math.floor(Number(awardCounts[awardId]) || 0));
+      const peak = Math.max(0, Math.floor(Number(awardPeaks[awardId]) || 0));
+      const label = GROUP_FEAT_LABELS[awardId] || awardId;
+      const icon = `<img src="${getGroupFeatSpriteUrl(awardId)}" alt="" class="collectible-sprite-smooth" />`;
+      const stats = stackCountLine(count, awardCountColors[awardId] || '#FFFFFF');
+      const tooltipHtml = groupFeatAwardCollectionTooltipHtml(awardId, gameState);
+      const card = createInventoryItemWithTooltip(
+        icon,
+        `${label} Award`,
+        stats,
+        '',
+        borderColor,
+        null,
+        'artifact',
+        tooltipHtml,
+      );
+      card.id = `collection-award-${awardId}`;
+      card.classList.add('collection-award-item', `collection-award-item--${awardId}`);
+      if (peak >= 2) {
+        const peakEl = document.createElement('div');
+        peakEl.className = 'collection-award-streak-peak';
+        peakEl.textContent = String(peak);
+        peakEl.setAttribute('aria-hidden', 'true');
+        card.appendChild(peakEl);
+      }
+      if (selectionMode) card.classList.add('upgrade-mode-dimmed');
+      grid.appendChild(card);
+    }
   }
 
   if (list.length > 0) {
     const artifactsHeader = document.createElement('div');
     artifactsHeader.className = 'collection-artifacts-header';
-    artifactsHeader.style.cssText = `grid-column: 1 / -1; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #8aa0c8; margin: ${passIds.length > 0 || hexalonSampleCount > 0 ? '12px' : '0'} 0 4px 2px;`;
+    const marginTop = hasRunUnlocksSection || earnedAwardIds.length > 0;
+    artifactsHeader.style.cssText = `grid-column: 1 / -1; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #8aa0c8; margin: ${marginTop ? '12px' : '0'} 0 4px 2px;`;
     artifactsHeader.textContent = 'Artifacts';
     grid.appendChild(artifactsHeader);
 
@@ -14490,7 +14771,7 @@ function updateInventoryArtifactsSubTab() {
     }
     grid.appendChild(div);
   });
-  if (list.length === 0 && passIds.length === 0 && hexalonSampleCount === 0) {
+  if (list.length === 0 && passIds.length === 0 && hexalonSampleCount === 0 && !hasTokenVoucher && !hasAnyGroupFeatAwardsThisRun(gameState)) {
     const emptyDiv = document.createElement('div');
     emptyDiv.style.gridColumn = '1 / -1';
     emptyDiv.style.textAlign = 'center';
@@ -14505,6 +14786,7 @@ function updateInventoryArtifactsSubTab() {
 }
 
 function updateInventoryTab() {
+  normalizePurchasedSuppressionBombs(gameState.player?.inventory);
   const invRoot = document.getElementById('inventoryTab');
   if (!invRoot) {
     updateInventoryItemsSubTab();
@@ -14764,7 +15046,6 @@ function buyTower(towerType) {
   }
 }
 
-// Buy a suppression bomb with currency
 function buySuppressionBomb(level) {
   const safeLevel = clampSuppressionBombLevel(level);
   const purchasedCount = getSuppressionBombPurchasesForLevel(gameState, safeLevel);
@@ -14791,7 +15072,9 @@ function buySuppressionBomb(level) {
     });
 
     if (!gameState.player.suppressionBombPurchasesByLevel || typeof gameState.player.suppressionBombPurchasesByLevel !== 'object') {
-      gameState.player.suppressionBombPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+      gameState.player.suppressionBombPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  gameState.player.empPurchases = 0;
+  gameState.player.hexelixirPurchases = 0;
     }
     gameState.player.suppressionBombPurchasesByLevel[safeLevel] = purchasedCount + 1;
     
@@ -14802,6 +15085,60 @@ function buySuppressionBomb(level) {
     updateInventory();
     updateUI(); // Update currency display
   }
+}
+
+function buyEmp() {
+  const cost = getEmpShopCost(gameState);
+  if (gameState.player.currency < cost) return;
+
+  gameState.player.currency -= cost;
+  const rs = gameState.runStats;
+  rs?.recordShopSpend?.(cost);
+  rs?.recordShopPurchase?.('emp', { currency: cost });
+
+  if (!gameState.player.inventory.purchasedEmps) {
+    gameState.player.inventory.purchasedEmps = [];
+  }
+  gameState.player.inventory.purchasedEmps.push({ type: 'emp' });
+  gameState.player.empPurchases = getEmpPurchasesForRun(gameState) + 1;
+
+  updateInventory();
+  updateUI();
+}
+
+function buyHexelixir() {
+  const cost = getHexelixirShopCost(gameState);
+  if (gameState.player.currency < cost) return;
+
+  gameState.player.currency -= cost;
+  const rs = gameState.runStats;
+  rs?.recordShopSpend?.(cost);
+  rs?.recordShopPurchase?.('hexelixir', { currency: cost });
+
+  if (!gameState.player.inventory.purchasedHexelixirs) {
+    gameState.player.inventory.purchasedHexelixirs = [];
+  }
+  gameState.player.inventory.purchasedHexelixirs.push({ type: 'hexelixir' });
+  gameState.player.hexelixirPurchases = getHexelixirPurchasesForRun(gameState) + 1;
+
+  updateInventory();
+  updateUI();
+}
+
+function buyTimepiece() {
+  const cost = getTimepieceShopCost(gameState);
+  if (gameState.player.currency < cost) return;
+
+  gameState.player.currency -= cost;
+  const rs = gameState.runStats;
+  rs?.recordShopSpend?.(cost);
+  rs?.recordShopPurchase?.('timepiece', { currency: cost });
+
+  grantTimepiece(gameState, 1);
+  gameState.player.timepiecePurchases = getTimepiecePurchasesForRun(gameState) + 1;
+
+  updateInventory();
+  updateUI();
 }
 
 /** Pricing row HTML for suppression/shield bundle receipt modals. */
@@ -14854,7 +15191,7 @@ async function buySuppressionBombBundle({ hasMoreReceipts = false, skipReceipt =
     gameState.player.inventory.purchasedSuppressionBombs = [];
   }
   if (!gameState.player.suppressionBombPurchasesByLevel || typeof gameState.player.suppressionBombPurchasesByLevel !== 'object') {
-    gameState.player.suppressionBombPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    gameState.player.suppressionBombPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0 };
   }
 
   const counts = {};
@@ -14870,7 +15207,7 @@ async function buySuppressionBombBundle({ hasMoreReceipts = false, skipReceipt =
   const pool = unlockedLevels.length > 0 ? unlockedLevels : [1];
   const purchaseTracker = { ...gameState.player.suppressionBombPurchasesByLevel };
   for (let i = 0; i < 10; i++) {
-    const level = pool[Math.floor(Math.random() * pool.length)];
+    const level = pickRandomSuppressionBundleLevel(pool);
     counts[level] = (counts[level] || 0) + 1;
     const bought = Math.max(0, Math.floor(Number(purchaseTracker[level]) || 0));
     retailTotal += getSuppressionBombShopCost(level, bought, gameState);
@@ -14917,69 +15254,8 @@ ${buildBundleReceiptValueHtml(retailTotal, cost)}
   return { ok: true, cost, result };
 }
 
-async function buyShieldBundle({ hasMoreReceipts = false, skipReceipt = false } = {}) {
-  const cost = getShieldBundleShopCost(getTotalShieldUnitsPurchased(gameState), gameState);
-  if (gameState.player.currency < cost) return { ok: false, cost: 0, result: false };
-
-  gameState.player.currency -= cost;
-  const rs = gameState.runStats;
-  rs?.recordShopSpend?.(cost);
-
-  if (!gameState.player.inventory.purchasedShields) {
-    gameState.player.inventory.purchasedShields = [];
-  }
-  if (!gameState.player.shieldPurchasesByLevel || typeof gameState.player.shieldPurchasesByLevel !== 'object') {
-    gameState.player.shieldPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  }
-
-  const counts = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  let retailTotal = 0;
-  const purchaseTracker = { ...gameState.player.shieldPurchasesByLevel };
-  for (let i = 0; i < 10; i++) {
-    const level = Math.floor(Math.random() * 4) + 1;
-    counts[level]++;
-    const bought = Math.max(0, Math.floor(Number(purchaseTracker[level]) || 0));
-    retailTotal += getShieldShopCost(level, bought, gameState);
-    purchaseTracker[level] = bought + 1;
-    gameState.player.inventory.purchasedShields.push({
-      type: 'shield',
-      level,
-    });
-  }
-  gameState.player.shieldPurchasesByLevel = purchaseTracker;
-
-  rs?.recordShopPurchase?.('shield_bundle', {
-    currency: cost,
-    retailValue: retailTotal,
-    counts: { ...counts },
-  });
-
-  updateInventory();
-  updateUI();
-
-  const cCount = SHIELD_UI_COLOR;
-  const iconColumns = [1, 2, 3, 4]
-    .filter((lv) => counts[lv] > 0)
-    .map(
-      (lv) => `
-<span style="display:inline-flex;flex-direction:column;align-items:center;justify-content:flex-start;margin:0 10px;">
-  <img src="assets/images/items/shield_${lv}.png" style="width:56px;height:auto;image-rendering:pixelated;" alt="Level ${lv}" />
-  <span class="modal-luckiest-figure" style="margin-top:8px;font-size:17px;color:${cCount};">x${counts[lv]}</span>
-</span>`
-    )
-    .join('');
-  const receiptHtml = `
-<span style="display:flex;flex-direction:row;flex-wrap:wrap;justify-content:center;align-items:flex-start;text-align:center;margin-bottom:6px;">${iconColumns}</span>
-${buildBundleReceiptValueHtml(retailTotal, cost)}
-`.trim();
-
-  if (skipReceipt) return { ok: true, cost, result: true };
-  const result = await showBundleReceiptModal(receiptHtml, { hasMoreReceipts });
-  return { ok: true, cost, result };
-}
-
 function buyShield(level) {
-  const safeLevel = Math.min(4, Math.max(1, Math.round(Number(level) || 1)));
+  const safeLevel = clampShieldLevel(level);
   const purchasedCount = getShieldPurchasesForLevel(gameState, safeLevel);
   const cost = getShieldShopCost(safeLevel, purchasedCount, gameState);
   
@@ -15003,7 +15279,10 @@ function buyShield(level) {
     if (!gameState.player.shieldPurchasesByLevel || typeof gameState.player.shieldPurchasesByLevel !== 'object') {
       gameState.player.shieldPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0 };
     }
-    gameState.player.shieldPurchasesByLevel[safeLevel] = purchasedCount + 1;
+    gameState.player.shieldPurchasesByLevel[1] = purchasedCount + 1;
+    gameState.player.shieldPurchasesByLevel[2] = 0;
+    gameState.player.shieldPurchasesByLevel[3] = 0;
+    gameState.player.shieldPurchasesByLevel[4] = 0;
     
     // Tutorial step 24: advance happens in confirm click handler; no advance needed here
     
@@ -15286,6 +15565,8 @@ function updatePowerUpPanel() {
     return;
   }
   
+  const blessingTargets = getHeroBlessingVisualTargets(gameState);
+
   // Show permanent power-ups
   ownedPowerUps.forEach(([powerUpId, count]) => {
     const powerUp = CONFIG.POWER_UPS[powerUpId];
@@ -15318,6 +15599,7 @@ function updatePowerUpPanel() {
         ${effectPercent ? `<div style="font-size: 9px; color: #FFAA00;">${effectPercent}</div>` : ''}
       </div>
     `;
+    applyHeroBlessingInventoryMark(powerUpItem, 'item:permanent-powerup', blessingTargets);
     
     powerupList.appendChild(powerUpItem);
   });
@@ -15337,7 +15619,8 @@ function updateBottomEdgePowerUps(onlyUpdateTemp = false) {
     isUpdatingBottomEdgePowerUps = false;
     return;
   }
-  
+  repairBottomEdgePowerUpHudHolos();
+
   // If only updating temp power-ups, preserve permanent ones
   if (onlyUpdateTemp) {
     // Store references to permanent power-up elements to ensure they're not affected
@@ -15377,6 +15660,7 @@ function updateBottomEdgePowerUps(onlyUpdateTemp = false) {
   
   // Permanent power-ups - only recreate if not doing temp-only update
   if (!onlyUpdateTemp) {
+    const blessingTargets = getHeroBlessingVisualTargets(gameState);
     // Create indicator for each permanent power-up
     ownedPowerUps.forEach(([powerUpId, count], index) => {
     const powerUp = CONFIG.POWER_UPS[powerUpId];
@@ -15420,6 +15704,7 @@ function updateBottomEdgePowerUps(onlyUpdateTemp = false) {
       </div>
       <div style="font-size: 14px; color: #FFFFFF; line-height: 1.4; margin-bottom: 6px;">${description}</div>
       <div style="font-size: 14px; color: #FFAA00; font-weight: bold;">Permanent</div>
+      ${getHeroBlessingEnhancementTooltipHtmlForItem(gameState, 'permanent-powerup')}
     `;
     
     // Add hover handlers using centralized tooltip system
@@ -15444,8 +15729,10 @@ function updateBottomEdgePowerUps(onlyUpdateTemp = false) {
         tooltipSystem.updateMousePosition(e.clientX, e.clientY);
       }
     });
-    
-      container.appendChild(indicator);
+
+    container.appendChild(indicator);
+    // After append so blessing sync sees `.bottom-edge-power-ups` and skips holo canvases.
+    applyHeroBlessingInventoryMark(indicator, 'item:permanent-powerup', blessingTargets);
     });
   }
   

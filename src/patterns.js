@@ -283,7 +283,7 @@ export const BOSS_PATTERNS = {
           type: 'piercing-flame',
           screenShake: true,
           name: 'Piercing Flame',
-          description: 'Ignites all player-placed items on the map every 20s',
+          description: 'Ignites all player-placed items with the strongest available fire every 20s',
           interval: 20,
           soundMode: 'multiple',
           params: {
@@ -499,7 +499,7 @@ export const BOSS_PATTERNS = {
           interval: 10,
           soundMode: 'once',
           params: {
-            staggerMs: 800, // Delay between first and second ability
+            staggerMs: 1200, // Delay between first and second ability
             // Subset: type string, or { type, params? } to override. Name/params come from original definition.
             abilitySubset: [
               'holy-fire',
@@ -535,11 +535,11 @@ export const BOSS_PATTERNS = {
           type: 'fire-breathe',
           screenShake: true,
           name: 'Fire Breathe',
-          description: 'Progressively blankets the map with fire every 10s',
+          description: 'Progressively blankets the map with fire every 10s; each cast ignites more hexes',
           interval: 10,
           soundMode: 'once',
           params: {
-            hexCount: 65,  // Hexes ignited per activation
+            hexCount: 65,  // Hexes on the first cast (+ CONFIG.FIRE_BREATHE_HEX_INCREMENT_PER_CAST each later cast)
             staggerMs: 25, // Delay between each hex
           }
         },
@@ -865,15 +865,15 @@ export const DEFAULT_HERO_POWER = {
 
 /** Default boss-wave intro line — override per hero via bossWaveSpeech. */
 export const DEFAULT_HERO_BOSS_WAVE_SPEECH =
-  'The <span class="text-grove text-glow">Knight\'s Blessing</span> strengthens your jet towers!';
+  'The <span class="text-grove text-glow">Knight\'s Blessing</span> doubles the strength of your jet towers!';
 
 /** Grove Incarnate boss-wave power (groups 22–29). */
 export const GROVE_INCARNATE_ANCIENT_BLESSING_POWER = {
   type: 'ancient-blessing',
   screenShake: false,
   name: 'The Ancient Blessing',
-  description: 'Throws a water bucket, water tank, water vat, and a tree juice onto random hexes 15 seconds after this hero arrives, then every 60 seconds.',
-  firstInterval: 15,
+  description: 'Throws 3 of each water item and 2 tree juices onto random hexes 2 seconds after this hero arrives, then every 60 seconds.',
+  firstInterval: 2,
   interval: 60,
   soundMode: 'once',
   activationSpeech: [
@@ -909,24 +909,24 @@ export const HERO_PATTERNS = {
         <span class="text-gradient-rainbow">gradient rainbow</span> <span class="text-cycle-rainbow">cycle rainbow</span><br />
         <span class="text-cycle-water text-wave text-glow">water wave</span> <span class="text-water text-wave-fast">water wave-fast</span><br />
         `,*/ 
-        placement: 'Well met, stranger! I\'m Sir Wickworthy, brave knight of the <span class="text-grove">Ancient Grove</span>. Have you come to aid in the fight against the spread of Hexalon\'s <span class="text-fire text-jitter text-glow">evil flames</span>?', 
+        placement: 'Well met, stranger! I\'m Sir Wickworthy of the <span class="text-grove">Ancient Grove</span>. Come, join in the fight against Hexalon\'s <span class="text-fire text-jitter text-glow">evil flames</span>!', 
         complete: 'Indeed, you have come to our aid! I shall call you <span class="text-gradient-water">Swellcrest Waterlord!</span>' 
       },
       { 
-        placement: 'I\'ve never seen contraptions and mechanical devices such as yours before! They appear to work well against these troublsome flames!', 
-        complete: 'Another victory! I shall spread word of your bravery, oh <span class="text-gradient-water">Wavecrest Mist-Sprayer!</span>' 
+        placement: 'The next wave approaches! Hurry, let\'s get our towers in place!', 
+        complete: 'I shall spread word of your bravery, oh <span class="text-gradient-water">Wavecrest Mist-Sprayer!</span>' 
       },
       { 
-        placement: 'Hexalon\'s fire lords are angered by your many victories. We must continue the fight and protect these lands I call home, brave <span class="text-gradient-water">Riverwarrior Water-Wielder!</span>', 
-        complete: 'Success!! My heart grows with unexpected hope!' 
+        placement: 'Hexalon\'s fire lords are angered by our victories!', 
+        complete: 'Success!! Perhaps my daughter Starseed will have a future on Hexalon after all!' 
       },
       { 
-        placement: 'Hark! Gather your defensive devices and prepare for the next wave! I hear tell of the awakening of a mighty foe...', 
-        complete: 'By now your name is being heralded by all the free creatures of <span class="text-hexalon">Hexalon!</span>' 
+        placement: 'Did I mention I\'m a member of the Hexalon War Council? I will spread word of your bravery.', 
+        complete: 'The War Council is bolstered by your bravery.' 
       },
       { 
-        placement: 'Behold, <span class="text-fire">Arkavax, the Guardian</span> has awoken! Your first battle against a lord of fire. Can the free creatures of this world count on you to protect them, great <span class="text-gradient-water">Wavethresh Fireculler</span>?', 
-        complete: 'YOU\'VE DONE IT! You\'ve saved the <span class="text-grove">Ancient Grove</span> and defeated Arkavax! Take these rewards for your service. Godspeed, brave Riverwalker of the Ancient Waters!', 
+        placement: 'Behold, <span class="text-fire">Arkavax, the Guardian</span> approaches! A fire lord of Hexalon! Let\'s make quick work of him, for Starseed awaits your help in the Silver City.', 
+        complete: 'You\'ve saved the <span class="text-grove">Ancient Grove</span> and defeated Arkavax! Take these rewards for your service. I will alert the War Council of your deeds at once!', 
       },
     ]},
     2: { name: 'Shylen', title: 'The Skitterish',
@@ -936,27 +936,27 @@ export const HERO_PATTERNS = {
       description: 'Spread tower strength is doubled.',
       params: { spreadStrengthMultiplier: 2.0 },
     }],
-    bossWaveSpeech: 'My <span class="text-grove text-glow">Fairydust</span> strengthens your spread towers!',
+    bossWaveSpeech: 'My <span class="text-grove text-glow">Fairydust</span> causes spread towers to do double damage!',
     speechBubbles: [
       { 
-        placement: 'My nest in the <span class="text-grove">Ancient Grove</span> is threatened! The <span class="text-gradient-fire">furnaces of the deep</span> are stirring, and my friends and I can\'t fly throughout the mesa like we once did. Can you help us?', 
-        complete: 'You did it!! You saved my nest! But... who are you, and what is this alien <span class="text-cycle-upgrade">technology</span> you use?' 
+        placement: 'Are you... here to help? The <span class="text-gradient-fire">furnaces of the deep</span> stir and my friends and I aren\'t safe...', 
+        complete: 'You saved my nest! But... who are you?' 
       },
       { 
-        placement: 'Friend, I\'m still in need of your help. The flat expanses of the mesa are still devoid of fairyfolk! What can we do?', 
-        complete: 'The way you fend off the flames... it\'s... strange? I\'ve never seen anyone do that before...' 
+        placement: 'I still need help, if you can. The <span class="text-grove">Grove</span> where I live is still under attack!', 
+        complete: 'The way you fend off the flames... I\'ve never seen anyone so good at it!' 
       },
       { 
-        placement: 'I don\'t think we\'re out of the woods yet. I see more smoke on the horizon! Your <span class="text-gradient-upgrade">mechanical gizmos</span> are very alien to me, but they seem to be working well.', 
-        complete: 'Keep it up, you are doing so well!' 
+        placement: 'Your <span class="text-gradient-upgrade">mechanical gizmos</span> are so strange to me...', 
+        complete: 'My best friends Starseed and Finchly would love to meet you, would you be up for it?' 
       },
       { 
-        placement: 'The <span class="text-fire text-jitter text-glow">flames</span> are returning! By now, I\'m confident you\'ll protect me and my friends from any inferno that threatens our home... right?', 
-        complete: 'I don\'t know how to repay you for your kindness! I mean, other than this <span class="text-grove text-glow-pulse">money</span>.' 
+        placement: 'The <span class="text-fire text-jitter text-glow">flames</span> are returning again! My wings are so delicate! Please help!', 
+        complete: 'I was ready to leave home until you arrived! Thank you!!!' 
       },
       { 
         placement: '<span class="text-fire text-jitter-fast">Faelith</span> approaches! No one has ever withstood her <span class="text-fire-cinder text-jitter text-glow">blasphemous fire</span>. Should we flee??', 
-        complete: 'Gods of the <span class="text-grove text-glow">Ancient Grove</span> be praised, you have survived the mighty Faelith! You are truly a hero. My friends and I can once again fly untethered throughout the mesa!!!' 
+        complete: 'Hahaha, Goodbye Faelith! I hate you and now I never have to see you again! Take these rewards, <span class="text-gradient-water">water lord</span>, I don\'t need them.' 
       },
     ]},
     3: { name: 'Rashka', title: 'The Traveler',
@@ -964,6 +964,7 @@ export const HERO_PATTERNS = {
       type: 'seek-water',
       name: 'Seek Water',
       description: 'Water bucket/tank/vat spawn rates are doubled. Throws a random assortment of water buckets onto the map every 30 seconds.',
+      firstInterval: 2,
       interval: 30,
       screenShake: false,
       soundMode: 'once',
@@ -972,24 +973,24 @@ export const HERO_PATTERNS = {
     bossWaveSpeech: 'I call <span class="text-water text-glow">Seek Water!</span>. Be quenched.',
     speechBubbles: [
       { 
-        placement: 'You there - strange one. I\'m Rashka, an explorer of the realm, and I search for treasure among these ancient ruins. But I can no longer search for <span class="text-hexalon text-shimmer">dig sites</span> because of the threat of <span class="text-fire text-jitter text-glow">fire</span>. Can I trust you?', 
-        complete: 'You have skill. Where did you learn such strategy' 
+        placement: 'You there - strange one. I\'m Rashka, an explorer, and I search for <span class="text-hexalon text-shimmer">dig sites</span>, which at the time being are threatened by <span class="text-fire text-jitter text-glow">fire</span>. Can I trust you?', 
+        complete: 'You have skill. I have knowledge. Together we make a good team.' 
       },
       { 
-        placement: 'I\'ve seen many wild fires in my travels, ever increasing, never subsiding. But I\'ve never seen them so quickly <span class="text-water text-wave-fast">extinguished...</span>', 
-        complete: 'Interesting... your <span class="text-gradient-upgrade">machinery</span> seems to work... very well.' 
+        placement: 'I come from a learned family. You\'ll soon meet more of them.', 
+        complete: 'Your <span class="text-gradient-upgrade">machinery</span> would impress my daughter Gaelwynn.' 
       },
       { 
-        placement: 'You are a highly trained <span class="text-wave text-cycle-water">wielder of water</span>. Surely there\'s a limit to your endurance...', 
-        complete: 'Well done! Perhaps I will get to resume my travels sooner rather than later.' 
+        placement: 'Once I found an old artifact among these ruins. Am I boring you with my stories?', 
+        complete: 'One member of my family I hope you never meet is my sister Direwitch, The Matriarch. I believe she resides in the Silver City.' 
       },
       { 
-        placement: 'I told you about the <span class="text-hexalon text-shimmer">dig sites</span> I search for... if you find one before I do, protect it from the flames (and tell me where it is)! You will be rewarded.', 
-        complete: 'Should I venture out beyond the Grove yet? Is it time?' 
+        placement: 'I told you about the <span class="text-hexalon text-shimmer">dig sites</span> I search for, right? If you find one, protect it from the fire so I can inspect it, please.', 
+        complete: 'Just wanted to remind you that my biggest hobby is <span class="text-hexalon text-shimmer">dig sites</span>.' 
       },
       { 
-        placement: 'Gah! The mighty <span class="text-fire text-jitter-fast">Ash</span> has been disturbed! He\'s an undead, <span class="text-fire-flame text-glow-pulse">fireball-thrower</span>. We must stop him. YOU must stop him.', 
-        complete: 'You have done the impossible! Ash to ash, as they say. Goodbye, <span class="text-wave text-cycle-water">water wielder</span>. I have many discoveries yet to make!' 
+        placement: 'Gah! The mighty <span class="text-fire text-jitter-fast">Ash</span> has been disturbed! He\'s an undead, ancient mad king resurrected by Vuul. Did I mention he is a <span class="text-fire-flame text-glow-pulse">fireball-thrower</span>!?', 
+        complete: 'Ash to ash, as they say. Goodbye, <span class="text-wave text-cycle-water">water wielder</span>, and well done! By the way, my daughter Gaelwynn is an Alchemist. You really should meet her.' 
       },
     ]},
     4: { name: 'Jawn Jarly', title: 'The Confidant',
@@ -1002,24 +1003,24 @@ export const HERO_PATTERNS = {
     bossWaveSpeech: '<span class="text-grove text-glow">Mirth</span> helps protect your paths!',
     speechBubbles: [
       { 
-        placement: '\'Tis a beautiful day to be alive! Except for the endless <span class="text-fire text-jitter text-glow">burning rocks</span>, of course... but I will keep my spirits high!', 
-        complete: 'I shall write a song about you! Tell me, who are you andwhere are you from?' 
+        placement: '\'Tis a beautiful day to be alive! The legendary Jawn Jarly, at your service. Let\'s make quick work of these pesky <span class="text-fire text-jitter text-glow">burning rocks</span>!', 
+        complete: 'I will write a song about you!' 
       },
       { 
         placement: '"The wondrous <span class="text-wave text-cycle-water">wielder of water</span> wisely wets the world a \'burning, <br />Though wafting smoke doth <span class="text-cycle-fire text-wave">weave and whirl</span>, the water\'s ever churning!" Still working on it... "', 
         complete: 'How did you like my last tune? You didn\'t say anything...' 
       },
       { 
-        placement: 'Pray tell, where did you come upon these curious <span class="text-gradient-water">water-squelching</span> contraptions? You can tell me, I am a confidant after all.', 
-        complete: 'Oh the verses that will be written about your triumphs! They write themselves!' 
+        placement: 'We need to lock in. As an advisor to the advisor of the War Council, I know a thing or two about fighting fire.', 
+        complete: 'Oh the verses that will be written about our triumphs! They write themselves!' 
       },
       { 
-        placement: 'Let\'s see... another one\'s coming to me...<br />"If the sea was made of <span class="text-fire text-jitter text-glow">flames</span>, and fire made of <span class="text-water text-wave">water</span>,<br />Then burning logs would <span class="text-gradient-water text-glow">soothe</span> instead, and swimming would be <span class="text-fire-flame text-jitter text-glow">hotter</span>." Hmm, needs some finessing...', 
-        complete: 'I\'m almost done with my next song!' 
+        placement: '"If the sea was made of <span class="text-fire text-jitter text-glow">flames</span>, and fire made of <span class="text-water text-wave">water</span>,<br />Then burning logs would <span class="text-gradient-water text-glow">soothe</span> instead, and swimming would be <span class="text-fire-flame text-jitter text-glow">hotter</span>." Hmm, needs some finessing...', 
+        complete: 'I\'ll take your silence as stunned amazement from hearing my quick wit.' 
       },
       { 
-        placement: 'I knew it! <span class="text-fire text-jitter-fast">Jest</span> has heard my unfinished verses! Karma\'s a bi.....t of a problem for me. Will <span class="text-grove text-glow-pulse">The Grove</span> exist 3 minutes from now? That\'s up to you!!', 
-        complete: 'My savior! The songs... the lyrics... the verses that will be sung in your honor! They\'re literally writing themselves faster than I can sing them! Quick - parchment, quill and ink!' 
+        placement: 'I knew it! <span class="text-fire text-jitter-fast">Jest</span>, my corrupted brother, has heard my verses! Karma\'s a bi.....t of a problem for me. Will <span class="text-grove text-glow-pulse">The Grove</span> exist 3 minutes from now? That\'s up to us!!', 
+        complete: 'The songs that will be written about us, they\'re literally writing themselves faster than I can sing them! Quick - parchment, quill and ink! As a founder of the Bard\'s Guild, it is my duty to commemorate such deeds in verse.' 
       },
     ]},
     5: { name: 'Starseed', title: 'The Sower',
@@ -1032,24 +1033,24 @@ export const HERO_PATTERNS = {
     bossWaveSpeech: 'My <span class="text-grove text-glow">Seed Sower</span> blessing helps protect the Grove!',
     speechBubbles: [
       { 
-        placement: 'Welcome to the <span class="text-glow-pulse">Silver City</span>, I\'m Starseed, the Sower. And you\'re just in time. <span class="text-fire-blaze text-glow-pulse">Blazes</span> have been spotted, in addition to <span class="text-fire-flame text-glow-pulse">flames</span> and <span class="text-fire-cinder text-glow-pulse">cinders</span>. Help!', 
-        complete: 'I planted 17 trees while you bravely fought off the flames. And I have many more seeds to sow!' 
+        placement: 'Welcome to the <span class="text-glow-pulse">Silver City</span>! My father Sir Wickworthy has sent word of your skill. <span class="text-fire-blaze text-glow-pulse">Blazes</span> have been spotted, in addition to <span class="text-fire-flame text-glow-pulse">flames</span> and <span class="text-fire-cinder text-glow-pulse">cinders</span>. We don\'t have time for foolish songs, we must fight NOW!', 
+        complete: 'They say I\'m just a girl, but they can call me a 500 pound underdweller for all I care. Come on, we have work to do!' 
       },
       { 
-        placement: 'You seem to be handling the <span class="text-fire-blaze text-jitter text-glow">blazes</span> quite well. Have you come across any <span class="text-gradient-upgrade">spread resistance</span> or <span class="text-gradient-upgrade">fire resistance</span> power ups yet?', 
-        complete: 'The Silver City may not be lost after all!' 
+        placement: 'You stop the fire, I\'ll plan the trees. We make a good team.', 
+        complete: 'I spoke to Shylen who lives in the Mesa, and she said you made quick work of my mother Faelith\'s onslaught!' 
       },
       { 
-        placement: 'Sigh..... the <span class="text-fire-flame text-glow-pulse">flames</span> never cease. And neither should we. <span class="text-grove text-glow-pulse">The Grove</span> will prevail! The freefolk of Hexalon are murmuring about your skill...', 
-        complete: 'I\'ve heard tell of your <span class="text-gradient-upgrade text-glow">mechanical devices</span>, and now I\'ve seen them in action! How wondrous!' 
+        placement: 'Sigh..... the <span class="text-fire-flame text-glow-pulse">flames</span> never cease. I\'ll fight day and night if I have to. <span class="text-grove text-glow-pulse">The Grove</span> will prevail!', 
+        complete: 'I think you and I are the only ones who really get how bad things are. We can trust each other.' 
       },
       { 
-        placement: 'I should warn you that there is an evil witch that roams these parts. We call her <span class="text-fire-cinder text-shimmer">The Matriarch</span>, but her true name is <span class="text-fire text-jitter text-glow">Direwitch</span>. If you cross paths, be careful. She weilds evil fire magic.', 
+        placement: 'There\'s a powerful sorceress that roams this city. We call her <span class="text-fire-cinder text-shimmer">The Matriarch</span>, but her true name is <span class="text-fire text-jitter text-glow">Direwitch</span>.', 
         complete: 'The Silver City rests easy for another night.' 
       },
       { 
-        placement: '<span class="text-fire text-glow text-jitter-fast">The Matriarch!</span> Watch out! No one has ever resisted her <span class="text-gradient-fire text-glow">evil fire magic!</span>', 
-        complete: 'Finally...... The torture is over. The <span class="text-glow-pulse">Silver City</span> will become a <span class="text-cycle-grove">luscious oasis</span> of nature and beauty once more! Goodbye, stranger. Take some seeds with you, I have many more to sow!' 
+        placement: '<span class="text-fire text-glow text-jitter-fast">The Matriarch!</span> Watch out! None other than Rashka\'s estranged sister herself!', 
+        complete: 'Beyond the <span class="text-glow-pulse">Silver City</span> is a barren desert. Go, they need you now!' 
       },
     ]},
     6: { name: 'Leelia', title: 'The Dancer',
@@ -1059,27 +1060,27 @@ export const HERO_PATTERNS = {
       description: 'Rain tower strength is doubled.',
       params: { rainTowerPowerMultiplier: 2.0 },
     }],
-    bossWaveSpeech: 'With <span class="text-cycle-rainbow">Twirling</span> favor, your rain towers have more stopping power!',
+    bossWaveSpeech: 'With <span class="text-cycle-rainbow">Twirling</span> favor, your rain towers do double damage!',
     speechBubbles: [
       { 
-        placement: 'The High Desert is a dangerous place. The heat of the sun can play <span class="text-gradient-rainbow">tricks</span> on the eyes. Best to hide them.', 
-        complete: 'You have tamed the desert heat! I will dance in your honor.' 
+        placement: 'The High Desert is a barren place. I like to think I liven it up.', 
+        complete: 'I know you want to watch me dance. Go ahead...' 
       },
       { 
-        placement: 'I am <span class="text-cycle-rainbow">Leelia, the Dancer</span>. The gods look upon my twirling with favor. But it has been increasingly difficult to please them.', 
-        complete: 'We work well together, you and I, oh <span class="text-cycle-fire">flame tamer!</span>' 
+        placement: 'You\'ve heard of the Bard\'s Guild? If you\'ve met Jawn Jarly, my father, then I\'m guessing you have.', 
+        complete: 'There are four of us in the guild, including my sister Jazel, and the founder Finchly, the ancient song bird.' 
       },
       { 
-        placement: 'Have you heard of my brother, the <span class="text-fire text-shimmer">lord of hexes</span>? If you haven\'t yet, you will soon.', 
-        complete: 'Sing me a lyric, and I will dance for you!' 
+        placement: 'Speaking of my family, have you heard of my brother, the <span class="text-fire text-shimmer">lord of hexes</span>? Watch out for him. He wanders the desert looking for trouble.', 
+        complete: 'The Bard\'s Guild is meant to encourage those who battle the <span class="text-fire-flame">unceasing flames</span>. That includes you!' 
       },
       { 
-        placement: 'You may think I\'m just a carefree dancer, but deep down I fear the great surrounding hex magic my brother casts.', 
+        placement: 'Have you liked my dancing? It\'s true what they say: "no one can twirl like a Bard\'s Guild girl!"', 
         complete: 'Come, join me in my leaping dance of victory!' 
       },
       { 
-        placement: 'It is my brother, the one I warned you about. He is <span class="text-gradient-fire text-jitter text-glow">Vexxor</span>, and he is indeed the <span class="text-fire text-glow-pulse">lord of hexes</span>. Watch out for his surrounding fire!', 
-        complete: 'A bittersweet victory. My beloved brother is defeated, but I can dance across the dunes of the high desert once more, Thank you, oh <span class="text-fire-cinder">subduer of cinder</span>, <span class="text-fire-flame">queller of flame</span>, <span class="text-fire-blaze">battler of blaze!</span> Tonight we will celebrate in your honor!' 
+        placement: 'It is my brother, the one I warned you about. He is <span class="text-gradient-fire text-jitter text-glow">Vexxor</span>, and he is the <span class="text-fire text-glow-pulse">lord of hexes</span>. His fire can surround you!', 
+        complete: 'My brother is defeated! Tonight we will celebrate in your honor! Oh, and do let me know if you ever find my sister, Jazel, lost all these years in the Halls of Madness.' 
       },
     ]},
     7: { name: 'Rendwhisp', title: 'The Brilliant',
@@ -1089,27 +1090,27 @@ export const HERO_PATTERNS = {
       description: 'Bomber tower strength is doubled.',
       params: { bomberDamageMultiplier: 2.0 },
     }],
-    bossWaveSpeech: 'Take <span class="text-shimmer text-water">Flight</span> with me — your bomber towers have more stopping power!',
+    bossWaveSpeech: 'Take <span class="text-shimmer text-water">Flight</span> with me — your bomber towers do double damage!',
     speechBubbles: [
       { 
-        placement: 'This is the high fortress of <span class="text-shimmer text-water">Cloudband!</span> This is no place for explorers. Get to helping or be gone with you!', 
-        complete: 'I see that I may have been wrong about you at first glance.' 
+        placement: 'This is the high fortress of <span class="text-shimmer text-water">Cloudband!</span> How did you get up here?', 
+        complete: 'Ha! You were considering asking me for a ride, weren\'t you?' 
       },
       { 
-        placement: 'The air is thinner at these heights. But the <span class="text-fire text-jitter text-glow">fires</span> burn all the hotter.', 
-        complete: 'The spreading flames have not broken your spirit yet, nor have they broken mine.' 
+        placement: 'The answer is "no". I have one rider, and he\'s more of a hero than you\'ll ever be.', 
+        complete: 'You may yet meet my rider. He spends his days in the Golden City. Ael is his name.' 
       },
       { 
         placement: 'This place was once a thriving <span class="text-water text-shimmer">city in the sky</span>. Now its inhabitants have fled to safer ground below.', 
-        complete: 'I wonder, could you break the spell Cloudband is under, once and for all?' 
+        complete: 'Can you imagine the audacity of the fire lords, to ruin such a majestic stronghold?' 
       },
       { 
         placement: '<span class="text-fire-blaze text-shimmer text-glow">Blazes</span> will soon outnumber <span class="text-fire-flame text-shimmer text-glow">Flames</span>. Empty dwellings will soon outnumber the inhabited.', 
-        complete: 'So many have fallen, and yet, so many you have saved!' 
+        complete: 'I\'m sorry if my doomsaying troubles you, but I only speak the truth.' 
       },
       { 
-        placement: 'Behold, <span class="text-fire text-jitter-fast text-glow">Skyfury, the Flayer!</span> This foe is able to breathe <span class="text-fire text-glow-pulse">fire!</span>', 
-        complete: 'Skyfury\'s shadow darkens Cloudband no longer! Take these rewards for your bravery.' 
+        placement: 'Behold, <span class="text-fire text-jitter-fast text-glow">Skyfury!</span> Unfortunately he is my kin, ashamed as I may be. Careful, he has learned to <span class="text-fire text-glow-pulse">breathe fire!</span>', 
+        complete: 'Skyfury\'s shadow darkens Cloudband no longer! When you meet Ael, tell him about our victory. Make sure you mention me, of course.' 
       },
     ]},
     8: { name: 'Hothymar', title: 'The Ranger',
@@ -1117,6 +1118,7 @@ export const HERO_PATTERNS = {
       type: 'suppression',
       name: 'Suppression',
       description: 'Suppression bombs do quad damage. Throws a random assortment of suppression bombs onto the map every 30 seconds.',
+      firstInterval: 2,
       interval: 30,
       screenShake: false,
       soundMode: 'once',
@@ -1125,24 +1127,24 @@ export const HERO_PATTERNS = {
     bossWaveSpeech: 'My <span class="text-water text-glow">Suppression</span> blessing quadruples your suppression bombs\' power!',
     speechBubbles: [
       { 
-        placement: 'I\'ve been looking for you! I\'ve heard tell of your <span class="text-gradient-grove">bravery and skill</span>. I need your help.', 
-        complete: 'I\'ve eluded the ancient being that guards these gates, but I fear she\'s getting suspicious.' 
+        placement: 'Hey, over here! You the one I\'ve been hearing the rumors about? What\'s that? My hair? Yeah it\'s <span class="text-gradient-grove">green</span>. Pretty hot, I know.', 
+        complete: 'You know who loves my gorgeous locks? My wife, Gaelwynn. She\'s the smartest person I\'ve ever met.' 
       },
       { 
-        placement: 'So far I\'ve figured out that these gates guard the older parts of Hexalon. What lies beyond, I know not.', 
-        complete: 'They were right about you&mdash;all of them.' 
+        placement: 'OK so you should know that once you get past these gates, there\'s no going back.', 
+        complete: 'Whoa, nice work back there!!!' 
       },
       { 
-        placement: 'Sir Wickworthy... Rashka... Starseed... they all sang your praises. Careful now, the <span class="text-fire-firestorm text-jitter text-glow">Firestorms</span> grow in number. And she will not let you pass.', 
-        complete: 'Keep at it, we\'ve got fight left in us yet!' 
+        placement: 'Come on, we gotta get past these gates already!', 
+        complete: 'Just look at us! Absolutely DESTROYING these fires!' 
       },
       { 
-        placement: 'Still no sign of her. Did I tell you her name yet? I don\'t want to speak it yet. I will soon...', 
-        complete: 'I\'ve discovered what lies beyond these gates! And it\'s not good...' 
+        placement: 'Ugh, I\'m so annoyed. There\'s this <span class="text-upgrade text-shimmer text-glow">magical monster</span> guarding the gates. Come on, we can outsmart her.', 
+        complete: 'Yes! Never a doubt!' 
       },
       { 
-        placement: 'There she is, the one I\'ve been warning you about. She is <span class="text-fire text-jitter-fast text-glow">Mytherios, the Avenger</span>. She does not take kindly to her enemies growing stronger.', 
-        complete: 'You bested the great Mytherios! I will range ahead and tell the others of your victory. Farewell!' 
+        placement: 'There she is, <span class="text-fire text-jitter-fast text-glow">Mytherios</span>. I knew she\'d show up. And she is NOT HAPPY.', 
+        complete: 'Let\'s goooooooo!!! I think my wife is on assignment over in <span class="text-cycle-upgrade">Blight Valley,</span> by the way. Keep going down this road and you\'ll find her soon enough. She\'s amazing.' 
       },
     ]},
     9: { name: 'Finchly', title: 'The Bard',
@@ -1151,34 +1153,28 @@ export const HERO_PATTERNS = {
       name: 'Singing',
       description: 'Spread resistance increased by 50%.',
       params: { fireSpreadResistanceMultiplier: 0.5 },
-      requiresMetaUnlock: 'spread_resistance',
-      whenMetaLocked: {
-        description: 'Vortexes move 50% slower (including fast vortexes).',
-        params: { vortexMoveSpeedMultiplier: 0.5 },
-        bossWaveSpeech: 'My <span class="text-cycle-rainbow">Singing</span> slows down vortexes!',
-      },
     }],
     bossWaveSpeech: 'My <span class="text-cycle-rainbow">Singing</span> slows the spread of flames!',
     speechBubbles: [
       { 
-        placement: 'Hail, strange one! You have evidently passed the Gates of Mytherios. <span class="text-grove text-jitter text-glow">Tanglevale</span> is no better a place than any you have visited. The fire here is... <span class="text-jitter text-fire-firestorm text-glow">haunted.</span>', 
-        complete: 'Your resistance to fear will serve you well in this vale of death.' 
+        placement: 'Well met, friend! <span class="text-gradient-fire">Tanglevale</span> is no better a place than any you have visited. The fire here is... <span class="text-jitter text-fire-firestorm text-glow">haunted.</span>', 
+        complete: 'Don\'t walk on the graves! It\'s bad luck.' 
       },
       { 
-        placement: 'I am a Bard, one who sings the tales of the realm. Perhaps I will write a song about your bravery against the burning depths of Hexalon.', 
-        complete: 'I know you now! My friend <span class="text-gradient-upgrade">Jawn Jarly</span> sung a song about you!' 
+        placement: 'I just so happen to be the founder of the Bard\'s Guild. Heard of it? I\'m sure you have if you\'ve ever crossed paths with a Mr. Jarly... Jawn Jarly.', 
+        complete: 'A wonderful performance of <span class="text-water text-wave-fast">water wielding!</span> I shall craft a lyric! Turn around, I can\'t do it while you\'re watching...' 
       },
       { 
-        placement: 'I shall write one for you as well: "After the embers have burned and extinguished, <br />The brave one who doused them will rise, much distinguished!"', 
-        complete: 'Jawn Jarly would tell you he tought me everything he knows. It\'s actually quite the opposite.' 
+        placement: '"After the embers have<br />burned and extinguished,<br />The brave one who doused them<br />will rise, much distinguished!"', 
+        complete: 'Jarly would tell you he tought me everything he knows. It\'s actually the opposite.' 
       },
       { 
-        placement: '"Firestorms of Hexalon will burn for an age, <br />Unless they\'re choked out by the brave <span class="text-wave text-cycle-water">water mage!</span>" "', 
-        complete: 'A bard never loses hope.' 
+        placement: '"Firestorms of Hexalon<br />will burn for an age<br />Unless they\'re stamped out<br />by the brave <span class="text-wave text-cycle-water">water mage!</span>"', 
+        complete: 'You\'re feeling much braver now that you\'ve heard me sing, aren\'t you? It happens.' 
       },
       { 
-        placement: 'I must cut my singing short! <span class="text-fire text-jitter-fast text-glow">Greeves</span> is upon us! His lantern ever guiding him towards the <span class="text-gradient-grove">green paths</span>... so he can <span class="text-jitter-fast text-fire-firestorm text-uppercase">destroy</span> them...', 
-        complete: 'Jawn Jarly was right to sing your praises! I will be sure the great freefolk of Hexalon know of your bravery for generations to come!' 
+        placement: '<span class="text-fire text-jitter-fast text-glow">Greeves</span> is upon us! His lantern ever guiding him towards the <span class="text-gradient-grove">Grove</span>... so he can <span class="text-jitter-fast text-fire-firestorm text-uppercase">destroy</span> it!', 
+        complete: 'I never told you, but my friends Shylen and Starseed are two of your biggest fans. I didn\'t want you to get a big head, but that was wrong of me. You should know.' 
       },
     ]},
     10: { name: 'Gaelwynn', title: 'The Alchemist',
@@ -1189,32 +1185,32 @@ export const HERO_PATTERNS = {
       params: { fireDamageResistanceMultiplier: 0.5 },
       requiresMetaUnlock: 'fire_resistance',
       whenMetaLocked: {
-        description: 'Vortexes have a 50% reduced chance of spawning (including fast vortexes).',
-        params: { vortexSpawnChanceMultiplier: 0.5 },
-        bossWaveSpeech: '<span class="text-gradient-rainbow">Safety</span> stops vortexes from forming as often!',
+        description: 'Vortexes spawn twice as often but move half as fast (including fast vortexes).',
+        params: { vortexSpawnChanceMultiplier: 2, vortexMoveSpeedMultiplier: 0.5 },
+        bossWaveSpeech: '<span class="text-gradient-rainbow">Safety</span> doubles vortex spawn rate, but they move half as fast!',
       },
     }],
     bossWaveSpeech: '<span class="text-gradient-rainbow">Safety</span> reduces the harm of fire!',
     speechBubbles: [
       { 
-        placement: 'Hello, I\'m <span class="text-gradient-rainbow">Gaelwynn</span> of the Valley. A valley that is now suffering great <span class="text-fire-cinder text-glow-pulse">blight</span>.', 
+        placement: 'You\'ve come. Did my father Rashka send you? Or perhaps my beloved Hothymar?', 
         complete: 'I\'ve delved into the old tomes, looking for magic that can help against the fire.' 
       },
       { 
-        placement: 'Nothing I\'ve found so far has quenched the flames. It is interesting that you have arrived at this very hour...', 
-        complete: 'I will continue my research into the arcane, but know that I am also beginning to rely on your <span class="text-gradient-upgrade">mechanical devices</span>...' 
+        placement: 'I\'ve run many experiments on the fire. Vortex spawning and movement is of particular interest to me.', 
+        complete: 'Toss me one of those vials over there. I want to try something.' 
       },
       { 
-        placement: 'The blight never ends. The smoke from the <span class="text-fire-firestorm text-shimmer text-glow">firestorms</span> is thick and suffocating.', 
-        complete: 'Knowing that you made it through the Tanglevale gives me hope that the blight over this valley can be lifted.' 
+        placement: 'There used to be a great system of aqueducts in this valley. Hardly any water flows through them now.', 
+        complete: 'I miss the days when Hothymar and I worked together.' 
       },
       { 
-        placement: 'The living creatures of the valley, few now they may be in numbers, are beginning to look to you for help.', 
-        complete: 'Unfortunately, the undead creatures have also taken notice of your... activity...' 
+        placement: 'You\'d like Hothymar. Or have you already crossed paths?', 
+        complete: 'Unfortunately the undead creatures are taking notice of our work here.' 
       },
       { 
-        placement: 'Chief among them is <span class="text-fire text-jitter-fast text-glow">Vuul, the Marked</span>. And he has now seen you. Good luck, friend. You\'re going to need it.', 
-        complete: 'I guess <span class="text-gradient-upgrade">science</span> beats <span class="text-gradient-rainbow">magic</span> in the end! Whatever the source of the remedy, I will be forever grateful for your help lifting the blight from this valley!' 
+        placement: 'Chief among the undead is <span class="text-fire text-jitter-fast text-glow">Vuul</span>. He serves the Demon of Allfire. It\'s time to put our skills to the test.', 
+        complete: 'I will use all that we have learned about these vortices to continue the fight. Farewell!' 
       },
     ]},
     11: { name: 'Lord Finstable', title: 'The Upright',
@@ -1222,6 +1218,7 @@ export const HERO_PATTERNS = {
       type: 'windfall',
       name: 'Windfall',
       description: 'Gifts of the Grove spawn twice as often. Throws a random assortment of gifts of the grove onto the map every 30 seconds.',
+      firstInterval: 2,
       interval: 30,
       screenShake: false,
       soundMode: 'once',
@@ -1230,24 +1227,24 @@ export const HERO_PATTERNS = {
     bossWaveSpeech: '<span class="text-grove text-glow">Windfall</span> brings more Gifts of the Grove!',
     speechBubbles: [
       { 
-        placement: 'From the Valley, are you? You\'ll wish you stayed there soon enough. Nothing but <span class="text-fire-blaze">doom</span> and <span class="text-fire-cinder">sabatoge</span> \'round these parts. Here, we battle mighty <span class="text-cycle text-fire-inferno text-breathe text-glow">Infernos!</span>', 
-        complete: 'Those who disobey the the Truth deceive themselves by mettling with fire.' 
+        placement: 'From the Valley, are you? Nothing but doom and sabatoge \'round these parts. Here, we battle mighty <span class="text-cycle text-fire-inferno text-breathe text-glow">Infernos!</span>', 
+        complete: 'I didn\'t expect you to survive the night.' 
       },
       { 
-        placement: 'My royal order has arrested many treasonous firestarters. There are many more at large.', 
-        complete: 'Impressive. We are in need of more <span class="text-glow-pulse">Knights of the Truth</span> to replace the fallen. Interested?' 
+        placement: 'I don\'t have time for small talk. Are you on my side or not?', 
+        complete: 'Impressive. The War Council is in need of aid. Interested?' 
       },
       { 
         placement: 'Prove your worth. Rally against the <span class="text-cycle text-fire-inferno text-glow">Infernos</span> from the deep, and show that you are a true wielder of water. A True Knight.', 
-        complete: 'My allies are impressed with your performance.' 
+        complete: 'The council approves of you.' 
       },
       { 
-        placement: 'You will be knighted in the name of the Truth. Fight hard, and keep vigil. Those who seek uprightness will ultimately prevail.', 
-        complete: 'The final battle will soon be upon us. And so will He.' 
+        placement: 'It\'s been decided that you are to be knighted, but that won\'t matter if the powerful monster that lurks these lands gets the best of us.', 
+        complete: 'As brilliant a performance as the shimmer on my sword.' 
       },
       { 
-        placement: 'The beast whose layer we find ourselves in has been angered. Be careful, he seeks only sabatoge and death by fire. His name... is <span class="text-fire text-jitter-fast text-glow">Galgathorn</span>.', 
-        complete: 'Uprightness and valor prevail in the end! Blessed be the <span class="text-glow-pulse">Knight of the Truth</span>, Protector of the <span class="text-gradient-grove">Grove</span>, victorious <span class="text-water text-wave">Wielder of Water!</span>' 
+        placement: 'Hark! The beast originally corrupted by Vuul! His name... <span class="text-fire text-jitter-fast text-glow">Galgathorn</span>, and his power has surpassed that of his corruptor.', 
+        complete: 'I would celebrate, but the fight is never over. You are a brave <span class="text-glow-pulse">Knight</span>, it is true. The War Council could use you permanently, if you should accept the invitation.' 
       },
     ]},
     12: { name: 'Ael', title: 'The Lost',
@@ -1260,24 +1257,24 @@ export const HERO_PATTERNS = {
     bossWaveSpeech: '<span class="text-glow-pulse">Muster</span> strengthens your pulsing towers!',
     speechBubbles: [
       { 
-        placement: 'Is someone there? Who.... who are you? What... day is it? What... <span class="text-glow-pulse">YEAR</span> is it?', 
-        complete: 'I feel......strange....warm....cold.......' 
+        placement: 'Hey there! Have you seen my mount? I need to find my way back. His name is Rendwhisp. Last I heard he was fighting the fires in Cloudband...', 
+        complete: 'What day is it? What YEAR is it? I\'m so lost.' 
       },
       { 
-        placement: 'I once was part of a great order. Now....I\'ve lost my way..... But I\'m somehow still.... alive.... Do you know a way out of here?', 
-        complete: 'Everything is....golden....<span class="text-fire-cinder text-glow text-uppercase">flame</span>....' 
+        placement: 'I honestly don\'t even remember the last time I talked to someone.', 
+        complete: 'If only I had my mount, we would ride together above the flames.' 
       },
       { 
-        placement: 'The passages seem to go on forever. I can hardly find the <span class="text-gradient-grove">Grove</span> among these twisted corridors and gulches...', 
-        complete: 'I can still feel the heat of the fire when I close my eyes... <span class="text-fire-flame text-glow">burning</span>........' 
+        placement: 'Man, I can hardly find the Grove among these twisted corridors and gulches...', 
+        complete: 'This is ridiculous. I can\'t die, I\'ve got so much life left!' 
       },
       { 
-        placement: 'I\'m still as confused as ever, but I\'m not afraid.', 
-        complete: 'This cursed golden city... it goes on forever...' 
+        placement: 'If we make it out you HAVE to meet my older twin siblings, Calistys and Dornthyr.', 
+        complete: 'WHOA that last fight was EPIC! Did you see those Vortecies??' 
       },
       { 
-        placement: '<span class="text-fire text-jitter-fast text-glow">Hellfang!</span> His splendor and beauty are... breathtaking... terrifying...', 
-        complete: 'Could this be? Is this the way out? I will follow you to the end of time! Thank you for <span class="text-upgrade text-wave">rescuing</span> me from this nightmare city!' 
+        placement: '<span class="text-fire text-jitter-fast text-glow">Hellfang!</span> His splendor is... breathtaking... terrifying...', 
+        complete: 'Heck yeah, they don\'t even know what hit \'em! <span class="text-upgrade text-wave">Let\'s goooooooooooo</span>' 
       },
     ]},
     13: { name: 'Dornthyr', title: 'The Wise',
@@ -1290,24 +1287,24 @@ export const HERO_PATTERNS = {
     bossWaveSpeech: 'The <span class="text-glow-pulse">Blessing of Stonekeep</span> strengthens all your permanent power-ups!',
     speechBubbles: [
       { 
-        placement: 'Welcome to <span class="text-glow-pulse">Stonekeep</span>. Few make it beyond the haunted lands past the Gates of Mytherios and through the Golden City. Only true heroes survive here.', 
-        complete: 'Chaos favors the bold. And you are bold.' 
+        placement: 'Welcome to <span class="text-glow-pulse">Stonekeep</span>, beyond the haunted lands, past the Gates of Mytherios, and through the Golden City. What\'s left of it, anyway.', 
+        complete: 'Eh, what\'s that? You survived the night? Good for you.' 
       },
       { 
-        placement: 'The keep has stood for thousands of years. It is said to be the last bastion of my kind. <span class="text-gradient-fire text-glow">Fire</span> threatens to destroy it.', 
-        complete: 'The <span class="text-fire text-glow">One Who Gazes</span> has taken notice. She will be upon us soon.' 
+        placement: 'The foundations of this keep have been burning so long I honestly hardly care anymore.', 
+        complete: 'The <span class="text-fire text-glow">One Who Gazes</span> has taken notice of you, by the way.' 
       },
       { 
-        placement: 'Lord Finstable, an associate of mine, has informed me of your strange mechanical... <span class="text-gradient-rainbow">magic</span>. It <em>is</em> <span class="text-gradient-rainbow">magic</span> that powers your devices... yes?', 
-        complete: 'Whatever the source of your power, I\'m forever grateful!' 
+        placement: 'As chief advisor to the War Council I have tried to convince them that this is all pointless.', 
+        complete: 'Just received word from Ael, my younger brother. He vouches for you.' 
       },
       { 
-        placement: 'We must make haste if Stonekeep is to survive another millennium. Come, bring your contraptions at once!', 
-        complete: 'Your name will be remembered a millenium from now.' 
+        placement: 'My twin sister Calistys is much more of an optimist than I am. Maybe you\'ll like her better when you meet her.', 
+        complete: 'Great. Good job. That\'s fine work.' 
       },
       { 
         placement: '<span class="text-fire text-jitter-fast text-glow">The Serpentress</span> has been sighted! Do not be tricked by her gaze, she means only to ensnare you with her <span class="text-gradient-fire">evil fire.</span>', 
-        complete: 'Take these many rewards, and proceed with caution, my friend. It only gets worse from here I\'m afraid...' 
+        complete: 'Take these many rewards, and proceed with caution. Say hello to my sister when you eventually arrive at the Infernal Forge.' 
       },
     ]},
     14: { name: 'Burlybear', title: 'The Meek',
@@ -1320,24 +1317,24 @@ export const HERO_PATTERNS = {
     bossWaveSpeech: 'My <span class="text-grove text-glow">Luck</span> is with you, spawning more rare items!',
     speechBubbles: [
       { 
-        placement: '<span class="text-glow-pulse">The Pass of Cinders</span>. It is where I\'ve lived my whole life. The <span class="text-cycle text-fire-inferno text-glow text-uppercase">Infernos</span> are spreading. You must be here to stop them.', 
-        complete: 'Many a ruiness fire god I\'ve spurned.' 
+        placement: 'You\'re human by the looks of it, eh? I\'ll take your opposable thumbs as a "yes". The <span class="text-cycle text-fire-inferno text-glow text-uppercase">Infernos</span> are spreading. Are you gonna do something about it?', 
+        complete: 'Well, that definitely counts as something...' 
       },
       { 
-        placement: 'I fear I can no longer ignore them. I may look powerful (and indeed I am), but my main concern is not vengeance, it\'s survival.', 
+        placement: 'They don\'t like me around here. Why? I mean, look at me. They probably think I want to eat them!', 
         complete: '<span class="text-gradient-grove">The Ancient Grove</span> holds for another night.' 
       },
       { 
-        placement: 'I have found patience is a powerful tool. I will keep being patient while you douse the flames.', 
-        complete: 'We make a good team.' 
+        placement: 'If you need me, I\'ll be hibernating. Also, if you see Sprigget, my best good friend, tell him I\'ll be awake by next Tuesday.', 
+        complete: '*Yaaaaaawn* - sorry, I\'m not bored of you, I just need a.... *yawn*... nap... zzzzzzzzz.....' 
       },
       { 
-        placement: 'I have tried to keep these <br /><span class="text-gradient-fire text-breathe">spreading flames</span><br /> at bay, but I can only do so much. Your help is of immeasurable importance.', 
+        placement: 'I\'ve tried to keep these <br /><span class="text-gradient-fire text-breathe">spreading flames</span> at bay, but I can only do so much when I\'m actually awake, which is at least an hour a week.', 
         complete: 'Tomorrow will either be a day of ruin, or a day of rejoicing...' 
       },
       { 
-        placement: 'Do you see the great <span class="text-fire text-jitter-fast text-glow">Behemoth</span>? One of the few beings on <span class="text-hexalon">Hexalon</span> more powerful than me. Watch out for his fire wielding, it tends to collapse inward towards the <span class="text-gradient-grove">Grove.</span>', 
-        complete: 'Finally. I\'ve been waiting my whole life for someone like you to save my lands. A special beastly blessing be upon you!' 
+        placement: 'The great <span class="text-fire text-jitter-fast text-glow">Behemoth</span>! One of the few beings on <span class="text-hexalon">Hexalon</span> more powerful than me. I\'ve seen his fire wielding before, it tends to collapse inward towards the <span class="text-gradient-grove">Grove.</span>', 
+        complete: 'Finally. I\'ve been waiting my whole life for someone like you to save my lands. Now I can take an extra long nap!' 
       },
     ]},
     15: { name: 'Jazel', title: 'The Lost',
@@ -1356,24 +1353,24 @@ export const HERO_PATTERNS = {
     bossWaveSpeech: '<span class="text-water text-wave">Bolster</span> strengthens your perimeter towers!',
     speechBubbles: [
       { 
-        placement: 'I haven\'t seen anyone for ages! I have almost forgotten how to talk. Only my songs keep me company in these <span class="text-gradient-upgrade test-wave">winding halls</span>.', 
-        complete: 'Be careful, it\'s really easy to get lost down here.' 
+        placement: 'Hello! Aren\'t you an odd one! First time visiting the <span class="text-gradient-upgrade test-wave">winding halls</span>? ', 
+        complete: 'Be careful, it\'s really easy to get lost in here. And everything echoes forever.' 
       },
       { 
-        placement: 'Losing yourself is bad enough. Losing your mind is worse.', 
-        complete: 'I wonder, have you met any of my family before? They\'re probably looking for me.' 
+        placement: 'Don\'t tell my dad, but I kind of don\'t mind the heat from the fire. Better than being cold!', 
+        complete: 'Who\'s my father? Why, Jawn Jarly, of course! The one and only!' 
       },
       { 
-        placement: 'My father, <span class="text-water">Jawn Jarly</span>, is a wonderful bard. He sings about all sorts of things. He\'s probably singing about you right now.', 
-        complete: 'Music cannot fight off the flames alone. We need your towers.' 
+        placement: 'So, you\'ve met my dad, huh? What did you think of his music?', 
+        complete: 'What\'s that - you\'re concerned about me? Don\'t be! I can take care of myself.' 
       },
       { 
-        placement: 'If you can save our <span class="text-gradient-grove">Ancient Grove</span>, we may see friendly creatures return again.', 
-        complete: 'Praise be to the <span class="text-water text-wave">water wielder!</span>' 
+        placement: 'And you\'ve met my sister, Leelia, the dancer? She\'s my hero!!', 
+        complete: 'Flames or not, I don\'t really care. They\'ve never even gotten close to me before.' 
       },
       { 
-        placement: 'This is it. The maddest one is upon us: <span class="text-fire text-jitter-fast text-glow">Qlaxxis</span>, the <span class="text-gradient-rainbow text-jitter-fast text-glow">Colorful!</span> Beware, he\'s an evil master of <span class="text-gradient-fire">chaos flames.</span>', 
-        complete: 'We will rename these lands to the <span class="text-gradient-grove">Halls of Gladness</span>, thanks to you!' 
+        placement: 'OK, I was afraid of this. <span class="text-fire text-jitter-fast text-glow">Qlaxxis</span>, the <span class="text-gradient-rainbow text-jitter-fast text-glow">Colorful!</span> He\'s more annoying to me than anything else. Let\'s go! I play, you fight!', 
+        complete: 'Good riddance! So annoying. Thanks for the help! See ya!' 
       },
     ]},
     16: { name: 'Sprigget', title: 'The Gem Holder',
@@ -1392,24 +1389,24 @@ export const HERO_PATTERNS = {
     bossWaveSpeech: '<span class="text-gradient-upgrade">Punch!</span> Sprigget makes charge towers stronger!',
     speechBubbles: [
       { 
-        placement: '<span class="text-gradient-upgrade">Sprigget</span> runs fast! <span class="text-gradient-upgrade">Sprigget</span> climbs high! <span class="text-gradient-upgrade">Sprigget</span> digs deep!', 
-        complete: '<span class="text-gradient-upgrade">Sprigget</span> likes you! <span class="text-gradient-upgrade">Sprigget</span> wants to play!' 
+        placement: 'Sprigget runs fast! Nothing catches Sprigget! Deep in the earth, Sprigget found a shiny stone!', 
+        complete: 'Sprigget can show you hiding spots!' 
       },
       { 
         placement: 'The <span class="text-cycle-grove">green gem of vigor</span> in Sprigget\'s forehead! It\'s Sprigget\'s special power source! Sprigget gets energy from it!', 
-        complete: 'Have these rewards for helping, Sprigget can find more!' 
+        complete: 'The gateway to the deep is open! Sprigget can show you the way!' 
       },
       { 
-        placement: 'Kill the fire! Wet the ground! Protect Sprigget and The Grove!', 
-        complete: 'More rewards for you! Sprigget loves to reward bravery!' 
+        placement: 'Large rock monsters are always mean to Sprigget! Watch out, run away when you see them!', 
+        complete: 'More rewards for you! Here, have \'em!' 
       },
       { 
-        placement: 'Sprigget can outrun the <span class="text-cycle text-fire-inferno text-glow">Infernos!</span> But Sprigget knows what it feels like to get burnt!', 
-        complete: '<span class="text-gradient-grove">Earthroot</span> is Sprigget\'s home forever!' 
+        placement: 'Sprigget can outrun <span class="text-cycle text-fire-inferno text-glow">Infernos!</span> Can you?', 
+        complete: 'Sprigget hears stomping in the distance!' 
       },
       { 
-        placement: '<span class="text-fire text-jitter-fast text-glow">Crug</span> doesn\'t like Sprigget! He says Sprigget plays too much! By now he probably doesn\'t like you either! Watch out for his <span class="text-fire-firestorm text-jitter text-glow text-uppercase">Meteor Strikes!</span>', 
-        complete: 'Sprigget will always be your friend! Sprigget can live safely in <span class="text-gradient-grove">The Grove</span> now without any fear of pesky meteors!!' 
+        placement: '<span class="text-fire text-jitter-fast text-glow">Crug</span> doesn\'t like Sprigget! He says Sprigget plays too much! Watch out, he has <span class="text-fire-firestorm text-jitter text-glow text-uppercase">Meteor Strikes!</span>', 
+        complete: 'Sprigget\'s <span class="text-gradient-grove">Grove</span> is safe! Sprigget can find more shiny stones! Sprigget knows all the best hiding spots for them!' 
       },
     ]},
     17: { name: 'Shalinara', title: 'The Princess',
@@ -1417,6 +1414,7 @@ export const HERO_PATTERNS = {
       type: 'favor',
       name: 'Favor',
       description: 'Temporary power-up spawn rate is doubled. Throws a random assortment of temporary power-ups onto the map every 30 seconds.',
+      firstInterval: 2,
       interval: 30,
       screenShake: false,
       soundMode: 'once',
@@ -1425,24 +1423,24 @@ export const HERO_PATTERNS = {
     bossWaveSpeech: '<span class="text-water text-wave">Favor</span> increases the chance of temporary power-ups to spawn!',
     speechBubbles: [
       { 
-        placement: 'Be gone with you! I\'m busy looking for <span class="text-cycle-water">water</span>, scarce as it may be, to fight the flames of the <span class="text-fire-cinder text-glow-pulse">Blind Abyss!</span>', 
-        complete: 'Perhaps I have found what&mdash;or WHO&mdash;I was looking for!' 
+        placement: 'Do be careful, that <span class="text-fire-cataclysm text-glow-pulse">purple fire</span> scorches everything. Come on, let\'s fight it together!', 
+        complete: 'Vuul has cursed all water beings on Hexalon, including me.' 
       },
       { 
-        placement: 'I once was a <span class="text-water text-wave">water princess</span>... I suppose I still am. But my realm is all but lost, taken over by mindless creatures of the deep...', 
-        complete: 'How deep does this place actually go? I have not found the bottom...' 
+        placement: 'This whole place is taken over by mindless creatures of the deep. And I don\'t think it has a bottom...', 
+        complete: 'How deep does this place actually go??' 
       },
       { 
-        placement: 'Screams and wails of agony, echoing through the abyss... it\'s all I can hear these days.', 
-        complete: 'Perhaps I will begin hearing something... new...' 
+        placement: 'Come on, come on! Look! Cataclysms are everywhere!', 
+        complete: 'The Blind Abyss, they call this place. I hate it.' 
       },
       { 
-        placement: 'The sound of <span class="text-gradient-water">water</span>. The sound of relief. The further we go, the stranger and more perilous it gets. Do you have fight left in you yet?', 
-        complete: 'You have quickly become my favorite... person...? thing...? Who&mdash;or WHAT&mdash;are you?' 
+        placement: 'If only I had another chance to face Vuul, I\'d take it. His curse remains on all the waterfolk of Hexalon.', 
+        complete: 'There are a few tunnels over to the left I have yet to explore. Coming?' 
       },
       { 
-        placement: '<span class="text-fire text-jitter-fast text-glow">The Underdweller</span> must have heard our voices! Watch out, their <span class="text-gradient-fire">fire</span> consumes all. There is no way out!', 
-        complete: 'Ahhhh.... sweet, sweet relief. Don\'t get too comfortable. From the looks of it you are about to face your <span class="text-fire-cataclysm text-glow-pulse">greatest challenge</span> by far!' 
+        placement: '<span class="text-fire text-jitter-fast text-glow">The Underdweller</span> must have heard our voices! Watch out, their <span class="text-gradient-fire">fire</span> consumes EVERYTHING!', 
+        complete: 'Yeah!!! Let\'s gooooo! The way we destroyed those <span class="text-fire-cataclysm text-glow-pulse">cataclysms</span> with our power ups was epic!' 
       },
     ]},
     18: { name: 'Calistys', title: 'The Unshakable',
@@ -1455,6 +1453,7 @@ export const HERO_PATTERNS = {
       whenMetaLocked: {
         description: 'All applied shield amounts are tripled. Throws a random assortment of shields onto the map every 30 seconds.',
         params: { shieldHealthMultiplier: 3 },
+        firstInterval: 2,
         interval: 30,
         screenShake: false,
         soundMode: 'once',
@@ -1464,24 +1463,24 @@ export const HERO_PATTERNS = {
     bossWaveSpeech: '<span class="text-grove text-glow">Sentry</span> doubles the speed of your sentinel towers!',
     speechBubbles: [
       { 
-        placement: 'Behold, the <span class="text-gradient-fire text-grow-pulse">Infernal Forge</span>. You must calm yourself in the face of the almighty <span class="text-fire-cataclysm text-glow-pulse">Cataclysm</span>.', 
-        complete: 'Well done, but calmer still, you must become.' 
+        placement: 'Hail, strange one! My name is Calistys. We must waist no time. Do you see those plains in the distance? They lead to the <span class="text-fire-cataclysm text-grow-pulse">Infernal Forge</span>.', 
+        complete: 'Well fought. I can see immense light coming from within you.' 
       },
       { 
-        placement: 'Once upon a time these lands were peaceful. Now, <span class="text-gradient-grove">The Grove</span> is the only hope of respite. The rest burns.', 
-        complete: 'Perhaps the fire that plagues these lands is not impervious.' 
+        placement: 'My fellow War Council members say these lands are beyond saving. I disagree.', 
+        complete: 'You have already demonstrated the War Council\'s blind spot: your strength and virtue.' 
       },
       { 
-        placement: 'There is a <span class="text-gradient-hexalon text-glow">powerful demon</span> that has controlled the Infernal Forge for a thousand years.', 
-        complete: 'You provoke powers you\'re surely not prepared to face.' 
+        placement: 'There is a <span class="text-gradient-hexalon text-glow">powerful demon</span> that has controlled the Infernal Forge for a thousand years. He is the creator of the Molten Seal.', 
+        complete: 'You provoke powers that I hope you\'re prepared to face...' 
       },
       { 
-        placement: 'You must simultaneously keep pace with the <span class="text-fire-cataclysm text-glow-pulse">cataclysmic fire</span> and empty your mind of <span class="text-grove text-wave">all thought</span>.', 
-        complete: 'Your strength is undeniable.' 
+        placement: 'My twin brother Dornthyr prophesied that the creator of the Molten Seal would be the doom of us all. Prove him wrong.', 
+        complete: 'Your strength is undeniable. My brother is a pessimist.' 
       },
       { 
-        placement: 'The demon I spoke of is upon you! The <span class="text-fire text-jitter-fast text-uppercase text-glow">Arch Demon</span> from the core of Hexalon. He is immortal. You are not.', 
-        complete: 'Even immortal beings can be defeated. You have done it. I fear for your next journey, however...' 
+        placement: 'There! The <span class="text-fire text-jitter-fast text-uppercase text-glow">Arch Demon</span>, immortal captain and the King of Flame\'s right-hand! Let\'s at least deal a stunning blow...', 
+        complete: 'Even immortal beings can be defeated! You have done it. Now the true test begins. May the light of Hexalon go with you.' 
       },
     ]},
     19: { name: 'Mareveth', title: 'The Highborn',
@@ -1494,24 +1493,24 @@ export const HERO_PATTERNS = {
     bossWaveSpeech: '<span class="text-water text-wave">Wisdom</span> triples earned XP points!',
     speechBubbles: [
       { 
-        placement: 'I serve the <span class="text-water text-wave text-glow">queen of the sea</span>, though I know not where she is. I must find her. If you are willing to help me, we could work together...', 
-        complete: 'I pray the <span class="text-fire-cataclysm text-glow-pulse text-uppercase">Cataclysmic Fire</span> does not incinerate you before we find her.' 
+        placement: 'Divert your eyes, if you must. My beauty is blinding, and reserved only for the <span class="text-water text-wave text-glow">queen of the sea</span>.', 
+        complete: 'Please help me find my queen! I think she\'s locked beyond the <span class="text-fire-blaze text-shimmer text-uppercase">Hellgate</span>!' 
       },
       { 
-        placement: '<span class="text-gradient-water text-glow">Queen Ardent</span> is her name. I\'ve heard telling she is locked beyond the <span class="text-fire-blaze text-shimmer text-uppercase">Hellgate</span>.', 
-        complete: 'Come, Queen Ardent needs our aid!' 
+        placement: '<span class="text-gradient-water text-glow">Queen Ardent</span> is the name of my queen. She\'s a Sea Being, like me. But the sea has been evaporating for a long time.', 
+        complete: 'Come, Queen Ardent needs our aid! The waterfolk must help each other!' 
       },
       { 
-        placement: 'Your pace quickens, as it must. The fire is abated by your water, for now.', 
-        complete: 'I think I hear her call from the demon world beyond!' 
+        placement: 'Quicken your pace! We must fight through this Hellgate before it\'s too late!', 
+        complete: 'Listen! I think I hear Queen Ardent\'s call from the demon world beyond...' 
       },
       { 
-        placement: 'Oh how I yearn to have the queen upon my back and swim through the currents of the sea once again!', 
-        complete: 'Alas, there may never be another sea ever again.' 
+        placement: 'The legions of fire demons watch us from the other side. They will not let us pass.', 
+        complete: 'Are you sure you\'re not high-born yourself?' 
       },
       { 
         placement: '<span class="text-fire text-jitter-fast text-glow">Thrasp</span> is the wiliest of all foes. Ever pursuing the <span class="text-gradient-fire text-glow">secret art of the flame</span>. Do not tarry! Destroy him!', 
-        complete: 'Finally, I can cross the <span class="text-fire-blaze text-shimmer text-uppercase">Hellgate</span> threshold and find my <span class="text-water text-wave">queen</span> again!' 
+        complete: 'Now I can cross the <span class="text-fire-blaze text-shimmer text-uppercase">Hellgate</span> threshold and find my <span class="text-water text-wave">queen!</span> Come with me!' 
       },
     ]},
     20: { name: 'Queen Ardent', title: 'The Enthroned',
@@ -1524,24 +1523,24 @@ export const HERO_PATTERNS = {
     bossWaveSpeech: '<span class="text-water text-glow">Longevity</span> extends your temporary power-ups!',
     speechBubbles: [
       { 
-        placement: 'You have come to the world beyond the <span class="text-fire-blaze text-shimmer text-uppercase">Hellgate</span>. Did Mareveth send you? Our <span class="text-gradient-grove">Grove</span> is all but lost.', 
-        complete: 'We are not entirely lost it seems...' 
+        placement: 'You have come to the world beyond the <span class="text-fire-blaze text-shimmer text-uppercase">Hellgate</span>. Did Mareveth send you?', 
+        complete: 'Careful, it\'s easy to get lost in this cursed city.' 
       },
       { 
-        placement: 'Your true test is beginning now. The <span class="text-fire text-jitter-fast text-glow">Demon of Allfire</span> awaits you. He watches, silently, waiting for the moment to strike...', 
-        complete: 'Wonderful! I annoint you hand of the queen.' 
+        placement: 'I must prepare you for what\'s ahead. The <span class="text-fire text-jitter-fast text-glow">Demon of Allfire</span> awaits you. He watches, silently, waiting for the moment to strike.', 
+        complete: 'I annoint you hand of the queen.' 
       },
       { 
         placement: 'You remind me of someone... the way you wield and control the water...', 
         complete: 'I remember who you remind me of... my younger self, before such doom was upon us.' 
       },
       { 
-        placement: 'The <span class="text-cycle-fire text-glow">demon</span> awaits. He lurks in the shadows. He knows more than you think.', 
-        complete: 'Your queen is pleased. One more wave to go...' 
+        placement: 'The <span class="text-cycle-fire text-glow">demon</span> watches. He lurks in the shadows, knowing things that happen before they do.', 
+        complete: 'The demon wants my sceptre. I will not relinquish it.' 
       },
       { 
-        placement: 'Finally, the <span class="text-fire text-jitter-fast text-uppercase text-glow">Demon of Allfire</span> approaches. He is the source of power for all of the other evil fire lords of <span class="text-hexalon">Hexalon</span>. If he can be defeated, the tides might just turn.', 
-        complete: 'A true victory for a true hero. You will be remembered for this day. Do not take your rest just yet, the ultimate battle of the <br /><span class="text-fire-cataclysm text-breathe text-glow">flame-breathing dragons</span><br /> awaits!' 
+        placement: 'The <span class="text-fire text-jitter-fast text-uppercase text-glow">Demon of Allfire</span> wields the power of Legion. He is the source of power for all the other fire lords. If he can be defeated, the tides might just turn.', 
+        complete: 'Do not take your rest just yet, for there is a power that exceeds that of even the demons: <br /><span class="text-fire-cataclysm text-breathe text-glow">dragon fire</span>' 
       },
     ]},
     21: { name: 'Frostwing', title: 'The Cold',
@@ -1549,6 +1548,7 @@ export const HERO_PATTERNS = {
       type: 'fortune',
       name: 'Fortune',
       description: 'All money collected on the map is tripled. Throws a random assortment of money onto the map every 30 seconds.',
+      firstInterval: 2,
       interval: 30,
       screenShake: false,
       soundMode: 'once',
@@ -1558,45 +1558,45 @@ export const HERO_PATTERNS = {
     speechBubbles: [
       { 
         placement: 'You shouldn\'t be here. The <span class="text-fire-cataclysm text-shimmer text-uppercase">Altar of Cataclysm</span> is not meant for mortals.', 
-        complete: 'If you knew the sacrifices that have been made upon this altar... you would not be here.' 
+        complete: 'I don\'t need your help, if that\'s what you think. Powerful water beings like myself are immune to the flames.' 
       },
       { 
         placement: 'You\'re still here. How have you not met your fate yet? Small, weak mortal... you should be ash by now.', 
-        complete: 'Somehow you have evaded death.' 
+        complete: 'How are you not burnt? You must be made of stone...' 
       },
       { 
-        placement: 'I used to rule these lands. That was an age ago, before the <span class="text-fire-cataclysm text-grow-pulse text-glow">evil fires</span> began emiting from the innermost depths of the planet\'s core.', 
-        complete: 'With no permanent source of water, the land began to wither and die. And so did my <span class="text-cycle-water text-wave text-glow">frost-breathing powers</span>.' 
+        placement: 'You were saying something about the War Council? I have no interest in such things.', 
+        complete: 'Seek no well wishes or congratulations from me.' 
       },
       { 
-        placement: 'Curious, I wonder if you could be of help. There is a <span class="text-gradient-fire text-glow">mighty dragon</span> in these dangerous lands, aside from myself of course, that has aligned himself with darkness and deparvity. <span class="text-fire text-jitter-fast text-glow text-uppercase">Deathwing</span> is his name.', 
-        complete: 'Deathwing has been known to suddenly appear, burning everything in his path.' 
+        placement: 'Oh, you found some treasure? Go ahead and put it on top of the pile over there. Maybe you\'re rather useful after all.', 
+        complete: 'I wouldn\'t get too close to those fire spawners if I were you.' 
       },
       { 
-        placement: '<span class="text-fire text-jitter-fast text-glow text-uppercase">Deathwing</span> approaches from above! He is <span class="text-fire text-glow text-uppercase text-wave">The Collector</span>. He will not rest until he has burnt every inch of the altar with ruinous fire.', 
-        complete: 'I have never met a non-dragon creature so powerful. I fear you, <span class="text-water text-wave">water wielder</span>. Dont\'t tell the others. One last foe awaits you...' 
+        placement: '<span class="text-fire text-jitter-fast text-glow text-uppercase">Deathwing</span> approaches from above. Run. Now. Or you will be buried in your own ashes.', 
+        complete: 'This altar is now mine to protect. You must leave, while you\'re still in my favor.' 
       },
     ]},
     22: { name: 'Grove Incarnate', title: 'The Living',
     speechBubbles: [
       { 
-        placement: 'I have been waiting for you. I am the <span class="text-gradient-grove text-glow">Spirit of the Grove</span>, the first living being, and the defender of Hexalon. Every Ancient Grove comes from me, and returns to me. <span class="text-fire-inferno text-glow text-uppercase text-shimmer">Eternalfire</span> burns day and night. Save <span class="text-cycle-grove text-glow">The Last Grove</span> from destruction, and take your place among the pantheon of the gods.', 
-        complete: 'Every enemy you have defeated now watches from the ether, waiting for you to join them.' 
+        placement: 'I am the <span class="text-gradient-grove text-glow">Spirit of the Grove</span>, the first to awaken, and the defender of Hexalon. Every Ancient Grove is connected to me.', 
+        complete: 'My singed branches and scorched limbs need respite.' 
       },
       { 
-        placement: 'Use everything you have learned, everything you have built, everything you have achieved, to save <span class="text-cycle-grove text-glow">The Last Grove</span> from certain doom.', 
+        placement: 'I have watched you from The Meadows, to Tanglevale, to The Hellgate. It has all led you to this place: <span class="text-fire-inferno text-glow text-uppercase text-shimmer">Eternalfire</span>.', 
         complete: 'The rumors are true. Indeed, you are the chosen one.' 
       },
       { 
-        placement: 'I already feel my branches beginning to grow, my canapy of leaves beginning to spread, my roots beginning to take hold in the deep earth of Hexalon.', 
-        complete: 'With your help we can assure that <span class="text-cycle-grove text-glow">The Last Grove</span> will live on.' 
+        placement: 'Though my leaves are withering, my roots hold firm. They go deep into the core of Hexalon.', 
+        complete: 'Your strength now exceeds even the fiercest of the fire lords.' 
       },
       { 
-        placement: '<span class="text-fire-inferno text-glow text-uppercase text-shimmer">Eternalfire</span> may never fully cease to burn. Many creatures, large and small, have come to <span class="text-cycle-grove text-glow">The Last Grove</span> to seek refuge from the flames. They are our responsibility now. They watch in eager anticipation of your victory.', 
+        placement: '<span class="text-fire-inferno text-glow text-uppercase text-shimmer">Eternalfire</span> may never fully cease to burn. Many creatures, large and small, have come to <span class="text-cycle-grove text-glow">The Last Grove</span> to seek refuge from the flames.', 
         complete: 'Take hold of your destiny, and save <span class="text-cycle-grove text-glow">The Last Grove</span> from certain doom.' 
       },
       { 
-        placement: 'It is as I have feared. The <span class="text-fire text-glow text-uppercase">ultimate evil</span> has awakened, stirred by our mettling. The <span class="text-fire-inferno text-glow text-jitter-fast text-uppercase">King of Flame</span>, the <span class="text-fire-cataclysm text-glow-pulse text-uppercase">Uncreated</span>. There is no escape. Goodbye, my friend. You will always be remembered.', 
+        placement: 'It is as I have feared. The <span class="text-fire text-glow text-uppercase">ultimate evil</span> has awakened, stirred by our mettling. The <span class="text-fire-inferno text-glow text-jitter-fast text-uppercase">King of Flame</span>, the <span class="text-fire-cataclysm text-glow-pulse text-uppercase">Uncreated</span>. There is no escape.', 
         complete: 'It... it cannot be... the <span class="text-fire-inferno text-glow text-jitter-fast text-uppercase">King of Flame</span> was thought to be impervious to any devices, natural or magic. You have actually found a way to hurt him!' 
       },
     ]},
@@ -1614,33 +1614,33 @@ export const HERO_PATTERNS = {
         complete: 'I live. WE live.' 
       },
       { 
-        placement: 'Prove to me that you can defeat the King of Flame a second time, and I will begin telling you the tale of Hexalon\'s first age.', 
+        placement: 'Prove to me that you can defeat the King of Flame a second time, and I will tell you the tale of Hexalon\'s first age.', 
         complete: 'My trust in you grows with each battle.' 
       },
       { 
-        placement: 'Remember your training, and your friends. They are counting on you. Silence the evil sounds of destruction that emanate from the core of Hexalon.', 
+        placement: 'Remember your training, and your friends. They are counting on you.', 
         complete: 'You have done it. I had no doubt.' 
       },
     ]},
     24: { name: 'Grove Incarnate', title: 'The Living', speechBubbles: [
       { 
-        placement: 'I shall tell you of the first age of Hexalon. It was a time of peace and prosperity. The trees were tall and the water was clean. The people were happy and fire was merely a tool for cooking and warmth.', 
-        complete: 'Well done. Sorry for the interruption. We continue Hexalon\'s tale...' 
+        placement: 'You have earned the right to hear the tale of Hexalon\'s first age. It was a time of peace and prosperity. The trees were tall and the water was clean. The people were happy and fire was merely a tool for cooking and warmth.', 
+        complete: 'A majestic showing. Inspiring.' 
       },
       { 
-        placement: 'Our lands were fertile and our kingdoms strong. We were a peaceful world, and we were content.', 
-        complete: 'Expertly done. Now, where was I...' 
+        placement: 'During the first age, our lands were fertile and our kingdoms strong. We were a peaceful world, and we were content.', 
+        complete: 'Expertly done.' 
       },
       { 
-        placement: 'Ah yes&mdash;we were content. Until about a thousand years ago, when the first signs of strange fire began to appear. Rumors started to swirl from The High Desert to Tanglevale. An evil presence was stirring...', 
-        complete: 'Masterfully done.' 
+        placement: 'A thousand years ago the first signs of strange fire began to appear. Rumors started to swirl from The High Desert to Tanglevale. An evil presence was stirring...', 
+        complete: 'A master class in quenching the flame.' 
       },
       { 
         placement: 'At first they were only rumors, but soon the flames could not be ignored. They spread quickly, and soon all of Hexalon was ablaze.', 
-        complete: 'If only you would have been here to help us!' 
+        complete: 'Well done, water wielder.' 
       },
       { 
-        placement: 'Careful, The King of Flame has returned a third time! We will continue our tale if you find a way to survive his onslaught.', 
+        placement: 'Careful, The King of Flame has returned a third time! I\'ll finish the tale if you find a way to survive this onslaught.', 
         complete: 'Brilliant! I did not want the story to be over yet...' 
       },
     ]},

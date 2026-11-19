@@ -1,5 +1,33 @@
 const SHOP_QUANTITY_HARD_CAP = 999;
 
+/** Shared class for in-game dollar amounts (Luckiest Guy + baseline nudge in CSS). */
+export const MODAL_LUCKIEST_FIGURE_CLASS = 'modal-luckiest-figure';
+
+/**
+ * Apply {@link MODAL_LUCKIEST_FIGURE_CLASS} and size/color for a currency figure.
+ * @param {HTMLElement|null|undefined} el
+ * @param {number|string} fontSize
+ * @param {string} [color='#00FF88']
+ * @param {string} [extraCss='']
+ */
+export function stampModalCurrencyFigure(el, fontSize, color = '#00FF88', extraCss = '') {
+  if (!el) return;
+  el.classList.add(MODAL_LUCKIEST_FIGURE_CLASS);
+  const fs = typeof fontSize === 'number' ? `${fontSize}px` : fontSize;
+  el.style.cssText = `color: ${color}; font-size: ${fs}; font-weight: 400; line-height: 1; ${extraCss}`;
+}
+
+/**
+ * Inline style for currency spans when class is set separately (e.g. nested in a flex row).
+ * @param {number|string} fontSize
+ * @param {string} [color='#00FF88']
+ * @param {string} [extraCss='']
+ */
+export function modalCurrencyFigureInlineStyle(fontSize, color = '#00FF88', extraCss = '') {
+  const fs = typeof fontSize === 'number' ? `${fontSize}px` : fontSize;
+  return `font-size: ${fs}; font-weight: 400; color: ${color}; line-height: 1; ${extraCss}`;
+}
+
 /**
  * Total cost for `quantity` units at a flat unit price.
  * @param {number} unitCost
@@ -162,6 +190,31 @@ function showMaxPurchaseConfirmModal({ quantity, totalCost, message } = {}) {
   });
 }
 
+/** Default shop purchase modal icon width before scaling (see {@link scalePurchaseConfirmItemIconHtml}). */
+export const PURCHASE_CONFIRM_ITEM_ICON_BASE_PX = 64;
+
+const PURCHASE_CONFIRM_ICON_SCALE = 1.5;
+/** Extra multiplier on suppression bomb bundle art only (after {@link PURCHASE_CONFIRM_ICON_SCALE}). */
+const PURCHASE_CONFIRM_BUNDLE_EXTRA_SCALE = 1.25;
+
+/**
+ * Enlarge purchase-confirm item art (+50% on every `img` width; +25% more for suppression bundles).
+ * @param {string|null|undefined} html
+ * @returns {string|null|undefined}
+ */
+export function scalePurchaseConfirmItemIconHtml(html) {
+  if (!html || typeof html !== 'string') return html;
+  if (/modal-purchase-tower-icon|assets\/images\/towers\//i.test(html)) {
+    return html;
+  }
+  const isBundle = /suppression_bundle/i.test(html);
+  const extra = isBundle ? PURCHASE_CONFIRM_BUNDLE_EXTRA_SCALE : 1;
+  return html.replace(
+    /(<img\b[^>]*\bstyle="[^"]*?\b)width:\s*(\d+(?:\.\d+)?)px/gi,
+    (_match, prefix, w) => `${prefix}width: ${Math.round(Number(w) * PURCHASE_CONFIRM_ICON_SCALE * extra)}px`
+  );
+}
+
 // Simple reusable confirm modal helper
 export function showConfirmModal({
   title = 'Confirm',
@@ -288,12 +341,25 @@ export function showConfirmModal({
 
     // Item icon (standalone, or later wrapped with quantity as: icon × qty)
     let iconContainer = null;
-    if (itemIcon) {
+    const isTowerPurchaseConfirmIcon =
+      itemIcon && typeof itemIcon === 'string' && /modal-purchase-tower-icon/i.test(itemIcon);
+    const resolvedItemIcon =
+      isPurchase && itemIcon && typeof itemIcon === 'string'
+        ? scalePurchaseConfirmItemIconHtml(itemIcon)
+        : itemIcon;
+    if (resolvedItemIcon) {
       iconContainer = document.createElement('div');
       iconContainer.className = itemIconAboveTitle
         ? 'modal-item-icon modal-item-icon--above-title'
         : 'modal-item-icon';
-      iconContainer.innerHTML = itemIcon;
+      iconContainer.innerHTML = resolvedItemIcon;
+      if (typeof window !== 'undefined' && window.alignInventorySpinTurretPivot) {
+        iconContainer.querySelectorAll('.inventory-spin-turret').forEach((img) => {
+          delete img.dataset.pivotAligned;
+          if (img.complete && img.naturalWidth) window.alignInventorySpinTurretPivot(img);
+          else img.addEventListener('load', () => window.alignInventorySpinTurretPivot(img), { once: true });
+        });
+      }
       if (itemIconAboveTitle) {
         titleEl.parentNode.insertBefore(iconContainer, titleEl);
       } else {
@@ -463,6 +529,9 @@ export function showConfirmModal({
       // Layout: [item icon] × [qty stepper] [max]
       const itemRow = document.createElement('div');
       itemRow.className = 'modal-purchase-item-row';
+      if (isTowerPurchaseConfirmIcon) {
+        itemRow.classList.add('modal-purchase-item-row--tower');
+      }
 
       if (iconContainer) {
         iconContainer.classList.add('modal-item-icon--with-qty');
@@ -713,6 +782,7 @@ export function showConfirmModal({
     const extraAdd = [];
     if (aboveTutorial) extraAdd.push('confirm-modal-above-tutorial');
     if (overlayClass) extraAdd.push(overlayClass);
+    if (isTowerPurchaseConfirmIcon) extraAdd.push('confirm-modal-tower-purchase');
     openModalOverlay(overlay, { extraAdd });
 
     let settled = false;
@@ -727,7 +797,12 @@ export function showConfirmModal({
 
     /** Await close animation so a follow-up showConfirmModal on the same overlay is not dismissed by this close. */
     const cleanup = async () => {
-      const extraRemove = ['confirm-modal-above-tutorial', 'confirm-modal-purchase', 'confirm-modal-compact'];
+      const extraRemove = [
+        'confirm-modal-above-tutorial',
+        'confirm-modal-purchase',
+        'confirm-modal-compact',
+        'confirm-modal-tower-purchase',
+      ];
       if (overlayClass) extraRemove.push(overlayClass);
       await closeModalOverlay(overlay, {
         extraRemove,

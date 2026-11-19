@@ -141,9 +141,9 @@ export class GameLoop {
     
     // Track alarm sound for grove burning
     this.alarmLoopHandle = null;
-    // Single looped SFX while any player tower hex is burning
+    // Single looped SFX while any player tower takes net fire/vortex damage (paired with burn toast)
     this.towerAlarmLoopHandle = null;
-    // Single looped SFX while any active dig site hex is burning
+    // Single looped SFX while any active dig site takes net fire damage (paired with burn toast)
     this.digSiteAlarmLoopHandle = null;
     // Single looped SFX while any burning container is zapping a tower
     this.burningZapLoopHandle = null;
@@ -159,13 +159,8 @@ export class GameLoop {
     this._burnToastPrevDigSiteIds = new Set();
 
     /**
-     * Reusable per-frame scratch buffers for the burning-towers / burning-dig-sites
-     * scan. The previous code allocated 2 new Maps + 2 new Sets every render frame
-     * (~60/s) which adds steady GC pressure over a 2-minute boss wave. We clear and
-     * refill these in-place each frame so the underlying buckets are reused.
+     * Reusable per-frame scratch buffers for burn-toast prev-id Sets.
      */
-    this._burningTowersScratch = new Map();
-    this._burningDigSitesScratch = new Map();
     this._burnToastPrevTowerIdsScratch = new Set();
     this._burnToastPrevDigSiteIdsScratch = new Set();
   }
@@ -350,36 +345,18 @@ export class GameLoop {
         ? this.gameState.gridSystem.isAnyTownHexBurning(this.gameState.vortexSystem)
         : false;
 
-      // Player towers and dig sites currently on fire (for alarms + burn-start toasts).
-      // Reuse scratch Maps so we don't allocate two fresh Maps every render frame.
-      const burningTowersNow = this._burningTowersScratch;
-      burningTowersNow.clear();
-      const towerSystem = this.gameState.towerSystem;
-      const gridForTowers = this.gameState.gridSystem;
-      if (towerSystem?.towers && gridForTowers) {
-        for (const tower of towerSystem.towers.values()) {
-          const h = gridForTowers.getHex(tower.q, tower.r);
-          if (h?.isBurning) burningTowersNow.set(tower.id, tower);
-        }
-      }
-      const isAnyPlayerTowerBurning = burningTowersNow.size > 0;
-
-      const burningDigSitesNow = this._burningDigSitesScratch;
-      burningDigSitesNow.clear();
-      const digSiteSystem = this.gameState.digSiteSystem;
-      const gridForDigSites = this.gameState.gridSystem;
-      if (digSiteSystem?.getAllDigSites && gridForDigSites) {
-        for (const site of digSiteSystem.getAllDigSites()) {
-          if (!site?.isActive) continue;
-          const dh = gridForDigSites.getHex(site.q, site.r);
-          if (dh?.isBurning) burningDigSitesNow.set(site.id, site);
-        }
-      }
-      const isAnyDigSiteBurning = burningDigSitesNow.size > 0;
+      // Grove burn toasts use town hex scan below; tower/dig-site burn alerts run after
+      // tower update / dig-site updateHealth (net damage only).
       
       if (this.gameState.waveSystem && this.gameState.wave.isActive && !isEffectivelyPaused) {
         this.gameState.waveSystem.update(frameDelta);
         this.gameState.hexalonSampleSystem?.update?.(frameDelta);
+      }
+
+      const wavePhaseActive = this.gameState.wave?.isActive || this.gameState.wave?.isPlacementPhase;
+      if (wavePhaseActive && !isEffectivelyPaused) {
+        this.gameState.empSystem?.update?.(frameDelta);
+        this.gameState.hexelixirSystem?.update?.(frameDelta);
       }
 
       // Survival hero rotation — transitions always tick; 30s slot only during active wave
@@ -449,26 +426,6 @@ export class GameLoop {
         }
       }
 
-      // Loop tower alarm while any player tower sits on a burning hex (one loop total, not per tower)
-      if (isAnyPlayerTowerBurning && !this.gameState.gameOver && !isEffectivelyPaused && CONFIG.AUDIO_ALARM_TOWER_ENABLED !== false) {
-        if (!this.towerAlarmLoopHandle) {
-          this.towerAlarmLoopHandle = AudioManager.playLoopingSFX('alarm_tower');
-        }
-      } else if (this.towerAlarmLoopHandle) {
-        this.towerAlarmLoopHandle.stop();
-        this.towerAlarmLoopHandle = null;
-      }
-
-      // Loop dig-site alarm while any active dig site sits on a burning hex (one loop total)
-      if (isAnyDigSiteBurning && !this.gameState.gameOver && !isEffectivelyPaused && CONFIG.AUDIO_ALARM_DIG_SITE_ENABLED !== false) {
-        if (!this.digSiteAlarmLoopHandle) {
-          this.digSiteAlarmLoopHandle = AudioManager.playLoopingSFX('alarm_dig_site');
-        }
-      } else if (this.digSiteAlarmLoopHandle) {
-        this.digSiteAlarmLoopHandle.stop();
-        this.digSiteAlarmLoopHandle = null;
-      }
-
       // One zap loop while any burning container is shocking a tower. Extra bolts do not stack another copy.
       const burningZapActive = !this.gameState.gameOver
         && !isEffectivelyPaused
@@ -514,35 +471,8 @@ export class GameLoop {
           ns.dismissToastsWithMessage?.('A vortex is near The Grove!');
           ns.showToast('The Ancient Grove is burning!', 3000, 'negative');
         }
-        for (const tower of burningTowersNow.values()) {
-          if (!this._burnToastPrevTowerIds.has(tower.id)) {
-            const label = towerBurnToastLabel(tower.type);
-            ns.showToast(`Your ${label} is burning!`, 3000, 'negative');
-          }
-        }
-        for (const site of burningDigSitesNow.values()) {
-          if (!this._burnToastPrevDigSiteIds.has(site.id)) {
-            const siteName =
-              CONFIG.DIG_SITE_TYPES[site.type]?.name || 'Dig site';
-            ns.showToast(`Your ${siteName} is burning!`, 3000, 'negative');
-          }
-        }
       }
       this._burnToastPrevGroveBurning = isAnyTownHexBurning;
-      // Reuse the prev-id Sets so a fresh Set isn't allocated every frame just to
-      // diff burning towers / dig sites for one-shot toasts. We swap which Set is
-      // "prev" so the old prev becomes the new scratch buffer next frame.
-      const prevTowerIds = this._burnToastPrevTowerIdsScratch;
-      prevTowerIds.clear();
-      for (const id of burningTowersNow.keys()) prevTowerIds.add(id);
-      this._burnToastPrevTowerIdsScratch = this._burnToastPrevTowerIds;
-      this._burnToastPrevTowerIds = prevTowerIds;
-
-      const prevDigSiteIds = this._burnToastPrevDigSiteIdsScratch;
-      prevDigSiteIds.clear();
-      for (const id of burningDigSitesNow.keys()) prevDigSiteIds.add(id);
-      this._burnToastPrevDigSiteIdsScratch = this._burnToastPrevDigSiteIds;
-      this._burnToastPrevDigSiteIds = prevDigSiteIds;
       
       // One water pass covers this frame's sprays and the pickups those sprays pop
       // (gifts, burning containers). The pass ends before the next frame, so a later
@@ -550,6 +480,7 @@ export class GameLoop {
       beginWaterHitPass(this.gameState);
       try {
       // Update tower system every frame for smooth extinguishing (only when not paused and not in upgrade mode)
+      let towerSystemUpdatedThisFrame = false;
       if (this.gameState.towerSystem && !isEffectivelyPaused) {
         const isWaveActive = this.gameState.wave?.isActive;
         const burningCount = this.gameState.gridSystem?.getBurningHexes?.().length || 0;
@@ -560,10 +491,44 @@ export class GameLoop {
             const dt = this.idleTowerUpdateAccumulator;
             this.idleTowerUpdateAccumulator = 0;
             this.gameState.towerSystem.update(dt);
+            towerSystemUpdatedThisFrame = true;
           }
         } else {
           this.idleTowerUpdateAccumulator = 0;
           this.gameState.towerSystem.update(frameDelta);
+          towerSystemUpdatedThisFrame = true;
+        }
+
+        if (towerSystemUpdatedThisFrame) {
+          const damagingTowerIds =
+            this.gameState.towerSystem.getTowerIdsWithNetFireDamage();
+          const isAnyTowerTakingNetFireDamage = damagingTowerIds.size > 0;
+          if (canBurnToast && ns) {
+            for (const towerId of damagingTowerIds) {
+              if (this._burnToastPrevTowerIds.has(towerId)) continue;
+              const tower = this.gameState.towerSystem.towers.get(towerId);
+              if (!tower?.isActive) continue;
+              const label = towerBurnToastLabel(tower.type);
+              ns.showToast(`Your ${label} is burning!`, 3000, 'negative');
+            }
+          }
+          if (
+            isAnyTowerTakingNetFireDamage &&
+            !this.gameState.gameOver &&
+            CONFIG.AUDIO_ALARM_TOWER_ENABLED !== false
+          ) {
+            if (!this.towerAlarmLoopHandle) {
+              this.towerAlarmLoopHandle = AudioManager.playLoopingSFX('alarm_tower');
+            }
+          } else if (this.towerAlarmLoopHandle) {
+            this.towerAlarmLoopHandle.stop();
+            this.towerAlarmLoopHandle = null;
+          }
+          const prevTowerIds = this._burnToastPrevTowerIdsScratch;
+          prevTowerIds.clear();
+          for (const id of damagingTowerIds) prevTowerIds.add(id);
+          this._burnToastPrevTowerIdsScratch = this._burnToastPrevTowerIds;
+          this._burnToastPrevTowerIds = prevTowerIds;
         }
       } else if (isEffectivelyPaused) {
         // Coverage preview only — no damage. Lets dungeon (and other water-target)
@@ -572,6 +537,10 @@ export class GameLoop {
           this.gameState.towerSystem.previewWaterHitRates();
         } else {
           this.gameState.gridSystem?.clearWaterHitRateDisplay?.();
+        }
+        if (this.towerAlarmLoopHandle) {
+          this.towerAlarmLoopHandle.stop();
+          this.towerAlarmLoopHandle = null;
         }
       }
       
@@ -607,6 +576,38 @@ export class GameLoop {
         this.gameState.mysteryItemSystem?.updateHealth?.(frameDelta);
         this.gameState.artifactSystem?.updateHealth?.(frameDelta);
         this.gameState.currencyItemSystem?.updateHealth?.(frameDelta);
+
+        // Dig-site burn alert: toast + alarm only when net fire beats water (hex can still burn while protected).
+        const damagingDigSiteIds =
+          this.gameState.digSiteSystem.getDigSiteIdsWithNetFireDamage();
+        const isAnyDigSiteTakingNetFireDamage = damagingDigSiteIds.size > 0;
+        if (canBurnToast && ns) {
+          for (const siteId of damagingDigSiteIds) {
+            if (this._burnToastPrevDigSiteIds.has(siteId)) continue;
+            const site = this.gameState.digSiteSystem.digSites.get(siteId);
+            if (!site?.isActive) continue;
+            const siteName =
+              CONFIG.DIG_SITE_TYPES[site.type]?.name || 'Dig site';
+            ns.showToast(`Your ${siteName} is burning!`, 3000, 'negative');
+          }
+        }
+        if (
+          isAnyDigSiteTakingNetFireDamage &&
+          !this.gameState.gameOver &&
+          CONFIG.AUDIO_ALARM_DIG_SITE_ENABLED !== false
+        ) {
+          if (!this.digSiteAlarmLoopHandle) {
+            this.digSiteAlarmLoopHandle = AudioManager.playLoopingSFX('alarm_dig_site');
+          }
+        } else if (this.digSiteAlarmLoopHandle) {
+          this.digSiteAlarmLoopHandle.stop();
+          this.digSiteAlarmLoopHandle = null;
+        }
+        const prevDigSiteIds = this._burnToastPrevDigSiteIdsScratch;
+        prevDigSiteIds.clear();
+        for (const id of damagingDigSiteIds) prevDigSiteIds.add(id);
+        this._burnToastPrevDigSiteIdsScratch = this._burnToastPrevDigSiteIds;
+        this._burnToastPrevDigSiteIds = prevDigSiteIds;
       } else if (
         (this.gameState.wave?.isActive && isEffectivelyPaused) ||
         this.gameState.wave?.isPlacementPhase
@@ -616,8 +617,32 @@ export class GameLoop {
         // These updates only rebuild the beams. They do not heal or deal zap damage.
         this.gameState.burningVaultSystem?.updateZapLinksPaused?.(frameDelta);
         this.gameState.sixagonSystem?.update?.(frameDelta, true);
+        if (this.digSiteAlarmLoopHandle) {
+          this.digSiteAlarmLoopHandle.stop();
+          this.digSiteAlarmLoopHandle = null;
+        }
+        if (this.towerAlarmLoopHandle) {
+          this.towerAlarmLoopHandle.stop();
+          this.towerAlarmLoopHandle = null;
+        }
       } else if (!this.gameState.wave?.isActive) {
         this.gameState.sixagonSystem?.clearHealLinks?.();
+        const prevDigSiteIds = this._burnToastPrevDigSiteIdsScratch;
+        prevDigSiteIds.clear();
+        this._burnToastPrevDigSiteIdsScratch = this._burnToastPrevDigSiteIds;
+        this._burnToastPrevDigSiteIds = prevDigSiteIds;
+        const prevTowerIds = this._burnToastPrevTowerIdsScratch;
+        prevTowerIds.clear();
+        this._burnToastPrevTowerIdsScratch = this._burnToastPrevTowerIds;
+        this._burnToastPrevTowerIds = prevTowerIds;
+        if (this.digSiteAlarmLoopHandle) {
+          this.digSiteAlarmLoopHandle.stop();
+          this.digSiteAlarmLoopHandle = null;
+        }
+        if (this.towerAlarmLoopHandle) {
+          this.towerAlarmLoopHandle.stop();
+          this.towerAlarmLoopHandle = null;
+        }
       }
       } finally {
         endWaterHitPass(this.gameState);
@@ -734,6 +759,14 @@ export class GameLoop {
     if (this.gameState.suppressionBombSystem) {
       this.renderer.drawSuppressionBombs(this.gameState.suppressionBombSystem);
     }
+
+    if (this.gameState.empSystem) {
+      this.renderer.drawEmps(this.gameState.empSystem);
+    }
+
+    if (this.gameState.hexelixirSystem) {
+      this.renderer.drawHexelixirs(this.gameState.hexelixirSystem);
+    }
     
     // Draw water tanks
     if (this.gameState.waterTankSystem) {
@@ -826,16 +859,22 @@ export class GameLoop {
       this.renderer.drawBomberBlasts();
       // Heal vines above water spray, still under the sixagon sigil and turrets.
       this.renderer.drawSixagonHealVines();
+      this.renderer.drawHexelixirHealVines();
     }
 
     if (this.gameState.sixagonSystem) {
       this.renderer.drawSixagons(this.gameState.sixagonSystem);
     }
+
+    this.renderer.drawHeldInventoryMapSprite?.();
     
     // Draw all tower turrets (after water particles for proper z-index)
     if (this.gameState.towerSystem) {
       this.renderer.drawAllTowerTurrets(this.gameState.towerSystem);
     }
+
+    // Hero blessing foil/rim (map + inventory class sync). After turrets so it reads on top of sprites.
+    this.renderer.drawHeroBlessingVisuals();
 
     // Vortexes above every other hex occupant (towers, tanks, pickups, spawners, etc.)
     if (this.gameState.vortexSystem) {
@@ -884,17 +923,17 @@ export class GameLoop {
       this.renderer.drawVaultThrownCurrencyItems(this.gameState.currencyItemSystem);
     }
 
-    // Water-power map: shade every covered hex (including occupied ones) above sprites,
-    // under HP bars so health readouts stay visible. Opacity eases in and out.
     const waterPowerOverlayOpacityNow = updateWaterPowerOverlayFade(frameDelta);
-    if (waterPowerOverlayOpacityNow > 0.004 && this.gameState.towerSystem) {
-      this.gameState.towerSystem.rebuildWaterPowerCoverage();
-      this.renderer.drawWaterPowerOverlay(this.gameState.towerSystem, waterPowerOverlayOpacityNow);
-    }
-    syncWaterPowerOverlayLegend(this.gameState, waterPowerOverlayOpacityNow);
+    const waterPowerMapVisible = waterPowerOverlayOpacityNow > 0.004;
 
-    // Map HP bars after water + fire FX so sprays/particles never obscure them
-    this.renderer.drawAllWorldHealthBarsAfterParticles(this.gameState);
+    // Map HP bars after water + fire FX so sprays/particles never obscure them.
+    // While the water-power map is up, draw tower HP/shield bars in this pass only so
+    // the overlay paints over them; skip every other map HP bar until the overlay is off.
+    if (!waterPowerMapVisible) {
+      this.renderer.drawAllWorldHealthBarsAfterParticles(this.gameState);
+    } else if (this.gameState.towerSystem) {
+      this.renderer.drawAllTowerHealthBars(this.gameState.towerSystem);
+    }
 
     // Burning occupied-hex borders drain with fire intensity (late pass, above shields/turrets).
     if (this.gameState.gridSystem) {
@@ -915,6 +954,8 @@ export class GameLoop {
     // Draw lightning strikes (before hex flashes)
     this.renderer.drawLightningStrikes();
     this.renderer.drawHexalonIgnitionArcs();
+    this.renderer.drawEmpExtinguishArcs();
+    this.renderer.drawEmpShockwaveRings();
     
     // Draw hex flash effects (high z-index)
     this.renderer.updateAndDrawHexFlashes();
@@ -952,9 +993,25 @@ export class GameLoop {
     // Final survival wave: rotating hero allies (group 30) — screen-fixed, not zoomed
     this.renderer.drawSurvivalRotatingHero();
 
-    // Draw power-up border glow effect (on top of everything, but subtle) — viewport chrome
+    // Temp power-up edge vignette (screen space). Drawn before the water-power map so
+    // screen-blend glow does not wash out radar colors in the border band.
     if (this.renderer) {
       this.renderer.drawPowerUpBorderGlow();
+    }
+
+    // Water-power map: shade every covered hex above sprites and tower HP bars.
+    // Screen-fixed (after world zoom) so it aligns with the viewport and layers correctly over edge glow.
+    if (waterPowerMapVisible && this.gameState.towerSystem) {
+      this.gameState.towerSystem.rebuildWaterPowerCoverage();
+      this.renderer.drawWaterPowerOverlay(this.gameState.towerSystem, waterPowerOverlayOpacityNow);
+    }
+    syncWaterPowerOverlayLegend(this.gameState, waterPowerOverlayOpacityNow);
+    if (!waterPowerMapVisible) {
+      const labelRoot = document.getElementById('waterPowerHexLabels');
+      if (labelRoot) {
+        labelRoot.hidden = true;
+        labelRoot.replaceChildren();
+      }
     }
 
     if (mapRevealAlpha < 1) {

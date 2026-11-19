@@ -10,11 +10,9 @@ import {
   getTowerRepairShopCost,
   getShieldShopCost,
   getSuppressionBombShopCost,
-  getShieldBundleShopCost,
   getSuppressionBundleShopCost,
   getShieldPurchasesForLevel,
   getSuppressionBombPurchasesForLevel,
-  getTotalShieldUnitsPurchased,
   getTotalSuppressionBombUnitsPurchased,
   getSuppressionBombMaxLevel,
   getPermanentPowerUpShopPurchaseCost,
@@ -128,15 +126,9 @@ export function grantShopPricePass(gameState, passId) {
       gameState
     );
   } else if (passId === 'item_pass') {
-    const shieldLocks = {};
-    for (let lv = 1; lv <= 4; lv++) {
-      shieldLocks[lv] = getShieldShopCost(lv, getShieldPurchasesForLevel(gameState, lv), gameState);
-    }
-    gameState.player.shieldPriceLockedByLevel = shieldLocks;
-    gameState.player.shieldBundlePriceLocked = getShieldBundleShopCost(
-      getTotalShieldUnitsPurchased(gameState),
-      gameState
-    );
+    const shieldPrice = getShieldShopCost(1, getShieldPurchasesForLevel(gameState, 1), gameState);
+    gameState.player.shieldPriceLockedByLevel = { 1: shieldPrice };
+    gameState.player.shieldBundlePriceLocked = null;
 
     const bombLocks = {};
     const maxBombLv = getSuppressionBombMaxLevel();

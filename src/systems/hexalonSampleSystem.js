@@ -8,6 +8,7 @@
 // the collection hex.
 
 import { CONFIG, getFireTypeConfig, getPowerUpMultiplier, getHeroPowerFireDamageResistanceMultiplier, isFinalSurvivalBossWaveGroup } from '../config.js';
+import { isMetaItemUnlocked } from '../utils/metaProgression.js';
 import { getHexesInRing } from '../utils/hexMath.js';
 import { rngSim } from '../utils/rng.js';
 
@@ -27,6 +28,11 @@ function samplesPerGroup() {
  */
 export function getHexalonSampleStack(gameState) {
   return Math.max(0, Math.floor(Number(gameState?.player?.inventory?.hexalonSamples) || 0));
+}
+
+/** @param {object|null|undefined} gameState */
+export function areHexalonSamplesUnlocked(gameState) {
+  return isMetaItemUnlocked(gameState, 'hexalon_samples');
 }
 
 /**
@@ -73,7 +79,12 @@ export class HexalonSampleSystem {
     this.pendingAnger = [];
     this.pendingIgnitions = [];
     this._clearPlan();
-    if (this.gameState?.tutorialMode || !this.gameState?.wave?.isActive) {
+    if (this.gameState?.wave) this.gameState.wave.hexalonSampleCollectedThisWave = false;
+    if (
+      this.gameState?.tutorialMode ||
+      !this.gameState?.wave?.isActive ||
+      !areHexalonSamplesUnlocked(this.gameState)
+    ) {
       this.resolved = true;
       return;
     }
@@ -195,6 +206,7 @@ export class HexalonSampleSystem {
    * @returns {string|null}
    */
   spawnSample(q, r, options = {}) {
+    if (!areHexalonSamplesUnlocked(this.gameState)) return null;
     const hex = this.gridSystem.getHex(q, r);
     if (!hex || !this._canHostPlannedSample(hex)) return null;
 
@@ -203,6 +215,10 @@ export class HexalonSampleSystem {
 
     const maxHealth = Math.max(1, Math.floor(Number(options.maxHealth ?? options.health ?? sampleConfig().health) || 4));
     const health = Math.max(0, Math.min(maxHealth, Number(options.health ?? maxHealth) || maxHealth));
+    const spawnWave = Math.max(
+      1,
+      Math.floor(Number(options.spawnWave ?? this.gameState?.wave?.number) || 1),
+    );
     const itemId = `hexalon_sample_${hexalonSampleIdCounter++}`;
     const item = {
       id: itemId,
@@ -210,6 +226,7 @@ export class HexalonSampleSystem {
       r,
       health,
       maxHealth,
+      spawnWave,
       isActive: true,
       mysteryLandDropAtMs:
         options.skipSpawnBounce || typeof performance === 'undefined' ? undefined : performance.now(),
@@ -232,7 +249,14 @@ export class HexalonSampleSystem {
     this._tickPendingAnger(deltaTime);
     this._tickIgnitions();
     const wave = this.gameState?.wave;
-    if (!wave?.isActive || this.gameState?.tutorialMode || this.gameState?.gameOver) return;
+    if (
+      !wave?.isActive ||
+      this.gameState?.tutorialMode ||
+      this.gameState?.gameOver ||
+      !areHexalonSamplesUnlocked(this.gameState)
+    ) {
+      return;
+    }
 
     const waitingToSpawn = !this.resolved;
     if (waitingToSpawn) this._tickPlannedSpawn(deltaTime);
@@ -435,6 +459,11 @@ export class HexalonSampleSystem {
     if (!this.gameState.wave) this.gameState.wave = {};
     const groupCount = Math.max(0, Math.floor(Number(this.gameState.wave.hexalonSamplesThisGroup) || 0)) + 1;
     this.gameState.wave.hexalonSamplesThisGroup = groupCount;
+    const spawnWave = Math.floor(Number(item.spawnWave) || 0);
+    const currentWave = Math.floor(Number(this.gameState.wave.number) || 0);
+    if (!spawnWave || spawnWave === currentWave) {
+      this.gameState.wave.hexalonSampleCollectedThisWave = true;
+    }
 
     const sprite = sampleConfig().sprite || 'hexalon_sample.png';
     this.gameState.notificationSystem?.addMapCollectedSpriteFloat?.(q, r, {
@@ -713,7 +742,10 @@ export class HexalonSampleSystem {
   resetRun() {
     this.clearAllItems();
     this.resolved = true;
-    if (this.gameState?.wave) this.gameState.wave.hexalonSamplesThisGroup = 0;
+    if (this.gameState?.wave) {
+      this.gameState.wave.hexalonSamplesThisGroup = 0;
+      this.gameState.wave.hexalonSampleCollectedThisWave = false;
+    }
   }
 
   serializeState() {
@@ -733,6 +765,7 @@ export class HexalonSampleSystem {
         r: item.r,
         health: item.health,
         maxHealth: item.maxHealth,
+        spawnWave: Math.max(1, Math.floor(Number(item.spawnWave) || 0)) || undefined,
       })),
     };
   }
@@ -760,6 +793,7 @@ export class HexalonSampleSystem {
       this.spawnSample(row.q, row.r, {
         health: row.health,
         maxHealth: row.maxHealth,
+        spawnWave: row.spawnWave,
         skipSpawnBounce: true,
         silent: true,
       });

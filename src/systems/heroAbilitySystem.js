@@ -416,15 +416,20 @@ export class HeroAbilitySystem {
     return null;
   }
 
+  /**
+   * Toss 2 tree juices and 3 of each water item onto random hexes.
+   * Landings prefer open unburned hexes, then open burning hexes, then occupied hexes.
+   */
   castAncientBlessing() {
     const grid = this.gameState?.gridSystem;
     const currency = this.gameState?.currencyItemSystem;
     const water = this.gameState?.waterTankSystem;
     if (!grid?.getAllHexes) return;
 
-    const gifts = [{ kind: 'tree_juice' }];
+    const gifts = [];
+    for (let i = 0; i < 2; i++) gifts.push({ kind: 'tree_juice' });
     for (const typeId of Object.keys(CONFIG.WATER_TANK_TYPES || {})) {
-      gifts.push({ kind: 'water', typeId });
+      for (let i = 0; i < 3; i++) gifts.push({ kind: 'water', typeId });
     }
     rngSim().shuffle(gifts);
 

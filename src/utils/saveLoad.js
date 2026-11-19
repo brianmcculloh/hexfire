@@ -1,7 +1,7 @@
 // Save/Load System - Serializes game state to localStorage
 
 import { getScenarioByName } from '../scenarios.js';
-import { CONFIG, getExpectedTownMaxHealth, getPlayerLevel, normalizeWaveGroupIndex, clampPerimeterRing, clampChargeTargetDistance, normalizeChargeMode, isFinalSurvivalBossWaveGroup, normalizeTowerPurchasesByType, normalizeTowerPriceLocks } from '../config.js';
+import { CONFIG, getExpectedTownMaxHealth, getPlayerLevel, normalizeWaveGroupIndex, clampPerimeterRing, clampChargeTargetDistance, normalizeChargeMode, normalizeSentinelMode, isFinalSurvivalBossWaveGroup, normalizeTowerPurchasesByType, normalizeTowerPriceLocks, clampShieldLevel, clampSuppressionBombLevel, normalizePurchasedSuppressionBombs, normalizeSuppressionBombStoredUses } from '../config.js';
 import { RunStatsTracker, getTotalRunFiresExtinguished } from '../systems/runStatsSystem.js';
 import { normalizeMetaProgression, snapshotLoadedSaveMetaProgression } from './metaProgression.js';
 import { migrateSeenShopItems, syncNewlyUnlockedFromSeen, seedAnnouncedUnlocksFromPlayerLevel } from './shopSeenItems.js';
@@ -14,7 +14,10 @@ import { artifactTraderWantsAreRevealed } from './artifactTrader.js';
 import { ensureSpecialtyMilestoneRewards } from './specialtyRewards.js';
 import { forceCloseItemReveal, seedLegacyItemReveals } from './itemReveal.js';
 import { getTempPowerUpTimeReference } from './tempPowerUpClock.js';
+import { areHexalonSamplesUnlocked } from '../systems/hexalonSampleSystem.js';
 import { restoreRngState, initRunRng, serializeRngState } from './rng.js';
+import { emptyGroupFeatStreaks, migratePendingGroupRewards } from '../systems/groupFeatSystem.js';
+import { serializeSetAllEnabledByType, restoreSetAllEnabledByType } from './towerSettingsShared.js';
 
 const SAVE_KEY_PREFIX = 'hexfire_save_';
 const AUTOSAVE_KEY = 'hexfire_autosave';
@@ -616,6 +619,8 @@ function serializeGameState(gameState) {
       upgradePlansPurchased: gameState.player.upgradePlansPurchased || 0,
       townHealthUpgradesPurchased: gameState.player.townHealthUpgradesPurchased || 0,
       treeJuice: gameState.player.treeJuice || 0,
+      timepiece: gameState.player.timepiece || 0,
+      timepiecePurchases: Math.max(0, Math.floor(Number(gameState.player.timepiecePurchases) || 0)),
       towerRepairsPurchased: gameState.player.towerRepairsPurchased || 0,
       towerSellbacksPurchased: gameState.player.towerSellbacksPurchased || 0,
       shieldPurchasesByLevel: {
@@ -628,8 +633,11 @@ function serializeGameState(gameState) {
         1: Math.max(0, Math.floor(Number(gameState.player.suppressionBombPurchasesByLevel?.[1]) || 0)),
         2: Math.max(0, Math.floor(Number(gameState.player.suppressionBombPurchasesByLevel?.[2]) || 0)),
         3: Math.max(0, Math.floor(Number(gameState.player.suppressionBombPurchasesByLevel?.[3]) || 0)),
-        4: Math.max(0, Math.floor(Number(gameState.player.suppressionBombPurchasesByLevel?.[4]) || 0)),
-        5: Math.max(0, Math.floor(Number(gameState.player.suppressionBombPurchasesByLevel?.[5]) || 0)),
+        4: Math.max(
+          0,
+          Math.floor(Number(gameState.player.suppressionBombPurchasesByLevel?.[4]) || 0)
+            + Math.floor(Number(gameState.player.suppressionBombPurchasesByLevel?.[5]) || 0)
+        ),
       },
       runShopPricePasses: Array.isArray(gameState.player.runShopPricePasses)
         ? [...gameState.player.runShopPricePasses]
@@ -692,6 +700,8 @@ function serializeGameState(gameState) {
       tempPowerUpMessageShown: gameState.waveSystem?.tempPowerUpMessageShown || false,
       townBonusAward: gameState.wave.townBonusAward ?? 0,
       hexalonSamplesThisGroup: Math.max(0, Math.floor(Number(gameState.wave.hexalonSamplesThisGroup) || 0)),
+      hexalonSampleCollectedThisWave: !!gameState.wave.hexalonSampleCollectedThisWave,
+      dungeonsFloodedThisGroup: Math.max(0, Math.floor(Number(gameState.wave.dungeonsFloodedThisGroup) || 0)),
       townNoSpreadBonusAward: gameState.wave.townNoSpreadBonusAward ?? 0,
       perfectBonusAward: gameState.wave.perfectBonusAward ?? 0,
       vortexPersonalBestBonusAward: gameState.wave.vortexPersonalBestBonusAward ?? 0,
@@ -774,6 +784,13 @@ function serializeGameState(gameState) {
     runStats: gameState.runStats?.toJSON?.() ?? null,
     rng: serializeRngState(gameState),
     totalFiresExtinguished: getTotalRunFiresExtinguished(gameState),
+    groupFeatStreaks: emptyGroupFeatStreaks(gameState.groupFeatStreaks),
+    groupFeatAwardCounts: emptyGroupFeatStreaks(gameState.groupFeatAwardCounts),
+    groupFeatStreakPeaks: emptyGroupFeatStreaks(gameState.groupFeatStreakPeaks),
+
+    towerSettingsSetAll: serializeSetAllEnabledByType(),
+
+    waveRewindSnapshot: gameState.waveRewindSnapshot ?? null,
   };
 }
 
@@ -984,7 +1001,7 @@ function serializeTowers(towerSystem) {
       health: tower.shield.health,
       maxHealth: tower.shield.maxHealth,
     } : null,
-    sentinelMode: tower.sentinelMode || CONFIG.SENTINEL_MODE_DEFAULT,
+    sentinelMode: normalizeSentinelMode(tower.sentinelMode || CONFIG.SENTINEL_MODE_DEFAULT),
     perimeterRing: clampPerimeterRing(tower.perimeterRing ?? CONFIG.PERIMETER_RING_DEFAULT),
     chargeTargetDistance: clampChargeTargetDistance(
       tower.chargeTargetDistance ?? CONFIG.CHARGE_TARGET_DEFAULT
@@ -1309,9 +1326,24 @@ function serializePaths(pathSystem) {
  * @param {Object} inventory - Player inventory
  * @returns {Object} Serialized inventory
  */
+function normalizeInventorySentinelModes(inventory) {
+  if (!inventory) return;
+  const lists = [inventory.storedTowers, inventory.purchasedTowers];
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const tower of list) {
+      if (!tower) continue;
+      if (tower.type === 'sentinel' || tower.sentinelMode) {
+        tower.sentinelMode = normalizeSentinelMode(tower.sentinelMode || CONFIG.SENTINEL_MODE_DEFAULT);
+      }
+    }
+  }
+}
+
 function serializeInventory(inventory) {
   // Deep clone to avoid mutating original
   const serialized = JSON.parse(JSON.stringify(inventory || {}));
+  normalizeInventorySentinelModes(serialized);
   return serialized;
 }
 
@@ -1437,6 +1469,14 @@ export function applyLoadedState(gameState, loadedData) {
     0,
     Math.floor(Number(loadedData.player.treeJuice) || 0)
   );
+  gameState.player.timepiece = Math.max(
+    0,
+    Math.floor(Number(loadedData.player.timepiece) || 0)
+  );
+  gameState.player.timepiecePurchases = Math.max(
+    0,
+    Math.floor(Number(loadedData.player.timepiecePurchases) || 0)
+  );
   gameState.player.towerRepairsPurchased = Math.max(
     0,
     Math.floor(Number(loadedData.player.towerRepairsPurchased) || 0)
@@ -1456,14 +1496,18 @@ export function applyLoadedState(gameState, loadedData) {
     }
   }
   const loadedBombPurchases = loadedData.player.suppressionBombPurchasesByLevel;
-  gameState.player.suppressionBombPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  gameState.player.suppressionBombPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0 };
   if (loadedBombPurchases && typeof loadedBombPurchases === 'object') {
-    for (let lv = 1; lv <= 5; lv++) {
+    for (let lv = 1; lv <= 4; lv++) {
       gameState.player.suppressionBombPurchasesByLevel[lv] = Math.max(
         0,
         Math.floor(Number(loadedBombPurchases[lv]) || 0)
       );
     }
+    gameState.player.suppressionBombPurchasesByLevel[4] += Math.max(
+      0,
+      Math.floor(Number(loadedBombPurchases[5]) || 0)
+    );
   }
   gameState.player.runShopPricePasses = Array.isArray(loadedData.player.runShopPricePasses)
     ? loadedData.player.runShopPricePasses.filter(Boolean)
@@ -1506,9 +1550,15 @@ export function applyLoadedState(gameState, loadedData) {
     loadedData.player.shieldPriceLockedByLevel,
     4
   );
+  const rawBombPriceLocks = loadedData.player.suppressionBombPriceLockedByLevel;
+  if (rawBombPriceLocks && typeof rawBombPriceLocks === 'object') {
+    if (rawBombPriceLocks[5] != null && rawBombPriceLocks[4] == null) {
+      rawBombPriceLocks[4] = rawBombPriceLocks[5];
+    }
+  }
   gameState.player.suppressionBombPriceLockedByLevel = normalizeLevelPriceLocks(
-    loadedData.player.suppressionBombPriceLockedByLevel,
-    5
+    rawBombPriceLocks,
+    4
   );
   const lockedShieldBundle = loadedData.player.shieldBundlePriceLocked;
   gameState.player.shieldBundlePriceLocked =
@@ -1565,6 +1615,13 @@ export function applyLoadedState(gameState, loadedData) {
   gameState.player.partsVouchers = loadedData.player.partsVouchers || 0;
   gameState.player.tokenVouchers = loadedData.player.tokenVouchers || 0;
   gameState.player.inventory = loadedData.player.inventory || {};
+  normalizeInventorySentinelModes(gameState.player.inventory);
+  if (Array.isArray(gameState.player.inventory.purchasedShields)) {
+    for (const entry of gameState.player.inventory.purchasedShields) {
+      if (entry && entry.type === 'shield') entry.level = clampShieldLevel(entry.level);
+    }
+  }
+  normalizePurchasedSuppressionBombs(gameState.player.inventory);
   gameState.player.inventory.sixagons = Math.max(
     0,
     Math.floor(Number(gameState.player.inventory.sixagons) || 0)
@@ -1718,6 +1775,28 @@ export function applyLoadedState(gameState, loadedData) {
   gameState.wave.forceDungeonEmpty = !!loadedData.wave.forceDungeonEmpty;
   gameState.wave.townBonusAward = loadedData.wave.townBonusAward ?? 0;
   gameState.wave.hexalonSamplesThisGroup = Math.max(0, Math.floor(Number(loadedData.wave.hexalonSamplesThisGroup) || 0));
+  gameState.wave.hexalonSampleCollectedThisWave = !!loadedData.wave.hexalonSampleCollectedThisWave;
+  gameState.wave.dungeonsFloodedThisGroup = Math.max(0, Math.floor(Number(loadedData.wave.dungeonsFloodedThisGroup) || 0));
+  gameState.groupFeatStreaks = emptyGroupFeatStreaks(loadedData.groupFeatStreaks);
+  gameState.groupFeatAwardCounts = emptyGroupFeatStreaks(loadedData.groupFeatAwardCounts);
+  gameState.groupFeatStreakPeaks = emptyGroupFeatStreaks(loadedData.groupFeatStreakPeaks);
+  if (loadedData.groupFeatAwardCounts == null) {
+    for (const id of ['defender', 'hunter', 'protector']) {
+      const streak = Math.max(0, Math.floor(Number(gameState.groupFeatStreaks[id]) || 0));
+      if (streak > 0) {
+        gameState.groupFeatAwardCounts[id] = Math.max(gameState.groupFeatAwardCounts[id], 1);
+        gameState.groupFeatStreakPeaks[id] = Math.max(gameState.groupFeatStreakPeaks[id], streak);
+      }
+    }
+  } else {
+    for (const id of ['defender', 'hunter', 'protector']) {
+      const streak = Math.max(0, Math.floor(Number(gameState.groupFeatStreaks[id]) || 0));
+      gameState.groupFeatStreakPeaks[id] = Math.max(
+        gameState.groupFeatStreakPeaks[id] || 0,
+        streak,
+      );
+    }
+  }
   gameState.wave.townNoSpreadBonusAward = loadedData.wave.townNoSpreadBonusAward ?? 0;
   gameState.wave.perfectBonusAward = loadedData.wave.perfectBonusAward ?? 0;
   gameState.wave.vortexPersonalBestBonusAward = loadedData.wave.vortexPersonalBestBonusAward ?? 0;
@@ -1746,7 +1825,11 @@ export function applyLoadedState(gameState, loadedData) {
     loadedData.wave.lastStarResult && typeof loadedData.wave.lastStarResult === 'object'
       ? loadedData.wave.lastStarResult
       : null;
-  gameState.wave.pendingGroupRewards = loadedData.wave.pendingGroupRewards ?? null;
+  gameState.wave.pendingGroupRewards = migratePendingGroupRewards(
+    loadedData.wave.pendingGroupRewards ?? null,
+    loadedData.groupFeatStreaks,
+    loadedData.wave,
+  );
   // Deferred map transition (group-complete modal open): must match logical wave group or UI/rendering diverges from paths/spawners
   if (gameState.waveSystem) {
     const rawPending = loadedData.wave.pendingGroupTransition;
@@ -1824,6 +1907,8 @@ export function applyLoadedState(gameState, loadedData) {
   // Restore scenario unlocks
   gameState.scenarioUnlockedItems = loadedData.scenarioUnlockedItems || null;
 
+  restoreSetAllEnabledByType(loadedData.towerSettingsSetAll);
+
   if (loadedData.meta) {
     gameState.meta = gameState.meta || {};
     if (typeof loadedData.meta.endlessMode === 'boolean') {
@@ -1898,6 +1983,11 @@ export function applyLoadedState(gameState, loadedData) {
 
   gameState.gameOver = false;
 
+  gameState.waveRewindSnapshot =
+    loadedData.waveRewindSnapshot && typeof loadedData.waveRewindSnapshot === 'object'
+      ? loadedData.waveRewindSnapshot
+      : null;
+
   const townSaveRepaired = applyTownHealthFromSave(gameState, loadedData);
   if (townSaveRepaired) {
     gameState._townSaveRepairedOnLoad = true;
@@ -1937,6 +2027,13 @@ export function applyLoadedState(gameState, loadedData) {
   seedLegacyItemReveals(gameState);
 
   gameState.hexalonSampleSystem?.restoreState?.(loadedData.hexalonSampleState);
+  if (gameState.hexalonSampleSystem && !areHexalonSamplesUnlocked(gameState)) {
+    gameState.hexalonSampleSystem.clearAllItems?.();
+    if (gameState.wave) {
+      gameState.wave.hexalonSamplesThisGroup = 0;
+      gameState.wave.hexalonSampleCollectedThisWave = false;
+    }
+  }
 
   // Dungeon entrances before paths/spawners/dig sites — they own their hex until flooded or the group ends.
   // Vacate leftover ambient flags on the target hex so restore can succeed over a prior in-memory map;
@@ -2116,7 +2213,7 @@ export function applyLoadedState(gameState, loadedData) {
           rangeLevel: towerData.rangeLevel || 1,
           powerLevel: towerData.powerLevel || 1,
           shield: towerData.shield || null,
-          sentinelMode: towerData.sentinelMode || CONFIG.SENTINEL_MODE_DEFAULT,
+          sentinelMode: normalizeSentinelMode(towerData.sentinelMode || CONFIG.SENTINEL_MODE_DEFAULT),
           perimeterRing: towerData.perimeterRing ?? CONFIG.PERIMETER_RING_DEFAULT,
           chargeTargetDistance: clampChargeTargetDistance(
             towerData.chargeTargetDistance ?? CONFIG.CHARGE_TARGET_DEFAULT
@@ -2160,9 +2257,14 @@ export function applyLoadedState(gameState, loadedData) {
     
     // Place saved bombs
     loadedData.suppressionBombs.forEach(bombData => {
-      gameState.suppressionBombSystem.placeSuppressionBomb(bombData.q, bombData.r, bombData.level, {
-        totalUses: bombData.totalUses,
-        usesRemaining: bombData.usesRemaining,
+      const norm = normalizeSuppressionBombStoredUses(
+        bombData.level,
+        bombData.totalUses,
+        bombData.usesRemaining
+      );
+      gameState.suppressionBombSystem.placeSuppressionBomb(bombData.q, bombData.r, norm.level, {
+        totalUses: norm.totalUses,
+        usesRemaining: norm.usesRemaining,
         skipReflectHint: true,
       });
     });
@@ -2217,6 +2319,18 @@ export function applyLoadedState(gameState, loadedData) {
       if (waveGroup) {
         gameState.digSiteSystem.generateDigSites(waveGroup);
       }
+    }
+
+    // Saves from before guaranteed group-start dig sites may have zero sites on a group that should have one.
+    if (!gameState.tutorialMode) {
+      let mapWaveGroup =
+        gameState.waveSystem?.currentWaveGroup ||
+        loadedData.wave?.currentGroup;
+      if (!mapWaveGroup) {
+        const wavesPerGroup = gameState.waveSystem?.wavesPerGroup || CONFIG.WAVES_PER_GROUP || 5;
+        mapWaveGroup = Math.ceil((loadedData.wave?.number || 1) / wavesPerGroup);
+      }
+      gameState.digSiteSystem.ensureDigSitePresent(mapWaveGroup, { skipSpawnBounce: true });
     }
   }
 

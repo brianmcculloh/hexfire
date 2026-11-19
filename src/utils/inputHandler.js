@@ -204,6 +204,14 @@ export class InputHandler {
     return this.isDragging && this.dragType === 'suppression-bomb-new';
   }
 
+  isPlacingEmpFromInventory() {
+    return this.isDragging && this.dragType === 'emp-new';
+  }
+
+  isPlacingHexelixirFromInventory() {
+    return this.isDragging && this.dragType === 'hexelixir-new';
+  }
+
   /** @returns {boolean} */
   isPlacingSixagonFromInventory() {
     return this.isDragging && this.dragType === 'sixagon-new';
@@ -221,6 +229,8 @@ export class InputHandler {
       this.dragType === 'tower-new' ||
       this.dragType === 'tower-stored' ||
       this.dragType === 'suppression-bomb-new' ||
+      this.dragType === 'emp-new' ||
+      this.dragType === 'hexelixir-new' ||
       this.dragType === 'sixagon-new' ||
       this.dragType === 'shield-new'
     );
@@ -472,27 +482,30 @@ export class InputHandler {
         return;
       }
 
-      // Parts voucher targeting: click a broken stored tower to permanently recycle it for currency.
-      if (this.gameState.isPartsRecycleMode && item.id && item.id.startsWith('stored-tower-')) {
-        const index = parseInt(item.id.split('-')[2], 10);
-        const storedTower = this.gameState.player.inventory.storedTowers?.[index];
-        if (storedTower?.broken) {
+      // Parts voucher targeting: click a broken inventory tower to permanently recycle it for currency.
+      if (this.gameState.isPartsRecycleMode && item.id && (item.id.startsWith('stored-tower-') || item.id.startsWith('tower-to-place-'))) {
+        const isStored = item.id.startsWith('stored-tower-');
+        const index = isStored ? parseInt(item.id.split('-')[2], 10) : parseInt(item.id.split('-')[3], 10);
+        const recycleTower = isStored
+          ? this.gameState.player.inventory.storedTowers?.[index]
+          : this.gameState.player.inventory.purchasedTowers?.[index];
+        if (recycleTower?.broken) {
           e.preventDefault();
           e.stopPropagation();
           if (typeof window !== 'undefined' && window.AudioManager) {
             window.AudioManager.playSFX('button1');
           }
           (async () => {
-            if (!storedTower.partsValue || storedTower.partsValue <= 0) {
-              storedTower.partsValue = this.gameState.towerSystem?.rollBrokenTowerPartsValue?.() ?? 100;
+            if (!recycleTower.partsValue || recycleTower.partsValue <= 0) {
+              recycleTower.partsValue = this.gameState.towerSystem?.rollBrokenTowerPartsValue?.() ?? 100;
             }
-            const partsValueBase = Math.max(1, Math.round(Number(storedTower.partsValue) || 100));
+            const partsValueBase = Math.max(1, Math.round(Number(recycleTower.partsValue) || 100));
             const partsValue = applyCurrencyGainBonuses(partsValueBase, this.gameState);
             const towerIconHtml = (typeof window !== 'undefined' && window.createTowerIconHTML)
               ? window.createTowerIconHTML(
-                  storedTower.type || 'jet',
-                  storedTower.rangeLevel || 1,
-                  storedTower.powerLevel || 1
+                  recycleTower.type || 'jet',
+                  recycleTower.rangeLevel || 1,
+                  recycleTower.powerLevel || 1
                 )
               : '';
             const confirmed = await showConfirmModal({
@@ -511,7 +524,7 @@ export class InputHandler {
               </div>`,
             });
             if (confirmed && typeof window !== 'undefined' && window.applyPartsVoucherFromInventory) {
-              window.applyPartsVoucherFromInventory(index, item);
+              window.applyPartsVoucherFromInventory(isStored ? 'stored' : 'purchased', index, item);
             }
           })();
           return;
@@ -765,6 +778,28 @@ export class InputHandler {
         return;
       }
 
+      if (item.id === 'emp-to-place') {
+        const emps = this.gameState.player.inventory.purchasedEmps;
+        const empIndex = emps?.length ? 0 : -1;
+        if (empIndex >= 0) {
+          this.setPlacingActiveItem(item);
+          this.startDraggingEmp(e, empIndex, item);
+          e.preventDefault();
+        }
+        return;
+      }
+
+      if (item.id === 'hexelixir-to-place') {
+        const list = this.gameState.player.inventory.purchasedHexelixirs;
+        const hexIndex = list?.length ? 0 : -1;
+        if (hexIndex >= 0) {
+          this.setPlacingActiveItem(item);
+          this.startDraggingHexelixir(e, hexIndex, item);
+          e.preventDefault();
+        }
+        return;
+      }
+
       if (item.id === 'sixagon-to-place') {
         const count = Math.max(0, Math.floor(Number(this.gameState.player?.inventory?.sixagons) || 0));
         if (count > 0) {
@@ -910,6 +945,33 @@ export class InputHandler {
   }
 
   /**
+   * @param {MouseEvent} e
+   * @param {number} index
+   * @param {HTMLElement|null} [sourceEl]
+   */
+  startDraggingEmp(e, index, sourceEl = null) {
+    if (this.gameState.gameOver) return;
+    this.isDragging = true;
+    this.dragType = 'emp-new';
+    this.dragData = { empIndex: index };
+    if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('tower_select');
+    setBodyCursor(CURSOR_DRAG);
+    this.setPlacingItemMode(true);
+    if (sourceEl) this._startTowerDragGhostFromInventory(e, sourceEl);
+  }
+
+  startDraggingHexelixir(e, index, sourceEl = null) {
+    if (this.gameState.gameOver) return;
+    this.isDragging = true;
+    this.dragType = 'hexelixir-new';
+    this.dragData = { hexelixirIndex: index };
+    if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('tower_select');
+    setBodyCursor(CURSOR_DRAG);
+    this.setPlacingItemMode(true);
+    if (sourceEl) this._startTowerDragGhostFromInventory(e, sourceEl);
+  }
+
+  /**
    * Start dragging a Sixagon from inventory. It cannot be picked back up once placed.
    * @param {MouseEvent} e
    * @param {HTMLElement|null} [sourceEl]
@@ -960,6 +1022,7 @@ export class InputHandler {
     if (typeof window !== 'undefined' && window.AudioManager) {
       window.AudioManager.playSFX('sixagon_placed');
     }
+    this.gameState.renderer?.triggerSixagonPlacePulse?.(q, r);
     if (window.updateInventory) window.updateInventory();
     if (window.updateUI) window.updateUI();
   }
@@ -1147,6 +1210,8 @@ export class InputHandler {
       this.dragType === 'tower-new' ||
       this.dragType === 'tower-stored' ||
       this.dragType === 'suppression-bomb-new' ||
+      this.dragType === 'emp-new' ||
+      this.dragType === 'hexelixir-new' ||
       this.dragType === 'sixagon-new' ||
       this.dragType === 'shield-new'
     ) return true;
@@ -1213,6 +1278,29 @@ export class InputHandler {
     return this._hexCenterCanvasPos(hex.q, hex.r);
   }
 
+  /**
+   * While the pointer is over the map, draw the held item on the canvas at the
+   * snapped hex center (same size/position as after placement) instead of the DOM ghost.
+   * @returns {boolean}
+   */
+  shouldDrawHeldItemOnMapCanvas() {
+    if (this.isPointerOverSidePanel()) return false;
+    if (!this._dragSnapHex()) return false;
+    if (this.selectedShieldForPlacement) return true;
+    if (this.selectedTowerForPlacement) return true;
+    if (!this.isDragging) return false;
+    return (
+      this.dragType === 'tower-new' ||
+      this.dragType === 'tower-stored' ||
+      this.dragType === 'suppression-bomb-new' ||
+      this.dragType === 'suppression-bomb-existing' ||
+      this.dragType === 'emp-new' ||
+      this.dragType === 'hexelixir-new' ||
+      this.dragType === 'sixagon-new' ||
+      this.dragType === 'shield-new'
+    );
+  }
+
   _measureGhostTowerGraphicPx(ghost) {
     if (!ghost) return 0;
     let max = 0;
@@ -1264,12 +1352,16 @@ export class InputHandler {
     const zoom = this.renderer?.getMapZoom?.() || 1;
     const hexR = Number(CONFIG.HEX_RADIUS) || 40;
     let mapWorldPx = null;
-    if (this.dragType === 'suppression-bomb-new') {
-      mapWorldPx = hexR * 1.2;
+    if (this.dragType === 'suppression-bomb-new' || this.dragType === 'suppression-bomb-existing') {
+      mapWorldPx = hexR * (Number(CONFIG.MAP_SUPPRESSION_BOMB_SPRITE_SCALE) || 1.2);
+    } else if (this.dragType === 'emp-new') {
+      mapWorldPx = hexR * (Number(CONFIG.MAP_EMP_SPRITE_SCALE) || 1.875);
+    } else if (this.dragType === 'hexelixir-new') {
+      mapWorldPx = hexR * (Number(CONFIG.MAP_HEXELIXIR_SPRITE_SCALE) || 1.51875);
     } else if (this.dragType === 'sixagon-new') {
-      mapWorldPx = hexR * 1.7;
+      mapWorldPx = hexR * (Number(CONFIG.MAP_SIXAGON_SPRITE_SCALE) || 1.72);
     } else if (this.selectedShieldForPlacement || this.dragType === 'shield-new') {
-      mapWorldPx = hexR * 1.7;
+      mapWorldPx = hexR * (Number(CONFIG.MAP_SHIELD_SPRITE_SCALE) || 1.7);
     }
     if (mapWorldPx != null) {
       const invPx = this._measureGhostTowerGraphicPx(this._towerDragGhost);
@@ -1373,7 +1465,8 @@ export class InputHandler {
     const ghost = this._towerDragGhost;
     if (!ghost) return;
     const useDom = this.isTowerDragUsingDomGhost();
-    ghost.classList.toggle('tower-drag-ghost--visible', useDom);
+    const hideForMapCanvas = this.shouldDrawHeldItemOnMapCanvas();
+    ghost.classList.toggle('tower-drag-ghost--visible', useDom && !hideForMapCanvas);
     ghost.classList.toggle('sixagon-drag-ghost', this.dragType === 'sixagon-new');
     const scale = this._getDragGhostScale();
     ghost.style.setProperty('--tower-drag-scale', String(scale));
@@ -1722,13 +1815,13 @@ export class InputHandler {
       this.pinnedInspectHex = null;
     }
     
-    // Update placement preview when dragging or when tower selected for click-to-place (tutorial step 6)
-    const progress = this.gameState.getTutorialProgress?.() ?? -1;
-    const isTutorialTowerStep = this.gameState.tutorialMode && (progress === 5 || progress === 8);
-    if (this.isDragging || (this.selectedTowerForPlacement && isTutorialTowerStep)) {
+    // Update placement preview when dragging or click-placing from inventory
+    if (this.isDragging || this.selectedTowerForPlacement || this.selectedShieldForPlacement) {
       this.updatePlacementPreview(hexCoords);
-    } else if (this.selectedTowerForPlacement && !isTutorialTowerStep) {
-      this.gameState.placementPreview = null;
+    }
+    
+    if (this._towerDragGhost && (this.isDragging || this.selectedShieldForPlacement || this.selectedTowerForPlacement)) {
+      this._syncTowerDragGhostVisibility();
     }
     
     // Update cursor for shield placement / upgrade mode (plus over valid targets, x over invalid)
@@ -2061,6 +2154,28 @@ export class InputHandler {
       if (window.updateInventory) window.updateInventory();
       if (window.updateUI) window.updateUI();
       if (this.gameState.waveSystem) this.gameState.waveSystem.updateClearAllButtonVisibility();
+      return;
+    }
+
+    const emp = this.gameState.empSystem?.getEmpAt(hexCoords.q, hexCoords.r);
+    if (emp) {
+      if (this.gameState.isMovementTokenMode) return;
+      this.gameState.empSystem?.storeEmpInInventory(emp.id);
+      if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('tower_cancel');
+      if (window.updateInventory) window.updateInventory();
+      if (window.updateUI) window.updateUI();
+      if (this.gameState.waveSystem) this.gameState.waveSystem.updateClearAllButtonVisibility();
+      return;
+    }
+
+    const hexelixir = this.gameState.hexelixirSystem?.getHexelixirAt(hexCoords.q, hexCoords.r);
+    if (hexelixir) {
+      if (this.gameState.isMovementTokenMode) return;
+      this.gameState.hexelixirSystem?.storeHexelixirInInventory(hexelixir.id);
+      if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('tower_cancel');
+      if (window.updateInventory) window.updateInventory();
+      if (window.updateUI) window.updateUI();
+      if (this.gameState.waveSystem) this.gameState.waveSystem.updateClearAllButtonVisibility();
     }
   }
 
@@ -2208,6 +2323,36 @@ export class InputHandler {
             return;
           }
         }
+      } else if (this.dragType === 'emp-new') {
+        if (e.button === 0) {
+          const empIndex = this.dragData.empIndex;
+          const empId = this.gameState.empSystem?.placeEmp(q, r);
+          if (empId) {
+            placed = true;
+            this.gameState.runStats?.recordItemPlacedOnMap?.('emp', { q, r });
+            if (this.gameState.player.inventory.purchasedEmps?.length > empIndex) {
+              this.gameState.player.inventory.purchasedEmps.splice(empIndex, 1);
+            }
+            if (window.updateInventory) window.updateInventory();
+            if (window.updateUI) window.updateUI();
+            if (this.gameState.waveSystem) this.gameState.waveSystem.updateClearAllButtonVisibility();
+          }
+        }
+      } else if (this.dragType === 'hexelixir-new') {
+        if (e.button === 0) {
+          const hexIndex = this.dragData.hexelixirIndex;
+          const hexId = this.gameState.hexelixirSystem?.placeHexelixir(q, r);
+          if (hexId) {
+            placed = true;
+            this.gameState.runStats?.recordItemPlacedOnMap?.('hexelixir', { q, r });
+            if (this.gameState.player.inventory.purchasedHexelixirs?.length > hexIndex) {
+              this.gameState.player.inventory.purchasedHexelixirs.splice(hexIndex, 1);
+            }
+            if (window.updateInventory) window.updateInventory();
+            if (window.updateUI) window.updateUI();
+            if (this.gameState.waveSystem) this.gameState.waveSystem.updateClearAllButtonVisibility();
+          }
+        }
       } else if (this.dragType === 'suppression-bomb-new') {
         // Place suppression bomb (left click only; right-click cancels earlier)
         if (e.button === 0) {
@@ -2263,7 +2408,7 @@ export class InputHandler {
     
     if (placed && typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('tower_place', { volume: 0.625 });
 
-    if (this.dragType === 'suppression-bomb-new') {
+    if (this.dragType === 'suppression-bomb-new' || this.dragType === 'emp-new' || this.dragType === 'hexelixir-new') {
       if (placed) {
         this.stopDragging();
       }
@@ -2825,6 +2970,20 @@ export class InputHandler {
         tooltipContents.push(content);
       }
     }
+
+    if (hex.hasEmp) {
+      const emp = this.gameState.empSystem?.getEmpAt(hexCoords.q, hexCoords.r);
+      if (emp) {
+        tooltipContents.push(this.tooltipSystem.getEmpTooltipContent(emp));
+      }
+    }
+
+    if (hex.hasHexelixir) {
+      const hexelixir = this.gameState.hexelixirSystem?.getHexelixirAt(hexCoords.q, hexCoords.r);
+      if (hexelixir) {
+        tooltipContents.push(this.tooltipSystem.getHexelixirTooltipContent(hexelixir));
+      }
+    }
     
     // Check for temporary power-up item
     if (hex.hasTempPowerUpItem) {
@@ -3183,7 +3342,7 @@ export class InputHandler {
   handleGlobalMouseMove(e) {
     this._lastMouseClientX = e.clientX;
     this._lastMouseClientY = e.clientY;
-    if (this._towerDragGhost && (this.isDragging || this.selectedShieldForPlacement)) {
+    if (this._towerDragGhost && (this.isDragging || this.selectedShieldForPlacement || this.selectedTowerForPlacement)) {
       this._syncTowerDragGhostVisibility();
       this._updateTowerDragGhostPosition(e.clientX, e.clientY);
     }
@@ -3589,6 +3748,10 @@ export class InputHandler {
       } else {
         isValid = canPlace;
       }
+    } else if (this.dragType === 'emp-new') {
+      isValid = this.gameState.gridSystem?.canPlaceEmp(q, r) || false;
+    } else if (this.dragType === 'hexelixir-new') {
+      isValid = this.gameState.gridSystem?.canPlaceHexelixir(q, r) || false;
     } else if (this.dragType === 'suppression-bomb-existing') {
       // For existing suppression bombs, allow moving to any valid hex (not the original position)
       isValid = this.gameState.gridSystem?.canPlaceSuppressionBomb(q, r) && 

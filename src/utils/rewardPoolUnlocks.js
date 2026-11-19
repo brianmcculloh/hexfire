@@ -1,5 +1,13 @@
-import { CONFIG, getTowerUnlockStatus, isWaterTankDropPoolType, isWaterTankTypeAvailableAtWaveGroup } from '../config.js';
+import {
+  CONFIG,
+  clampSuppressionBombLevel,
+  getTowerUnlockStatus,
+  isTowerRepairShopUnlocked,
+  isWaterTankDropPoolType,
+  isWaterTankTypeAvailableAtWaveGroup,
+} from '../config.js';
 import { isMetaItemUnlocked } from './metaProgression.js';
+import { isShopPricePassType } from './shopPricePasses.js';
 import { rngLoot } from './rng.js';
 
 /** Permanent power-up IDs whose shop progression key differs from POWER_UPS id */
@@ -175,12 +183,12 @@ export function isWeightedRewardUnlockedInRun(gameState, row) {
   }
 
   if (t === 'suppression_bomb') {
-    const lv = row.level != null ? Number(row.level) : null;
-    if (lv != null && Number.isFinite(lv)) {
-      if (!isMetaItemUnlocked(gameState, `suppression_bomb_${lv}`)) return false;
-      return getTowerUnlockStatus('suppression_bomb', playerLevel, lv, wa).unlocked;
-    }
-    return true;
+    const lv =
+      row.level != null && Number.isFinite(Number(row.level))
+        ? clampSuppressionBombLevel(row.level)
+        : 1;
+    if (!isMetaItemUnlocked(gameState, `suppression_bomb_${lv}`)) return false;
+    return getTowerUnlockStatus('suppression_bomb', playerLevel, lv, wa).unlocked;
   }
 
   if (t === 'upgrade_plan' || t === 'upgrade_plans') {
@@ -232,13 +240,85 @@ export function isWeightedRewardUnlockedInRun(gameState, row) {
     return isMetaItemUnlocked(gameState, 'supercharger');
   }
 
-  if (t === 'specialty_plans') {
-    return true;
+  if (t === 'repair_supplies' || t === 'tower_repair') {
+    return isTowerRepairShopUnlocked(gameState);
   }
 
-  return true;
+  if (t === 'parts_voucher') {
+    return isMetaItemUnlocked(gameState, 'parts_voucher');
+  }
+
+  if (t === 'token_voucher') {
+    return isMetaItemUnlocked(gameState, 'token_voucher');
+  }
+
+  if (t === 'sixagon') {
+    return isMetaItemUnlocked(gameState, 'sixagon');
+  }
+
+  if (t === 'specialty_plans' || t === 'specialty_plan') {
+    return isMetaItemUnlocked(gameState, 'specialty_plans');
+  }
+
+  if (t === 'artifact') {
+    return isMetaItemUnlocked(gameState, 'artifacts');
+  }
+
+  if (isShopPricePassType(t)) {
+    return isMetaItemUnlocked(gameState, 'artifacts');
+  }
+
+  return false;
 }
 
 export function filterWeightedRewardPool(gameState, pool) {
   return (pool || []).filter((row) => isWeightedRewardUnlockedInRun(gameState, row));
+}
+
+/**
+ * Resolve one bundle part (expands random rows) and drop it when meta/run gates fail.
+ * @param {object|null} gameState
+ * @param {object} part
+ * @returns {object|null}
+ */
+export function resolveRewardBundlePart(gameState, part) {
+  if (!part?.type) return null;
+  if (part.type === 'permanent_power_up_random') {
+    const powerUpId = pickRandomUnlockedPermanentPowerUpId(gameState);
+    if (!powerUpId) return null;
+    return {
+      type: 'permanent_power_up',
+      powerUpId,
+      count: part.count != null && part.count > 0 ? Math.floor(part.count) : 1,
+    };
+  }
+  if (!isWeightedRewardUnlockedInRun(gameState, part)) return null;
+  return { ...part };
+}
+
+/**
+ * Reward bundles (dungeon, artifact trader, etc.) — only unlocked parts.
+ * @param {object|null} gameState
+ * @param {object[]} bundle
+ * @returns {object[]}
+ */
+export function filterRewardBundleParts(gameState, bundle) {
+  const out = [];
+  for (const part of Array.isArray(bundle) ? bundle : []) {
+    const resolved = resolveRewardBundlePart(gameState, part);
+    if (resolved) out.push(resolved);
+  }
+  return out;
+}
+
+/** `{ weight, rewards: [...] }` row is eligible when at least one part survives filtering. */
+export function isWeightedRewardBundlePoolRowEligible(gameState, row) {
+  const rewards = Array.isArray(row?.rewards) ? row.rewards : null;
+  if (!rewards?.length) return false;
+  return filterRewardBundleParts(gameState, rewards).length > 0;
+}
+
+/** Dungeon / artifact-trader style pools: array of weighted bundle rows. */
+export function filterWeightedRewardBundlePool(gameState, pool) {
+  return (pool || []).filter((row) => isWeightedRewardBundlePoolRowEligible(gameState, row));
 }

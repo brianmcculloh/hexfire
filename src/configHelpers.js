@@ -46,6 +46,7 @@ import { isMetaItemUnlocked } from './utils/metaProgression.js';
 import { CONFIG } from './config.js';
 import { rngLoot, rngSim } from './utils/rng.js';
 import { getTempPowerUpTimeReference } from './utils/tempPowerUpTime.js';
+import { buildJaggedWaveExtinguishPar, JAGGED_PAR_CEILING_MULTIPLIER } from './waveExtinguishParJagged.js';
 
 /** Frozen temp-booster clock (pause / placement / between waves). */
 function getTempPowerUpNowMs(gameState = null) {
@@ -161,7 +162,8 @@ export function getComboTierForHexCount(hexCount) {
 }
 
 /**
- * Combo XP for the current wave group: tier baseline × wave group (min 1).
+ * Fire combo XP for the current wave group:
+ * tier baseline × wave group × {@link CONFIG.FIRE_COMBO_XP_WAVE_GROUP_MULTIPLIER}.
  * @param {number} tierXp - Baseline xp from {@link CONFIG.COMBO_TIERS}
  * @param {number} waveGroup - Current 1-based wave group
  * @returns {number}
@@ -169,7 +171,8 @@ export function getComboTierForHexCount(hexCount) {
 export function getComboXpForWaveGroup(tierXp, waveGroup) {
   const base = Math.max(0, Math.round(Number(tierXp)) || 0);
   const group = Math.max(1, Math.floor(Number(waveGroup)) || 1);
-  return base * group;
+  const mul = Math.max(1, Math.floor(Number(CONFIG.FIRE_COMBO_XP_WAVE_GROUP_MULTIPLIER) || 0) || 1);
+  return base * group * mul;
 }
 
 /**
@@ -632,6 +635,7 @@ export function getSentinelAttackInterval(level) {
   }, 'speed');
 }
 
+/** Total water HP per sentinel attack (entire volley). Each bomb gets this ÷ target count. */
 export function getSentinelPower(level) {
   return getLeveledTowerStat(level, {
     1: CONFIG.SENTINEL_POWER_LEVEL_1,
@@ -639,6 +643,23 @@ export function getSentinelPower(level) {
     3: CONFIG.SENTINEL_POWER_LEVEL_3,
     4: CONFIG.SENTINEL_POWER_LEVEL_4,
   }, 'power');
+}
+
+/**
+ * HP on one sentinel bomb before splash multipliers and water power-ups.
+ * @param {number} totalVolleyPower
+ * @param {number} targetCount
+ */
+export function getSentinelPowerPerBomb(totalVolleyPower, targetCount) {
+  const n = Math.max(1, Math.floor(Number(targetCount)) || 1);
+  return totalVolleyPower / n;
+}
+
+/** HP per hex in one bomb’s splash (total attack budget ÷ 7 impact hexes). Used for tooltips and tower stats comparison. */
+export function getSentinelBaselinePowerPerImpactHex(level) {
+  const volley = getSentinelPower(level);
+  const hexCount = Math.max(1, getSentinelImpactZone(0, 0).length);
+  return volley / hexCount;
 }
 
 export function getPerimeterShotIntervalMs(level) {
@@ -909,21 +930,43 @@ export function getTowerDisplayName(towerType) {
   return TOWER_DISPLAY_NAMES[towerType] ?? null;
 }
 
+/** Map retired sentinel mode ids onto the current options. */
+export function normalizeSentinelMode(modeId) {
+  let id = String(modeId || CONFIG.SENTINEL_MODE_DEFAULT || 'grove').toLowerCase();
+  if (id === CONFIG.SENTINEL_MODE_DIG_SITES || id === 'dig_sites') id = CONFIG.SENTINEL_MODE_SPAWNERS;
+  if (id === CONFIG.SENTINEL_MODE_BURNING_VAULTS || id === 'burning_vaults') {
+    id = CONFIG.SENTINEL_MODE_DEFAULT || 'grove';
+  }
+  const valid = (CONFIG.SENTINEL_MODES || []).some((m) => m.id === id);
+  return valid ? id : (CONFIG.SENTINEL_MODE_DEFAULT || 'grove');
+}
+
+function getSentinelModeDef(modeId) {
+  const id = normalizeSentinelMode(modeId);
+  return (CONFIG.SENTINEL_MODES || []).find((m) => m.id === id) || null;
+}
+
 /** Human-readable label for a sentinel targeting mode id. */
 export function getSentinelModeLabel(modeId) {
-  const mode = (CONFIG.SENTINEL_MODES || []).find((m) => m.id === modeId);
-  return mode?.label || 'Grove';
+  return getSentinelModeDef(modeId)?.label || 'Grove';
+}
+
+/** Icon paths for a sentinel targeting mode (one or two for combined modes). */
+export function getSentinelModeIcons(modeId) {
+  const mode = getSentinelModeDef(modeId);
+  if (Array.isArray(mode?.icons) && mode.icons.length > 0) return mode.icons;
+  if (mode?.icon) return [mode.icon];
+  return ['assets/images/items/town.png'];
 }
 
 /** Icon path for a sentinel targeting mode id. */
 export function getSentinelModeIcon(modeId) {
-  const mode = (CONFIG.SENTINEL_MODES || []).find((m) => m.id === modeId);
-  return mode?.icon || 'assets/images/items/mystery_common.png';
+  return getSentinelModeIcons(modeId)[0] || 'assets/images/items/mystery_common.png';
 }
 
 /** Inline CSS for a sentinel mode icon in the tower tooltip. */
 export function getSentinelModeIconStyle(modeId) {
-  const mode = (CONFIG.SENTINEL_MODES || []).find((m) => m.id === modeId);
+  const mode = getSentinelModeDef(modeId);
   const base = 'object-fit: contain; image-rendering: pixelated;';
   if (mode?.iconRotateDeg) {
     const scale = mode.iconScale || 1;
@@ -941,13 +984,12 @@ export function getSentinelConcreteTargetModes() {
 }
 
 /**
- * Fixed sentinel splash: center hex + 1 surrounding ring (7 hexes).
- * Center is full power; the ring is 85% (independent of bomber impact levels).
+ * Fixed sentinel splash: center hex + 1 surrounding ring (7 hexes), full power on each.
  */
 export function getSentinelImpactZone(centerQ, centerR) {
   const hexes = [{ q: centerQ, r: centerR, powerMultiplier: 1 }];
   getHexesInRing(centerQ, centerR, 1).forEach((hex) => {
-    hexes.push({ q: hex.q, r: hex.r, powerMultiplier: 0.85 });
+    hexes.push({ q: hex.q, r: hex.r, powerMultiplier: 1 });
   });
   return hexes;
 }
@@ -1077,42 +1119,42 @@ export function getSuppressionBombRadius(level) {
 }
 
 export function getSuppressionBombTotalUses(level) {
-  switch (level) {
+  const lv = clampSuppressionBombLevel(level);
+  switch (lv) {
     case 1: return CONFIG.SUPPRESSION_BOMB_USES_LEVEL_1;
     case 2: return CONFIG.SUPPRESSION_BOMB_USES_LEVEL_2;
     case 3: return CONFIG.SUPPRESSION_BOMB_USES_LEVEL_3;
     case 4: return CONFIG.SUPPRESSION_BOMB_USES_LEVEL_4;
-    case 5: return CONFIG.SUPPRESSION_BOMB_USES_LEVEL_5;
     default: return CONFIG.SUPPRESSION_BOMB_USES_LEVEL_1;
   }
 }
 
 export function getSuppressionBombCost(level) {
-  switch (level) {
+  const lv = clampSuppressionBombLevel(level);
+  switch (lv) {
     case 1: return CONFIG.SUPPRESSION_BOMB_COST_LEVEL_1;
     case 2: return CONFIG.SUPPRESSION_BOMB_COST_LEVEL_2;
     case 3: return CONFIG.SUPPRESSION_BOMB_COST_LEVEL_3;
     case 4: return CONFIG.SUPPRESSION_BOMB_COST_LEVEL_4;
-    case 5: return CONFIG.SUPPRESSION_BOMB_COST_LEVEL_5;
     default: return CONFIG.SUPPRESSION_BOMB_COST_LEVEL_1;
   }
 }
 
 export function getSuppressionBombPower(level) {
-  switch (level) {
+  const lv = clampSuppressionBombLevel(level);
+  switch (lv) {
     case 1: return CONFIG.SUPPRESSION_BOMB_POWER_LEVEL_1;
     case 2: return CONFIG.SUPPRESSION_BOMB_POWER_LEVEL_2;
     case 3: return CONFIG.SUPPRESSION_BOMB_POWER_LEVEL_3;
     case 4: return CONFIG.SUPPRESSION_BOMB_POWER_LEVEL_4;
-    case 5: return CONFIG.SUPPRESSION_BOMB_POWER_LEVEL_5;
     default: return CONFIG.SUPPRESSION_BOMB_POWER_LEVEL_1;
   }
 }
 
-/** @returns {number} Highest configured suppression bomb level (default 5). */
+/** @returns {number} Highest configured suppression bomb level (default 4). */
 export function getSuppressionBombMaxLevel() {
   const max = Math.floor(Number(CONFIG.SUPPRESSION_BOMB_MAX_LEVEL));
-  return max >= 1 ? max : 5;
+  return max >= 1 ? max : 4;
 }
 
 /** Clamp a suppression bomb level into the valid 1…max range. */
@@ -1121,28 +1163,101 @@ export function clampSuppressionBombLevel(level) {
   return Math.min(max, Math.max(1, Math.round(Number(level)) || 1));
 }
 
+/**
+ * Sync inventory/placed-bomb level and use counts with CONFIG.
+ * Migrates pre–4-tier saves: old L4 was 10-use (now L3); new L4 is 1-use (former L5).
+ * @param {object|null|undefined} bomb
+ * @returns {object|null|undefined}
+ */
+export function normalizeSuppressionBombInventoryItem(bomb) {
+  if (!bomb || bomb.type !== 'suppression_bomb') return bomb;
+  let level = clampSuppressionBombLevel(bomb.level);
+  const storedTotal = Math.floor(Number(bomb.totalUses));
+  if (level === 4 && Number.isFinite(storedTotal) && storedTotal > 1) {
+    level = 3;
+  }
+  const totalUses = getSuppressionBombTotalUses(level);
+  let usesRemaining = Math.floor(Number(bomb.usesRemaining));
+  if (!Number.isFinite(usesRemaining)) usesRemaining = totalUses;
+  usesRemaining = Math.min(Math.max(0, usesRemaining), totalUses);
+  bomb.level = level;
+  bomb.totalUses = totalUses;
+  bomb.usesRemaining = usesRemaining;
+  return bomb;
+}
+
+/** @param {{ purchasedSuppressionBombs?: unknown[] }|null|undefined} inventory */
+export function normalizePurchasedSuppressionBombs(inventory) {
+  const list = inventory?.purchasedSuppressionBombs;
+  if (!Array.isArray(list)) return;
+  for (let i = 0; i < list.length; i++) {
+    if (list[i]?.type === 'suppression_bomb') {
+      normalizeSuppressionBombInventoryItem(list[i]);
+    }
+  }
+}
+
+/** Normalize level/uses for map bombs being placed or restored from save. */
+export function normalizeSuppressionBombStoredUses(level, totalUses, usesRemaining) {
+  const row = normalizeSuppressionBombInventoryItem({
+    type: 'suppression_bomb',
+    level,
+    totalUses,
+    usesRemaining,
+  });
+  return {
+    level: row.level,
+    totalUses: row.totalUses,
+    usesRemaining: row.usesRemaining,
+  };
+}
+
 export function getSuppressionBombHexCount(level) {
   return getSuppressionBombImpactZone(0, 0, level).length;
 }
 
-export function getShieldCost(level) {
-  switch (level) {
-    case 1: return CONFIG.SHIELD_COST_LEVEL_1;
-    case 2: return CONFIG.SHIELD_COST_LEVEL_2;
-    case 3: return CONFIG.SHIELD_COST_LEVEL_3;
-    case 4: return CONFIG.SHIELD_COST_LEVEL_4;
-    default: return CONFIG.SHIELD_COST_LEVEL_1;
-  }
+/** Shop/inventory shield tier count (always one tier). */
+export function getShieldMaxLevel() {
+  const max = Math.floor(Number(CONFIG.SHIELD_MAX_LEVEL));
+  return max >= 1 ? max : 1;
 }
 
-export function getShieldHealth(level) {
-  switch (level) {
-    case 1: return CONFIG.SHIELD_HEALTH_LEVEL_1;
-    case 2: return CONFIG.SHIELD_HEALTH_LEVEL_2;
-    case 3: return CONFIG.SHIELD_HEALTH_LEVEL_3;
-    case 4: return CONFIG.SHIELD_HEALTH_LEVEL_4;
-    default: return CONFIG.SHIELD_HEALTH_LEVEL_1;
-  }
+/** Normalizes legacy multi-level shield data to the single active tier. */
+export function clampShieldLevel(_level) {
+  return getShieldMaxLevel();
+}
+
+/** Legacy level fields may still be 2–4; gameplay uses tier 1. */
+export function normalizeShieldLevel(level) {
+  return clampShieldLevel(level);
+}
+
+/** UI/map collectible sprite filename for shields. */
+export function getShieldItemSpriteFilename(_level = 1) {
+  return CONFIG.SHIELD_ITEM_SPRITE || 'shield.png';
+}
+
+/** Full path stem for timepiece art (filename may include `?v=`). */
+export function getTimepieceItemSpritePath() {
+  const file = CONFIG.TIMEPIECE_ITEM_SPRITE || 'timepiece.png';
+  return `assets/images/items/${file}`;
+}
+
+/** Full path stem for suppression bomb bundle shop art (filename may include `?v=`). */
+export function getSuppressionBundleItemSpritePath() {
+  const file =
+    CONFIG.SUPPRESSION_BUNDLE_ITEM_SPRITE
+    || CONFIG.META_PROGRESSION_UNLOCKS?.suppression_bundle?.iconSprite
+    || 'suppression_bundle.png';
+  return `assets/images/items/${file}`;
+}
+
+export function getShieldCost(_level) {
+  return CONFIG.SHIELD_COST_LEVEL_1;
+}
+
+export function getShieldHealth(_level) {
+  return CONFIG.SHIELD_HEALTH_LEVEL_1;
 }
 
 /** @param {number} alpha 0–1 */
@@ -1567,6 +1682,210 @@ export function isHeroPowerMechanicallyActive(gameState) {
   const ws = gameState?.waveSystem;
   if (!ws) return false;
   return (ws.waveInGroup || 1) === (CONFIG.WAVES_PER_GROUP || 5);
+}
+
+/**
+ * Hero pattern used for blessing visuals (includes boss/survival placement preview).
+ * Mechanical combat still gates through {@link isHeroPowerMechanicallyActive}.
+ * @param {import('./main.js').GameState | null | undefined} gameState
+ * @returns {object|null}
+ */
+export function getHeroBlessingVisualPattern(gameState) {
+  if (isHeroPowerMechanicallyActive(gameState)) {
+    return getActiveHeroPowerPattern(gameState);
+  }
+
+  // Survival placement: powerHeroGroup is null until Start Wave, but the first portrait is known.
+  if (isFinalSurvivalBossWaveGroup(gameState)) {
+    const displayGroup = gameState?.survivalHeroSystem?.getDisplayHeroGroup?.();
+    if (displayGroup != null) {
+      return getHeroPatternForWaveGroup(displayGroup);
+    }
+    return getHeroPatternForWaveGroup(CONFIG.FIRST_SURVIVAL_HERO_GROUP || 1);
+  }
+
+  const ws = gameState?.waveSystem;
+  if (!ws) return null;
+  if ((ws.waveInGroup || 1) !== (CONFIG.WAVES_PER_GROUP || 5)) return null;
+
+  // Boss-wave placement (and post-wave idle still on slot 5) should preview the upcoming blessing.
+  const wave = gameState?.wave;
+  if (wave?.isPlacementPhase || !wave?.isActive) {
+    return getHeroPatternForWaveGroup(ws.currentWaveGroup || 1);
+  }
+  return null;
+}
+
+/** @typedef {'suppression-bomb'|'shield'|'permanent-powerup'} HeroBlessingItemKind */
+
+/**
+ * Empty blessing visual target set (shared freeze for "nothing blessed").
+ * @type {{ towers: ReadonlySet<string>, items: ReadonlySet<HeroBlessingItemKind> }}
+ */
+export const EMPTY_HERO_BLESSING_VISUAL_TARGETS = Object.freeze({
+  towers: Object.freeze(new Set()),
+  items: Object.freeze(new Set()),
+});
+
+/**
+ * Param keys that mean a tower type is directly strengthened / sped up by a hero blessing.
+ * Scale params bless when value is a positive number other than 1.
+ */
+const HERO_BLESSING_TOWER_PARAM_MAP = Object.freeze({
+  jetStrengthMultiplier: 'jet',
+  spreadStrengthMultiplier: 'spread',
+  rainTowerPowerMultiplier: 'rain',
+  bomberDamageMultiplier: 'bomber',
+  bomberAttackIntervalScale: 'bomber',
+  pulsingTowerPowerMultiplier: 'pulsing',
+  pulsingAttackIntervalScale: 'pulsing',
+  perimeterTowerPowerMultiplier: 'perimeter',
+  chargeTowerPowerMultiplier: 'charge',
+  chargeAttackIntervalScale: 'charge',
+  sentinelAttackIntervalScale: 'sentinel',
+});
+
+/**
+ * Which towers/items should show the blessing visual for the current (or upcoming) hero power.
+ * Returns empty targets when no blessing context is active.
+ * @param {import('./main.js').GameState | null | undefined} gameState
+ * @returns {{ towers: ReadonlySet<string>, items: ReadonlySet<HeroBlessingItemKind> }}
+ */
+export function getHeroBlessingVisualTargets(gameState) {
+  const pattern = getHeroBlessingVisualPattern(gameState);
+  if (!pattern) return EMPTY_HERO_BLESSING_VISUAL_TARGETS;
+
+  const powers = getResolvedHeroPowers(pattern, gameState);
+  if (!powers.length) return EMPTY_HERO_BLESSING_VISUAL_TARGETS;
+
+  const towers = new Set();
+  const items = new Set();
+
+  for (const power of powers) {
+    const params = power?.params;
+    if (!params || typeof params !== 'object') continue;
+
+    for (const [paramKey, towerType] of Object.entries(HERO_BLESSING_TOWER_PARAM_MAP)) {
+      const val = params[paramKey];
+      if (typeof val !== 'number' || !(val > 0)) continue;
+      // Interval scales bless when they change cadence (typically < 1). Multipliers bless when ≠ 1.
+      if (paramKey.endsWith('AttackIntervalScale')) {
+        if (val !== 1) towers.add(towerType);
+      } else if (val !== 1) {
+        towers.add(towerType);
+      }
+    }
+
+    const bombMul = params.suppressionBombDamageMultiplier;
+    if (typeof bombMul === 'number' && bombMul > 0 && bombMul !== 1) {
+      items.add('suppression-bomb');
+    }
+    const shieldMul = params.shieldHealthMultiplier;
+    if (typeof shieldMul === 'number' && shieldMul > 0 && shieldMul !== 1) {
+      items.add('shield');
+    }
+    const permanentMul = params.permanentPowerUpEffectMultiplier;
+    if (typeof permanentMul === 'number' && permanentMul > 0 && permanentMul !== 1) {
+      items.add('permanent-powerup');
+    }
+  }
+
+  if (towers.size === 0 && items.size === 0) return EMPTY_HERO_BLESSING_VISUAL_TARGETS;
+  return { towers, items };
+}
+
+/**
+ * Stable fingerprint for DOM sync (avoids class thrash when targets are unchanged).
+ * @param {{ towers?: ReadonlySet<string>, items?: ReadonlySet<string> }|null|undefined} targets
+ * @returns {string}
+ */
+export function getHeroBlessingVisualTargetsFingerprint(targets) {
+  if (!targets) return '';
+  const towerKeys = targets.towers?.size ? [...targets.towers].sort().join(',') : '';
+  const itemKeys = targets.items?.size ? [...targets.items].sort().join(',') : '';
+  return `${towerKeys}|${itemKeys}`;
+}
+
+/**
+ * True when a tower should show the blessing flair on the map / inventory.
+ * Shield blessings also light up towers that currently carry a shield.
+ * @param {import('./main.js').GameState | null | undefined} gameState
+ * @param {{ type?: string, shield?: object|null }|null|undefined} tower
+ * @param {{ towers?: ReadonlySet<string>, items?: ReadonlySet<string> }|null|undefined} [targets]
+ */
+export function isTowerHeroBlessedVisually(gameState, tower, targets = null) {
+  if (!tower?.type) return false;
+  const t = targets || getHeroBlessingVisualTargets(gameState);
+  if (t.towers?.has(tower.type)) return true;
+  if (t.items?.has('shield') && tower.shield) return true;
+  return false;
+}
+
+/**
+ * True when an inventory/map item kind should show the blessing flair.
+ * @param {import('./main.js').GameState | null | undefined} gameState
+ * @param {HeroBlessingItemKind|string} kind
+ * @param {{ items?: ReadonlySet<string> }|null|undefined} [targets]
+ */
+export function isItemHeroBlessedVisually(gameState, kind, targets = null) {
+  if (!kind) return false;
+  const t = targets || getHeroBlessingVisualTargets(gameState);
+  return !!t.items?.has(kind);
+}
+
+/**
+ * Display name of the hero power currently driving blessing visuals (placement preview included).
+ * @param {import('./main.js').GameState | null | undefined} gameState
+ * @returns {string|null}
+ */
+export function getHeroBlessingVisualPowerName(gameState) {
+  const pattern = getHeroBlessingVisualPattern(gameState);
+  if (!pattern) return null;
+  const powers = getResolvedHeroPowers(pattern, gameState);
+  const name = powers[0]?.name;
+  return name ? String(name) : null;
+}
+
+/**
+ * Tooltip line when a tower/item is currently (or preview-)enhanced by a hero blessing.
+ * @param {import('./main.js').GameState | null | undefined} gameState
+ * @returns {string} HTML or empty string
+ */
+export function formatHeroBlessingEnhancementTooltipHtml(gameState) {
+  const name = getHeroBlessingVisualPowerName(gameState);
+  if (!name) return '';
+  // Escape minimal HTML entities in power names (they are authored strings, usually safe).
+  const safeName = String(name)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  return (
+    `<div style="margin-top:8px;font-size:13px;line-height:1.35;">` +
+    `<span style="color:#FF8C1A;font-weight:700;">Enhanced</span>` +
+    `<span style="color:#FFFFFF;"> with </span>` +
+    `<span style="color:#FFFFFF;font-weight:600;">${safeName}</span>` +
+    `</div>`
+  );
+}
+
+/**
+ * @param {import('./main.js').GameState | null | undefined} gameState
+ * @param {{ type?: string, shield?: object|null }|null|undefined} tower
+ * @returns {string}
+ */
+export function getHeroBlessingEnhancementTooltipHtmlForTower(gameState, tower) {
+  if (!isTowerHeroBlessedVisually(gameState, tower)) return '';
+  return formatHeroBlessingEnhancementTooltipHtml(gameState);
+}
+
+/**
+ * @param {import('./main.js').GameState | null | undefined} gameState
+ * @param {HeroBlessingItemKind|string} kind
+ * @returns {string}
+ */
+export function getHeroBlessingEnhancementTooltipHtmlForItem(gameState, kind) {
+  if (!isItemHeroBlessedVisually(gameState, kind)) return '';
+  return formatHeroBlessingEnhancementTooltipHtml(gameState);
 }
 
 /**
@@ -2169,10 +2488,28 @@ export function getPlacementBossAbilityDescription(ability) {
  * @param {number} waveNumber
  * @returns {number}
  */
+export function getFinalSurvivalWaveNumber() {
+  const survivalG = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP)) || 30);
+  const survivalW = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_IN_GROUP)) || 1);
+  const wpg = CONFIG.WAVES_PER_GROUP || 5;
+  return (survivalG - 1) * wpg + survivalW;
+}
+
+let _jaggedWaveExtinguishParCache = null;
+
+function getJaggedWaveExtinguishParTable() {
+  if (_jaggedWaveExtinguishParCache) return _jaggedWaveExtinguishParCache;
+  const ceilMult = CONFIG.WAVE_EXTINGUISH_PAR_CEILING_MULTIPLIER ?? JAGGED_PAR_CEILING_MULTIPLIER;
+  _jaggedWaveExtinguishParCache = buildJaggedWaveExtinguishPar(CONFIG.WAVE_EXTINGUISH_PAR || [], undefined, ceilMult);
+  return _jaggedWaveExtinguishParCache;
+}
+
 export function getWaveExtinguishPar(waveNumber) {
-  const table = CONFIG.WAVE_EXTINGUISH_PAR || [];
+  const wave = Math.max(1, Math.floor(Number(waveNumber)) || 1);
+  if (wave >= getFinalSurvivalWaveNumber()) return 0;
+  const table = getJaggedWaveExtinguishParTable();
   if (table.length === 0) return 0;
-  const idx = Math.max(0, Math.min(Math.floor(Number(waveNumber) || 1) - 1, table.length - 1));
+  const idx = Math.max(0, Math.min(wave - 1, table.length - 1));
   const par = Math.floor(Number(table[idx]) || 0);
   return Math.max(0, par);
 }
@@ -2899,19 +3236,23 @@ function readPurchasesByLevel(map, level) {
  * @returns {number}
  */
 export function getShieldPurchasesForLevel(gameState, level) {
-  const lv = Math.min(4, Math.max(1, Math.round(Number(level) || 1)));
-  return readPurchasesByLevel(gameState?.player?.shieldPurchasesByLevel, lv);
+  const lv = clampShieldLevel(level);
+  if (lv !== 1) return 0;
+  const map = gameState?.player?.shieldPurchasesByLevel;
+  let total = readPurchasesByLevel(map, 1);
+  for (let legacy = 2; legacy <= 4; legacy++) {
+    total += readPurchasesByLevel(map, legacy);
+  }
+  return total;
 }
 
 /**
- * Total shield units bought from the shop this run (all levels). Drives shield bundle escalation.
+ * Total shield units bought from the shop this run.
  * @param {object|null|undefined} gameState
  * @returns {number}
  */
 export function getTotalShieldUnitsPurchased(gameState) {
-  let total = 0;
-  for (let lv = 1; lv <= 4; lv++) total += getShieldPurchasesForLevel(gameState, lv);
-  return total;
+  return getShieldPurchasesForLevel(gameState, 1);
 }
 
 /**
@@ -2920,9 +3261,11 @@ export function getTotalShieldUnitsPurchased(gameState) {
  * @returns {number}
  */
 export function getSuppressionBombPurchasesForLevel(gameState, level) {
-  const maxLv = Math.max(1, Math.floor(Number(CONFIG.SUPPRESSION_BOMB_MAX_LEVEL) || 5));
-  const lv = Math.min(maxLv, Math.max(1, Math.round(Number(level) || 1)));
-  return readPurchasesByLevel(gameState?.player?.suppressionBombPurchasesByLevel, lv);
+  const lv = clampSuppressionBombLevel(level);
+  const map = gameState?.player?.suppressionBombPurchasesByLevel;
+  let total = readPurchasesByLevel(map, lv);
+  if (lv === 4) total += readPurchasesByLevel(map, 5);
+  return total;
 }
 
 /**
@@ -2931,7 +3274,7 @@ export function getSuppressionBombPurchasesForLevel(gameState, level) {
  * @returns {number}
  */
 export function getTotalSuppressionBombUnitsPurchased(gameState) {
-  const maxLv = Math.max(1, Math.floor(Number(CONFIG.SUPPRESSION_BOMB_MAX_LEVEL) || 5));
+  const maxLv = getSuppressionBombMaxLevel();
   let total = 0;
   for (let lv = 1; lv <= maxLv; lv++) total += getSuppressionBombPurchasesForLevel(gameState, lv);
   return total;
@@ -2946,15 +3289,80 @@ export function getTotalSuppressionBombUnitsPurchased(gameState) {
  */
 export function getShieldShopCost(level, purchasedCount = 0, gameState = null) {
   const gs = gameState ?? (typeof window !== 'undefined' ? window.gameState : null);
-  const lv = Math.min(4, Math.max(1, Math.round(Number(level) || 1)));
+  const lv = clampShieldLevel(level);
   const lockedMap = gs?.player?.shieldPriceLockedByLevel;
   if (lockedMap && typeof lockedMap === 'object') {
-    const locked = resolveShopPriceLock(lockedMap[lv]);
+    const locked = resolveShopPriceLock(lockedMap[lv]) ?? resolveShopPriceLock(lockedMap[1]);
     if (locked != null) return locked;
   }
   const base = Math.max(0, Math.floor(Number(getShieldCost(lv)) || 0));
   const step = Math.max(0, Math.floor(Number(CONFIG.SHIELD_COST_INCREASE_PER_PURCHASE) || 0));
   const n = Math.max(0, Math.floor(Number(purchasedCount) || 0));
+  return base + n * step;
+}
+
+/**
+ * How many E.M.P. units purchased this run (shop pricing).
+ * @param {object|null|undefined} gameState
+ * @returns {number}
+ */
+export function getEmpPurchasesForRun(gameState = null) {
+  const gs = gameState ?? (typeof window !== 'undefined' ? window.gameState : null);
+  return Math.max(0, Math.floor(Number(gs?.player?.empPurchases) || 0));
+}
+
+/**
+ * Shop currency cost for the next E.M.P. purchase this run.
+ * @param {object|null|undefined} [gameState]
+ * @returns {number}
+ */
+export function getEmpShopCost(gameState = null) {
+  const base = Math.max(0, Math.floor(Number(CONFIG.EMP_COST) || 0));
+  const step = Math.max(0, Math.floor(Number(CONFIG.EMP_COST_INCREASE_PER_PURCHASE) || 0));
+  const n = getEmpPurchasesForRun(gameState);
+  return base + n * step;
+}
+
+/**
+ * @param {object|null|undefined} [gameState]
+ * @returns {number}
+ */
+export function getHexelixirPurchasesForRun(gameState = null) {
+  const gs = gameState ?? (typeof window !== 'undefined' ? window.gameState : null);
+  return Math.max(0, Math.floor(Number(gs?.player?.hexelixirPurchases) || 0));
+}
+
+/**
+ * Shop currency cost for the next Hexelixir purchase this run.
+ * @param {object|null|undefined} [gameState]
+ * @returns {number}
+ */
+export function getHexelixirShopCost(gameState = null) {
+  const base = Math.max(0, Math.floor(Number(CONFIG.HEXELIXIR_COST) || 0));
+  const step = Math.max(0, Math.floor(Number(CONFIG.HEXELIXIR_COST_INCREASE_PER_PURCHASE) || 0));
+  const n = getHexelixirPurchasesForRun(gameState);
+  return base + n * step;
+}
+
+/**
+ * How many Timepieces purchased this run (shop pricing).
+ * @param {object|null|undefined} gameState
+ * @returns {number}
+ */
+export function getTimepiecePurchasesForRun(gameState = null) {
+  const gs = gameState ?? (typeof window !== 'undefined' ? window.gameState : null);
+  return Math.max(0, Math.floor(Number(gs?.player?.timepiecePurchases) || 0));
+}
+
+/**
+ * Shop currency cost for the next Timepiece purchase this run.
+ * @param {object|null|undefined} [gameState]
+ * @returns {number}
+ */
+export function getTimepieceShopCost(gameState = null) {
+  const base = Math.max(0, Math.floor(Number(CONFIG.TIMEPIECE_COST) || 0));
+  const step = Math.max(0, Math.floor(Number(CONFIG.TIMEPIECE_COST_INCREASE_PER_PURCHASE) || 0));
+  const n = getTimepiecePurchasesForRun(gameState);
   return base + n * step;
 }
 
@@ -2967,8 +3375,7 @@ export function getShieldShopCost(level, purchasedCount = 0, gameState = null) {
  */
 export function getSuppressionBombShopCost(level, purchasedCount = 0, gameState = null) {
   const gs = gameState ?? (typeof window !== 'undefined' ? window.gameState : null);
-  const maxLv = Math.max(1, Math.floor(Number(CONFIG.SUPPRESSION_BOMB_MAX_LEVEL) || 5));
-  const lv = Math.min(maxLv, Math.max(1, Math.round(Number(level) || 1)));
+  const lv = clampSuppressionBombLevel(level);
   const lockedMap = gs?.player?.suppressionBombPriceLockedByLevel;
   if (lockedMap && typeof lockedMap === 'object') {
     const locked = resolveShopPriceLock(lockedMap[lv]);
@@ -2977,23 +3384,6 @@ export function getSuppressionBombShopCost(level, purchasedCount = 0, gameState 
   const base = Math.max(0, Math.floor(Number(getSuppressionBombCost(lv)) || 0));
   const step = Math.max(0, Math.floor(Number(CONFIG.SUPPRESSION_BOMB_COST_INCREASE_PER_PURCHASE) || 0));
   const n = Math.max(0, Math.floor(Number(purchasedCount) || 0));
-  return base + n * step;
-}
-
-/**
- * Shop currency cost for the next shield bundle this run.
- * Escalates by the same per-unit step as individual shields, using total shield units purchased.
- * @param {number} [totalUnitsPurchased]
- * @param {object|null} [gameState]
- * @returns {number}
- */
-export function getShieldBundleShopCost(totalUnitsPurchased = 0, gameState = null) {
-  const gs = gameState ?? (typeof window !== 'undefined' ? window.gameState : null);
-  const locked = resolveShopPriceLock(gs?.player?.shieldBundlePriceLocked);
-  if (locked != null) return locked;
-  const base = Math.max(0, Math.floor(Number(CONFIG.SHIELD_BUNDLE_COST) || 0));
-  const step = Math.max(0, Math.floor(Number(CONFIG.SHIELD_COST_INCREASE_PER_PURCHASE) || 0));
-  const n = Math.max(0, Math.floor(Number(totalUnitsPurchased) || 0));
   return base + n * step;
 }
 
@@ -3011,6 +3401,39 @@ export function getSuppressionBundleShopCost(totalUnitsPurchased = 0, gameState 
   const step = Math.max(0, Math.floor(Number(CONFIG.SUPPRESSION_BOMB_COST_INCREASE_PER_PURCHASE) || 0));
   const n = Math.max(0, Math.floor(Number(totalUnitsPurchased) || 0));
   return base + n * step;
+}
+
+/** Weight for a level in the suppression bomb bundle roll (only unlocked levels are in the pool). */
+export function getSuppressionBundleLevelWeight(level) {
+  const lv = clampSuppressionBombLevel(level);
+  if (lv === 4) {
+    const w = Math.floor(Number(CONFIG.SUPPRESSION_BUNDLE_WEIGHT_LEVEL_4));
+    return Number.isFinite(w) && w > 0 ? w : 1;
+  }
+  if (lv >= 1 && lv <= 3) {
+    const w = Math.floor(Number(CONFIG.SUPPRESSION_BUNDLE_WEIGHT_LEVELS_1_3));
+    return Number.isFinite(w) && w > 0 ? w : 10;
+  }
+  return 1;
+}
+
+/**
+ * Pick one suppression bomb level from the bundle pool (weighted random).
+ * @param {number[]} unlockedLevels Levels eligible this run (non-empty); falls back to [1].
+ * @returns {number}
+ */
+export function pickRandomSuppressionBundleLevel(unlockedLevels) {
+  const pool = Array.isArray(unlockedLevels) && unlockedLevels.length > 0 ? unlockedLevels : [1];
+  const weights = pool.map((lv) => getSuppressionBundleLevelWeight(lv));
+  let total = 0;
+  for (const w of weights) total += w;
+  if (total <= 0) return pool[0];
+  let r = Math.random() * total;
+  for (let i = 0; i < pool.length; i++) {
+    r -= weights[i];
+    if (r < 0) return pool[i];
+  }
+  return pool[pool.length - 1];
 }
 
 /**
@@ -3458,7 +3881,7 @@ export function getTowerUnlockStatus(towerType, playerLevel = 1, itemLevel = nul
     
     // For suppression_bomb and shield, check for level-specific unlocks
     if (lookupType === 'suppression_bomb' || lookupType === 'shield') {
-      // If itemLevel is provided, check for level-specific entry (e.g., 'suppression_bomb_1', 'shield_2')
+      // If itemLevel is provided, check for level-specific entry (e.g., 'suppression_bomb_1', 'shield_1')
       if (itemLevel != null) { // Use != instead of !== to catch both null and undefined
         const levelSpecificKey = `${lookupType}_${itemLevel}`;
         if (scenarioUnlockedItems.includes(levelSpecificKey)) {
@@ -3591,6 +4014,39 @@ export function getDungeonEmptyChance(level) {
  */
 export function getDungeonEmptyChancePercent(level) {
   return Math.round(getDungeonEmptyChance(level) * 100);
+}
+
+/**
+ * @param {number} siteType
+ * @param {number} [waveGroup]
+ * @param {'protectionBonusPerWaveGroup'|'noDamageBonusPerWaveGroup'} rateKey
+ * @returns {number}
+ */
+function getDigSiteBonusCurrencyForRate(siteType, waveGroup, rateKey) {
+  const cfg = CONFIG.DIG_SITE_TYPES?.[siteType];
+  const per = Math.max(0, Math.round(Number(cfg?.[rateKey]) || 0));
+  const wg = Math.max(1, Math.floor(Number(waveGroup) || 1));
+  return per * wg;
+}
+
+/**
+ * Dig-site protection cash for keeping a site alive through a wave group.
+ * @param {number} siteType
+ * @param {number} [waveGroup]
+ * @returns {number}
+ */
+export function getDigSiteProtectionBonusCurrency(siteType, waveGroup = 1) {
+  return getDigSiteBonusCurrencyForRate(siteType, waveGroup, 'protectionBonusPerWaveGroup');
+}
+
+/**
+ * Dig-site no-damage cash when the site took no fire damage this wave group.
+ * @param {number} siteType
+ * @param {number} [waveGroup]
+ * @returns {number}
+ */
+export function getDigSiteNoDamageBonusCurrency(siteType, waveGroup = 1) {
+  return getDigSiteBonusCurrencyForRate(siteType, waveGroup, 'noDamageBonusPerWaveGroup');
 }
 
 /**
@@ -3794,6 +4250,11 @@ export function getBurningContainerConfig(kind) {
   return CONFIG.BURNING_VAULT;
 }
 
+/** Fixed shock HP/s dealt to each tower currently targeting this container. 0 disables shock. */
+export function getBurningContainerZapDps(kind) {
+  return Math.max(0, Number(getBurningContainerConfig(kind)?.targetingTowerDamagePerSecond) || 0);
+}
+
 /** @param {string} filename - e.g. `ace_of_hearts.png` */
 export function isArtifactSpriteFilename(filename) {
   if (!filename) return false;
@@ -3942,6 +4403,51 @@ export function getPerfectWaveBonusCurrency(waveNumber, waveInGroup) {
   const par = getWaveExtinguishPar(waveNumber);
   const place = Math.max(1, Math.floor(Number(waveInGroup) || 1));
   return Math.max(0, Math.round(par * place));
+}
+
+/** Extinguish delivery category for towers and map items (gameplay rules land later). */
+export const EXTINGUISH_TYPE_WATER = 'water';
+export const EXTINGUISH_TYPE_SUPPRESSION = 'suppression';
+
+const SUPPRESSION_EXTINGUISH_TOWER_TYPES = new Set(['pulsing', 'charge']);
+
+/**
+ * @param {string|null|undefined} towerType
+ * @returns {'water'|'suppression'}
+ */
+export function getTowerExtinguishType(towerType) {
+  const t = String(towerType || '').toLowerCase();
+  return SUPPRESSION_EXTINGUISH_TOWER_TYPES.has(t)
+    ? EXTINGUISH_TYPE_SUPPRESSION
+    : EXTINGUISH_TYPE_WATER;
+}
+
+/**
+ * @param {'water'|'suppression'|string|null|undefined} extinguishType
+ * @returns {'Water'|'Suppression'}
+ */
+export function getExtinguishTypeDisplayName(extinguishType) {
+  return extinguishType === EXTINGUISH_TYPE_SUPPRESSION ? 'Suppression' : 'Water';
+}
+
+/**
+ * @param {'water'|'suppression'|string|null|undefined} extinguishType
+ * @param {'tooltip'|'stats'} [context]
+ * @returns {string}
+ */
+export function formatExtinguishTypeValueHtml(extinguishType, context = 'tooltip') {
+  const typeName = getExtinguishTypeDisplayName(extinguishType).toUpperCase();
+  const kind = extinguishType === EXTINGUISH_TYPE_SUPPRESSION ? 'suppression' : 'water';
+  const base = context === 'stats' ? 'tower-stats-extinguish-type-value' : 'tooltip-extinguish-type-value';
+  return `<span class="${base} extinguish-type-value--${kind}">${typeName}</span>`;
+}
+
+/** @returns {string} HTML, e.g. gray "Type:" + styled WATER */
+export function formatExtinguishTypeTooltipLine(extinguishType) {
+  return (
+    `<span class="tooltip-extinguish-type-label">Type:</span> ` +
+    formatExtinguishTypeValueHtml(extinguishType, 'tooltip')
+  );
 }
 
 /**

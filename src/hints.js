@@ -1,12 +1,26 @@
 // Gameplay tips — one-time speech bubbles triggered by in-game events.
 // Offset is seconds of unpaused wave time. Steps match tutorial speech-bubble behavior.
 
-import { CONFIG, getDungeonEmptyChancePercent } from './config.js';
+import { CONFIG, getDungeonEmptyChancePercent, formatWaterDamageRate } from './config.js';
 
 const FIRST_DUNGEON_EMPTY_PCT = getDungeonEmptyChancePercent(1);
 const HEXALON_SAMPLE_LEAD_SECONDS = Math.max(0, Math.floor(Number(CONFIG.HEXALON_SAMPLE?.previewLeadSeconds) || 30));
 const HEXALON_SAMPLES_PER_GROUP = Math.max(1, Math.floor(Number(CONFIG.HEXALON_SAMPLE?.samplesPerGroup) || CONFIG.WAVES_PER_GROUP || 5));
 const HEXALON_SAMPLE_BONUS = Math.max(0, Math.floor(Number(CONFIG.HEXALON_SAMPLE?.bonusPerSample) || 50));
+
+/** Plain + HTML copy for placement tips about burning-container return fire (fixed HP/s, not % of water). */
+function burningContainerReturnFireHint(configKey) {
+  const dps = Math.max(0, Number(CONFIG[configKey]?.targetingTowerDamagePerSecond) || 0);
+  const rate = formatWaterDamageRate(dps);
+  return {
+    message: `These return fire at targeting towers with a steady ${rate} HP/s each.`,
+    messageHtml: `These return fire at targeting towers with a steady <span class="hint-return-percent">${rate} HP/s</span> each.`,
+  };
+}
+
+const BURNING_CRATE_RETURN_FIRE_HINT = burningContainerReturnFireHint('BURNING_CRATE');
+const BURNING_CHEST_RETURN_FIRE_HINT = burningContainerReturnFireHint('BURNING_CHEST');
+const BURNING_VAULT_RETURN_FIRE_HINT = burningContainerReturnFireHint('BURNING_VAULT');
 
 /**
  * @typedef {Object} HintStep
@@ -20,6 +34,7 @@ const HEXALON_SAMPLE_BONUS = Math.max(0, Math.floor(Number(CONFIG.HEXALON_SAMPLE
  * @property {'inventory'|'collection'} [skip] - Skip this step when that tab was already selected as the hint appeared
  * @property {boolean} [openSidebar]
  * @property {boolean} [focusCollection] - Open Inventory → Collection and scroll to the artifact
+ * @property {boolean} [focusInventoryItems] - Open Inventory → Items and scroll to step.target
  * @property {'left'|'right'|'top'|'bottom'} [arrowSide]
  * @property {number} [offsetX]
  * @property {number} [offsetY]
@@ -38,11 +53,51 @@ const HEXALON_SAMPLE_BONUS = Math.max(0, Math.floor(Number(CONFIG.HEXALON_SAMPLE
  * @property {number} [placementWaveGroup] - Wait until that wave group's placement modal is on screen
  * @property {boolean} [presentTogether] - Show every step at once, each with its own dismiss button
  * @property {string} [dismissOn] - CSS selector; clicking it dismisses the whole tip and the click still happens
+ * @property {boolean} [waitUntilUnblocked] - Wait until no modal/flow is holding the screen (e.g. level-up under item reveal)
+ * @property {boolean} [dismissOnOutsideClick] - Got it still works; a click outside the tip bubble also dismisses
  * @property {HintStep[]} steps
  */
 
 /** @type {HintDef[]} */
 export const HINTS = [
+  {
+    id: 'firstSpecialtyPlanInventory',
+    trigger: 'firstSpecialtyPlanInventory',
+    offsetSeconds: 0,
+    waitUntilUnblocked: true,
+    dismissOnOutsideClick: true,
+    steps: [
+      {
+        point: 'selector',
+        target: '#specialty-plan-inventory',
+        message: 'Click the Specialty Plan to research a specialty when you\'re ready',
+        buttonText: 'Got it',
+        openSidebar: true,
+        focusInventoryItems: true,
+        arrowSide: 'left',
+        offsetX: -20,
+      },
+    ],
+  },
+  {
+    id: 'firstSixagonInventory',
+    trigger: 'firstSixagonInventory',
+    offsetSeconds: 0,
+    waitUntilUnblocked: true,
+    dismissOnOutsideClick: true,
+    steps: [
+      {
+        point: 'selector',
+        target: '#sixagon-to-place',
+        message: 'Click the Sixagon to place it on the map when you\'re ready',
+        buttonText: 'Got it',
+        openSidebar: true,
+        focusInventoryItems: true,
+        arrowSide: 'left',
+        offsetX: -100,
+      },
+    ],
+  },
   {
     id: 'firstArtifact',
     trigger: 'artifactCollected',
@@ -93,7 +148,7 @@ export const HINTS = [
     steps: [
       {
         point: 'hex',
-        message: 'A fire vortex appeares! It\'s headed for the Ancient Grove. Don\'t let it reach the center!',
+        message: 'A fire vortex appears! It\'s headed for the Ancient Grove. Don\'t let it reach the center!',
         buttonText: 'Got it',
         arrowSide: 'top',
       },
@@ -108,6 +163,20 @@ export const HINTS = [
       {
         point: 'hex',
         message: 'A dig site! Spray it with water to protect it from fire. Keep it safe until the end of this wave group and you\'ll be rewarded.',
+        buttonText: 'Got it',
+        arrowSide: 'top',
+      },
+    ],
+  },
+  {
+    id: 'firstDigSiteDamaged',
+    trigger: 'digSiteDamaged',
+    offsetSeconds: 0,
+    afterWaveStarted: true,
+    steps: [
+      {
+        point: 'hex',
+        message: 'This Dig Site just took some damage. Dig Sites that take no damage during a wave group will pay an extra reward!',
         buttonText: 'Got it',
         arrowSide: 'top',
       },
@@ -187,19 +256,6 @@ export const HINTS = [
       {
         point: 'hex',
         message: 'A Burning Chest! Water drains its power while fire restores it. Lasts only one wave group. Careful, it fights back!',
-        buttonText: 'Got it',
-        arrowSide: 'top',
-      },
-    ],
-  },
-  {
-    id: 'firstBurningContainerSplash',
-    trigger: 'burningContainerSplashDamage',
-    offsetSeconds: 0,
-    steps: [
-      {
-        point: 'hex',
-        message: 'Watch out! All damage done to {containerName} is dealt back to any towers targeting them, including from suppression bombs and water containers.',
         buttonText: 'Got it',
         arrowSide: 'top',
       },
@@ -344,8 +400,8 @@ export const HINTS = [
       {
         point: 'selector',
         target: '.placement-new-item-frame[data-map-item-intro="burning-crate"] .placement-new-item-icon',
-        message: 'These return fire at targeting towers with 25% of the total incoming damage!',
-        messageHtml: 'These return fire at targeting towers with <span class="hint-return-percent">25%</span> of the total incoming damage!',
+        message: BURNING_CRATE_RETURN_FIRE_HINT.message,
+        messageHtml: BURNING_CRATE_RETURN_FIRE_HINT.messageHtml,
         buttonText: 'Got it',
         arrowSide: 'right',
         placementTilt: true,
@@ -364,8 +420,8 @@ export const HINTS = [
       {
         point: 'selector',
         target: '.placement-new-item-frame[data-map-item-intro="burning-chest"] .placement-new-item-icon',
-        message: 'These return fire at targeting towers with 50% of the total incoming damage!',
-        messageHtml: 'These return fire at targeting towers with <span class="hint-return-percent">50%</span> of the total incoming damage!',
+        message: BURNING_CHEST_RETURN_FIRE_HINT.message,
+        messageHtml: BURNING_CHEST_RETURN_FIRE_HINT.messageHtml,
         buttonText: 'Got it',
         arrowSide: 'right',
         placementTilt: true,
@@ -384,8 +440,8 @@ export const HINTS = [
       {
         point: 'selector',
         target: '.placement-new-item-frame[data-map-item-intro="burning-vault"] .placement-new-item-icon',
-        message: 'These return fire at targeting towers with 100% of the total incoming damage!',
-        messageHtml: 'These return fire at targeting towers with <span class="hint-return-percent">100%</span> of the total incoming damage!',
+        message: BURNING_VAULT_RETURN_FIRE_HINT.message,
+        messageHtml: BURNING_VAULT_RETURN_FIRE_HINT.messageHtml,
         buttonText: 'Got it',
         arrowSide: 'right',
         placementTilt: true,

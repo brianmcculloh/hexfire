@@ -1,6 +1,6 @@
 // Tower Status HUD — compact list of placed towers under the top-left overlay (see updateTowerStatusPanel).
 
-import { CONFIG } from '../config.js';
+import { CONFIG, getShieldItemSpriteFilename } from '../config.js';
 import { isHealthBarDamageSimActive } from './tempPowerUpClock.js';
 import { getOpenTowerSettingsId, makeTowerSettingsGearButton, towerTypeHasSettings } from './towerSettingsShared.js';
 
@@ -9,6 +9,51 @@ let hoveredTowerId = null;
 /** Avoid retoggling the open-settings highlight every frame. */
 let lastOpenSettingsId = undefined;
 let hoverPointer = { x: 0, y: 0 };
+
+function mapTowersViewportBottomInsetPx() {
+  const raw = getComputedStyle(document.documentElement)
+    .getPropertyValue('--map-towers-viewport-bottom-inset')
+    .trim();
+  const n = parseFloat(raw);
+  return Number.isFinite(n) ? n : 60;
+}
+
+const TOWER_STATUS_SCROLL_FADE_EPS = 3;
+
+/** Top/bottom mask when the list overflows and content is scrolled off-screen. */
+export function updateTowerStatusScrollFades() {
+  const scroll = document.querySelector('.tower-status-scroll-area');
+  if (!scroll) return;
+
+  const { scrollTop, scrollHeight, clientHeight } = scroll;
+  const overflow = scrollHeight > clientHeight + TOWER_STATUS_SCROLL_FADE_EPS;
+  const fadeTop = overflow && scrollTop > TOWER_STATUS_SCROLL_FADE_EPS;
+  const fadeBottom = overflow && scrollTop + clientHeight < scrollHeight - TOWER_STATUS_SCROLL_FADE_EPS;
+
+  scroll.classList.toggle('tower-status-scroll-area--fade-top', fadeTop);
+  scroll.classList.toggle('tower-status-scroll-area--fade-bottom', fadeBottom);
+}
+
+/** Cap scroll height so the Map Towers panel bottom stays above bottom controls. */
+export function syncMapTowersScrollMaxHeight() {
+  if (document.body.classList.contains('left-overlays-collapsed')) {
+    return;
+  }
+  const panel = document.getElementById('towerStatusPanel');
+  const scroll = panel?.querySelector('.tower-status-scroll-area');
+  if (!scroll) return;
+
+  const inset = mapTowersViewportBottomInsetPx();
+  const panelBottomLimit = window.innerHeight - inset;
+  const panelRect = panel.getBoundingClientRect();
+  const scrollTop = scroll.getBoundingClientRect().top;
+  const chromeBelowScroll = Math.max(0, panelRect.bottom - scroll.getBoundingClientRect().bottom);
+  const maxScroll = Math.floor(panelBottomLimit - scrollTop - chromeBelowScroll);
+  const clamped = Math.max(64, maxScroll);
+
+  document.documentElement.style.setProperty('--map-towers-scroll-max-height', `${clamped}px`);
+  updateTowerStatusScrollFades();
+}
 
 /**
  * Per-card DOM refs cached at rebuild time. Rebuilds are rare (tower list changes);
@@ -48,7 +93,7 @@ function buildTowerCardInnerHtml(tower) {
     ? Math.max(0, Math.min(1, (sh.health ?? 0) / Math.max(1, sh.maxHealth ?? 1))) * 100
     : 0;
   const shieldRowDisplay = hasShield ? 'flex' : 'none';
-  const shieldIconLevel = hasShield ? Math.min(4, Math.max(1, sh.level || 1)) : 1;
+  const shieldSprite = getShieldItemSpriteFilename();
 
   const iconSlotClass =
     tower.type === 'rain' || tower.type === 'pulsing' || tower.type === 'sentinel' || tower.type === 'perimeter' || tower.type === 'charge'
@@ -65,7 +110,7 @@ function buildTowerCardInnerHtml(tower) {
         </span>
       </span>
       <span class="tower-status-bar-row tower-status-shield-row" style="display:${shieldRowDisplay}">
-        <img class="tower-status-row-icon" src="assets/images/items/shield_${shieldIconLevel}.png" width="16" height="16" alt="" />
+        <img class="tower-status-row-icon" src="assets/images/items/${shieldSprite}" width="16" height="16" alt="" />
         <span class="tower-status-bar-track">
           <span class="tower-status-bar-fill tower-status-bar-fill--shield" style="width:${shPct.toFixed(2)}%; background:${CONFIG.COLOR_SHIELD};"></span>
         </span>
@@ -239,8 +284,8 @@ function updateBarFills(tower, gameState) {
           refs.shFill.style.width = shWidth;
         }
       }
-      if (refs.shieldImg && sh.level) {
-        const src = `assets/images/items/shield_${Math.min(4, Math.max(1, sh.level))}.png`;
+      if (refs.shieldImg) {
+        const src = `assets/images/items/${getShieldItemSpriteFilename()}`;
         if (src !== refs.lastShieldSrc) {
           refs.lastShieldSrc = src;
           refs.shieldImg.src = src;
@@ -284,6 +329,29 @@ function refreshHoverTooltip(gameState) {
 
 /** One-time: click delegation does not depend on rebuild (cards recreated when towers change). */
 export function initTowerStatusPanel() {
+  const stack = document.querySelector('.overlay-top-left-stack');
+  if (stack && stack.dataset.mapTowersLayoutWired !== '1') {
+    stack.dataset.mapTowersLayoutWired = '1';
+    const bumpLayout = () => {
+      syncMapTowersScrollMaxHeight();
+    };
+    window.addEventListener('resize', bumpLayout);
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(bumpLayout);
+      ro.observe(stack);
+    }
+    bumpLayout();
+    requestAnimationFrame(bumpLayout);
+    setTimeout(bumpLayout, 250);
+  }
+
+  const scroll = document.querySelector('.tower-status-scroll-area');
+  if (scroll && scroll.dataset.scrollFadeWired !== '1') {
+    scroll.dataset.scrollFadeWired = '1';
+    scroll.addEventListener('scroll', updateTowerStatusScrollFades, { passive: true });
+    updateTowerStatusScrollFades();
+  }
+
   const list = document.getElementById('towerStatusList');
   if (!list || list.dataset.towerStatusClickWired === '1') return;
   list.dataset.towerStatusClickWired = '1';
@@ -331,6 +399,7 @@ export function updateTowerStatusPanel(gameState) {
 
   if (sig !== lastTowerSignature) {
     lastTowerSignature = sig;
+    requestAnimationFrame(() => syncMapTowersScrollMaxHeight());
     if (towers.length === 0) {
       const list = document.getElementById('towerStatusList');
       if (list) list.replaceChildren();

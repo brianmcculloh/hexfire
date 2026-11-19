@@ -1,0 +1,878 @@
+[
+  {
+    "wave": 1,
+    "waveGroup": 1,
+    "waveInGroup": 1,
+    "fires": 151
+  },
+  {
+    "wave": 2,
+    "waveGroup": 1,
+    "waveInGroup": 2,
+    "fires": 262
+  },
+  {
+    "wave": 3,
+    "waveGroup": 1,
+    "waveInGroup": 3,
+    "fires": 314
+  },
+  {
+    "wave": 4,
+    "waveGroup": 1,
+    "waveInGroup": 4,
+    "fires": 508
+  },
+  {
+    "wave": 5,
+    "waveGroup": 1,
+    "waveInGroup": 5,
+    "fires": 659
+  },
+  {
+    "wave": 6,
+    "waveGroup": 2,
+    "waveInGroup": 1,
+    "fires": 165
+  },
+  {
+    "wave": 7,
+    "waveGroup": 2,
+    "waveInGroup": 2,
+    "fires": 325
+  },
+  {
+    "wave": 8,
+    "waveGroup": 2,
+    "waveInGroup": 3,
+    "fires": 242
+  },
+  {
+    "wave": 9,
+    "waveGroup": 2,
+    "waveInGroup": 4,
+    "fires": 416
+  },
+  {
+    "wave": 10,
+    "waveGroup": 2,
+    "waveInGroup": 5,
+    "fires": 644
+  },
+  {
+    "wave": 11,
+    "waveGroup": 3,
+    "waveInGroup": 1,
+    "fires": 230
+  },
+  {
+    "wave": 12,
+    "waveGroup": 3,
+    "waveInGroup": 2,
+    "fires": 149
+  },
+  {
+    "wave": 13,
+    "waveGroup": 3,
+    "waveInGroup": 3,
+    "fires": 245
+  },
+  {
+    "wave": 14,
+    "waveGroup": 3,
+    "waveInGroup": 4,
+    "fires": 297
+  },
+  {
+    "wave": 15,
+    "waveGroup": 3,
+    "waveInGroup": 5,
+    "fires": 479
+  },
+  {
+    "wave": 16,
+    "waveGroup": 4,
+    "waveInGroup": 1,
+    "fires": 209
+  },
+  {
+    "wave": 17,
+    "waveGroup": 4,
+    "waveInGroup": 2,
+    "fires": 396
+  },
+  {
+    "wave": 18,
+    "waveGroup": 4,
+    "waveInGroup": 3,
+    "fires": 489
+  },
+  {
+    "wave": 19,
+    "waveGroup": 4,
+    "waveInGroup": 4,
+    "fires": 594
+  },
+  {
+    "wave": 20,
+    "waveGroup": 4,
+    "waveInGroup": 5,
+    "fires": 586
+  },
+  {
+    "wave": 21,
+    "waveGroup": 5,
+    "waveInGroup": 1,
+    "fires": 241
+  },
+  {
+    "wave": 22,
+    "waveGroup": 5,
+    "waveInGroup": 2,
+    "fires": 358
+  },
+  {
+    "wave": 23,
+    "waveGroup": 5,
+    "waveInGroup": 3,
+    "fires": 382
+  },
+  {
+    "wave": 24,
+    "waveGroup": 5,
+    "waveInGroup": 4,
+    "fires": 437
+  },
+  {
+    "wave": 25,
+    "waveGroup": 5,
+    "waveInGroup": 5,
+    "fires": 453
+  },
+  {
+    "wave": 26,
+    "waveGroup": 6,
+    "waveInGroup": 1,
+    "fires": 175
+  },
+  {
+    "wave": 27,
+    "waveGroup": 6,
+    "waveInGroup": 2,
+    "fires": 215
+  },
+  {
+    "wave": 28,
+    "waveGroup": 6,
+    "waveInGroup": 3,
+    "fires": 274
+  },
+  {
+    "wave": 29,
+    "waveGroup": 6,
+    "waveInGroup": 4,
+    "fires": 360
+  },
+  {
+    "wave": 30,
+    "waveGroup": 6,
+    "waveInGroup": 5,
+    "fires": 469
+  },
+  {
+    "wave": 31,
+    "waveGroup": 7,
+    "waveInGroup": 1,
+    "fires": 421
+  },
+  {
+    "wave": 32,
+    "waveGroup": 7,
+    "waveInGroup": 2,
+    "fires": 504
+  },
+  {
+    "wave": 33,
+    "waveGroup": 7,
+    "waveInGroup": 3,
+    "fires": 542
+  },
+  {
+    "wave": 34,
+    "waveGroup": 7,
+    "waveInGroup": 4,
+    "fires": 826
+  },
+  {
+    "wave": 35,
+    "waveGroup": 7,
+    "waveInGroup": 5,
+    "fires": 942
+  },
+  {
+    "wave": 36,
+    "waveGroup": 8,
+    "waveInGroup": 1,
+    "fires": 496
+  },
+  {
+    "wave": 37,
+    "waveGroup": 8,
+    "waveInGroup": 2,
+    "fires": 783
+  },
+  {
+    "wave": 38,
+    "waveGroup": 8,
+    "waveInGroup": 3,
+    "fires": 910
+  },
+  {
+    "wave": 39,
+    "waveGroup": 8,
+    "waveInGroup": 4,
+    "fires": 889
+  },
+  {
+    "wave": 40,
+    "waveGroup": 8,
+    "waveInGroup": 5,
+    "fires": 692
+  },
+  {
+    "wave": 41,
+    "waveGroup": 9,
+    "waveInGroup": 1,
+    "fires": 485
+  },
+  {
+    "wave": 42,
+    "waveGroup": 9,
+    "waveInGroup": 2,
+    "fires": 629
+  },
+  {
+    "wave": 43,
+    "waveGroup": 9,
+    "waveInGroup": 3,
+    "fires": 841
+  },
+  {
+    "wave": 44,
+    "waveGroup": 9,
+    "waveInGroup": 4,
+    "fires": 1001
+  },
+  {
+    "wave": 45,
+    "waveGroup": 9,
+    "waveInGroup": 5,
+    "fires": 779
+  },
+  {
+    "wave": 46,
+    "waveGroup": 10,
+    "waveInGroup": 1,
+    "fires": 536
+  },
+  {
+    "wave": 47,
+    "waveGroup": 10,
+    "waveInGroup": 2,
+    "fires": 740
+  },
+  {
+    "wave": 48,
+    "waveGroup": 10,
+    "waveInGroup": 3,
+    "fires": 787
+  },
+  {
+    "wave": 49,
+    "waveGroup": 10,
+    "waveInGroup": 4,
+    "fires": 1147
+  },
+  {
+    "wave": 50,
+    "waveGroup": 10,
+    "waveInGroup": 5,
+    "fires": 1094
+  },
+  {
+    "wave": 51,
+    "waveGroup": 11,
+    "waveInGroup": 1,
+    "fires": 427
+  },
+  {
+    "wave": 52,
+    "waveGroup": 11,
+    "waveInGroup": 2,
+    "fires": 584
+  },
+  {
+    "wave": 53,
+    "waveGroup": 11,
+    "waveInGroup": 3,
+    "fires": 735
+  },
+  {
+    "wave": 54,
+    "waveGroup": 11,
+    "waveInGroup": 4,
+    "fires": 763
+  },
+  {
+    "wave": 55,
+    "waveGroup": 11,
+    "waveInGroup": 5,
+    "fires": 990
+  },
+  {
+    "wave": 56,
+    "waveGroup": 12,
+    "waveInGroup": 1,
+    "fires": 815
+  },
+  {
+    "wave": 57,
+    "waveGroup": 12,
+    "waveInGroup": 2,
+    "fires": 806
+  },
+  {
+    "wave": 58,
+    "waveGroup": 12,
+    "waveInGroup": 3,
+    "fires": 962
+  },
+  {
+    "wave": 59,
+    "waveGroup": 12,
+    "waveInGroup": 4,
+    "fires": 1148
+  },
+  {
+    "wave": 60,
+    "waveGroup": 12,
+    "waveInGroup": 5,
+    "fires": 1259
+  },
+  {
+    "wave": 61,
+    "waveGroup": 13,
+    "waveInGroup": 1,
+    "fires": 878
+  },
+  {
+    "wave": 62,
+    "waveGroup": 13,
+    "waveInGroup": 2,
+    "fires": 1101
+  },
+  {
+    "wave": 63,
+    "waveGroup": 13,
+    "waveInGroup": 3,
+    "fires": 1305
+  },
+  {
+    "wave": 64,
+    "waveGroup": 13,
+    "waveInGroup": 4,
+    "fires": 1197
+  },
+  {
+    "wave": 65,
+    "waveGroup": 13,
+    "waveInGroup": 5,
+    "fires": 1652
+  },
+  {
+    "wave": 66,
+    "waveGroup": 14,
+    "waveInGroup": 1,
+    "fires": 711
+  },
+  {
+    "wave": 67,
+    "waveGroup": 14,
+    "waveInGroup": 2,
+    "fires": 674
+  },
+  {
+    "wave": 68,
+    "waveGroup": 14,
+    "waveInGroup": 3,
+    "fires": 748
+  },
+  {
+    "wave": 69,
+    "waveGroup": 14,
+    "waveInGroup": 4,
+    "fires": 1256
+  },
+  {
+    "wave": 70,
+    "waveGroup": 14,
+    "waveInGroup": 5,
+    "fires": 1763
+  },
+  {
+    "wave": 71,
+    "waveGroup": 15,
+    "waveInGroup": 1,
+    "fires": 787
+  },
+  {
+    "wave": 72,
+    "waveGroup": 15,
+    "waveInGroup": 2,
+    "fires": 1092
+  },
+  {
+    "wave": 73,
+    "waveGroup": 15,
+    "waveInGroup": 3,
+    "fires": 1094
+  },
+  {
+    "wave": 74,
+    "waveGroup": 15,
+    "waveInGroup": 4,
+    "fires": 1177
+  },
+  {
+    "wave": 75,
+    "waveGroup": 15,
+    "waveInGroup": 5,
+    "fires": 1659
+  },
+  {
+    "wave": 76,
+    "waveGroup": 16,
+    "waveInGroup": 1,
+    "fires": 765
+  },
+  {
+    "wave": 77,
+    "waveGroup": 16,
+    "waveInGroup": 2,
+    "fires": 1016
+  },
+  {
+    "wave": 78,
+    "waveGroup": 16,
+    "waveInGroup": 3,
+    "fires": 1359
+  },
+  {
+    "wave": 79,
+    "waveGroup": 16,
+    "waveInGroup": 4,
+    "fires": 1545
+  },
+  {
+    "wave": 80,
+    "waveGroup": 16,
+    "waveInGroup": 5,
+    "fires": 2621
+  },
+  {
+    "wave": 81,
+    "waveGroup": 17,
+    "waveInGroup": 1,
+    "fires": 1421
+  },
+  {
+    "wave": 82,
+    "waveGroup": 17,
+    "waveInGroup": 2,
+    "fires": 1560
+  },
+  {
+    "wave": 83,
+    "waveGroup": 17,
+    "waveInGroup": 3,
+    "fires": 2303
+  },
+  {
+    "wave": 84,
+    "waveGroup": 17,
+    "waveInGroup": 4,
+    "fires": 2761
+  },
+  {
+    "wave": 85,
+    "waveGroup": 17,
+    "waveInGroup": 5,
+    "fires": 2648
+  },
+  {
+    "wave": 86,
+    "waveGroup": 18,
+    "waveInGroup": 1,
+    "fires": 1439
+  },
+  {
+    "wave": 87,
+    "waveGroup": 18,
+    "waveInGroup": 2,
+    "fires": 1953
+  },
+  {
+    "wave": 88,
+    "waveGroup": 18,
+    "waveInGroup": 3,
+    "fires": 2566
+  },
+  {
+    "wave": 89,
+    "waveGroup": 18,
+    "waveInGroup": 4,
+    "fires": 2883
+  },
+  {
+    "wave": 90,
+    "waveGroup": 18,
+    "waveInGroup": 5,
+    "fires": 3216
+  },
+  {
+    "wave": 91,
+    "waveGroup": 19,
+    "waveInGroup": 1,
+    "fires": 1440
+  },
+  {
+    "wave": 92,
+    "waveGroup": 19,
+    "waveInGroup": 2,
+    "fires": 1686
+  },
+  {
+    "wave": 93,
+    "waveGroup": 19,
+    "waveInGroup": 3,
+    "fires": 2020
+  },
+  {
+    "wave": 94,
+    "waveGroup": 19,
+    "waveInGroup": 4,
+    "fires": 1943
+  },
+  {
+    "wave": 95,
+    "waveGroup": 19,
+    "waveInGroup": 5,
+    "fires": 2485
+  },
+  {
+    "wave": 96,
+    "waveGroup": 20,
+    "waveInGroup": 1,
+    "fires": 1664
+  },
+  {
+    "wave": 97,
+    "waveGroup": 20,
+    "waveInGroup": 2,
+    "fires": 2171
+  },
+  {
+    "wave": 98,
+    "waveGroup": 20,
+    "waveInGroup": 3,
+    "fires": 2350
+  },
+  {
+    "wave": 99,
+    "waveGroup": 20,
+    "waveInGroup": 4,
+    "fires": 2709
+  },
+  {
+    "wave": 100,
+    "waveGroup": 20,
+    "waveInGroup": 5,
+    "fires": 3534
+  },
+  {
+    "wave": 101,
+    "waveGroup": 21,
+    "waveInGroup": 1,
+    "fires": 1223
+  },
+  {
+    "wave": 102,
+    "waveGroup": 21,
+    "waveInGroup": 2,
+    "fires": 1329
+  },
+  {
+    "wave": 103,
+    "waveGroup": 21,
+    "waveInGroup": 3,
+    "fires": 1797
+  },
+  {
+    "wave": 104,
+    "waveGroup": 21,
+    "waveInGroup": 4,
+    "fires": 2163
+  },
+  {
+    "wave": 105,
+    "waveGroup": 21,
+    "waveInGroup": 5,
+    "fires": 2683
+  },
+  {
+    "wave": 106,
+    "waveGroup": 22,
+    "waveInGroup": 1,
+    "fires": 1812
+  },
+  {
+    "wave": 107,
+    "waveGroup": 22,
+    "waveInGroup": 2,
+    "fires": 1883
+  },
+  {
+    "wave": 108,
+    "waveGroup": 22,
+    "waveInGroup": 3,
+    "fires": 2533
+  },
+  {
+    "wave": 109,
+    "waveGroup": 22,
+    "waveInGroup": 4,
+    "fires": 2868
+  },
+  {
+    "wave": 110,
+    "waveGroup": 22,
+    "waveInGroup": 5,
+    "fires": 3911
+  },
+  {
+    "wave": 111,
+    "waveGroup": 23,
+    "waveInGroup": 1,
+    "fires": 1155
+  },
+  {
+    "wave": 112,
+    "waveGroup": 23,
+    "waveInGroup": 2,
+    "fires": 1250
+  },
+  {
+    "wave": 113,
+    "waveGroup": 23,
+    "waveInGroup": 3,
+    "fires": 1363
+  },
+  {
+    "wave": 114,
+    "waveGroup": 23,
+    "waveInGroup": 4,
+    "fires": 1636
+  },
+  {
+    "wave": 115,
+    "waveGroup": 23,
+    "waveInGroup": 5,
+    "fires": 2956
+  },
+  {
+    "wave": 116,
+    "waveGroup": 24,
+    "waveInGroup": 1,
+    "fires": 1372
+  },
+  {
+    "wave": 117,
+    "waveGroup": 24,
+    "waveInGroup": 2,
+    "fires": 1077
+  },
+  {
+    "wave": 118,
+    "waveGroup": 24,
+    "waveInGroup": 3,
+    "fires": 2155
+  },
+  {
+    "wave": 119,
+    "waveGroup": 24,
+    "waveInGroup": 4,
+    "fires": 1579
+  },
+  {
+    "wave": 120,
+    "waveGroup": 24,
+    "waveInGroup": 5,
+    "fires": 2636
+  },
+  {
+    "wave": 121,
+    "waveGroup": 25,
+    "waveInGroup": 1,
+    "fires": 1269
+  },
+  {
+    "wave": 122,
+    "waveGroup": 25,
+    "waveInGroup": 2,
+    "fires": 1458
+  },
+  {
+    "wave": 123,
+    "waveGroup": 25,
+    "waveInGroup": 3,
+    "fires": 1534
+  },
+  {
+    "wave": 124,
+    "waveGroup": 25,
+    "waveInGroup": 4,
+    "fires": 1836
+  },
+  {
+    "wave": 125,
+    "waveGroup": 25,
+    "waveInGroup": 5,
+    "fires": 2627
+  },
+  {
+    "wave": 126,
+    "waveGroup": 26,
+    "waveInGroup": 1,
+    "fires": 1549
+  },
+  {
+    "wave": 127,
+    "waveGroup": 26,
+    "waveInGroup": 2,
+    "fires": 1521
+  },
+  {
+    "wave": 128,
+    "waveGroup": 26,
+    "waveInGroup": 3,
+    "fires": 1845
+  },
+  {
+    "wave": 129,
+    "waveGroup": 26,
+    "waveInGroup": 4,
+    "fires": 1380
+  },
+  {
+    "wave": 130,
+    "waveGroup": 26,
+    "waveInGroup": 5,
+    "fires": 2952
+  },
+  {
+    "wave": 131,
+    "waveGroup": 27,
+    "waveInGroup": 1,
+    "fires": 1074
+  },
+  {
+    "wave": 132,
+    "waveGroup": 27,
+    "waveInGroup": 2,
+    "fires": 1306
+  },
+  {
+    "wave": 133,
+    "waveGroup": 27,
+    "waveInGroup": 3,
+    "fires": 1481
+  },
+  {
+    "wave": 134,
+    "waveGroup": 27,
+    "waveInGroup": 4,
+    "fires": 1876
+  },
+  {
+    "wave": 135,
+    "waveGroup": 27,
+    "waveInGroup": 5,
+    "fires": 1868
+  },
+  {
+    "wave": 136,
+    "waveGroup": 28,
+    "waveInGroup": 1,
+    "fires": 880
+  },
+  {
+    "wave": 137,
+    "waveGroup": 28,
+    "waveInGroup": 2,
+    "fires": 998
+  },
+  {
+    "wave": 138,
+    "waveGroup": 28,
+    "waveInGroup": 3,
+    "fires": 1045
+  },
+  {
+    "wave": 139,
+    "waveGroup": 28,
+    "waveInGroup": 4,
+    "fires": 1313
+  },
+  {
+    "wave": 140,
+    "waveGroup": 28,
+    "waveInGroup": 5,
+    "fires": 2617
+  },
+  {
+    "wave": 141,
+    "waveGroup": 29,
+    "waveInGroup": 1,
+    "fires": 735
+  },
+  {
+    "wave": 142,
+    "waveGroup": 29,
+    "waveInGroup": 2,
+    "fires": 973
+  },
+  {
+    "wave": 143,
+    "waveGroup": 29,
+    "waveInGroup": 3,
+    "fires": 830
+  },
+  {
+    "wave": 144,
+    "waveGroup": 29,
+    "waveInGroup": 4,
+    "fires": 1507
+  },
+  {
+    "wave": 145,
+    "waveGroup": 29,
+    "waveInGroup": 5,
+    "fires": 2711
+  },
+  {
+    "wave": 146,
+    "waveGroup": 30,
+    "waveInGroup": 1,
+    "fires": 3122
+  }
+]

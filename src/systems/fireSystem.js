@@ -1,6 +1,6 @@
 // Fire System - Manages fire ignition, spreading, and extinguishing
 
-import { CONFIG, getFireTypeConfig, getFireSpawnProbabilities, getFireTypeStrengthRank, getBaseSpreadRate, getPowerUpMultiplier, getNextFireType, getFireSpreadScalingWaveInGroup, getEffectiveIgnitionChance, getHeroPowerPathFireSpreadMultiplier, getHeroPowerFireSpreadResistanceMultiplier, getHeroPowerFireRegrowMultiplier } from '../config.js';
+import { CONFIG, getWaveExtinguishPar, getFireTypeConfig, getFireSpawnProbabilities, getFireTypeStrengthRank, getBaseSpreadRate, getPowerUpMultiplier, getNextFireType, getFireSpreadScalingWaveInGroup, getEffectiveIgnitionChance, getHeroPowerPathFireSpreadMultiplier, getHeroPowerFireSpreadResistanceMultiplier, getHeroPowerFireRegrowMultiplier } from '../config.js';
 import { hexDistance, getHexesInRing } from '../utils/hexMath.js';
 import { rngSim } from '../utils/rng.js';
 
@@ -49,6 +49,8 @@ export class FireSystem {
       cataclysm: 0,
       blackfyre: 0,
     };
+    // par.wav already played for the active wave (reset when the next wave starts).
+    this.parSfxPlayedThisWave = false;
     
     // Current wave group for fire progression
     this.currentWaveGroup = 1;
@@ -795,11 +797,7 @@ export class FireSystem {
         fireIgnitedBySpawn: false,
       });
       
-      // Track this fire as extinguished
-      if (fireType && this.firesExtinguishedThisWave[fireType] !== undefined) {
-        this.firesExtinguishedThisWave[fireType]++;
-      }
-      this.gameState?.runStats?.recordFireExtinguished?.(fireType);
+      this.recordExtinguishedFire(fireType);
       
       // Trigger extinguish visual effect
       try {
@@ -920,11 +918,7 @@ export class FireSystem {
           maxExtinguishTime: 0,
         });
         
-        // Track this fire as extinguished (even though it burned out naturally)
-        if (fireType && this.firesExtinguishedThisWave[fireType] !== undefined) {
-          this.firesExtinguishedThisWave[fireType]++;
-        }
-        this.gameState?.runStats?.recordFireExtinguished?.(fireType);
+        this.recordExtinguishedFire(fireType);
 
         // Update status panel when fire burns out (coalesced; updateBurnout currently disabled)
         if (typeof window !== 'undefined' && window.scheduleUIRefresh) {
@@ -949,6 +943,45 @@ export class FireSystem {
       cataclysm: 0,
       blackfyre: 0,
     };
+    this.parSfxPlayedThisWave = false;
+  }
+
+  /**
+   * Count one extinguished fire toward this wave and play par.wav the moment the total crosses par.
+   * @param {string} fireType
+   */
+  recordExtinguishedFire(fireType) {
+    const bucket = this.firesExtinguishedThisWave;
+    const countsTowardPar = !!(fireType && bucket && bucket[fireType] !== undefined);
+    const before = countsTowardPar ? this.getTotalFiresExtinguishedThisWave() : 0;
+    if (countsTowardPar) bucket[fireType]++;
+    this.gameState?.runStats?.recordFireExtinguished?.(fireType);
+    if (countsTowardPar) this.maybePlayParAchievedSfx(before);
+  }
+
+  /**
+   * Once per active wave, when fires extinguished reach that wave's par: toast + par.wav.
+   * Untimed survival (par 0) stays silent. A missing par.wav is a no-op until the file is added.
+   * @param {number} countBefore
+   */
+  maybePlayParAchievedSfx(countBefore) {
+    if (this.parSfxPlayedThisWave) return;
+    const wave = this.gameState?.wave;
+    if (!wave?.isActive) return;
+    const waveNumber = Math.max(1, Math.floor(Number(wave.number)) || 1);
+    const par = getWaveExtinguishPar(waveNumber);
+    if (par <= 0) return;
+    const after = this.getTotalFiresExtinguishedThisWave();
+    if (countBefore >= par || after < par) return;
+    this.parSfxPlayedThisWave = true;
+    this.gameState?.notificationSystem?.showToast?.(
+      `Par achieved! ${after.toLocaleString()}/${par.toLocaleString()} fires extinguished.`,
+      3000,
+      'positive',
+    );
+    if (typeof window !== 'undefined' && window.AudioManager?.playSFX) {
+      window.AudioManager.playSFX('par', { maxConcurrent: 1 });
+    }
   }
 
   /**

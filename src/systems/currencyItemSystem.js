@@ -1,6 +1,6 @@
 // Currency Item System - Manages currency items that spawn from mystery boxes
 
-import { CONFIG, getFireTypeConfig, addPlayerScore, getPowerUpMultiplier, resolveWaterTankTypeIdFromPoolRow, getHeroPowerFireDamageResistanceMultiplier, getSuppressionBombTotalUses, clampSuppressionBombLevel, getSuppressionBombMaxLevel, applyCurrencyGainBonuses } from '../config.js';
+import { CONFIG, getFireTypeConfig, addPlayerScore, getPowerUpMultiplier, resolveWaterTankTypeIdFromPoolRow, getHeroPowerFireDamageResistanceMultiplier, getSuppressionBombTotalUses, clampSuppressionBombLevel, getSuppressionBombMaxLevel, applyCurrencyGainBonuses, getShieldItemSpriteFilename, clampShieldLevel } from '../config.js';
 import { getNeighbors } from '../utils/hexMath.js';
 import { filterWeightedRewardPool, isWeightedRewardUnlockedInRun } from '../utils/rewardPoolUnlocks.js';
 import { grantTreeJuice } from '../utils/treeJuiceUI.js';
@@ -97,12 +97,10 @@ function getCurrencyItemCollectSpriteSpec(item) {
       return { spriteCategory: 'items', spriteFilename: 'xp.png' };
     case 'movement_token':
       return { spriteCategory: 'items', spriteFilename: 'movement_token.png' };
-    case 'shield': {
-      const level = Math.min(4, Math.max(1, item.value || 1));
-      return { spriteCategory: 'items', spriteFilename: `shield_${level}.png` };
-    }
+    case 'shield':
+      return { spriteCategory: 'items', spriteFilename: getShieldItemSpriteFilename() };
     case 'suppression_bomb': {
-      const level = Math.min(4, Math.max(1, item.value || 1));
+      const level = clampSuppressionBombLevel(item.value || 1);
       return { spriteCategory: 'items', spriteFilename: `suppression_${level}.png` };
     }
     case 'upgrade_plans':
@@ -144,7 +142,7 @@ export class CurrencyItemSystem {
    * @param {number} q - Hex q coordinate
    * @param {number} r - Hex r coordinate
    * @param {string} itemType - Type of item: 'currency', 'xp', 'movement_token', 'shield', 'suppression_bomb', 'upgrade_plans', 'tree_juice'
-   * @param {number} value - Value for currency/xp (amount), shield level (1-4), suppression_bomb level (1–max), upgrade_plans/supercharger count, or 1 for movement_token
+   * @param {number} value - Value for currency/xp (amount), shield tier (legacy level field; always normalized), suppression_bomb level (1–max), upgrade_plans/supercharger count, or 1 for movement_token
    * @param {boolean} fromMystery - True when spawned from a mystery box cluster (for boss triggers)
    * @param {{ skipSpawnBounce?: boolean, allowPath?: boolean, allowBurning?: boolean, allowOccupied?: boolean, spawnedFromHero?: boolean, heroThrow?: { fromX: number, fromY: number, durationMs?: number, spin?: number, delayMs?: number } }} [spawnOptions] - Set skipSpawnBounce when restoring from save (no drop-in animation). allowPath lets a path hex hold the pickup. allowBurning lets it land on fire. allowOccupied lets it share a hex that already holds another map object (not another pickup). heroThrow arcs the sprite from a hero portrait. spawnedFromHero marks a restored hero toss so collecting it still provokes the boss.
    * @returns {string|null} Item ID or null if spawn failed
@@ -233,7 +231,8 @@ export class CurrencyItemSystem {
    * @param {number} count - Number of items to spawn (1 to max)
    * @param {Array} dropPool - Array of {type, weight, minValue?, maxValue?, level?} objects.
    *   For type 'xp', minValue/maxValue define inclusive random XP (like money).
-   *   For type 'shield' or 'suppression_bomb', set level (1–4) per entry; multiple rows = weighted levels. If level is omitted, a random level 1–4 is used.
+   *   For suppression_bomb, set level per entry (multiple rows = weighted levels); omit level to roll random unlocked level.
+   *   For shield, level is optional (ignored — single tier); omit level for a standard shield drop.
    * @returns {number} Number of items actually spawned
    */
   spawnCurrencyItemsInCluster(centerQ, centerR, count, dropPool) {
@@ -319,12 +318,11 @@ export class CurrencyItemSystem {
           });
         }
       } else if (selectedItem.type === 'shield') {
-        let level;
-        if (selectedItem.level != null && Number.isFinite(Number(selectedItem.level))) {
-          level = Math.min(4, Math.max(1, Math.round(Number(selectedItem.level))));
-        } else {
-          level = rngLoot().intRange(1, 4);
-        }
+        const level = clampShieldLevel(
+          selectedItem.level != null && Number.isFinite(Number(selectedItem.level))
+            ? selectedItem.level
+            : 1
+        );
         didSpawn = !!this.spawnCurrencyItem(q, r, 'shield', level, true);
       } else if (selectedItem.type === 'suppression_bomb') {
         let level;
@@ -405,13 +403,13 @@ export class CurrencyItemSystem {
       if (!this.gameState.player.inventory.purchasedShields) {
         this.gameState.player.inventory.purchasedShields = [];
       }
-      const level = Math.min(4, Math.max(1, item.value || 1));
+      const level = clampShieldLevel(item.value || 1);
       this.gameState.player.inventory.purchasedShields.push({ type: 'shield', level });
     } else if (item.itemType === 'suppression_bomb') {
       if (!this.gameState.player.inventory.purchasedSuppressionBombs) {
         this.gameState.player.inventory.purchasedSuppressionBombs = [];
       }
-      const level = Math.min(4, Math.max(1, item.value || 1));
+      const level = clampSuppressionBombLevel(item.value || 1);
       const totalUses = getSuppressionBombTotalUses(level);
       this.gameState.player.inventory.purchasedSuppressionBombs.push({
         type: 'suppression_bomb',

@@ -1,8 +1,8 @@
-import { CONFIG, getTowerUnlockStatus, isTowerRepairShopUnlocked, getSuppressionBombMaxLevel } from '../config.js';
+import { CONFIG, getTowerUnlockStatus, isTowerRepairShopUnlocked, getSuppressionBombMaxLevel, getShieldMaxLevel } from '../config.js';
 import { isMetaItemUnlocked } from './metaProgression.js';
 
 const MULTI_LEVEL_SHOP_TYPES = ['suppression_bomb', 'shield'];
-const SHIELD_MAX_LEVEL = 4;
+const SHIELD_MAX_LEVEL = getShieldMaxLevel();
 const SHOP_TOWER_TYPES = ['jet', 'spread', 'pulsing', 'rain', 'bomber', 'sentinel', 'perimeter', 'charge'];
 const SHOP_ITEMS_CATEGORY_TYPES = [
   'town_health',
@@ -13,11 +13,11 @@ const SHOP_ITEMS_CATEGORY_TYPES = [
   'parts_voucher',
   'token_voucher',
   'suppression_bundle',
-  'shield_bundle',
+  'hexelixir',
 ];
 
 /**
- * Key used in player.seenShopItems — matches shop tile itemType (e.g. shield_2, powerup_fire_resistance).
+ * Key used in player.seenShopItems — matches shop tile itemType (e.g. shield_1, powerup_fire_resistance).
  */
 export function getShopSeenKey(itemType) {
   if (!itemType) return null;
@@ -78,7 +78,7 @@ function isShopItemsCategoryEntryVisible(gameState, itemType) {
   if (itemType === 'token_voucher') return isMetaItemUnlocked(gameState, 'token_voucher');
   if (itemType === 'tower_sellback') return isMetaItemUnlocked(gameState, 'tower_sellback');
   if (itemType === 'tower_repair') return true;
-  if (itemType === 'suppression_bundle' || itemType === 'shield_bundle') {
+  if (itemType === 'suppression_bundle') {
     return isMetaItemUnlocked(gameState, itemType);
   }
   if (!isMetaItemUnlocked(gameState, itemType)) return false;
@@ -117,7 +117,7 @@ export function getUnseenVisibleShopItemSlots(gameState, playerLevel) {
   for (const itemType of MULTI_LEVEL_SHOP_TYPES) {
     const maxLevel = itemType === 'suppression_bomb' ? getSuppressionBombMaxLevel() : SHIELD_MAX_LEVEL;
     for (let level = 1; level <= maxLevel; level++) {
-      // Per-level meta gate (e.g. suppression_bomb_5); levels without a meta entry stay unlocked.
+      // Per-level meta gate (e.g. suppression_bomb_4); levels without a meta entry stay unlocked.
       if (!isMetaItemUnlocked(gameState, `${itemType}_${level}`)) continue;
       const slotKey = `${itemType}_${level}`;
       if (isUnlockedShopSlot(gameState, itemType, playerLevel, level) && !isShopItemSeen(gameState, slotKey)) {
@@ -173,7 +173,6 @@ export function seedAnnouncedUnlocksFromPlayerLevel(gameState) {
     'suppression_bomb',
     'shield',
     'suppression_bundle',
-    'shield_bundle',
     'town_health',
     'upgrade_token',
   ];

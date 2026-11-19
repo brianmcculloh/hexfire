@@ -4,7 +4,12 @@ import { CONFIG, getArtifactById } from '../config.js';
 import { getHintByTrigger } from '../hints.js';
 import { axialToPixel } from '../utils/hexMath.js';
 import { setLocalStorageItemWithRetry } from '../utils/localStorageQuota.js';
-import { isItemRevealEventTarget } from '../utils/itemReveal.js';
+import {
+  isItemRevealEventTarget,
+  isItemRevealOpen,
+  isScreenBlockingPostRevealTips,
+} from '../utils/itemReveal.js';
+import { fitCheebryCornerWrap } from '../utils/cheebryCorner.js';
 
 const SEEN_STORAGE_KEY = 'hexfire_hints_seen';
 const SHOP_TAB_OPENED_KEY = 'hexfire_shop_tab_opened';
@@ -264,6 +269,8 @@ export class HintSystem {
     }
     if (gs.isUpgradeSelectionMode || gs.isDungeonRewardMode || gs.isBundleReceiptMode) return false;
     if (gs.isRepairSelectionMode || gs.isPartsRecycleMode) return false;
+    if (isItemRevealOpen()) return false;
+    if (entry.hint.waitUntilUnblocked && isScreenBlockingPostRevealTips(gs)) return false;
     return true;
   }
 
@@ -291,6 +298,9 @@ export class HintSystem {
     this.stepIndex = entry.startStepIndex || 0;
     this._paintedStep = null;
     document.body.classList.add('hint-active');
+    if (entry.hint.dismissOnOutsideClick) {
+      document.body.classList.add('hint-active-soft');
+    }
     if (together) this._showTogether();
     else this._showStep();
   }
@@ -774,6 +784,8 @@ export class HintSystem {
     } else if (step.point === 'artifactItem') {
       const item = this._artifactItemElement(this.active?.context);
       item?.classList.add('hint-allowed');
+    } else if (this.active?.hint?.dismissOnOutsideClick && step.target) {
+      document.querySelector(step.target)?.classList.add('hint-allowed');
     }
     this._allowPlacementContinue();
     this._scrollHexIntoView(step);
@@ -781,6 +793,13 @@ export class HintSystem {
 
   _prepareStep(step) {
     if (step.openSidebar && window.toggleSidebar) window.toggleSidebar(true);
+    if (step.focusInventoryItems) {
+      window.switchTab?.('inventory', true);
+      window.switchInventorySubTab?.('items');
+      if (step.target) {
+        document.querySelector(step.target)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      }
+    }
     if (!step.focusCollection) return;
     window.switchTab?.('inventory', true);
     window.switchInventorySubTab?.('artifacts');
@@ -1018,6 +1037,7 @@ export class HintSystem {
       bubble.style.maxWidth = `${Math.min(350, Math.max(220, maxBubble))}px`;
     }
 
+    fitCheebryCornerWrap(bubble);
     void bubble.offsetHeight;
     const bubbleRect = bubble.getBoundingClientRect();
     let shiftX = 0;
@@ -1055,7 +1075,7 @@ export class HintSystem {
     this._hideExtraHintArrows();
     document.querySelectorAll('.hint-allowed').forEach((el) => el.classList.remove('hint-allowed'));
     document.querySelectorAll('.hint-click-target').forEach((el) => el.classList.remove('hint-click-target'));
-    document.body.classList.remove('hint-active');
+    document.body.classList.remove('hint-active', 'hint-active-soft');
 
     window.setTimeout(() => {
       if (this.active) return;
@@ -1117,6 +1137,19 @@ export class HintSystem {
     return true;
   }
 
+  _isClickInsideHintUi(target) {
+    return !!target?.closest?.('#hintArrow, .hint-arrow');
+  }
+
+  /** Backdrop dismiss: close the tip without blocking the click (map, sidebar, etc.). */
+  _dismissOnOutsideClick(e, target) {
+    if (!this.active?.hint?.dismissOnOutsideClick) return false;
+    if (this._isClickInsideHintUi(target)) return false;
+    if (e.type !== 'click') return true;
+    this._finish();
+    return true;
+  }
+
   _onPointer(e) {
     if (!this.active) return;
     if (isItemRevealEventTarget(e.target)) return;
@@ -1153,6 +1186,8 @@ export class HintSystem {
       return;
     }
 
+    if (this._dismissOnOutsideClick(e, target)) return;
+
     if (e.type === 'click') this._showBlockedNotice(e.clientX, e.clientY);
     e.preventDefault();
     e.stopPropagation();
@@ -1179,6 +1214,8 @@ export class HintSystem {
       }
       return;
     }
+
+    if (this._dismissOnOutsideClick(e, target)) return;
 
     if (e.type === 'click') this._showBlockedNotice(e.clientX, e.clientY);
     e.preventDefault();

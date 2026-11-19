@@ -1,6 +1,6 @@
 // Suppression Bomb System - Manages suppression bomb placement, detection, and explosions
 
-import { CONFIG, getSuppressionBombRadius, getSuppressionBombCost, getSuppressionBombImpactZone, getSuppressionBombTotalUses, getEffectiveSuppressionBombPower, getSuppressionBombMaxLevel, clampSuppressionBombLevel } from '../config.js';
+import { CONFIG, getSuppressionBombRadius, getSuppressionBombCost, getSuppressionBombImpactZone, getSuppressionBombTotalUses, getEffectiveSuppressionBombPower, getSuppressionBombMaxLevel, clampSuppressionBombLevel, normalizeSuppressionBombStoredUses } from '../config.js';
 import { getNeighbors } from '../utils/hexMath.js';
 import { beginWaterHitPass, endWaterHitPass } from '../utils/waterHitPass.js';
 
@@ -28,17 +28,21 @@ export class SuppressionBombSystem {
       return null;
     }
     
-    const safeLevel = clampSuppressionBombLevel(level);
+    const norm = normalizeSuppressionBombStoredUses(
+      level,
+      options.totalUses,
+      options.usesRemaining
+    );
     const bombId = `suppression_bomb_${suppressionBombIdCounter++}`;
     
     const bomb = {
       id: bombId,
       q,
       r,
-      level: safeLevel,
-      radius: getSuppressionBombRadius(safeLevel),
-      totalUses: Math.max(1, Math.floor(options.totalUses ?? getSuppressionBombTotalUses(safeLevel))),
-      usesRemaining: Math.max(1, Math.floor(options.usesRemaining ?? getSuppressionBombTotalUses(safeLevel))),
+      level: norm.level,
+      radius: getSuppressionBombRadius(norm.level),
+      totalUses: Math.max(1, norm.totalUses),
+      usesRemaining: Math.max(1, norm.usesRemaining),
       isActive: true,
       triggered: false,
       explosionTime: 0,
@@ -46,9 +50,6 @@ export class SuppressionBombSystem {
     
     this.suppressionBombs.set(bombId, bomb);
     this.gridSystem.placeSuppressionBomb(q, r, bombId);
-    if (!options.skipReflectHint) {
-      this.gameState.burningVaultSystem?.considerReflectHazardHint?.({ bomb });
-    }
     
     return bombId;
   }
@@ -141,7 +142,6 @@ export class SuppressionBombSystem {
     
     // Place at new position
     this.gridSystem.placeSuppressionBomb(newQ, newR, bombId);
-    this.gameState.burningVaultSystem?.considerReflectHazardHint?.({ bomb });
     
     return true;
   }
@@ -235,7 +235,7 @@ export class SuppressionBombSystem {
 
   /**
    * Explode a suppression bomb: extinguish fires in radius and apply water to map items (tanks, temp pickups, mystery, currency, dig sites), matching tower/bomber water behavior.
-   * Damage uses {@link CONFIG.SUPPRESSION_BOMB_POWER_LEVEL_1}–{@link CONFIG.SUPPRESSION_BOMB_POWER_LEVEL_5} via getSuppressionBombPower (not affected by Water Pressure / temp water multipliers).
+   * Damage uses {@link CONFIG.SUPPRESSION_BOMB_POWER_LEVEL_1}–{@link CONFIG.SUPPRESSION_BOMB_POWER_LEVEL_4} via getSuppressionBombPower (not affected by Water Pressure / temp water multipliers).
    * @param {Object} bomb - Suppression bomb data
    */
   explodeSuppressionBomb(bomb) {

@@ -5,6 +5,7 @@ import {
   bindSettingsDismiss,
   hideAllTowerSettingsModals,
   highlightedTowerSettingsId,
+  layoutNumericControlGrid,
   placeSettingsPanel,
   readPerimeterRing,
   registerTowerSettingsHider,
@@ -119,6 +120,8 @@ export function showPerimeterModeModal(gameState, tower, clientX, clientY, optio
   let setAll = { isOn: () => false };
   const minRing = CONFIG.PERIMETER_RING_MIN ?? 1;
   const maxRing = CONFIG.PERIMETER_RING_MAX ?? 10;
+  const ringCount = maxRing - minRing + 1;
+  layoutNumericControlGrid(buttonsWrap, ringCount, 2);
 
   const syncRingButtons = () => {
     buttonsWrap.querySelectorAll('.perimeter-mode-btn').forEach((el) => {

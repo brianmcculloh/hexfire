@@ -1,12 +1,17 @@
 // Renderer - Handles all canvas drawing operations
 
-import { CONFIG, getFireTypeConfig, getFireTypeDisplayColor, getShieldColorRgba, getHealthBarFillColor, getTowerRange, getSpreadTowerRange, getSuppressionBombImpactZone, getRainRange, getPowerUpGraphicFilename, getArtifactById, getBomberMinDistance, getBossPatternForWaveGroup, getBossPatternForSpeech, getHeroPatternForWaveGroup, getWaterTankTypeConfig, getWaterTankExplosionHexes, getWaterTankMapSpriteSize, getArtifactMapSpriteSize, getBurningVaultMapSpriteSize, getBurningContainerMapSpriteSize, getMapCollectibleSpriteBaseSize, isWaterTankSpriteFilename, isArtifactSpriteFilename, getCampaignEndWaveGroup, getGroveIncarnateHeroSpriteGroup, getGroveIncarnateHeroPatternGroup, isGroveIncarnateHeroPatternGroup, getBackgroundWaveGroupIndex, getSentinelTurretSizeMultiplier, getPerimeterTurretSizeMultiplier, getPerimeterTurretOffsetPx, getChargeTurretHeightMultiplier, getChargeTurretOffsetPx, clampPerimeterRing, getChargeImpactZone, clampChargeTargetDistance, normalizeChargeMode, clampSuppressionBombLevel, getTowerBaseHealth, getVortexLevelConfig, getPowerUpMultiplier, getHeroPowerFireDamageResistanceMultiplier, getTowerReachedSuperchargeLevelAttrs, getTowerSuperchargeRangeBonus, canTowerBeUpgraded, getTowerSpriteUpgradeLevel, isFinalSurvivalBossWaveGroup } from '../config.js';
+import { CONFIG, formatWaterDamageRate, getFireTypeConfig, getFireTypeDisplayColor, getShieldColorRgba, getHealthBarFillColor, getTowerRange, getSpreadTowerRange, getSuppressionBombImpactZone, getRainRange, getPowerUpGraphicFilename, getArtifactById, getBomberMinDistance, getBossPatternForWaveGroup, getBossPatternForSpeech, getHeroPatternForWaveGroup, getWaterTankTypeConfig, getWaterTankExplosionHexes, getWaterTankMapSpriteSize, getArtifactMapSpriteSize, getBurningVaultMapSpriteSize, getBurningContainerMapSpriteSize, getMapCollectibleSpriteBaseSize, isWaterTankSpriteFilename, isArtifactSpriteFilename, getCampaignEndWaveGroup, getGroveIncarnateHeroSpriteGroup, getGroveIncarnateHeroPatternGroup, isGroveIncarnateHeroPatternGroup, getBackgroundWaveGroupIndex, getSentinelTurretSizeMultiplier, getPerimeterTurretSizeMultiplier, getPerimeterTurretOffsetPx, getChargeTurretHeightMultiplier, getChargeTurretOffsetPx, clampPerimeterRing, getChargeImpactZone, clampChargeTargetDistance, normalizeChargeMode, clampSuppressionBombLevel, getShieldItemSpriteFilename, clampShieldLevel, getTowerBaseHealth, getVortexLevelConfig, getPowerUpMultiplier, getHeroPowerFireDamageResistanceMultiplier, getTowerReachedSuperchargeLevelAttrs, getTowerSuperchargeRangeBonus, canTowerBeUpgraded, getTowerSpriteUpgradeLevel, isFinalSurvivalBossWaveGroup, isTowerHeroBlessedVisually, isItemHeroBlessedVisually, getHeroBlessingVisualTargets } from '../config.js';
 import { getTowerRangeHexBonusForGameState, isHealthBarDamageSimActive } from './tempPowerUpClock.js';
 import { drawTempPowerUpBorderGlow, prepareTempPowerUpBorderGlow } from './powerUpBorderGlow.js';
 import { getPerimeterModeModalTowerId, getPerimeterModePreviewRing } from './perimeterModeUI.js';
 import { getChargeModeModalTowerId, getChargeModePreviewDistance, getChargeModePreviewImpactMode } from './chargeModeUI.js';
 import { assetUrl, assetCacheKey } from './assetUrl.js';
 import { drawTreasureShimmerAura as paintTreasureShimmerAura } from './treasureShimmerAura.js';
+import {
+  drawHeroBlessingVisuals,
+  drawSpriteWithHeroBlessingHolo,
+  heroBlessingPhaseFromSeed,
+} from './heroBlessingVisual.js';
 import { lockSpeechBubbleWidth } from './textEffects.js';
 import { noteBestiarySpeech } from './bestiaryUnlocks.js';
 import { drawComboFloatNotification } from './comboFloatFx.js';
@@ -100,6 +105,41 @@ function burningZapKind(kind) {
   return kind === 'crate' || kind === 'chest' ? kind : 'vault';
 }
 
+function parseMinimapHslCss(css) {
+  const m = String(css).trim().match(
+    /^hsla?\(\s*([\d.]+)(?:deg)?\s*[,/\s]\s*([\d.]+)%\s*[,/\s]\s*([\d.]+)%/i
+  );
+  if (!m) return { h: 0, s: 0, l: 50 };
+  return { h: Number(m[1]), s: Number(m[2]), l: Number(m[3]) };
+}
+
+function formatMinimapHsl(h, s, l) {
+  return `hsl(${Math.round(h)}, ${Math.round(s)}%, ${Math.round(l)}%)`;
+}
+
+function lerpMinimapHslColor(fromCss, toCss, t) {
+  const a = parseMinimapHslCss(fromCss);
+  const b = parseMinimapHslCss(toCss);
+  const u = Math.max(0, Math.min(1, t));
+  let dh = b.h - a.h;
+  if (dh > 180) dh -= 360;
+  if (dh < -180) dh += 360;
+  return formatMinimapHsl(
+    a.h + dh * u,
+    a.s + (b.s - a.s) * u,
+    a.l + (b.l - a.l) * u
+  );
+}
+
+/** Triangle wave 0↔1 between base HSL and white (`changesPerSec` = endpoint crossings per second). */
+function getMinimapWhitePulseColor(baseColor, timeMs, changesPerSec) {
+  const cps = Math.max(1, Number(changesPerSec) || 4);
+  const periodMs = 2000 / cps;
+  const phase = periodMs > 0 ? (timeMs % periodMs) / periodMs : 0;
+  const blend = phase < 0.5 ? phase * 2 : 2 - phase * 2;
+  return lerpMinimapHslColor(baseColor, 'hsl(0, 0%, 100%)', blend);
+}
+
 /** Vault bolts are the thickest. Chests stay in the middle, crates the thinnest. Opacity is unchanged. */
 function burningZapBeamScale(kind) {
   const cfg = kind === 'crate'
@@ -141,6 +181,8 @@ function hexQualifiesForDrainingFireBorder(hex) {
   return !!(
     hex.hasTower ||
     hex.hasSuppressionBomb ||
+    hex.hasEmp ||
+    hex.hasHexelixir ||
     hex.hasWaterTank ||
     hex.hasTempPowerUpItem ||
     hex.hasHexalonSample ||
@@ -281,8 +323,13 @@ const WATER_RADAR_CURVE = 0.5;
 
 /** Screen-space blur that melts hex edges into a continuous precip field. */
 const WATER_RADAR_BLUR_PX = 12;
-/** Veil strength when the blurred field is drawn over the map. */
-const WATER_RADAR_VEIL = 0.9;
+/** Veil strength when the blurred field is drawn over the map (85% of the original 0.9). */
+const WATER_RADAR_VEIL = 0.765;
+/** HP/s label size vs on-screen hex overlay radius (CSS px; DOM layer). */
+const WATER_RADAR_LABEL_HEX_RADIUS_FACTOR = 0.294;
+const WATER_RADAR_LABEL_FONT_MIN_PX = 10.1;
+/** Outline + canvas shadow on HP/s labels (1 = prior look; lower = subtler). */
+const WATER_RADAR_LABEL_HALO_STRENGTH = 0.2;
 
 /**
  * @param {number} t 0 at the weakest covered hex, 1 at the strongest
@@ -483,6 +530,8 @@ export class Renderer {
     this._pulsingLastBurstIdByTower = new Map();
     // Hex flash effects (keyed by hex coord string)
     this.hexFlashes = new Map(); // Map<"q,r", {startTime, duration, color}>
+    /** One-shot scale pulse when a Sixagon is permanently placed (key `${q},${r}` → startTime ms). */
+    this.sixagonPlacePulses = new Map();
     
     // Animation time tracking for flashing effects
     this.flashAnimationTime = 0; // Total time for flashing animation
@@ -814,6 +863,39 @@ export class Renderer {
    */
   getWaterExplosionVisualAlphaScale() {
     return this.getWaterVisualAlphaScale() * this._getWaterExplosionDimScale();
+  }
+
+  /**
+   * Water-visibility slider as 0–1 (0 = minimum / most see-through).
+   * @returns {number}
+   */
+  _waterVisibilityUnit() {
+    let t = CONFIG.WATER_VISIBILITY;
+    if (typeof t !== 'number' || Number.isNaN(t)) t = 1;
+    return Math.max(0, Math.min(1, t));
+  }
+
+  /**
+   * Jet and spread streams drop off less as Water visibility goes to minimum.
+   * 1 at slider max. {@link CONFIG.WATER_JET_STREAM_VISIBILITY_LIFT_AT_MIN} at slider min.
+   * @returns {number}
+   */
+  getJetStreamVisibilityLift() {
+    const liftCfg = CONFIG.WATER_JET_STREAM_VISIBILITY_LIFT_AT_MIN;
+    const atMin = typeof liftCfg === 'number' && liftCfg > 0 ? liftCfg : 1.25;
+    const t = this._waterVisibilityUnit();
+    return atMin + (1 - atMin) * t;
+  }
+
+  /**
+   * Bomber, sentinel, and charge water dims as Water visibility goes to minimum,
+   * by the reciprocal of {@link getJetStreamVisibilityLift} (same factor, opposite direction).
+   * 1 at slider max.
+   * @returns {number}
+   */
+  getBombTowerVisibilityDim() {
+    const lift = this.getJetStreamVisibilityLift();
+    return lift > 0 ? 1 / lift : 1;
   }
 
   /**
@@ -1686,6 +1768,15 @@ export class Renderer {
   resetMapReveal() {
     this.mapAwaitingReveal = false;
     this.mapRevealStartMs = null;
+  }
+
+  /** Hide map for Timepiece rewind until {@link startMapReveal}. */
+  beginTimepieceRewindCinematic() {
+    this.hideMapUntilReveal();
+  }
+
+  endTimepieceRewindCinematic() {
+    this.resetMapReveal();
   }
 
   /**
@@ -3751,9 +3842,9 @@ export class Renderer {
    */
   _getPulseBurstTier(powerLevel) {
     const level = Math.min(5, Math.max(1, Math.floor(Number(powerLevel) || 1)));
-    // reachMult is vs first-ring neighbor distance — keep FX on the adjacent hexes
-    // with only a slight spill into the next ring. Coverage is nearly level-matched;
-    // power reads as thickness/density (droplets, shellWidth, size, alpha).
+    // reachMult is vs first-ring neighbor distance — cover the tower hex plus the
+    // adjacent ring, with only a slight spill into the next ring. Coverage is nearly
+    // level-matched; power reads as thickness/density (droplets, shellWidth, size, alpha).
     // L1 baseline density; L2/L3/L4 bumped +10% / +20% / +30% for clearer power read.
     switch (level) {
       case 1:
@@ -3802,15 +3893,15 @@ export class Renderer {
     const alphaScale = (CONFIG.PULSING_WATER_BURST_ALPHA_SCALE ?? 0.95) * tier.alpha;
 
     const hexRadius = CONFIG.HEX_RADIUS;
-    // Visuals only cover the first ring of adjacent hexes (neighbor center distance),
-    // with a slight spill into the next ring — do not follow Range Extender AoE.
+    // Visuals cover the tower hex plus the first ring of adjacent hexes (neighbor
+    // center distance), with a slight spill into the next ring — do not follow Range Extender AoE.
     const firstRingDist = hexRadius * Math.sqrt(3);
     const maxReach = firstRingDist * tier.reachMult;
     const TAU = Math.PI * 2;
     const [glowR, glowG, glowB] = this._getPulsingBurstGlowRgb();
     const [coreR, coreG, coreB] = this._getPulsingBurstRgb();
 
-    // Brief center splash — white core, orange accent rim; dies fast so tiles show between pulses
+    // Fill the tower hex, then a brief splash; dies fast so tiles show between pulses
     const flashLife = 0.14 + powerLevel * 0.02;
     this.pulseBurstFlashes.push({
       hexQ: tower.q,
@@ -3818,6 +3909,7 @@ export class Renderer {
       life: flashLife,
       maxLife: flashLife,
       radius: hexRadius * (0.42 + powerLevel * 0.06),
+      hexFill: true,
       alpha: tier.flash * alphaScale,
       r: coreR,
       g: coreG,
@@ -3909,6 +4001,44 @@ export class Renderer {
       // Only some droplets carry an orange highlight speck
       p.hasOrangeAccent = Math.random() < 0.35;
       p.isSparkle = Math.random() < 0.22;
+      this.pulseMists.push(p);
+    }
+
+    // Extra droplets that stay on the tower hex so the center tile reads as hit
+    const centerCount = Math.min(
+      Math.max(0, hardCap - this.pulseMists.length),
+      Math.max(6, Math.round(12 * countScale))
+    );
+    for (let i = 0; i < centerCount; i++) {
+      let p = this.pulseMistPool.pop();
+      if (!p) p = {};
+      const angle = Math.random() * TAU;
+      const birth = Math.random() * hexRadius * 0.45;
+      p.hexQ = tower.q;
+      p.hexR = tower.r;
+      p.ox = Math.cos(angle) * birth;
+      p.oy = Math.sin(angle) * birth;
+      p.vx = Math.cos(angle) * (18 + Math.random() * 28);
+      p.vy = Math.sin(angle) * (18 + Math.random() * 28);
+      p.life = tier.life * (0.7 + Math.random() * 0.3);
+      p.maxLife = p.life;
+      p.size = tier.size * (0.7 + Math.random() * 0.5);
+      p.grow = tier.grow * 0.25;
+      p.maxReach = hexRadius * 0.72;
+      p.friction = 0.82 + Math.random() * 0.08;
+      p.alphaScale = alphaScale * (0.75 + Math.random() * 0.3);
+      p.stretch = 1.05 + Math.random() * 0.4;
+      p.rotation = angle;
+      const [r, g, b] = this._getPulsingBurstRgb();
+      const [gr, gg, gb] = this._getPulsingBurstGlowRgb();
+      p.r = r;
+      p.g = g;
+      p.b = b;
+      p.glowR = gr;
+      p.glowG = gg;
+      p.glowB = gb;
+      p.hasOrangeAccent = Math.random() < 0.3;
+      p.isSparkle = Math.random() < 0.18;
       this.pulseMists.push(p);
     }
 
@@ -4030,7 +4160,7 @@ export class Renderer {
 
     ctx.save();
 
-    // Center splash pop — bright white, thin orange rim; short-lived
+    // Center splash pop — hex fill on the tower tile, then a bright white core
     for (let i = 0; i < this.pulseBurstFlashes.length; i++) {
       const f = this.pulseBurstFlashes[i];
       const { x, y } = axialToPixel(f.hexQ, f.hexR);
@@ -4046,6 +4176,19 @@ export class Renderer {
       const gr = f.glowR ?? 255;
       const gg = f.glowG ?? 190;
       const gb = f.glowB ?? 110;
+
+      if (f.hexFill) {
+        const hexVerts = getHexVertices(sx, sy);
+        ctx.globalAlpha = alpha * 0.55;
+        ctx.fillStyle = `rgba(${f.r},${f.g},${f.b},0.9)`;
+        ctx.beginPath();
+        ctx.moveTo(hexVerts[0].x, hexVerts[0].y);
+        for (let v = 1; v < hexVerts.length; v++) {
+          ctx.lineTo(hexVerts[v].x, hexVerts[v].y);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
 
       // Put Water visibility entirely in globalAlpha; gradient stops stay relative (0–1).
       ctx.globalAlpha = alpha;
@@ -4296,6 +4439,7 @@ export class Renderer {
       w.coreR = pal.coreR;
       w.coreG = pal.coreG;
       w.coreB = pal.coreB;
+      w.bombFamilyVis = !isPerimeter;
       this.bombBlastWashes.push(w);
     }
 
@@ -4322,6 +4466,7 @@ export class Renderer {
         coreR: pal.coreR,
         coreG: pal.coreG,
         coreB: pal.coreB,
+        bombFamilyVis: !isPerimeter,
       });
     }
 
@@ -4354,6 +4499,7 @@ export class Renderer {
       p.coreR = pal.coreR;
       p.coreG = pal.coreG;
       p.coreB = pal.coreB;
+      p.bombFamilyVis = !isPerimeter;
       this.bombBlastDroplets.push(p);
     }
   }
@@ -4438,6 +4584,7 @@ export class Renderer {
     const wVis = this.getWaterExplosionVisualAlphaScale();
     if (wVis <= 0.001) return;
     const visScale = ctx.globalAlpha * wVis;
+    const bombFamilyDim = this.getBombTowerVisibilityDim();
     const offsetX = this.offsetX;
     const offsetY = this.offsetY;
     const hexCache = this._particleHexScreenCache;
@@ -4455,7 +4602,7 @@ export class Renderer {
       const t = Math.max(0, w.life / w.maxLife);
       const envelope = Math.sin(t * Math.PI);
       const localAlpha = Math.min(1, w.alpha * envelope);
-      const alpha = localAlpha * visScale;
+      const alpha = localAlpha * visScale * (w.bombFamilyVis ? bombFamilyDim : 1);
       if (alpha <= 0.02) continue;
       ctx.globalAlpha = alpha * 0.55;
       this.drawHex(sx, sy, `rgba(${w.r},${w.g},${w.b},1)`, null);
@@ -4474,7 +4621,7 @@ export class Renderer {
       const t = Math.max(0, w.life / w.maxLife);
       const envelope = Math.sin(t * Math.PI);
       const localAlpha = Math.min(1, w.alpha * envelope * 0.7);
-      const alpha = localAlpha * visScale;
+      const alpha = localAlpha * visScale * (w.bombFamilyVis ? bombFamilyDim : 1);
       if (alpha <= 0.02) continue;
       const sprite = this._getFxGlowSprite(
         w.coreR, w.coreG, w.coreB, w.r, w.g, w.b, w.r, w.g, w.b, 'soft'
@@ -4499,7 +4646,7 @@ export class Renderer {
       const radius = Math.max(4, shell.maxRadius * ease);
       const fade = u < 0.5 ? 1 : Math.pow(1 - (u - 0.5) / 0.5, 1.5);
       const localAlpha = Math.min(1, shell.alpha * fade);
-      const alpha = localAlpha * visScale;
+      const alpha = localAlpha * visScale * (shell.bombFamilyVis ? bombFamilyDim : 1);
       if (alpha <= 0.02) continue;
       const lineW = Math.max(3, shell.lineWidth * (1.1 - u * 0.55));
       ctx.globalAlpha = alpha * 0.45;
@@ -4532,7 +4679,7 @@ export class Renderer {
       const lifeRatio = Math.max(0, Math.min(1, p.life / p.maxLife));
       const envelope = Math.sin(lifeRatio * Math.PI);
       const localAlpha = Math.min(1, envelope * p.alphaScale);
-      const alpha = localAlpha * visScale;
+      const alpha = localAlpha * visScale * (p.bombFamilyVis ? bombFamilyDim : 1);
       if (alpha <= 0.03) continue;
       const sprite = this._getFxGlowSprite(
         p.coreR, p.coreG, p.coreB, p.r, p.g, p.b, p.r, p.g, p.b, 'mist'
@@ -5773,8 +5920,15 @@ export class Renderer {
         netHpPerSec = -threatDps * fireDamageMult;
       }
     } else if (opts.waterProtects) {
-      // Dig sites: water blocks fire; water alone does not damage
-      netHpPerSec = -Math.max(0, threatDps - waterRate);
+      let threat = threatDps;
+      if (threat > 0) {
+        const powerUps = this.gameState?.player?.powerUps || {};
+        const tempPowerUps = this.gameState?.player?.tempPowerUps || [];
+        threat *=
+          getPowerUpMultiplier('fireDamage', powerUps, tempPowerUps, this.gameState) *
+          getHeroPowerFireDamageResistanceMultiplier(this.gameState);
+      }
+      netHpPerSec = -Math.max(0, threat - waterRate);
     } else {
       // Tanks / pickups / grove: water and fire both reduce HP
       netHpPerSec = -(waterRate + threatDps);
@@ -5798,7 +5952,7 @@ export class Renderer {
       return { hintVelocity: 0 };
     }
     const max = Math.max(1, Number(tower.maxHealth) || 1);
-    const base = this._mapHealthBarHintOpts(tower.q, tower.r, max, { ignoreWater: true });
+    const base = this._mapHealthBarHintOpts(tower.q, tower.r, max, { waterProtects: true });
     const zap = this.gameState?.burningVaultSystem?.getZapDpsOnTower?.(tower.id) || 0;
     const onFire = (Number(base.hintVelocity) || 0) < 0;
     const healRate = onFire ? 0 : (this.gameState?.sixagonSystem?.getActiveHealRegrowRate?.(tower.id) || 0);
@@ -5815,7 +5969,7 @@ export class Renderer {
     const sh = tower?.shield;
     if (!sh || !(sh.health > 0)) return { hintVelocity: 0 };
     const max = Math.max(1, Number(sh.maxHealth) || 1);
-    const base = this._mapHealthBarHintOpts(tower.q, tower.r, max, { ignoreWater: true });
+    const base = this._mapHealthBarHintOpts(tower.q, tower.r, max, { waterProtects: true });
     const zap = this.gameState?.burningVaultSystem?.getZapDpsOnTower?.(tower.id) || 0;
     if (zap <= 0) return base;
     return { hintVelocity: (Number(base.hintVelocity) || 0) - zap / max };
@@ -8271,6 +8425,9 @@ export class Renderer {
    * towers, fires, and items don't hide the reading. Zero-power hexes are skipped.
    * Each hex is colored from its own rate, eased from the weakest aqua to the strongest red-orange.
    * A light blur only melts the edges so neighboring colors blend.
+   * Call in screen space (after world zoom) so the veil lines up with the viewport and
+   * composites over the temp power-up edge glow without being screen-blended away.
+   * Hex positions use {@link worldToScreen} so the overlay tracks map zoom controls.
    * @param {object} towerSystem
    * @param {number} [opacity=1] Fade multiplier, 0–1
    */
@@ -8285,24 +8442,29 @@ export class Renderer {
     const buffers = this._ensureWaterRadarBuffers();
     if (!buffers) return;
 
+    const mapZoom = this.getMapZoom();
+    const blurPx = WATER_RADAR_BLUR_PX * mapZoom;
+    const cullBlurMargin = WATER_RADAR_BLUR_PX / Math.max(mapZoom, 1e-6);
+
     const { cssW, cssH, dpr, sharp, blurred } = buffers;
     const sharpCtx = sharp.getContext('2d');
     sharpCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     sharpCtx.globalAlpha = 1;
     sharpCtx.clearRect(0, 0, cssW, cssH);
 
-    const coverRadius = CONFIG.HEX_RADIUS + 2;
+    const coverRadius = (CONFIG.HEX_RADIUS + 2) * mapZoom;
     const hexes = [];
     for (const [key, rate] of coverage) {
       if (!(rate > 0)) continue;
       const { q, r } = parseHexKey(key);
       const { x, y } = axialToPixel(q, r);
-      const sx = x + this.offsetX;
-      const sy = y + this.offsetY;
-      if (!this.isHexInViewport(sx, sy, WATER_RADAR_BLUR_PX)) continue;
+      const logicalX = x + this.offsetX;
+      const logicalY = y + this.offsetY;
+      if (!this.isHexInViewport(logicalX, logicalY, cullBlurMargin)) continue;
 
+      const { x: sx, y: sy } = this.worldToScreen(x, y);
       const t = span <= 1e-6 ? 1 : Math.max(0, Math.min(1, (rate - min) / span));
-      hexes.push({ sx, sy, t });
+      hexes.push({ sx, sy, t, rate });
     }
     if (hexes.length === 0) return;
     hexes.sort((a, b) => a.t - b.t);
@@ -8324,7 +8486,7 @@ export class Renderer {
     const blurCtx = blurred.getContext('2d');
     blurCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     blurCtx.clearRect(0, 0, cssW, cssH);
-    blurCtx.filter = `blur(${WATER_RADAR_BLUR_PX}px)`;
+    blurCtx.filter = `blur(${blurPx}px)`;
     blurCtx.drawImage(sharp, 0, 0, cssW, cssH);
     blurCtx.filter = 'none';
 
@@ -8334,6 +8496,75 @@ export class Renderer {
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(blurred, 0, 0, cssW, cssH);
     ctx.restore();
+
+    this._syncWaterPowerOverlayHexLabels(hexes, opacity, coverRadius);
+  }
+
+  /**
+   * HP/s readouts on the water-power map (DOM overlay — canvas CTM was shrinking canvas text).
+   * @param {Array<{ sx: number, sy: number, rate: number }>} hexes
+   * @param {number} opacity Overlay fade, 0–1
+   * @param {number} hexScreenRadius On-screen hex fill radius (matches overlay hexes)
+   */
+  _syncWaterPowerOverlayHexLabels(hexes, opacity, hexScreenRadius) {
+    const root = document.getElementById('waterPowerHexLabels');
+    if (!root) return;
+
+    if (!(opacity > 0.004) || !hexes?.length) {
+      root.hidden = true;
+      root.replaceChildren();
+      return;
+    }
+
+    const canvas = this.canvas;
+    const parent = canvas?.parentElement;
+    if (!parent) {
+      root.hidden = true;
+      return;
+    }
+
+    const canvasRect = canvas.getBoundingClientRect();
+    const parentRect = parent.getBoundingClientRect();
+    root.style.left = `${canvasRect.left - parentRect.left}px`;
+    root.style.top = `${canvasRect.top - parentRect.top}px`;
+    root.style.width = `${canvasRect.width}px`;
+    root.style.height = `${canvasRect.height}px`;
+    root.hidden = false;
+    root.style.opacity = String(opacity);
+
+    const hexR = Math.max(8, Number(hexScreenRadius) || 0);
+    const fontPx = Math.max(
+      WATER_RADAR_LABEL_FONT_MIN_PX,
+      hexR * WATER_RADAR_LABEL_HEX_RADIUS_FACTOR
+    );
+    const halo = WATER_RADAR_LABEL_HALO_STRENGTH;
+    const strokePx = Math.max(0.5, fontPx * 0.4 * halo);
+    const shadowPx = Math.max(0.6, fontPx * 0.5 * halo);
+    const strokeColor = `rgba(0, 0, 0, ${0.95 * halo})`;
+    const shadow = `0 0 ${shadowPx}px rgba(0, 0, 0, ${0.9 * halo})`;
+
+    while (root.childElementCount < hexes.length) {
+      const span = document.createElement('span');
+      span.className = 'water-power-hex-label';
+      root.appendChild(span);
+    }
+    while (root.childElementCount > hexes.length) {
+      root.lastChild?.remove();
+    }
+
+    const children = root.children;
+    for (let i = 0; i < hexes.length; i++) {
+      const { sx, sy, rate } = hexes[i];
+      if (!(rate > 0)) continue;
+      const el = children[i];
+      el.textContent = formatWaterDamageRate(rate);
+      el.style.left = `${sx}px`;
+      el.style.top = `${sy}px`;
+      el.style.fontSize = `${fontPx}px`;
+      el.style.webkitTextStroke = `${strokePx}px ${strokeColor}`;
+      el.style.paintOrder = 'stroke fill';
+      el.style.textShadow = shadow;
+    }
   }
 
   drawHex(x, y, fillColor, strokeColor, lineWidth = 1, backgroundImage = null, tintColor = null) {
@@ -10811,13 +11042,22 @@ export class Renderer {
    * Used for high-detail tower art, especially while turrets rotate. The smooth downscale
    * is cached at device resolution (see getSmoothScaledTowerSprite) so the per-frame blit
    * matches the backing-store pixel grid.
+   *
+   * When `_blessingHoloDraw` is set, composites an iridescent hologram onto opaque sprite
+   * pixels only (source-atop) — no hex rim / rectangular sheen.
    */
   _drawSmoothTowerSprite(sprite, dx, dy, w, h, brightness = 1) {
     if (!sprite) return;
     const cached = this.getSmoothScaledTowerSprite(sprite, w, h, brightness);
+    const source = cached || sprite;
     this.ctx.save();
     this.ctx.imageSmoothingEnabled = true;
     this.ctx.imageSmoothingQuality = 'high';
+    const holo = this._blessingHoloDraw;
+    if (holo && drawSpriteWithHeroBlessingHolo(this.ctx, source, dx, dy, w, h, holo.nowSec, holo.phase)) {
+      this.ctx.restore();
+      return;
+    }
     if (cached) {
       this.ctx.drawImage(cached, dx, dy, w, h);
     } else {
@@ -10827,6 +11067,29 @@ export class Renderer {
       this.ctx.drawImage(sprite, dx, dy, w, h);
     }
     this.ctx.restore();
+  }
+
+  /**
+   * Enable/disable hologram tint for subsequent `_drawSmoothTowerSprite` calls.
+   * @param {object|null|undefined} tower
+   * @param {{ towers?: ReadonlySet<string>, items?: ReadonlySet<string> }|null} [targets]
+   */
+  _beginTowerBlessingHolo(tower, targets = null) {
+    const resolved = targets || this._blessingTargetsCache || getHeroBlessingVisualTargets(this.gameState);
+    this._blessingTargetsCache = resolved;
+    if (!tower || !isTowerHeroBlessedVisually(this.gameState, tower, resolved)) {
+      this._blessingHoloDraw = null;
+      return;
+    }
+    const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+    this._blessingHoloDraw = {
+      nowSec,
+      phase: heroBlessingPhaseFromSeed(tower.id || `${tower.q},${tower.r}`),
+    };
+  }
+
+  _endTowerBlessingHolo() {
+    this._blessingHoloDraw = null;
   }
 
   /**
@@ -10847,6 +11110,10 @@ export class Renderer {
    */
   _resolveTowerSpriteOrigin(tower) {
     if (!tower) return null;
+    if (tower.id === '__inventory_preview__') {
+      const { x, y } = axialToPixel(tower.q, tower.r);
+      return { x: x + this.offsetX, y: y + this.offsetY, pickedUp: false };
+    }
     if (this._isTowerSpritePickedUp(tower)) {
       const ih = this.gameState.inputHandler;
       if (ih.isTowerDragUsingDomGhost()) return null;
@@ -10921,6 +11188,7 @@ export class Renderer {
           ? 1
           : 0;
 
+    this._beginTowerBlessingHolo(tower, this._blessingTargetsCache);
     this._drawSmoothTowerSprite(
       baseSprite,
       -baseDrawSize / 2,
@@ -10928,6 +11196,7 @@ export class Renderer {
       baseDrawSize,
       baseDrawSize
     );
+    this._endTowerBlessingHolo();
 
     this.ctx.restore();
   }
@@ -10938,6 +11207,7 @@ export class Renderer {
    */
   drawAllTowerBases(towerSystem) {
     if (!towerSystem?.getAllTowers) return;
+    this._blessingTargetsCache = getHeroBlessingVisualTargets(this.gameState);
     const towers = towerSystem.getAllTowers();
     const dragId = this.gameState?.inputHandler?.isDragging &&
       this.gameState.inputHandler.dragType === 'tower-existing'
@@ -11795,6 +12065,10 @@ export class Renderer {
     }
 
     const wVis = this.getWaterVisualAlphaScale();
+    const streamLift =
+      tower.type === CONFIG.TOWER_TYPE_JET || tower.type === CONFIG.TOWER_TYPE_SPREAD
+        ? this.getJetStreamVisibilityLift()
+        : 1;
 
     const rangeHexBonus = getTowerRangeHexBonusForGameState(
       this.gameState,
@@ -11855,7 +12129,7 @@ export class Renderer {
     }
 
     this.ctx.save();
-    this.ctx.globalAlpha *= wVis;
+    this.ctx.globalAlpha *= wVis * streamLift;
 
     // Continuous jet/spread streams while fighting or placing. Selection overlays
     // already returned above; between-wave idle with no placement flag skips spawn.
@@ -12155,7 +12429,7 @@ export class Renderer {
       this.ctx.save();
       this.ctx.lineCap = 'round';
       this.ctx.lineJoin = 'round';
-      this.ctx.globalAlpha = Math.min(1, wVis * 1.22 + 0.06);
+      this.ctx.globalAlpha = Math.min(1, wVis * 1.22 + 0.06) * this.getBombTowerVisibilityDim();
 
       const impactLevel = tower.powerLevel || 1;
       const markerScale = 0.4;
@@ -12191,10 +12465,11 @@ export class Renderer {
   _drawChargeImpactOverlay(impactHexes) {
     if (!impactHexes?.length) return;
     const fill = CONFIG.AOE_HEX_OVERLAY_CHARGE_IMPACT;
+    const stroke = CONFIG.AOE_HEX_OVERLAY_CHARGE_IMPACT_STROKE;
     impactHexes.forEach((hex) => {
       if (!this.gameState?.gridSystem?.getHex(hex.q, hex.r)) return;
       const { x, y } = axialToPixel(hex.q, hex.r);
-      this.drawHex(x + this.offsetX, y + this.offsetY, fill, null);
+      this.drawHex(x + this.offsetX, y + this.offsetY, fill, stroke, 1.5);
     });
   }
 
@@ -12279,7 +12554,7 @@ export class Renderer {
       this.ctx.save();
       this.ctx.lineCap = 'round';
       this.ctx.lineJoin = 'round';
-      this.ctx.globalAlpha = Math.min(1, wVis * 1.22 + 0.06);
+      this.ctx.globalAlpha = Math.min(1, wVis * 1.22 + 0.06) * this.getBombTowerVisibilityDim();
 
       const impactLevel = tower.powerLevel || 1;
       const markerScale = 0.4;
@@ -12645,8 +12920,11 @@ export class Renderer {
     this.ctx.save();
     this.ctx.lineCap = 'round';
     this.ctx.lineJoin = 'round';
-    // Bomber projectiles: stay more opaque than ambient spray when water alpha is reduced
-    this.ctx.globalAlpha *= Math.min(1, wVis * 1.22 + 0.06);
+    // Projectiles stay a bit more opaque than ambient spray. Bomber, sentinel, and
+    // charge then dim with the visibility slider; perimeter keeps the shared floor.
+    const projectileBoost = Math.min(1, wVis * 1.22 + 0.06);
+    const bombDim = this.getBombTowerVisibilityDim();
+    const parentAlpha = this.ctx.globalAlpha;
 
     // Draw active bombs if any
     if (waterBombs && waterBombs.length > 0) {
@@ -12660,6 +12938,7 @@ export class Renderer {
         const idSalt = (bomb.id?.length || 0) * 0.31;
         const impactLevel = Math.floor(bomb.impactLevel || bomb.powerLevel || 3);
         const isPerimeter = bomb.isPerimeter === true;
+        this.ctx.globalAlpha = parentAlpha * projectileBoost * (isPerimeter ? 1 : bombDim);
         this._drawBomberWaterProjectile(screenX, screenY, {
           idSalt,
           impactLevel,
@@ -12927,6 +13206,7 @@ export class Renderer {
   updateAndDrawHexFlashes() {
     const now = performance.now();
     const expiredKeys = [];
+    const bombTowerDim = this.getBombTowerVisibilityDim();
     
     this.hexFlashes.forEach((flash, hexKey) => {
       const elapsed = now - flash.startTime;
@@ -12965,7 +13245,7 @@ export class Renderer {
         const whiteAlpha = intensity * pulse * 0.6 * opacityScale;
         this.drawHex(screenX, screenY, `rgba(255, 255, 255, ${whiteAlpha})`, null);
       } else if (flash.color === 'bomber-violet' || flash.color === 'bomber-fuchsia') {
-        const opacityScale = (flash.opacityScale ?? 1) * explosionDim;
+        const opacityScale = (flash.opacityScale ?? 1) * explosionDim * bombTowerDim;
         const [or, og, ob] = this._toneBomberWaterColor(255, 50, 210, 1);
         const alpha = intensity * pulse * 0.9 * opacityScale;
         this.drawHex(screenX, screenY, `rgba(${or}, ${og}, ${ob}, ${alpha})`, null);
@@ -12975,7 +13255,7 @@ export class Renderer {
         const whiteAlpha = intensity * pulse * 0.48 * opacityScale;
         this.drawHex(screenX, screenY, `rgba(255, 255, 255, ${whiteAlpha})`, null);
       } else if (flash.color === 'sentinel-chartreuse') {
-        const opacityScale = (flash.opacityScale ?? 1) * explosionDim;
+        const opacityScale = (flash.opacityScale ?? 1) * explosionDim * bombTowerDim;
         const alpha = intensity * pulse * 0.82 * opacityScale;
         this.drawHex(screenX, screenY, `rgba(200, 255, 160, ${alpha})`, null);
         const centerAlpha = intensity * pulse * 0.62 * opacityScale;
@@ -12987,7 +13267,7 @@ export class Renderer {
         const centerAlpha = intensity * pulse * 0.66 * opacityScale;
         this.drawHex(screenX, screenY, `rgba(100, 220, 255, ${centerAlpha})`, null);
       } else if (flash.color === 'charge-green') {
-        const opacityScale = (flash.opacityScale ?? 1) * explosionDim;
+        const opacityScale = (flash.opacityScale ?? 1) * explosionDim * bombTowerDim;
         const alpha = intensity * pulse * 0.86 * opacityScale;
         this.drawHex(screenX, screenY, `rgba(60, 255, 80, ${alpha})`, null);
         const centerAlpha = intensity * pulse * 0.66 * opacityScale;
@@ -13028,6 +13308,12 @@ export class Renderer {
         // Soft pale sparkle for non-player-placed items (mystery, currency, temp power-ups, etc.)
         const alpha = intensity * pulse * 0.35;
         this.drawHex(screenX, screenY, `rgba(220, 240, 255, ${alpha})`, null);
+      } else if (flash.color === 'sixagon-place') {
+        const opacityScale = flash.opacityScale ?? 1;
+        const alpha = intensity * (0.55 + pulse * 0.45) * 0.72 * opacityScale;
+        this.drawHex(screenX, screenY, `rgba(100, 210, 255, ${alpha})`, null);
+        const coreAlpha = intensity * (0.5 + pulse * 0.5) * 0.55 * opacityScale;
+        this.drawHex(screenX, screenY, `rgba(220, 248, 255, ${coreAlpha})`, null);
       } else if (flash.color === 'fire') {
         // Fire explosion effect (red/orange/yellow)
         const redAlpha = intensity * pulse * 0.8;
@@ -13858,6 +14144,166 @@ export class Renderer {
   }
 
   /**
+   * Bright origin flash when an E.M.P. detonates.
+   * @param {number} q
+   * @param {number} r
+   */
+  spawnEmpBlastOriginFlash(q, r) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.hexFlashes?.set(`${q},${r}`, {
+      startTime: now,
+      duration: 420,
+      color: 'blue',
+      opacityScale: 1.35,
+    });
+  }
+
+  /**
+   * Outward arc from E.M.P. origin to a hex hit by the shockwave (extinguish styling).
+   */
+  spawnEmpExtinguishArc(fromQ, fromR, toQ, toR) {
+    if (!this.empExtinguishArcs) this.empExtinguishArcs = [];
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.empExtinguishArcs.push({
+      fromQ,
+      fromR,
+      toQ,
+      toR,
+      startMs: now,
+      duration: Math.max(80, Number(CONFIG.EMP_ARC_DURATION_MS) || 280),
+      seed: (Math.random() * 0xffffffff) >>> 0,
+    });
+    this.hexFlashes?.set(`${toQ},${toR}`, {
+      startTime: now,
+      duration: 260,
+      color: 'cyan',
+    });
+  }
+
+  /**
+   * Highlight an entire shockwave ring (all hexes at once).
+   */
+  spawnEmpShockwaveRing(originQ, originR, ring) {
+    if (!this.empShockwaveRings) this.empShockwaveRings = [];
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.empShockwaveRings.push({
+      originQ,
+      originR,
+      ring,
+      startMs: now,
+      duration: Math.max(120, Number(CONFIG.EMP_RING_VISUAL_MS) || 320),
+    });
+  }
+
+  drawEmpExtinguishArcs() {
+    const arcs = this.empExtinguishArcs;
+    if (!arcs || arcs.length === 0) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const ctx = this.ctx;
+    const hexR = CONFIG.HEX_RADIUS || 40;
+    const glow = this._getFxGlowSprite(120, 220, 255, 200, 240, 255, 120, 200, 40, 'soft');
+    let write = 0;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    for (let i = 0; i < arcs.length; i++) {
+      const arc = arcs[i];
+      const elapsed = now - arc.startMs;
+      if (elapsed >= arc.duration) continue;
+      arcs[write++] = arc;
+
+      const from = axialToPixel(arc.fromQ, arc.fromR);
+      const to = axialToPixel(arc.toQ, arc.toR);
+      const x0 = from.x + this.offsetX;
+      const y0 = from.y + this.offsetY;
+      const x1 = to.x + this.offsetX;
+      const y1 = to.y + this.offsetY;
+      if (!this.isHexInViewport(x0, y0, hexR * 4) && !this.isHexInViewport(x1, y1, hexR * 4)) continue;
+
+      const t = elapsed / arc.duration;
+      let alpha = t < 0.08 ? t / 0.08 : (t > 0.55 ? Math.max(0, 1 - (t - 0.55) / 0.45) : 1);
+      if (t < 0.45 && Math.floor(elapsed / 36) % 3 === 2) alpha *= 0.35;
+      if (alpha <= 0.02) continue;
+
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      const dist = Math.hypot(dx, dy) || 1;
+      const lift = Math.min(hexR * 0.85, 10 + dist * 0.22);
+      const rng = zapMulberry(arc.seed || 1);
+      const cx = (x0 + x1) * 0.5 + (rng() - 0.5) * 8;
+      const cy = (y0 + y1) * 0.5 - lift;
+      const px = -dy / dist;
+      const py = dx / dist;
+      const steps = 10;
+      const xs = new Float32Array(steps + 1);
+      const ys = new Float32Array(steps + 1);
+      for (let s = 0; s <= steps; s++) {
+        const u = s / steps;
+        const inv = 1 - u;
+        let x = inv * inv * x0 + 2 * inv * u * cx + u * u * x1;
+        let y = inv * inv * y0 + 2 * inv * u * cy + u * u * y1;
+        if (s > 0 && s < steps) {
+          const env = Math.sin(u * Math.PI);
+          const jag = (rng() - 0.5) * 2 * (7 + env * 6);
+          x += px * jag;
+          y += py * jag;
+        }
+        xs[s] = x;
+        ys[s] = y;
+      }
+
+      ctx.globalAlpha = Math.min(1, 0.92 * alpha);
+      this._strokeZapPoly(ctx, xs, ys, steps + 1, 7, 'rgba(40, 180, 255, 0.55)');
+      this._strokeZapPoly(ctx, xs, ys, steps + 1, 3.5, 'rgba(160, 240, 255, 0.85)');
+      this._strokeZapPoly(ctx, xs, ys, steps + 1, 1.4, 'rgba(230, 255, 255, 1)');
+
+      if (glow?.canvas) {
+        const srcR = hexR * 0.55;
+        const hitR = hexR * 0.38;
+        ctx.globalAlpha = Math.min(1, 0.7 * alpha);
+        ctx.drawImage(glow.canvas, x0 - srcR, y0 - srcR, srcR * 2, srcR * 2);
+        ctx.drawImage(glow.canvas, x1 - hitR, y1 - hitR, hitR * 2, hitR * 2);
+      }
+    }
+
+    arcs.length = write;
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
+  }
+
+  drawEmpShockwaveRings() {
+    const rings = this.empShockwaveRings;
+    if (!rings || rings.length === 0) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    let write = 0;
+    const gs = this.gameState?.gridSystem;
+
+    for (let i = 0; i < rings.length; i++) {
+      const fx = rings[i];
+      const elapsed = now - fx.startMs;
+      if (elapsed >= fx.duration) continue;
+      rings[write++] = fx;
+
+      const t = elapsed / fx.duration;
+      const intensity = (1 - t) * (0.55 + 0.45 * Math.sin(t * Math.PI));
+      const hexes = getHexesInRing(fx.originQ, fx.originR, fx.ring).filter((h) => gs?.getHex(h.q, h.r));
+      for (const hex of hexes) {
+        const { x, y } = axialToPixel(hex.q, hex.r);
+        const sx = x + this.offsetX;
+        const sy = y + this.offsetY;
+        if (!this.isHexInViewport(sx, sy)) continue;
+        this.drawHex(sx, sy, `rgba(80, 210, 255, ${intensity * 0.35})`, null);
+        this.drawHex(sx, sy, `rgba(200, 250, 255, ${intensity * 0.22})`, null);
+      }
+    }
+    rings.length = write;
+  }
+
+  /**
    * Vault-style electric filaments on a shallow rise-then-fall arc.
    */
   drawHexalonIgnitionArcs() {
@@ -14307,6 +14753,163 @@ export class Renderer {
       
     } catch (error) {
       console.error(`❌ Error in drawRotationArrows:`, error);
+    }
+  }
+
+  /**
+   * Draw a map item sprite centered on a hex (same sizing as placed consumables).
+   * @param {number} screenX
+   * @param {number} screenY
+   * @param {string} filename
+   * @param {number} hexRadiusScale
+   */
+  _drawMapItemSpriteAt(screenX, screenY, filename, hexRadiusScale) {
+    const sprite = this.getItemSprite(filename);
+    if (!sprite?.complete || sprite.naturalWidth <= 0) return;
+    const spriteSize = CONFIG.HEX_RADIUS * hexRadiusScale;
+    const spriteHeight = sprite.naturalHeight * (spriteSize / sprite.naturalWidth);
+    this.ctx.save();
+    this.ctx.translate(screenX, screenY);
+    this.ctx.imageSmoothingEnabled = true;
+    this.ctx.imageSmoothingQuality = 'high';
+    this.ctx.drawImage(sprite, -spriteSize / 2, -spriteHeight / 2, spriteSize, spriteHeight);
+    this.ctx.imageSmoothingEnabled = false;
+    this.ctx.imageSmoothingQuality = 'low';
+    this.ctx.restore();
+  }
+
+  /**
+   * @returns {object|null} Ephemeral tower used only while dragging / click-placing from inventory.
+   */
+  _getInventoryPreviewTower() {
+    const ih = this.gameState?.inputHandler;
+    if (!ih?.shouldDrawHeldItemOnMapCanvas?.()) return null;
+    const preview = this.gameState?.placementPreview;
+    if (!preview || preview.q == null || preview.r == null) return null;
+
+    let type = null;
+    let rangeLevel = 1;
+    let powerLevel = 1;
+    let perimeterRing;
+    let chargeTargetDistance;
+    let chargeMode;
+
+    if (ih.selectedTowerForPlacement) {
+      const t = ih.selectedTowerForPlacement.tower;
+      type = t?.type;
+      rangeLevel = t?.rangeLevel || 1;
+      powerLevel = t?.powerLevel || 1;
+      perimeterRing = t?.perimeterRing;
+      chargeTargetDistance = t?.chargeTargetDistance;
+      chargeMode = t?.chargeMode;
+    } else if (ih.dragType === 'tower-new') {
+      const idx = Number.isInteger(ih.dragData?.towerIndex) ? ih.dragData.towerIndex : 0;
+      const t = this.gameState?.player?.inventory?.purchasedTowers?.[idx];
+      type = ih.dragData?.towerType || t?.type;
+      rangeLevel = t?.rangeLevel || 1;
+      powerLevel = t?.powerLevel || 1;
+      perimeterRing = t?.perimeterRing;
+      chargeTargetDistance = t?.chargeTargetDistance;
+      chargeMode = t?.chargeMode;
+    } else if (ih.dragType === 'tower-stored') {
+      const t = ih.dragData?.storedTower;
+      type = t?.type;
+      rangeLevel = t?.rangeLevel || 1;
+      powerLevel = t?.powerLevel || 1;
+      perimeterRing = t?.perimeterRing;
+      chargeTargetDistance = t?.chargeTargetDistance;
+      chargeMode = t?.chargeMode;
+    } else {
+      return null;
+    }
+    if (!type) return null;
+
+    return {
+      id: '__inventory_preview__',
+      q: preview.q,
+      r: preview.r,
+      type,
+      rangeLevel,
+      powerLevel,
+      direction: 0,
+      perimeterRing,
+      chargeTargetDistance,
+      chargeMode,
+    };
+  }
+
+  /**
+   * Draw held inventory items on the map at the snapped hex (matches placed size/position).
+   */
+  drawHeldInventoryMapSprite() {
+    const ih = this.gameState?.inputHandler;
+    if (!ih?.shouldDrawHeldItemOnMapCanvas?.()) return;
+    const preview = this.gameState?.placementPreview;
+    if (!preview || preview.q == null || preview.r == null) return;
+
+    const { q, r } = preview;
+    const { x, y } = axialToPixel(q, r);
+    const screenX = x + this.offsetX;
+    const screenY = y + this.offsetY;
+    const dragType = ih.dragType;
+    const dragData = ih.dragData;
+
+    const previewTower = this._getInventoryPreviewTower();
+    if (previewTower) {
+      this.drawTower(previewTower, false, { omitBase: false });
+    }
+
+    if (dragType === 'suppression-bomb-new' || dragType === 'suppression-bomb-existing') {
+      const level = dragType === 'suppression-bomb-new'
+        ? (dragData?.bomb?.level || 1)
+        : (dragData?.level || 1);
+      this._drawMapItemSpriteAt(
+        screenX,
+        screenY,
+        `suppression_${level}.png`,
+        Number(CONFIG.MAP_SUPPRESSION_BOMB_SPRITE_SCALE) || 1.2
+      );
+      return;
+    }
+
+    if (dragType === 'emp-new') {
+      this._drawMapItemSpriteAt(
+        screenX,
+        screenY,
+        'emp.png',
+        Number(CONFIG.MAP_EMP_SPRITE_SCALE) || 1.875
+      );
+      return;
+    }
+
+    if (dragType === 'hexelixir-new') {
+      this._drawMapItemSpriteAt(
+        screenX,
+        screenY,
+        'hexelixir.png',
+        Number(CONFIG.MAP_HEXELIXIR_SPRITE_SCALE) || 1.51875
+      );
+      return;
+    }
+
+    if (dragType === 'sixagon-new') {
+      this._drawMapItemSpriteAt(
+        screenX,
+        screenY,
+        'sixagon.png',
+        Number(CONFIG.MAP_SIXAGON_SPRITE_SCALE) || 1.72
+      );
+      return;
+    }
+
+    if (dragType === 'shield-new' || ih.selectedShieldForPlacement) {
+      const shield = ih.selectedShieldForPlacement?.shield || dragData?.shield;
+      this._drawMapItemSpriteAt(
+        screenX,
+        screenY,
+        getShieldItemSpriteFilename(),
+        Number(CONFIG.MAP_SHIELD_SPRITE_SCALE) || 1.7
+      );
     }
   }
 
@@ -15600,6 +16203,61 @@ export class Renderer {
   }
 
   /**
+   * Quick scale pop on the hex when a Sixagon is confirmed (pairs with sixagon_placed SFX).
+   * @param {number} q
+   * @param {number} r
+   */
+  triggerSixagonPlacePulse(q, r) {
+    const key = `${q},${r}`;
+    const now = performance.now();
+    this.sixagonPlacePulses.set(key, now);
+    this.hexFlashes.set(key, {
+      startTime: now,
+      duration: Math.max(280, Math.round(Number(CONFIG.SIXAGON_PLACE_PULSE_DURATION_MS) || 640) * 0.82),
+      color: 'sixagon-place',
+      opacityScale: 1,
+    });
+  }
+
+  /**
+   * @param {number} startTimeMs
+   * @param {number} nowMs
+   * @returns {{ scaleX: number, scaleY: number }|null}
+   */
+  _sixagonPlacePulseScale(startTimeMs, nowMs) {
+    const duration = Math.max(200, Math.round(Number(CONFIG.SIXAGON_PLACE_PULSE_DURATION_MS) || 640));
+    const peak = Math.max(1.12, Number(CONFIG.SIXAGON_PLACE_PULSE_PEAK_SCALE) || 1.46);
+    const elapsed = nowMs - startTimeMs;
+    const t = Math.min(1, elapsed / duration);
+    if (t >= 1) return null;
+
+    const easeOutQuad = (u) => 1 - (1 - u) * (1 - u);
+    const easeOutBack = (u) => {
+      const c1 = 1.28;
+      const c3 = c1 + 1;
+      return 1 + c3 * (u - 1) ** 3 + c1 * (u - 1) ** 2;
+    };
+
+    const expandEnd = 0.26;
+    let uniform;
+    if (t < expandEnd) {
+      const u = t / expandEnd;
+      uniform = 1 + (peak - 1) * easeOutQuad(u);
+    } else {
+      const u = (t - expandEnd) / (1 - expandEnd);
+      uniform = 1 + (peak - 1) * (1 - easeOutBack(u));
+    }
+
+    const stretch = Math.max(0, uniform - 1);
+    const widen = 1 + stretch * 0.18;
+    const narrow = 1 - stretch * 0.1;
+    return {
+      scaleX: uniform * widen,
+      scaleY: uniform * narrow,
+    };
+  }
+
+  /**
    * Placed Sixagons. Simple water hides the portal and leaves the sigil.
    * @param {import('../systems/sixagonSystem.js').SixagonSystem} sixagonSystem
    */
@@ -15611,8 +16269,10 @@ export class Renderer {
     // Rotating hex FX stay full bright. Water visibility only dims tower spray.
     const alpha = 1;
     const now = performance.now() * 0.001;
+    const nowMs = performance.now();
     const hexR = Number(CONFIG.HEX_RADIUS) || 40;
-    const spriteSize = hexR * 1.72;
+    const spriteSize = hexR * (Number(CONFIG.MAP_SIXAGON_SPRITE_SCALE) || 1.72);
+    const expiredPulseKeys = [];
 
     for (let n = 0; n < items.length; n++) {
       const item = items[n];
@@ -15622,8 +16282,18 @@ export class Renderer {
       if (!this.isHexInViewport(screenX, screenY)) continue;
 
       const phase = item.q * 1.7 + item.r * 2.3;
+      const pulseKey = `${item.q},${item.r}`;
+      const pulseStart = this.sixagonPlacePulses.get(pulseKey);
+      const pulseScale = pulseStart != null
+        ? this._sixagonPlacePulseScale(pulseStart, nowMs)
+        : null;
+      if (pulseStart != null && pulseScale == null) expiredPulseKeys.push(pulseKey);
+
       this.ctx.save();
       this.ctx.translate(screenX, screenY);
+      if (pulseScale) {
+        this.ctx.scale(pulseScale.scaleX, pulseScale.scaleY);
+      }
       // Simple water can leave the shared context transparent. Reset before the sigil.
       this.ctx.globalAlpha = 1;
       if (!simple && alpha > 0.02) this._drawSixagonPortal(now, hexR, alpha, phase);
@@ -15641,6 +16311,10 @@ export class Renderer {
 
       if (!simple && alpha > 0.02) this._drawSixagonPortalRim(now, hexR, alpha, phase);
       this.ctx.restore();
+    }
+
+    for (let i = 0; i < expiredPulseKeys.length; i++) {
+      this.sixagonPlacePulses.delete(expiredPulseKeys[i]);
     }
   }
 
@@ -15696,13 +16370,30 @@ export class Renderer {
       // Draw suppression bomb graphic if loaded
       if (bombSprite.complete && bombSprite.naturalWidth > 0) {
         // Size the sprite to fit nicely in the hex (similar to tower bases)
-        const spriteSize = CONFIG.HEX_RADIUS * 1.2; // Slightly larger than the old circle
+        const spriteSize = CONFIG.HEX_RADIUS * (Number(CONFIG.MAP_SUPPRESSION_BOMB_SPRITE_SCALE) || 1.2);
         const spriteWidth = spriteSize;
         const spriteHeight = bombSprite.naturalHeight * (spriteWidth / bombSprite.naturalWidth);
         
         this.ctx.imageSmoothingEnabled = true;
         this.ctx.imageSmoothingQuality = 'high';
-        this.ctx.drawImage(bombSprite, -spriteWidth / 2, -spriteHeight / 2, spriteWidth, spriteHeight);
+        const bombBlessed = isItemHeroBlessedVisually(
+          this.gameState,
+          'suppression-bomb',
+          this._blessingTargetsCache || getHeroBlessingVisualTargets(this.gameState)
+        );
+        const drewHolo = bombBlessed && drawSpriteWithHeroBlessingHolo(
+          this.ctx,
+          bombSprite,
+          -spriteWidth / 2,
+          -spriteHeight / 2,
+          spriteWidth,
+          spriteHeight,
+          (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000,
+          heroBlessingPhaseFromSeed(bomb.id || `bomb-${bomb.q},${bomb.r}`)
+        );
+        if (!drewHolo) {
+          this.ctx.drawImage(bombSprite, -spriteWidth / 2, -spriteHeight / 2, spriteWidth, spriteHeight);
+        }
         this.ctx.imageSmoothingEnabled = false;
         this.ctx.imageSmoothingQuality = 'low';
       }
@@ -15747,6 +16438,119 @@ export class Renderer {
       this.ctx.restore();
       
       this.ctx.restore();
+    });
+  }
+
+  /**
+   * Draw placed E.M.P. devices (countdown before map-wide blast).
+   * @param {import('../systems/empSystem.js').EmpSystem} empSystem
+   */
+  drawEmps(empSystem) {
+    if (!empSystem) return;
+    const emps = empSystem.getAllEmps();
+    const exploding = empSystem.getAllExplodingEmps();
+
+    emps.forEach((emp) => {
+      const { x, y } = axialToPixel(emp.q, emp.r);
+      const screenX = x + this.offsetX;
+      const screenY = y + this.offsetY;
+      if (!this.isHexInViewport(screenX, screenY)) return;
+
+      const isExploding = exploding.some((entry) => entry.emp.id === emp.id);
+      const sprite = this.getItemSprite('emp.png');
+
+      this.ctx.save();
+      this.ctx.translate(screenX, screenY);
+
+      if (sprite?.complete && sprite.naturalWidth > 0) {
+        const spriteSize = CONFIG.HEX_RADIUS * (Number(CONFIG.MAP_EMP_SPRITE_SCALE) || 1.875);
+        const spriteHeight = sprite.naturalHeight * (spriteSize / sprite.naturalWidth);
+        this.ctx.imageSmoothingEnabled = true;
+        this.ctx.imageSmoothingQuality = 'high';
+        this.ctx.drawImage(sprite, -spriteSize / 2, -spriteHeight / 2, spriteSize, spriteHeight);
+        this.ctx.imageSmoothingEnabled = false;
+        this.ctx.imageSmoothingQuality = 'low';
+      }
+
+      if (isExploding) {
+        const entry = exploding.find((e) => e.emp.id === emp.id);
+        if (entry) {
+          const countdown = Math.ceil(entry.timeRemaining);
+          this.ctx.fillStyle = '#FFFFFF';
+          this.ctx.strokeStyle = '#000000';
+          this.ctx.lineWidth = 3;
+          this.ctx.font = 'bold 18px "Exo 2", sans-serif';
+          this.ctx.textAlign = 'center';
+          this.ctx.textBaseline = 'middle';
+          const countdownText = countdown.toString();
+          this.ctx.strokeText(countdownText, 0, 0);
+          this.ctx.fillText(countdownText, 0, 0);
+        }
+      }
+
+      this.ctx.restore();
+    });
+  }
+
+  /**
+   * Draw placed Hexelixir bottles (countdown before map-wide heal).
+   * @param {import('../systems/hexelixirSystem.js').HexelixirSystem} hexelixirSystem
+   */
+  _drawHexelixirMapSprite(q, r, alpha = 1) {
+    const { x, y } = axialToPixel(q, r);
+    const screenX = x + this.offsetX;
+    const screenY = y + this.offsetY;
+    if (!this.isHexInViewport(screenX, screenY)) return;
+
+    const sprite = this.getItemSprite('hexelixir.png');
+    if (!sprite?.complete || sprite.naturalWidth <= 0) return;
+
+    const spriteSize = CONFIG.HEX_RADIUS * (Number(CONFIG.MAP_HEXELIXIR_SPRITE_SCALE) || 1.51875);
+    const spriteHeight = sprite.naturalHeight * (spriteSize / sprite.naturalWidth);
+
+    this.ctx.save();
+    this.ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    this.ctx.translate(screenX, screenY);
+    this.ctx.imageSmoothingEnabled = true;
+    this.ctx.imageSmoothingQuality = 'high';
+    this.ctx.drawImage(sprite, -spriteSize / 2, -spriteHeight / 2, spriteSize, spriteHeight);
+    this.ctx.imageSmoothingEnabled = false;
+    this.ctx.imageSmoothingQuality = 'low';
+    this.ctx.restore();
+  }
+
+  drawHexelixirs(hexelixirSystem) {
+    if (!hexelixirSystem) return;
+    const items = hexelixirSystem.getAllHexelixirs();
+    const activating = hexelixirSystem.getAllActivatingHexelixirs();
+
+    items.forEach((hexelixir) => {
+      const { x, y } = axialToPixel(hexelixir.q, hexelixir.r);
+      const screenX = x + this.offsetX;
+      const screenY = y + this.offsetY;
+      if (!this.isHexInViewport(screenX, screenY)) return;
+
+      const isActivating = activating.some((entry) => entry.hexelixir.id === hexelixir.id);
+      this._drawHexelixirMapSprite(hexelixir.q, hexelixir.r, 1);
+
+      if (isActivating) {
+        const entry = activating.find((e) => e.hexelixir.id === hexelixir.id);
+        if (entry) {
+          const countdown = Math.ceil(entry.timeRemaining);
+          this.ctx.save();
+          this.ctx.translate(screenX, screenY);
+          this.ctx.fillStyle = '#FFFFFF';
+          this.ctx.strokeStyle = '#000000';
+          this.ctx.lineWidth = 3;
+          this.ctx.font = 'bold 18px "Exo 2", sans-serif';
+          this.ctx.textAlign = 'center';
+          this.ctx.textBaseline = 'middle';
+          const countdownText = countdown.toString();
+          this.ctx.strokeText(countdownText, 0, 0);
+          this.ctx.fillText(countdownText, 0, 0);
+          this.ctx.restore();
+        }
+      }
     });
   }
 
@@ -15865,9 +16669,11 @@ export class Renderer {
 
     ctx.save();
     const wVis = this.getWaterVisualAlphaScale();
+    const streamLift = this.getJetStreamVisibilityLift();
     // Composite the wave-wide alpha scale into our baseline once. We then set
     // globalAlpha per-particle as baseAlpha * particleLifeAlpha (already includes
-    // the 0.8/0.5 mix baked into the sprite).
+    // the 0.8/0.5 mix baked into the sprite). Jet/spread get a small lift near
+    // minimum visibility so their streams don't fall off harder than other towers.
     const baseAlpha = ctx.globalAlpha * wVis;
 
     // Walk every active particle group. Most groups use one hex (spray towers, explosions),
@@ -15945,7 +16751,7 @@ export class Renderer {
         const drawSize = lastSpriteSize * scale;
         const half = drawSize * 0.5;
 
-        ctx.globalAlpha = baseAlpha * lifeAlpha * (particle.alphaScale ?? 1);
+        ctx.globalAlpha = baseAlpha * lifeAlpha * (particle.alphaScale ?? 1) * (particle.jetStream ? streamLift : 1);
         ctx.drawImage(lastSpriteCanvas, screenX - half, screenY - half, drawSize, drawSize);
       }
     }
@@ -16125,11 +16931,15 @@ export class Renderer {
    */
   drawAllTowerTurrets(towerSystem) {
     if (!towerSystem) return;
+
+    // One target resolve per turret pass (bases may have already cached this frame).
+    this._blessingTargetsCache = getHeroBlessingVisualTargets(this.gameState);
     
     const towers = towerSystem.getAllTowers();
+    const previewTower = this._getInventoryPreviewTower();
     const ih = this.gameState?.inputHandler;
     const dragId = (ih?.isDragging && ih.dragType === 'tower-existing') ? ih.dragData?.towerId : null;
-    let orderedTowers = towers;
+    let orderedTowers = previewTower ? towers.concat(previewTower) : towers;
     if (dragId) {
       const rest = [];
       const picked = [];
@@ -16263,6 +17073,7 @@ export class Renderer {
             drawX -= vis.dx * (turretWidth / turretSprite.naturalWidth);
             drawY -= vis.dy * (turretHeight / turretSprite.naturalHeight);
           }
+          this._beginTowerBlessingHolo(tower, this._blessingTargetsCache);
           this._drawSmoothTowerSprite(
             turretSprite,
             drawX,
@@ -16271,6 +17082,7 @@ export class Renderer {
             turretHeight,
             turretBrightness
           );
+          this._endTowerBlessingHolo();
 
           this.ctx.restore();
         }
@@ -16305,6 +17117,14 @@ export class Renderer {
         if (!liveIds.has(id)) this._rotatableTurretVisual.delete(id);
       }
     }
+  }
+
+  /**
+   * Soft foil/glow on towers (and blessed suppression bombs) while a hero blessing applies
+   * or is previewed during boss/survival placement. Cheap strokes + one band — no particles.
+   */
+  drawHeroBlessingVisuals() {
+    drawHeroBlessingVisuals(this);
   }
 
   /**
@@ -17295,9 +18115,9 @@ export class Renderer {
   drawBurningVaultZaps() {
     const links = this.gameState?.burningVaultSystem?.getActiveZapLinks?.();
     if (!links || links.length === 0) return;
-    const vaultZap = Number(CONFIG.BURNING_VAULT?.targetingTowerDamageFraction) || 0;
-    const chestZap = Number(CONFIG.BURNING_CHEST?.targetingTowerDamageFraction) || 0;
-    const crateZap = Number(CONFIG.BURNING_CRATE?.targetingTowerDamageFraction) || 0;
+    const vaultZap = Number(CONFIG.BURNING_VAULT?.targetingTowerDamagePerSecond) || 0;
+    const chestZap = Number(CONFIG.BURNING_CHEST?.targetingTowerDamagePerSecond) || 0;
+    const crateZap = Number(CONFIG.BURNING_CRATE?.targetingTowerDamagePerSecond) || 0;
     if (vaultZap <= 0 && chestZap <= 0 && crateZap <= 0) return;
 
     const ctx = this.ctx;
@@ -17499,15 +18319,11 @@ export class Renderer {
   }
 
   /**
-   * Soft healing vines from a Sixagon to each tower whose water is landing on it.
-   * Five thin translucent cords weave inside the same corridor (a tendril, not a
-   * solid ribbon). Points and particles are clock-driven into reused buffers —
-   * no per-frame allocations. Simple water draws two cords and fewer motes.
-   * Not affected by the water-visibility slider.
+   * Soft healing vines between two map points (shared by Sixagon and Hexelixir).
+   * @param {Array<{ q: number, r: number, towerQ: number, towerR: number, fade?: number }>} links
+   * @param {{ cordColors: string[], bodyGlow: number[], sapGlow: number[], spark: number[] }} palette
    */
-  drawSixagonHealVines() {
-    if (CONFIG.DISABLE_ALL_WATER_EFFECTS) return;
-    const links = this.gameState?.sixagonSystem?.getActiveHealLinks?.();
+  _drawHealVineLinks(links, palette) {
     if (!links || links.length === 0) return;
 
     const ctx = this.ctx;
@@ -17519,9 +18335,14 @@ export class Renderer {
     const xs = this._vinePtX;
     const ys = this._vinePtY;
     const cordOrder = simplified ? [1, 3] : [0, 2, 4, 1, 3];
-    const bodyGlow = this._getFxGlowSprite(210, 255, 120, 150, 255, 50, 90, 210, 30, 'soft');
-    const sapGlow = this._getFxGlowSprite(255, 255, 170, 210, 255, 70, 140, 255, 40, 'soft');
-    const sparkSprite = this._getMapFxSparkSprite(230, 255, 90);
+    const cordColors = palette.cordColors;
+    const bodyGlow = this._getFxGlowSprite(...palette.bodyGlow, 'soft');
+    const sapGlow = this._getFxGlowSprite(...palette.sapGlow, 'soft');
+    const sparkSprite = this._getMapFxSparkSprite(...palette.spark);
+    const sparkAltSprite = palette.sparkAlt
+      ? this._getMapFxSparkSprite(...palette.sparkAlt)
+      : null;
+    const alternateSpark = !!palette.alternateSpark && !!sparkAltSprite;
 
     ctx.save();
     ctx.lineCap = 'round';
@@ -17557,19 +18378,24 @@ export class Renderer {
         : Math.max(10, Math.min(xs.length, 12 + Math.round(len / (hexR * 2.2))));
       const last = pts - 1;
 
-      const rootR = hexR * 0.42;
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.38 * linkFade;
-      ctx.drawImage(bodyGlow.canvas, x0 - rootR, y0 - rootR, rootR * 2, rootR * 2);
+      if (!palette.skipLinkRootGlow) {
+        const rootR = hexR * 0.42;
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.38 * linkFade;
+        ctx.drawImage(bodyGlow.canvas, x0 - rootR, y0 - rootR, rootR * 2, rootR * 2);
+      }
       const gripR = hexR * 0.28;
+      ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 0.5 * linkFade;
       ctx.drawImage(sapGlow.canvas, x1 - gripR, y1 - gripR, gripR * 2, gripR * 2);
 
       ctx.globalCompositeOperation = 'source-over';
+      const cordWidthScale = palette.cordWidthScale || 1;
       for (let oi = 0; oi < cordOrder.length; oi++) {
         const c = cordOrder[oi];
         const cordPhase = VINE_CORD_PHASE[c];
         const cordAmp = amp * (0.55 + c * 0.14);
+        const lineW = VINE_CORD_WIDTH[c] * cordWidthScale;
         xs[0] = x0;
         ys[0] = y0;
         for (let i = 1; i < last; i++) {
@@ -17581,21 +18407,44 @@ export class Renderer {
         xs[last] = x1;
         ys[last] = y1;
 
+        if (palette.tintedOuterGlow || palette.tintedOuterGlowSubtle) {
+          const subtle = !!palette.tintedOuterGlowSubtle;
+          ctx.beginPath();
+          ctx.moveTo(xs[0], ys[0]);
+          for (let i = 1; i <= last; i++) ctx.lineTo(xs[i], ys[i]);
+          ctx.strokeStyle = c % 2 === 0
+            ? `rgba(90, 255, 120, ${subtle ? 0.06 : 0.14})`
+            : `rgba(255, 60, 195, ${subtle ? 0.07 : 0.15})`;
+          ctx.globalAlpha = (subtle ? 0.16 : 0.32) * linkFade;
+          ctx.lineWidth = lineW * (subtle ? 1.28 : 1.7);
+          ctx.stroke();
+        }
+
         ctx.beginPath();
         ctx.moveTo(xs[0], ys[0]);
         for (let i = 1; i <= last; i++) ctx.lineTo(xs[i], ys[i]);
-        ctx.strokeStyle = VINE_CORD_COLOR[c];
+        ctx.strokeStyle = cordColors[c];
         ctx.globalAlpha = VINE_CORD_ALPHA[c] * linkFade;
-        ctx.lineWidth = VINE_CORD_WIDTH[c];
+        ctx.lineWidth = lineW;
         ctx.stroke();
+
+        if (palette.softWhiteCore) {
+          ctx.beginPath();
+          ctx.moveTo(xs[0], ys[0]);
+          for (let i = 1; i <= last; i++) ctx.lineTo(xs[i], ys[i]);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+          ctx.globalAlpha = 0.28 * linkFade;
+          ctx.lineWidth = Math.max(1.5, lineW * 0.34);
+          ctx.stroke();
+        }
       }
 
-      // Healing light leaves the sixagon and rides the cords to the tower.
-      // Positions come from the clock — nothing is stored.
       ctx.globalCompositeOperation = 'lighter';
       const flowN = simplified ? 6 : 22;
       const sapCanvas = sapGlow.canvas;
+      const healthCanvas = bodyGlow.canvas;
       const sparkCanvas = sparkSprite.canvas;
+      const sparkCanvasAlt = sparkAltSprite?.canvas || sparkCanvas;
       for (let f = 0; f < flowN; f++) {
         const cord = f % VINE_CORD_PHASE.length;
         const speed = 0.78 + (f % 5) * 0.16;
@@ -17611,7 +18460,10 @@ export class Renderer {
         const big = (f % 3) === 0;
         const tr = hexR * (big ? 0.2 : 0.1) * (0.6 + fade * 0.65);
         ctx.globalAlpha = Math.min(0.95, (big ? 0.7 : 0.92) * fade) * linkFade;
-        const sprite = big ? sapCanvas : sparkCanvas;
+        const usePink = alternateSpark && (cord % 2 === 1);
+        const sprite = big
+          ? (usePink ? sapCanvas : healthCanvas)
+          : (usePink ? sparkCanvasAlt : sparkCanvas);
         ctx.drawImage(sprite, tx - tr, ty - tr, tr * 2, tr * 2);
       }
 
@@ -17643,13 +18495,352 @@ export class Renderer {
         const sy = y0 + dy * Math.min(0.98, t + life * 0.08) + py * lat + py * drift * 0.15 - life * 6;
         const sr = hexR * 0.11 * (0.65 + fade);
         ctx.globalAlpha = Math.min(0.75, 0.7 * fade) * linkFade;
-        ctx.drawImage(sparkCanvas, sx - sr, sy - sr, sr * 2, sr * 2);
+        const sparkUsePink = alternateSpark && (cord % 2 === 1);
+        const sparkImg = sparkUsePink ? sparkCanvasAlt : sparkCanvas;
+        ctx.drawImage(sparkImg, sx - sr, sy - sr, sr * 2, sr * 2);
       }
     }
 
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     ctx.restore();
+  }
+
+  /**
+  /**
+   * Hexelixir activation — lush renewal FX at the bottle (no flat white disk).
+   * @param {number} screenX
+   * @param {number} screenY
+   * @param {number} hexR
+   * @param {number} fade
+   * @param {number} nowSec
+   * @param {'back'|'front'} layer
+   */
+  _drawHexelixirHealOriginAura(screenX, screenY, hexR, fade, nowSec, layer) {
+    if (fade <= 0.02) return;
+    const ctx = this.ctx;
+    const pulse = 0.88 + Math.sin(nowSec * 2.35) * 0.12;
+    const pulse2 = 0.9 + Math.sin(nowSec * 1.6 + 0.7) * 0.1;
+
+    const greenMist = this._getFxGlowSprite(180, 255, 210, 220, 255, 230, 140, 255, 55, 'soft');
+    const pinkMist = this._getFxGlowSprite(255, 120, 220, 255, 200, 240, 150, 255, 50, 'soft');
+    const whiteBloom = this._getFxGlowSprite(255, 255, 255, 255, 255, 255, 120, 255, 35, 'soft');
+    const mintCore = this._getFxGlowSprite(230, 255, 245, 255, 255, 255, 90, 255, 40, 'soft');
+    const sparkSprite = this._getMapFxSparkSprite(255, 255, 255);
+    const sparkGreen = this._getMapFxSparkSprite(210, 255, 230);
+    const sparkPink = this._getMapFxSparkSprite(255, 210, 240);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    if (layer === 'back') {
+      const wide = hexR * (1.35 + Math.sin(nowSec * 0.85) * 0.08);
+      ctx.globalAlpha = 0.14 * fade * pulse2;
+      ctx.drawImage(greenMist.canvas, screenX - wide, screenY - wide, wide * 2, wide * 2);
+      ctx.globalAlpha = 0.12 * fade * pulse;
+      ctx.drawImage(
+        pinkMist.canvas,
+        screenX - wide * 0.92 + Math.sin(nowSec * 1.1) * 5,
+        screenY - wide * 0.88 + Math.cos(nowSec * 0.95) * 4,
+        wide * 1.84,
+        wide * 1.76
+      );
+      ctx.globalAlpha = 0.07 * fade;
+      ctx.drawImage(whiteBloom.canvas, screenX - wide * 1.15, screenY - wide * 1.12, wide * 2.3, wide * 2.24);
+
+      for (let ring = 0; ring < 3; ring++) {
+        const rt = (nowSec * (0.55 + ring * 0.12) + ring * 0.33) % 1;
+        const ringFade = Math.sin(rt * Math.PI);
+        const rr = hexR * (0.55 + rt * 0.95 + ring * 0.15);
+        ctx.globalAlpha = (0.09 - ring * 0.02) * ringFade * fade;
+        const img = ring % 2 === 0 ? mintCore.canvas : pinkMist.canvas;
+        ctx.drawImage(img, screenX - rr, screenY - rr, rr * 2, rr * 2);
+      }
+
+      for (let i = 0; i < 14; i++) {
+        const ang = nowSec * (0.65 + (i % 4) * 0.05) + i * 0.448798;
+        const wobble = Math.sin(nowSec * 2.2 + i * 1.7) * hexR * 0.12;
+        const dist = hexR * (0.42 + (i % 6) * 0.09) + wobble;
+        const sx = screenX + Math.cos(ang) * dist;
+        const sy = screenY + Math.sin(ang) * dist * 0.92;
+        const life = (nowSec * 0.7 + i * 0.11) % 1;
+        const lf = Math.sin(life * Math.PI);
+        const sr = hexR * (0.08 + lf * 0.14);
+        ctx.globalAlpha = (0.35 + lf * 0.45) * fade;
+        const sp = i % 3 === 0 ? sparkGreen.canvas : (i % 3 === 1 ? sparkPink.canvas : sparkSprite.canvas);
+        ctx.drawImage(sp, sx - sr, sy - sr, sr * 2, sr * 2);
+      }
+    } else {
+      for (let i = 0; i < 22; i++) {
+        const rise = (nowSec * 0.55 + i * 0.047) % 1;
+        const rf = Math.sin(rise * Math.PI);
+        const ang = i * 2.399963 + Math.sin(nowSec + i) * 0.4;
+        const rad = hexR * (0.15 + rise * 0.55);
+        const sx = screenX + Math.cos(ang) * rad;
+        const sy = screenY - rise * hexR * 1.1 - Math.sin(rise * Math.PI) * 8;
+        const sr = hexR * (0.06 + rf * 0.12);
+        ctx.globalAlpha = (0.5 + rf * 0.4) * fade;
+        const sp = i % 2 === 0 ? sparkGreen.canvas : sparkPink.canvas;
+        ctx.drawImage(sp, sx - sr, sy - sr, sr * 2, sr * 2);
+      }
+
+      for (let i = 0; i < 10; i++) {
+        const tw = (nowSec * 1.8 + i * 0.31) % 1;
+        const tf = Math.sin(tw * Math.PI);
+        const sx = screenX + (Math.sin(nowSec * 3 + i * 2.1) * hexR * 0.35);
+        const sy = screenY + (Math.cos(nowSec * 2.6 + i * 1.4) * hexR * 0.28) - tw * hexR * 0.2;
+        const sr = hexR * 0.14 * tf;
+        ctx.globalAlpha = 0.65 * tf * fade;
+        ctx.drawImage(sparkSprite.canvas, sx - sr, sy - sr, sr * 2, sr * 2);
+      }
+    }
+
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
+  }
+
+  /**
+   * Amped hexelixir vines — thick, bright, whitened tendrils with heavy particle flow.
+   * @param {Array<{ q: number, r: number, towerQ: number, towerR: number, fade?: number }>} links
+   */
+  _drawHexelixirEpicHealVineLinks(links) {
+    if (!links || links.length === 0) return;
+
+    const ctx = this.ctx;
+    const hexR = CONFIG.HEX_RADIUS || 40;
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const nowSec = nowMs * 0.001;
+    const xs = this._vinePtX;
+    const ys = this._vinePtY;
+    const cordOrder = [0, 2, 4, 1, 3];
+    const cordWidths = [6.4, 8.2, 6.1, 7.6, 6.8];
+    const cordAlphas = [0.62, 0.78, 0.58, 0.72, 0.64];
+    const cordColors = [
+      'rgba(235, 255, 245, 0.88)',
+      'rgba(255, 235, 250, 0.9)',
+      'rgba(220, 255, 235, 0.85)',
+      'rgba(255, 228, 248, 0.88)',
+      'rgba(245, 255, 252, 0.82)',
+    ];
+
+    const greenMist = this._getFxGlowSprite(200, 255, 220, 240, 255, 250, 130, 255, 50, 'soft');
+    const pinkMist = this._getFxGlowSprite(255, 180, 230, 255, 230, 250, 140, 255, 48, 'soft');
+    const whiteBloom = this._getFxGlowSprite(255, 255, 255, 255, 255, 255, 100, 255, 38, 'soft');
+    const sparkWhite = this._getMapFxSparkSprite(255, 255, 255);
+    const sparkGreen = this._getMapFxSparkSprite(220, 255, 235);
+    const sparkPink = this._getMapFxSparkSprite(255, 210, 240);
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    for (let li = 0; li < links.length; li++) {
+      const link = links[li];
+      const sPix = axialToPixel(link.q, link.r);
+      const tPix = axialToPixel(link.towerQ, link.towerR);
+      const x0 = sPix.x + this.offsetX;
+      const y0 = sPix.y + this.offsetY;
+      const x1 = tPix.x + this.offsetX;
+      const y1 = tPix.y + this.offsetY - 4;
+
+      if (!this.isHexInViewport(x0, y0, hexR * 3) && !this.isHexInViewport(x1, y1, hexR * 3)) {
+        continue;
+      }
+
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      const len = Math.hypot(dx, dy);
+      if (len < 8) continue;
+
+      const inv = 1 / len;
+      const px = -dy * inv;
+      const py = dx * inv;
+      const amp = Math.min(hexR * 0.38, Math.max(8, len * 0.055));
+      const linkFade = link.fade == null ? 1 : link.fade;
+      if (linkFade <= 0.02) continue;
+      const phase = ((link.q * 13 + link.r * 7 + link.towerQ * 3) % 628) * 0.01;
+      const pts = Math.max(14, Math.min(xs.length, 14 + Math.round(len / (hexR * 1.8))));
+      const last = pts - 1;
+
+      const buildCordPath = (cordIndex) => {
+        const c = cordIndex;
+        const cordPhase = VINE_CORD_PHASE[c];
+        const cordAmp = amp * (0.55 + c * 0.14);
+        xs[0] = x0;
+        ys[0] = y0;
+        for (let i = 1; i < last; i++) {
+          const t = i / last;
+          const lat = this._vineLateral(t, nowSec, phase, cordPhase, cordAmp);
+          xs[i] = x0 + dx * t + px * lat;
+          ys[i] = y0 + dy * t + py * lat;
+        }
+        xs[last] = x1;
+        ys[last] = y1;
+      };
+
+      ctx.globalCompositeOperation = 'lighter';
+      const haloR = hexR * 0.34;
+      ctx.globalAlpha = 0.28 * linkFade;
+      ctx.drawImage(greenMist.canvas, x1 - haloR, y1 - haloR, haloR * 2, haloR * 2);
+      ctx.globalAlpha = 0.32 * linkFade;
+      ctx.drawImage(pinkMist.canvas, x1 - haloR * 0.85, y1 - haloR * 0.9, haloR * 1.7, haloR * 1.8);
+      ctx.globalAlpha = 0.22 * linkFade;
+      ctx.drawImage(whiteBloom.canvas, x1 - haloR * 1.05, y1 - haloR * 1.05, haloR * 2.1, haloR * 2.1);
+
+      ctx.globalCompositeOperation = 'source-over';
+      for (let oi = 0; oi < cordOrder.length; oi++) {
+        const c = cordOrder[oi];
+        buildCordPath(c);
+
+        ctx.beginPath();
+        ctx.moveTo(xs[0], ys[0]);
+        for (let i = 1; i <= last; i++) ctx.lineTo(xs[i], ys[i]);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+        ctx.globalAlpha = 0.55 * linkFade;
+        ctx.lineWidth = cordWidths[c] * 2.35;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(xs[0], ys[0]);
+        for (let i = 1; i <= last; i++) ctx.lineTo(xs[i], ys[i]);
+        ctx.strokeStyle = cordColors[c];
+        ctx.globalAlpha = cordAlphas[c] * linkFade;
+        ctx.lineWidth = cordWidths[c];
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(xs[0], ys[0]);
+        for (let i = 1; i <= last; i++) ctx.lineTo(xs[i], ys[i]);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+        ctx.globalAlpha = 0.42 * linkFade;
+        ctx.lineWidth = Math.max(1.8, cordWidths[c] * 0.38);
+        ctx.stroke();
+      }
+
+      ctx.globalCompositeOperation = 'lighter';
+      const flowN = 48;
+      for (let f = 0; f < flowN; f++) {
+        const cord = f % VINE_CORD_PHASE.length;
+        const speed = 0.72 + (f % 7) * 0.14;
+        const travelT = (nowSec * speed + f * 0.091 + phase * 0.11) % 1;
+        const fade = Math.sin(travelT * Math.PI);
+        if (fade < 0.03) continue;
+        const lat = this._vineLateral(
+          travelT, nowSec, phase, VINE_CORD_PHASE[cord], amp * (0.55 + cord * 0.14)
+        );
+        const side = ((f % 3) - 1) * (3.5 + (f % 2));
+        const tx = x0 + dx * travelT + px * (lat + side);
+        const ty = y0 + dy * travelT + py * (lat + side);
+        const big = (f % 4) === 0;
+        const tr = hexR * (big ? 0.26 : 0.13) * (0.55 + fade * 0.75);
+        ctx.globalAlpha = Math.min(0.98, (big ? 0.75 : 0.92) * fade) * linkFade;
+        let sprite = sparkWhite.canvas;
+        if (big) {
+          sprite = cord % 2 === 0 ? greenMist.canvas : pinkMist.canvas;
+        } else if (f % 3 === 0) {
+          sprite = sparkGreen.canvas;
+        } else if (f % 3 === 1) {
+          sprite = sparkPink.canvas;
+        }
+        ctx.drawImage(sprite, tx - tr, ty - tr, tr * 2, tr * 2);
+      }
+
+      for (let p = 0; p < 5; p++) {
+        const pulseT = (nowSec * (0.58 + p * 0.07) + phase * 0.13 + p * 0.19) % 1;
+        const pulseFade = Math.sin(pulseT * Math.PI);
+        const plat = this._vineLateral(pulseT, nowSec, phase, VINE_CORD_PHASE[p % 5], amp);
+        const pr = hexR * 0.34 * (0.55 + pulseFade * 0.55);
+        ctx.globalAlpha = 0.5 * pulseFade * linkFade;
+        ctx.drawImage(
+          p % 2 === 0 ? greenMist.canvas : pinkMist.canvas,
+          x0 + dx * pulseT + px * plat - pr,
+          y0 + dy * pulseT + py * plat - pr,
+          pr * 2,
+          pr * 2
+        );
+      }
+
+      for (let s = 0; s < VINE_SPARK_T.length; s++) {
+        const t = VINE_SPARK_T[s];
+        const life = (nowSec * 0.95 + phase * 0.2 + s * 0.11) % 1;
+        const fade = Math.sin(life * Math.PI);
+        if (fade < 0.06) continue;
+        const cord = s % VINE_CORD_PHASE.length;
+        const lat = this._vineLateral(t, nowSec, phase, VINE_CORD_PHASE[cord], amp);
+        const drift = (life - 0.5) * hexR * 0.35;
+        const sx = x0 + dx * Math.min(0.98, t + life * 0.1) + px * lat + px * drift * 0.2;
+        const sy = y0 + dy * Math.min(0.98, t + life * 0.1) + py * lat + py * drift * 0.2 - life * 10;
+        const sr = hexR * 0.16 * (0.6 + fade);
+        ctx.globalAlpha = Math.min(0.9, 0.82 * fade) * linkFade;
+        const sparkImg = s % 2 === 0 ? sparkGreen.canvas : sparkPink.canvas;
+        ctx.drawImage(sparkImg, sx - sr, sy - sr, sr * 2, sr * 2);
+        ctx.globalAlpha = Math.min(0.55, 0.4 * fade) * linkFade;
+        ctx.drawImage(sparkWhite.canvas, sx - sr * 0.55, sy - sr * 0.55, sr * 1.1, sr * 1.1);
+      }
+    }
+
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
+  }
+
+  /**
+   * Soft healing vines from a Sixagon to each tower whose water is landing on it.
+   * Five thin translucent cords weave inside the same corridor (a tendril, not a
+   * solid ribbon). Points and particles are clock-driven into reused buffers —
+   * no per-frame allocations. Simple water draws two cords and fewer motes.
+   * Not affected by the water-visibility slider.
+   */
+  drawSixagonHealVines() {
+    if (CONFIG.DISABLE_ALL_WATER_EFFECTS) return;
+    const links = this.gameState?.sixagonSystem?.getActiveHealLinks?.();
+    if (!links || links.length === 0) return;
+    this._drawHealVineLinks(links, {
+      cordColors: VINE_CORD_COLOR,
+      bodyGlow: [210, 255, 120, 150, 255, 50, 90, 210, 30],
+      sapGlow: [255, 255, 170, 210, 255, 70, 140, 255, 40],
+      spark: [230, 255, 90],
+    });
+  }
+
+  /**
+   * Epic hexelixir renewal — organic origin aura, thick glowing vines, bottle on top.
+   */
+  drawHexelixirHealVines() {
+    if (CONFIG.DISABLE_ALL_WATER_EFFECTS) return;
+    const sys = this.gameState?.hexelixirSystem;
+    const origin = sys?.getActiveHealOrigin?.();
+    const links = sys?.getActiveHealLinks?.();
+    if (!origin && (!links || links.length === 0)) return;
+
+    const fade = origin?.fade ?? (links?.[0]?.fade ?? 1);
+    const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+
+    if (origin) {
+      const pix = axialToPixel(origin.q, origin.r);
+      const sx = pix.x + this.offsetX;
+      const sy = pix.y + this.offsetY;
+      const hexR = CONFIG.HEX_RADIUS || 40;
+      this._drawHexelixirHealOriginAura(sx, sy, hexR, fade, nowSec, 'back');
+    }
+
+    if (links && links.length > 0) {
+      this._drawHexelixirEpicHealVineLinks(links);
+    }
+
+    if (origin) {
+      this._drawHexelixirMapSprite(origin.q, origin.r, fade);
+      const pix = axialToPixel(origin.q, origin.r);
+      this._drawHexelixirHealOriginAura(
+        pix.x + this.offsetX,
+        pix.y + this.offsetY,
+        CONFIG.HEX_RADIUS || 40,
+        fade,
+        nowSec,
+        'front'
+      );
+    }
   }
 
   /**
@@ -19379,7 +20570,7 @@ export class Renderer {
     if (!particles.length) return;
 
     const ctx = this.ctx;
-    const wVis = this.getWaterVisualAlphaScale();
+    const wVis = this.getWaterVisualAlphaScale() * this.getJetStreamVisibilityLift();
     const organic = !!CONFIG.ORGANIC_WATER_STREAMS;
     const mistAlphaPeak = organic ? 0.38 : 0.28;
     const hexCache = this._particleHexScreenCache;
@@ -19698,10 +20889,8 @@ export class Renderer {
         return 'movement_token.png';
       case 'xp':
         return 'xp.png';
-      case 'shield': {
-        const level = Math.min(4, Math.max(1, item.value || 1));
-        return `shield_${level}.png`;
-      }
+      case 'shield':
+        return getShieldItemSpriteFilename();
       case 'suppression_bomb':
         return `suppression_${clampSuppressionBombLevel(item.value || 1)}.png`;
       case 'upgrade_plans':
@@ -20263,11 +21452,14 @@ export class Renderer {
       }
     }
 
-    // Throttle the actual canvas redraw — a 5 Hz minimap is visually identical and
-    // the full redraw (bounding box rescan, 5 lookup maps, per-hex path fills) was
-    // ~2% of frame time at wave 25 when run at 60 Hz.
     const nowMs = performance.now();
-    if (this._minimapLastDrawAt !== undefined && nowMs - this._minimapLastDrawAt < 200) {
+    const burningContainerActive = (this.gameState.burningVaultSystem?.getAllItems?.()?.length ?? 0) > 0;
+    const digSitePulseActive = (this.gameState.digSiteSystem?.getAllDigSites?.()?.length ?? 0) > 0;
+    const dungeonPulseActive = (this.gameState.dungeonEntranceSystem?.getAllItems?.()?.length ?? 0) > 0;
+    // Throttle the canvas redraw — 5 Hz when static; ~15 Hz while any pulsing minimap markers exist.
+    const minimapPulseActive = burningContainerActive || digSitePulseActive || dungeonPulseActive;
+    const minimapRedrawMs = minimapPulseActive ? 66 : 200;
+    if (this._minimapLastDrawAt !== undefined && nowMs - this._minimapLastDrawAt < minimapRedrawMs) {
       return;
     }
     this._minimapLastDrawAt = nowMs;
@@ -20371,6 +21563,12 @@ export class Renderer {
       digSiteMap.set(key, site);
     });
 
+    const sixagonMap = new Map();
+    (this.gameState.sixagonSystem?.getAll?.() || []).forEach((item) => {
+      if (item?.q == null || item?.r == null) return;
+      sixagonMap.set(`${item.q},${item.r}`, item);
+    });
+
     // Path index → high-contrast minimap fill (distinct from softer board tints)
     const pathMinimapColorByHex = new Map();
     const currentPaths = this.gameState.pathSystem?.currentPaths;
@@ -20400,12 +21598,26 @@ export class Renderer {
 
     // Palette: CONFIG.MINIMAP (tweak colors there)
     const mm = CONFIG.MINIMAP || {};
-    const mmFire = mm.FIRE || 'hsl(16, 100%, 50%)';
     const mmVortexDot = mm.VORTEX_DOT || 'hsl(0, 0%, 0%)';
-    const mmSpawner = mm.SPAWNER || 'hsl(275, 100%, 72%)';
-    const mmItem = mm.ITEM || 'hsl(207, 90%, 54%)';
-    const mmSite = mm.SITE || 'hsl(320, 100%, 50%)';
+    const mmSpawner = mm.SPAWNER || 'hsl(0, 100%, 50%)';
+    const mmTemp = mm.TEMP_POWER_UP || 'hsl(205, 100%, 56%)';
+    const mmWater = mm.WATER || 'hsl(228, 100%, 32%)';
+    const mmDig = mm.DIG_SITE || 'hsl(30, 100%, 58%)';
+    const mmBurningBase = mm.BURNING_CONTAINER || 'hsl(22, 100%, 52%)';
+    const mmBurningPulseCps = Number(mm.BURNING_CONTAINER_PULSE_CHANGES_PER_SECOND) || 4;
+    const mmDigDungeonPulseRaw = Number(mm.DIG_SITE_AND_DUNGEON_PULSE_CHANGES_PER_SECOND);
+    const mmDigDungeonPulseCps = mmDigDungeonPulseRaw > 0
+      ? mmDigDungeonPulseRaw
+      : mmBurningPulseCps / 3;
+    const mmGift = mm.GIFT || 'hsl(330, 100%, 64%)';
+    const mmDungeon = mm.DUNGEON || 'hsl(275, 100%, 66%)';
+    const mmSample = mm.HEXALON_SAMPLE || 'hsl(0, 0%, 96%)';
     const mmTowerDot = mm.TOWER_DOT || 'hsl(0, 0%, 100%)';
+    const mmSixagon = mm.SIXAGON || 'hsl(0, 0%, 100%)';
+    const mmSixagonDot = mm.SIXAGON_DOT || 'hsl(195, 100%, 72%)';
+    const mmSixagonDotFrac = Number(mm.SIXAGON_DOT_RADIUS_FRACTION) > 0
+      ? Number(mm.SIXAGON_DOT_RADIUS_FRACTION)
+      : 0.52;
     const mmDotRadius = Number(mm.MARKER_DOT_RADIUS) > 0 ? Number(mm.MARKER_DOT_RADIUS) : 2.25;
     
     // Draw each hex with solid colors, no borders
@@ -20424,10 +21636,8 @@ export class Renderer {
       let isTower = false;
       const isVortex = !!hex.hasVortex;
       
-      // Vortexes do not override fill — underlying path/town/fire/empty shows through
-      if (hex.isBurning) {
-        fillColor = mmFire;
-      } else if (hex.hasFireSpawner) {
+      // Burning hexes keep their underlying fill. Vortexes do not override fill either.
+      if (hex.hasFireSpawner) {
         fillColor = mmSpawner;
       } else if (hex.isTown) {
         // Town hex
@@ -20441,28 +21651,32 @@ export class Renderer {
       
       // Towers / sites / items (towers & vortexes keep underlying hex fill — center-dot markers only)
       const hexKey = `${hex.q},${hex.r}`;
-      if (!hex.isBurning && !hex.hasFireSpawner && !hex.hasVortex) {
+      const isSixagon = sixagonMap.has(hexKey) || !!hex.hasSixagon;
+      if (isSixagon && !hex.isTown && !hex.hasFireSpawner) {
+        fillColor = mmSixagon;
+      }
+      if (!hex.hasFireSpawner && !hex.hasVortex) {
         if (towerMap.has(hexKey)) {
           isTower = true;
+        } else if (digSiteMap.has(hexKey) || hex.hasDigSite) {
+          fillColor = getMinimapWhitePulseColor(mmDig, nowMs, mmDigDungeonPulseCps);
+        } else if (hex.hasBurningVault) {
+          fillColor = getMinimapWhitePulseColor(mmBurningBase, nowMs, mmBurningPulseCps);
+        } else if (hex.hasDungeonEntrance) {
+          fillColor = getMinimapWhitePulseColor(mmDungeon, nowMs, mmDigDungeonPulseCps);
+        } else if (waterTankMap.has(hexKey) || hex.hasWaterTank) {
+          fillColor = mmWater;
+        } else if (tempPowerUpMap.has(hexKey) || hex.hasTempPowerUpItem) {
+          fillColor = mmTemp;
         } else if (
-          digSiteMap.has(hexKey) ||
-          hex.hasDigSite ||
-          hex.hasBurningVault ||
-          hex.hasDungeonEntrance
-        ) {
-          fillColor = mmSite;
-        } else if (
-          waterTankMap.has(hexKey) ||
-          hex.hasWaterTank ||
-          tempPowerUpMap.has(hexKey) ||
           artifactMap.has(hexKey) ||
-          hex.hasTempPowerUpItem ||
-          hex.hasHexalonSample ||
+          hex.hasArtifactItem ||
           hex.hasMysteryItem ||
-          hex.hasCurrencyItem ||
-          hex.hasArtifactItem
+          hex.hasCurrencyItem
         ) {
-          fillColor = mmItem;
+          fillColor = mmGift;
+        } else if (hex.hasHexalonSample) {
+          fillColor = mmSample;
         }
       }
       
@@ -20485,7 +21699,7 @@ export class Renderer {
         minimapCtx.fill();
       }
 
-      // Vortex: black center dot only (hex fill stays path/empty/town/fire underneath)
+      // Vortex: black center dot only (hex fill stays path/empty/town underneath)
       if (isVortex) {
         minimapCtx.beginPath();
         minimapCtx.arc(minimapX, minimapY, mmDotRadius, 0, Math.PI * 2);
@@ -20493,12 +21707,18 @@ export class Renderer {
         minimapCtx.fill();
       }
 
-      if (hex.hasSixagon) {
+      if (isSixagon) {
+        const sixagonDotRadius = Math.max(
+          mmDotRadius,
+          actualMinimapRadius * mmSixagonDotFrac,
+        );
+        minimapCtx.save();
+        minimapCtx.globalAlpha = 1;
         minimapCtx.beginPath();
-        minimapCtx.arc(minimapX, minimapY, mmDotRadius * 1.2, 0, Math.PI * 2);
-        minimapCtx.strokeStyle = '#BFEFFF';
-        minimapCtx.lineWidth = Math.max(1, mmDotRadius * 0.4);
-        minimapCtx.stroke();
+        minimapCtx.arc(minimapX, minimapY, sixagonDotRadius, 0, Math.PI * 2);
+        minimapCtx.fillStyle = mmSixagonDot;
+        minimapCtx.fill();
+        minimapCtx.restore();
       }
     });
   }

@@ -877,7 +877,7 @@ export const CONFIG = {
     loan: 'assets/sounds/sfx/loan.wav',
     repair1: 'assets/sounds/sfx/repair1.wav',
     repair2: 'assets/sounds/sfx/repair2.wav',
-    burning_vault_appears: 'assets/sounds/sfx/burning-vault-spawns.wav',
+    burning_vault_appears: 'assets/sounds/sfx/burning-vault-spawns.wav?v=2',
     burning_vault_collected: 'assets/sounds/sfx/burning-vault-collected.wav',
     collect: 'assets/sounds/sfx/collect.wav',
     power_up_active: 'assets/sounds/sfx/power-up-active.wav',

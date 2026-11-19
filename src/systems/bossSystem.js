@@ -23,6 +23,7 @@ const BOSS_ACTIVATION_COUNTER_KEYS = [
   'firelashActivationCount',
   'fireBreatheHexIndex',
   'fireBreatheSoundIndex',
+  'fireBreatheActivationCount',
   'purifyActivationCount',
   'doomfireActivationCount',
 ];
@@ -34,6 +35,7 @@ const ABILITY_TYPE_ACTIVATION_COUNTER = {
   'barrage-of-flames': 'barrageOfFlamesActivationCount',
   'array-of-flames': 'arrayOfFlamesActivationCount',
   firelash: 'firelashActivationCount',
+  'fire-breathe': 'fireBreatheActivationCount',
   purify: 'purifyActivationCount',
   doomfire: 'doomfireActivationCount',
 };
@@ -132,6 +134,7 @@ export class BossSystem {
     this.firelashActivationCount = 0; // Tracks firelash activations for progressive interval
     this.fireBreatheHexIndex = 0; // Position in row-by-row sweep for fire-breathe
     this.fireBreatheSoundIndex = 0; // Alternates fire-breathe / fire-breathe-2 SFX each cast
+    this.fireBreatheActivationCount = 0; // Casts completed this wave (scales hexes per activation)
     this.purifyActivationCount = 0; // Every 3rd firing does triple strike, then escalating path-end fast vortexes
     this.castingState = 'idle'; // 'idle', 'entering', 'active', 'exiting'
     this.castingAnimationStart = 0; // When current animation phase started
@@ -687,12 +690,44 @@ export class BossSystem {
       if (key) target[key] = fires;
       if (type === 'fire-breathe') {
         const ability = (abilities || []).find((a) => a.type === 'fire-breathe');
-        const hexCount = Math.max(0, Math.floor(Number(ability?.params?.hexCount) || 15));
+        const params = ability?.params || {};
         const len = this._countFireBreatheHexes();
+        const totalHexes = this._totalFireBreatheHexesAfterFires(params, fires);
         target.fireBreatheSoundIndex = fires % 2;
-        target.fireBreatheHexIndex = len > 0 ? (fires * hexCount) % len : 0;
+        target.fireBreatheHexIndex = len > 0 ? totalHexes % len : 0;
       }
     }
+  }
+
+  _getFireBreatheHexIncrement(params = {}) {
+    const fromParams = Number(params.hexIncrementPerCast);
+    if (Number.isFinite(fromParams)) return Math.max(0, Math.floor(fromParams));
+    return Math.max(0, Math.floor(Number(CONFIG.FIRE_BREATHE_HEX_INCREMENT_PER_CAST) || 0));
+  }
+
+  _getFireBreatheBaseHexCount(params = {}) {
+    return Math.max(0, Math.floor(Number(params.hexCount) || 15));
+  }
+
+  /**
+   * Hexes ignited on a given cast (0 = first cast).
+   * @param {object} params
+   * @param {number} activationIndex
+   */
+  _getFireBreatheHexCountForActivation(params = {}, activationIndex = 0) {
+    const base = this._getFireBreatheBaseHexCount(params);
+    const inc = this._getFireBreatheHexIncrement(params);
+    const n = Math.max(0, Math.floor(Number(activationIndex) || 0));
+    return base + n * inc;
+  }
+
+  /** Total hexes ignited after `fireCount` completed casts (for sweep index projection). */
+  _totalFireBreatheHexesAfterFires(params = {}, fireCount = 0) {
+    const fires = Math.max(0, Math.floor(Number(fireCount) || 0));
+    if (fires === 0) return 0;
+    const base = this._getFireBreatheBaseHexCount(params);
+    const inc = this._getFireBreatheHexIncrement(params);
+    return fires * base + (inc * fires * (fires - 1)) / 2;
   }
 
   _countFireBreatheHexes() {
@@ -2411,17 +2446,13 @@ export class BossSystem {
   /**
    * Cast piercing flame ability - strikes only items specifically placed by the player
    * Targets: towers, suppression bombs (excludes mystery boxes, power-ups, water tanks, currency items, dig sites)
-   * Each strike rolls fire strength from the current wave's spawn probability pool (same as map fires), not always max tier.
+   * Every strike uses the strongest fire type the current wave can spawn (Inferno on Galgathorn's wave).
    * @param {Object} params - Ability parameters {staggerPerTarget}
    * @param {Object} ability - Full ability object (for sound)
    */
   castPiercingFlame(params, ability = {}) {
     const staggerPerTarget = params.staggerPerTarget || 100;
-    const waveNumber = this.gameState?.wave?.number || 1;
-    const waveGroup = this.gameState?.waveSystem?.currentWaveGroup ?? 1;
-    const spawnProbs = applyBossFireTypeProbabilityCap(
-      applyBossWeakSpawnProbZeroAfterFinalGroup(getFireSpawnProbabilities(waveNumber), waveGroup)
-    );
+    const fireType = this.getAvailableFireTypesRanked()[0];
 
     // Gather hexes with player-placed items only (towers and suppression bombs)
     const targetHexes = [];
@@ -2451,7 +2482,6 @@ export class BossSystem {
     const isHittingPlayerItems = targetHexes.length > 0;
 
     hexesToStrike.forEach((hex, index) => {
-      const fireType = pickFireTypeFromSpawnProbabilities(spawnProbs);
       const ignition = {
         q: hex.q,
         r: hex.r,
@@ -2899,7 +2929,7 @@ export class BossSystem {
   /**
    * Cast fire breathe - progressively ignites hexes row by row (left to right), starting top-left.
    * Each activation ignites hexCount hexes, then picks up where it left off next time. Wraps to start when done.
-   * @param {Object} params - Ability parameters {hexCount, staggerMs}
+   * @param {Object} params - Ability parameters {hexCount, staggerMs, hexIncrementPerCast?}
    */
   castFireBreathe(params) {
     const fireBreatheSounds = ['fire-breathe', 'fire-breathe-2'];
@@ -2909,7 +2939,8 @@ export class BossSystem {
       window.AudioManager.playSFX(soundKey);
     }
 
-    const hexCount = params.hexCount ?? 15;
+    const hexCount = this._getFireBreatheHexCountForActivation(params, this.fireBreatheActivationCount);
+    this.fireBreatheActivationCount++;
     const staggerMs = params.staggerMs ?? 40;
     const halfSize = Math.floor(CONFIG.MAP_SIZE / 2);
 

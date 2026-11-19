@@ -126,8 +126,7 @@ function formatRewardPartLabel(part, gameState) {
   }
 
   if (part.type === 'shield') {
-    const level = Math.min(4, Math.max(1, Math.round(Number(part.level || 1))));
-    return n === 1 ? `Level ${level} Shield` : `${n} Level ${level} Shields`;
+    return n === 1 ? 'Shield' : `${n} Shields`;
   }
 
   if (part.type === 'suppression_bomb') {

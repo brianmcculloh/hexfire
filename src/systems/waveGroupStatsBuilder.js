@@ -1,11 +1,21 @@
 // Shared DOM for wave group complete + victory modals (reward grid + total earned)
 
-import { CONFIG, applyCurrencyGainBonuses, getCurrencyGainBreakdown, getTownProtectionBonusFull, getPerfectWaveBonusCurrency, getVortexLevelForWaveGroup, getVortexLevelConfig, getArtifactById, getWaveExtinguishPar } from '../config.js';
+import { CONFIG, applyCurrencyGainBonuses, getCurrencyGainBreakdown, getTownProtectionBonusFull, getPerfectWaveBonusCurrency, getVortexLevelForWaveGroup, getVortexLevelConfig, getArtifactById, getWaveExtinguishPar, getShieldItemSpriteFilename } from '../config.js';
 import { assetUrl } from '../utils/assetUrl.js';
-import { getHexalonSampleGroupBonus } from './hexalonSampleSystem.js';
+import { areHexalonSamplesUnlocked, getHexalonSampleGroupBonus } from './hexalonSampleSystem.js';
+import { getGroupFeatStreakBonusCurrency, getPendingGroupFeatAwardBase } from './groupFeatSystem.js';
+import {
+  MODAL_LUCKIEST_FIGURE_CLASS,
+  modalCurrencyFigureInlineStyle,
+  stampModalCurrencyFigure,
+} from '../utils/modal.js';
 
 function moneyText(amount) {
   return `$${Math.round(Number(amount) || 0).toLocaleString('en-US')}`;
+}
+
+function moneyTextHtml(amount) {
+  return `<span class="${MODAL_LUCKIEST_FIGURE_CLASS}">${moneyText(amount)}</span>`;
 }
 
 function escapeTooltipHtml(value) {
@@ -80,22 +90,23 @@ export function currencyRewardTooltipHtml(title, prelude, baseAmount, gameState)
   for (const line of prelude) {
     if (line) rows.push(`<div style="color:#DDDDDD;font-size:12px;line-height:1.35;">${escapeTooltipHtml(line)}</div>`);
   }
-  rows.push(`<div style="margin-top:8px;color:#FFFFFF;">Base ${moneyText(breakdown.base)}</div>`);
+  rows.push(`<div style="margin-top:8px;color:#FFFFFF;">Base ${moneyTextHtml(breakdown.base)}</div>`);
   if (breakdown.steps.length === 0) {
     rows.push('<div style="color:#AAAAAA;font-size:12px;">No currency bonuses</div>');
   }
   for (const step of breakdown.steps) {
     if (step.kind === 'hero') {
-      rows.push(`<div style="color:#7DD3FC;">${escapeTooltipHtml(step.name)} × ${formatMultiplier(step.multiplier)} → ${moneyText(step.amount)}</div>`);
+      rows.push(`<div style="color:#7DD3FC;">${escapeTooltipHtml(step.name)} × ${formatMultiplier(step.multiplier)} → ${moneyTextHtml(step.amount)}</div>`);
     } else if (step.kind === 'money') {
       const rank = step.keyword
         ? step.keyword.charAt(0) + step.keyword.slice(1).toLowerCase()
         : '';
-      const who = rank ? `Money specialty +${step.percent}% (${rank})` : `Money specialty +${step.percent}%`;
-      rows.push(`<div style="color:#FFE566;">${escapeTooltipHtml(who)} × ${formatMultiplier(step.multiplier)} → ${moneyText(step.amount)}</div>`);
+      const label = `Money Specialty +${step.percent}%`;
+      const who = rank ? `${rank} ${label}` : label;
+      rows.push(`<div style="color:#FFE566;">${escapeTooltipHtml(who)} = ${moneyTextHtml(step.amount)}</div>`);
     }
   }
-  rows.push(`<div style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.15);color:#00FF88;font-weight:bold;">${moneyText(breakdown.amount)}</div>`);
+  rows.push(`<div style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.15);color:#00FF88;">${moneyTextHtml(breakdown.amount)}</div>`);
   return `<div style="font-size:13px;line-height:1.4;max-width:280px;">${rows.join('')}</div>`;
 }
 
@@ -149,6 +160,45 @@ export function perfectWaveRewardTooltip(gs) {
   );
 }
 
+export function groupFeatAwardRewardTooltip(gs, featLabel, waveGroup) {
+  const wg = Math.max(1, Math.floor(Number(waveGroup) || 1));
+  const per = Math.max(0, Math.round(Number(CONFIG.GROUP_FEAT_AWARD_PER_WAVE_GROUP) || 0));
+  const base = per * wg;
+  const name = featLabel || 'Award';
+  return currencyRewardTooltipHtml(
+    `${name} Award`,
+    [
+      `Wave group ${wg} × ${moneyText(per)}`,
+      'One payout for earning this award this group',
+    ],
+    base,
+    gs,
+  );
+}
+
+export function groupFeatCombinedAwardRewardTooltip(gs, featLabel, waveGroup, streak) {
+  const wg = Math.max(1, Math.floor(Number(waveGroup) || 1));
+  const per = Math.max(0, Math.round(Number(CONFIG.GROUP_FEAT_AWARD_PER_WAVE_GROUP) || 0));
+  const n = Math.max(1, Math.floor(Number(streak) || 1));
+  const awardBase = per * wg;
+  const streakBase = getGroupFeatStreakBonusCurrency(n);
+  const raw = awardBase + streakBase;
+  const name = featLabel || 'Award';
+  const streakLines = n > 1
+    ? [`Streak bonus (x${n}): ${moneyText(streakBase)}`]
+    : ['Streak bonus: none at x1 (bonus begins at x2)'];
+  return currencyRewardTooltipHtml(
+    `${name} Award`,
+    [
+      `Flat award: wave group ${wg} × ${moneyText(per)} = ${moneyText(awardBase)}`,
+      ...streakLines,
+      `Added together ${moneyText(raw)} before currency bonuses`,
+    ],
+    raw,
+    gs,
+  );
+}
+
 export function vortexPersonalBestRewardTooltip(gs) {
   const raw = Math.max(0, Math.round(gs?.wave?.vortexPersonalBestBonusAward || 0));
   const per = Math.max(0, Math.round(Number(CONFIG.VORTEX_PERSONAL_BEST_BONUS_PER) || 0));
@@ -169,10 +219,32 @@ export function digSiteCashRewardTooltip(gs, baseAmount, siteName) {
   return currencyRewardTooltipHtml(`${name} cash`, ['Dig site cash reward'], raw, gs);
 }
 
+export function digSiteProtectionRewardTooltip(gs, baseAmount, siteName) {
+  const raw = Math.max(0, Math.round(Number(baseAmount) || 0));
+  const name = siteName || 'Dig site';
+  return currencyRewardTooltipHtml(`${name} protection`, ['Survived the wave group'], raw, gs);
+}
+
+export function digSiteSurvivalCashRewardTooltip(gs, poolAmount, protectionAmount, siteName) {
+  const pool = Math.max(0, Math.round(Number(poolAmount) || 0));
+  const prot = Math.max(0, Math.round(Number(protectionAmount) || 0));
+  const raw = pool + prot;
+  const name = siteName || 'Dig site';
+  if (pool <= 0) return digSiteProtectionRewardTooltip(gs, prot, siteName);
+  if (prot <= 0) return digSiteCashRewardTooltip(gs, pool, siteName);
+  return currencyRewardTooltipHtml(
+    `${name} cash`,
+    [`Dig site cash reward ${moneyText(pool)}`, `Survived the wave group ${moneyText(prot)}`, `Added together ${moneyText(raw)}`],
+    raw,
+    gs,
+  );
+}
+
 export function digSiteNoDamageRewardTooltip(gs, baseAmount, siteName) {
   const raw = Math.max(0, Math.round(Number(baseAmount) || 0));
   const name = siteName || 'Dig site';
-  return currencyRewardTooltipHtml(`${name} no damage`, ['Survived with no fire damage'], raw, gs);
+  const lines = ['Survived with no fire damage'];
+  return currencyRewardTooltipHtml(`${name} no damage`, lines, raw, gs);
 }
 
 /**
@@ -208,10 +280,10 @@ export function totalEarnedRewardTooltip(parts) {
     const amount = Math.round(Number(part?.amount) || 0);
     if (amount <= 0) continue;
     sum += amount;
-    rows.push(`<div style="color:#DDDDDD;font-size:12px;line-height:1.4;">${escapeTooltipHtml(part.label)} ${moneyText(amount)}</div>`);
+    rows.push(`<div style="color:#DDDDDD;font-size:12px;line-height:1.4;">${escapeTooltipHtml(part.label)} ${moneyTextHtml(amount)}</div>`);
   }
   rows.push('<div style="color:#AAAAAA;font-size:11px;margin-top:6px;">Each line is that reward’s base, then currency bonuses. Hover a reward for the steps.</div>');
-  rows.push(`<div style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.15);color:#00FF88;font-weight:bold;">${moneyText(sum)}</div>`);
+  rows.push(`<div style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.15);color:#00FF88;">${moneyTextHtml(sum)}</div>`);
   return `<div style="font-size:13px;line-height:1.4;max-width:300px;">${rows.join('')}</div>`;
 }
 
@@ -252,7 +324,7 @@ export function createPerfectWaveBonusStatItem(amount, options = {}) {
 
   const valueEl = document.createElement('div');
   valueEl.textContent = `$${bonus.toLocaleString('en-US')}`;
-  valueEl.style.cssText = 'color: #00FF88; font-size: 26px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1; margin-bottom: 5px;';
+  stampModalCurrencyFigure(valueEl, 26, '#00FF88', 'margin-bottom: 5px;');
   attachCurrencyRewardTooltip(valueEl, options.tooltipHtml);
   textContainer.appendChild(valueEl);
 
@@ -279,10 +351,11 @@ export function appendCurrencyAmountWithOptionalNoDamageBonus(
 
   if (bonus > 0) {
     const pairFs = '22px';
-    const pairText = `font-size: ${pairFs}; font-weight: bold; font-family: "Exo 2", sans-serif; color: #00FF88;`;
+    const pairText = modalCurrencyFigureInlineStyle(pairFs);
     const valueEl = document.createElement('div');
     valueEl.style.cssText = 'display: flex; flex-wrap: nowrap; align-items: center; gap: 5px; line-height: 1.1; margin-bottom: 4px; white-space: nowrap;';
     const baseSpan = document.createElement('span');
+    baseSpan.className = MODAL_LUCKIEST_FIGURE_CLASS;
     baseSpan.textContent = `$${base}`;
     baseSpan.style.cssText = pairText;
     attachCurrencyRewardTooltip(baseSpan, options.baseTooltip);
@@ -292,6 +365,7 @@ export function appendCurrencyAmountWithOptionalNoDamageBonus(
     plus.style.cssText = `font-size: ${pairFs}; font-weight: 800; font-family: "Exo 2", sans-serif; color: #E2E8F0;`;
     valueEl.appendChild(plus);
     const bonusSpan = document.createElement('span');
+    bonusSpan.className = MODAL_LUCKIEST_FIGURE_CLASS;
     bonusSpan.textContent = `$${bonus}`;
     bonusSpan.style.cssText = pairText;
     attachCurrencyRewardTooltip(bonusSpan, options.bonusTooltip);
@@ -306,7 +380,7 @@ export function appendCurrencyAmountWithOptionalNoDamageBonus(
 
   const valueEl = document.createElement('div');
   valueEl.textContent = `$${base}`;
-  valueEl.style.cssText = 'color: #00FF88; font-size: 26px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1; margin-bottom: 5px;';
+  stampModalCurrencyFigure(valueEl, 26, '#00FF88', 'margin-bottom: 5px;');
   attachCurrencyRewardTooltip(valueEl, options.baseTooltip);
   textContainer.appendChild(valueEl);
 }
@@ -333,7 +407,7 @@ export function normalizeMaxVortexesExtinguishedByWave(raw) {
 }
 
 const FIRES_PB_GOLD_BASE =
-  'position: absolute; top: 16px; right: 4px; z-index: 2; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1.08; color: #FFD700; text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5); text-transform: none; pointer-events: none; letter-spacing: 0; text-align: center;';
+  'position: absolute; top: 16px; right: 4px; z-index: 2; font-weight: 400; line-height: 1.08; color: #FFD700; text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5); text-transform: none; pointer-events: none; letter-spacing: 0; text-align: center;';
 
 const FIRES_PB_GREY_BASE =
   'font-size: 12px; font-weight: normal; font-family: "Exo 2", sans-serif; line-height: 1.2; color: rgba(148, 163, 184, 0.92); margin-top: 4px; text-transform: none;';
@@ -445,25 +519,27 @@ export function fillFiresExtinguishedCountEl(el, gs, count) {
   );
   const levelCfg = getVortexLevelConfig(getVortexLevelForWaveGroup(waveGroup)) || {};
   const color = met ? (levelCfg.color || 'hsl(46, 100%, 60%)') : '#7DD3FC';
-  const numberStyle = `color: ${color}; font-size: 26px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1;`;
+  const numberStyle = modalCurrencyFigureInlineStyle(26, color);
 
   el.replaceChildren();
-  el.style.cssText = 'display: flex; align-items: flex-start; white-space: nowrap; line-height: 1;';
+  el.className = 'wave-complete-extinguish-count';
 
   const countSpan = document.createElement('span');
+  countSpan.className = MODAL_LUCKIEST_FIGURE_CLASS;
   countSpan.textContent = `${extinguished.toLocaleString()}/`;
   countSpan.style.cssText = numberStyle;
 
   const parStack = document.createElement('span');
   parStack.className = 'wave-complete-par-label';
 
+  const parValue = document.createElement('span');
+  parValue.className = MODAL_LUCKIEST_FIGURE_CLASS;
+  parValue.textContent = par.toLocaleString();
+  parValue.style.cssText = numberStyle;
+
   const parLabel = document.createElement('span');
   parLabel.className = 'wave-complete-par-word';
   parLabel.textContent = 'par';
-
-  const parValue = document.createElement('span');
-  parValue.textContent = par.toLocaleString();
-  parValue.style.cssText = numberStyle;
 
   parStack.append(parValue, parLabel);
   el.append(countSpan, parStack);
@@ -525,7 +601,7 @@ export function createVortexesExtinguishedStatItem(gs, options = {}) {
   const numberEl = document.createElement('div');
   numberEl.textContent = String(total);
   const countSize = personalBestBonus > 0 ? '22px' : '26px';
-  numberEl.style.cssText = `color: ${color}; font-size: ${countSize}; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1;`;
+  stampModalCurrencyFigure(numberEl, countSize, color);
   numberWrap.appendChild(numberEl);
   if (personalBestBonus > 0) {
     const plus = document.createElement('span');
@@ -534,7 +610,7 @@ export function createVortexesExtinguishedStatItem(gs, options = {}) {
     numberWrap.appendChild(plus);
     const bonusSpan = document.createElement('span');
     bonusSpan.textContent = `$${personalBestBonus}`;
-    bonusSpan.style.cssText = 'font-size: 22px; font-weight: bold; font-family: "Exo 2", sans-serif; color: #00FF88; line-height: 1;';
+    stampModalCurrencyFigure(bonusSpan, 22);
     attachCurrencyRewardTooltip(bonusSpan, vortexPersonalBestRewardTooltip(gs));
     numberWrap.appendChild(bonusSpan);
   }
@@ -605,7 +681,7 @@ function createHexalonSampleCollectionRow(collected, needed, bonusCurrency, bonu
     const amount = document.createElement('div');
     amount.className = 'hexalon-sample-bonus';
     amount.textContent = `$${bonusCurrency}`;
-    amount.style.cssText = 'color: #00FF88; font-size: 26px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1;';
+    stampModalCurrencyFigure(amount, 26);
     const per = Math.max(0, Math.floor(Number(CONFIG.HEXALON_SAMPLE?.bonusPerSample) || 50));
     attachCurrencyRewardTooltip(
       amount,
@@ -631,6 +707,55 @@ function createHexalonSampleCollectionRow(collected, needed, bonusCurrency, bonu
   return row;
 }
 
+/**
+ * Wave-complete sample row: circular frame like the other bonuses, check on the
+ * right (filled green if collected, outlined silhouette if not), and a label.
+ * @param {boolean} collected
+ * @param {{ itemCss?: string }} [options]
+ * @returns {HTMLDivElement}
+ */
+export function createWaveHexalonSampleStatus(collected, options = {}) {
+  const got = !!collected;
+  const item = document.createElement('div');
+  item.className = 'wave-complete-sample-status';
+  item.style.cssText = options.itemCss
+    || 'display: flex; flex-direction: row; align-items: center; gap: 16px; width: 100%; max-width: 270px;';
+  item.setAttribute('aria-label', got ? 'Sample collected' : 'Sample not collected');
+
+  const frame = document.createElement('div');
+  frame.style.cssText =
+    'position: relative; width: 120px; height: 120px; flex-shrink: 0; background-image: url(assets/images/ui/frame-round-blue.png); background-size: 100% 100%; background-position: center; background-repeat: no-repeat; display: flex; align-items: center; justify-content: center;';
+
+  const icon = document.createElement('img');
+  icon.src = assetUrl('assets/images/items/hexalon_sample.png');
+  icon.alt = 'Hexalon Sample';
+  icon.className = got
+    ? 'wave-complete-sample-icon'
+    : 'wave-complete-sample-icon hexalon-sample-silhouette';
+  frame.appendChild(icon);
+  item.appendChild(frame);
+
+  const textContainer = document.createElement('div');
+  textContainer.style.cssText = 'display: flex; flex-direction: column; gap: 2px; flex: 1;';
+
+  const check = document.createElement('img');
+  check.src = assetUrl('assets/images/ui/trade-checkmark.png');
+  check.alt = '';
+  check.className = got
+    ? 'wave-complete-sample-check wave-complete-sample-check--collected'
+    : 'wave-complete-sample-check hexalon-sample-silhouette';
+  textContainer.appendChild(check);
+
+  const label = document.createElement('div');
+  label.textContent = got ? 'Sample Collected!' : 'Sample Not Collected';
+  label.style.cssText =
+    'color: #FFFFFF; font-size: 14px; font-weight: normal; font-family: "Exo 2", sans-serif; text-transform: uppercase; line-height: 1.2;';
+  textContainer.appendChild(label);
+
+  item.appendChild(textContainer);
+  return item;
+}
+
 /** How long each sample icon stays in its scale pulse. The bonus amount lasts twice this long. */
 const HEXALON_SAMPLE_PULSE_MS = 600;
 /** How long after one pulse starts before the next one starts. */
@@ -647,7 +772,7 @@ export function playAllHexalonSamplesCollectedFlourish(root) {
   const targets = amount ? [...slots, amount] : slots;
   if (!targets.length) return;
   if (typeof window !== 'undefined' && window.AudioManager?.playSFX) {
-    window.AudioManager.playSFX('all_samples_collected');
+    window.AudioManager.playSFX('all_samples_collected', { volumeMultiplier: 2 });
   }
   targets.forEach((el, index) => {
     const durationMs = el === amount ? HEXALON_SAMPLE_PULSE_MS * 2 : HEXALON_SAMPLE_PULSE_MS;
@@ -685,35 +810,64 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
   const digSiteCurrencyTotal = digSiteRewards.reduce((s, e) => {
     let row = 0;
     if (e.reward?.type === 'currency') row += applyCurrencyGainBonuses(e.reward.amount ?? 0, gs);
+    const prot = e.protectionBonusCurrency;
+    if (typeof prot === 'number' && prot > 0) row += applyCurrencyGainBonuses(prot, gs);
     const nd = e.noDamageBonusCurrency;
     if (typeof nd === 'number' && nd > 0) row += applyCurrencyGainBonuses(nd, gs);
     return s + row;
   }, 0);
   const vortexPersonalBestBonusCurrency = getVortexPersonalBestBonusCurrency(gs);
   const hexalonPending = gs.wave?.pendingGroupRewards;
+  const samplesUnlocked = areHexalonSamplesUnlocked(gs);
   const hexalonNeeded = Math.max(1, Math.floor(Number(CONFIG.HEXALON_SAMPLE?.samplesPerGroup) || CONFIG.WAVES_PER_GROUP || 5));
-  const hexalonCollected = Math.max(
-    0,
-    Math.min(
-      hexalonNeeded,
-      Math.floor(Number(hexalonPending?.hexalonSamplesCollected ?? gs.wave?.hexalonSamplesThisGroup) || 0),
-    ),
-  );
+  const hexalonCollected = samplesUnlocked
+    ? Math.max(
+      0,
+      Math.min(
+        hexalonNeeded,
+        Math.floor(Number(hexalonPending?.hexalonSamplesCollected ?? gs.wave?.hexalonSamplesThisGroup) || 0),
+      ),
+    )
+    : 0;
   const hexalonWaveGroup = Math.max(
     1,
     Math.floor(Number(hexalonPending?.hexalonSampleWaveGroup) || completedWaveGroup(gs)),
   );
-  const hexalonBonusBase = typeof hexalonPending?.hexalonSampleBonus === 'number'
-    ? Math.max(0, Math.round(hexalonPending.hexalonSampleBonus))
-    : getHexalonSampleGroupBonus(hexalonCollected, hexalonWaveGroup);
-  const hexalonBonusCurrency = applyCurrencyGainBonuses(hexalonBonusBase, gs);
+  const hexalonBonusBase = !samplesUnlocked
+    ? 0
+    : (typeof hexalonPending?.hexalonSampleBonus === 'number'
+      ? Math.max(0, Math.round(hexalonPending.hexalonSampleBonus))
+      : getHexalonSampleGroupBonus(hexalonCollected, hexalonWaveGroup));
+  const hexalonBonusCurrency = samplesUnlocked ? applyCurrencyGainBonuses(hexalonBonusBase, gs) : 0;
+  const pendingFeats = Array.isArray(hexalonPending?.feats) ? hexalonPending.feats : [];
+  const featAwardBase = getPendingGroupFeatAwardBase(hexalonPending, gs);
+  const featAwardCurrency = featAwardBase > 0 ? applyCurrencyGainBonuses(featAwardBase, gs) : 0;
+  let featAwardTotal = 0;
+  let featStreakTotal = 0;
+  const featAwardParts = [];
+  for (const feat of pendingFeats) {
+    if (!feat || featAwardCurrency <= 0) continue;
+    featAwardTotal += featAwardCurrency;
+    const name = feat.label || 'Award';
+    featAwardParts.push({ label: `${name} Award`, amount: featAwardCurrency });
+    const streakBase = getGroupFeatStreakBonusCurrency(feat.streak);
+    if (streakBase > 0) {
+      const streakAdj = applyCurrencyGainBonuses(streakBase, gs);
+      featStreakTotal += streakAdj;
+      featAwardParts.push({
+        label: `${name} streak x${Math.max(1, Math.floor(Number(feat.streak) || 1))}`,
+        amount: streakAdj,
+      });
+    }
+  }
   const totalParts = [
     { label: 'Grove protection', amount: townBonusCurrency },
     { label: 'No fire spread', amount: townNoSpreadBonusCurrency },
     { label: 'Perfect wave', amount: perfectBonusCurrency },
     { label: 'Vortex personal best', amount: vortexPersonalBestBonusCurrency },
     { label: 'Boss bonus', amount: groupBonusCurrency },
-    { label: 'Hexalon samples', amount: hexalonBonusCurrency },
+    ...(samplesUnlocked ? [{ label: 'Hexalon samples', amount: hexalonBonusCurrency }] : []),
+    ...featAwardParts,
   ];
   for (const entry of digSiteRewards) {
     const siteName = entry?.siteName || 'Dig site';
@@ -721,6 +875,13 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
       totalParts.push({
         label: `${siteName} cash`,
         amount: applyCurrencyGainBonuses(entry.reward.amount ?? 0, gs),
+      });
+    }
+    const prot = entry?.protectionBonusCurrency;
+    if (typeof prot === 'number' && prot > 0) {
+      totalParts.push({
+        label: `${siteName} protection`,
+        amount: applyCurrencyGainBonuses(prot, gs),
       });
     }
     const nd = entry?.noDamageBonusCurrency;
@@ -731,7 +892,7 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
       });
     }
   }
-  const totalEarned = groupBonusCurrency + townBonusCurrency + townNoSpreadBonusCurrency + perfectBonusCurrency + vortexPersonalBestBonusCurrency + digSiteCurrencyTotal + hexalonBonusCurrency;
+  const totalEarned = groupBonusCurrency + townBonusCurrency + townNoSpreadBonusCurrency + perfectBonusCurrency + vortexPersonalBestBonusCurrency + digSiteCurrencyTotal + hexalonBonusCurrency + featAwardTotal + featStreakTotal;
 
   const statsContainer = document.createElement('div');
   statsContainer.style.cssText = 'display: flex; flex-direction: column; align-items: center; gap: 0; width: 100%; margin-top: 16px;';
@@ -848,7 +1009,7 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
 
   const tokenAmount = document.createElement('div');
   tokenAmount.textContent = '+1';
-  tokenAmount.style.cssText = 'color: #ff67e7; font-size: 26px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1; margin-bottom: 5px;';
+  stampModalCurrencyFigure(tokenAmount, 26, '#ff67e7', 'margin-bottom: 5px;');
   tokenTextContainer.appendChild(tokenAmount);
 
   const tokenAmountRef = tokenAmount;
@@ -878,7 +1039,7 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
 
   const groupBonusAmount = document.createElement('div');
   groupBonusAmount.textContent = `$${groupBonusCurrency}`;
-  groupBonusAmount.style.cssText = 'color: #00FF88; font-size: 26px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1; margin-bottom: 5px;';
+  stampModalCurrencyFigure(groupBonusAmount, 26, '#00FF88', 'margin-bottom: 5px;');
   attachCurrencyRewardTooltip(groupBonusAmount, bossBonusRewardTooltip(gs));
   groupBonusTextContainer.appendChild(groupBonusAmount);
 
@@ -891,11 +1052,16 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
   rightColumn.appendChild(groupBonusStatItem);
 
   for (let i = 0; i < digSiteRewards.length; i++) {
-    const { siteName, siteType, reward, noDamageBonusCurrency } = digSiteRewards[i];
+    const { siteName, siteType, reward, protectionBonusCurrency, noDamageBonusCurrency } = digSiteRewards[i];
     if (!reward || !reward.type) continue;
+    const protectionExtra = typeof protectionBonusCurrency === 'number' && protectionBonusCurrency > 0
+      ? Math.round(protectionBonusCurrency)
+      : 0;
     const noDamageExtra = typeof noDamageBonusCurrency === 'number' && noDamageBonusCurrency > 0
       ? Math.round(noDamageBonusCurrency)
       : 0;
+    const protectionAdj = protectionExtra > 0 ? applyCurrencyGainBonuses(protectionExtra, gs) : 0;
+    const noDamageAdj = noDamageExtra > 0 ? applyCurrencyGainBonuses(noDamageExtra, gs) : 0;
     const siteConfig = CONFIG.DIG_SITE_TYPES?.[siteType];
     const sprite = siteConfig?.sprite ?? 'dig_site_1.png';
     const bonusLabelName = (siteName ?? 'Dig Site').toUpperCase();
@@ -924,22 +1090,23 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
         'position: relative; flex-shrink: 0; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;';
       const itemImg = document.createElement('img');
       itemImg.src = reward.type === 'shield'
-        ? `assets/images/items/shield_${reward.level}.png`
+        ? `assets/images/items/${getShieldItemSpriteFilename()}`
         : `assets/images/items/suppression_${reward.level}.png`;
       itemImg.style.cssText = 'width: 32px; height: 32px; object-fit: contain; image-rendering: crisp-edges; flex-shrink: 0;';
       imgWrap.appendChild(itemImg);
       if (stackCount > 1) {
         const badge = document.createElement('div');
+        badge.className = 'wave-complete-reward-stack-badge';
         badge.textContent = `x${stackCount}`;
         badge.style.cssText =
-          'position: absolute; bottom: -4px; right: -6px; font-size: 12px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1; color: #f472b8; text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.9); pointer-events: none;';
+          'position: absolute; bottom: -4px; right: -6px; font-size: 12px; line-height: 1; color: #f472b8; text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.9); pointer-events: none;';
         imgWrap.appendChild(badge);
       }
       valueRow.appendChild(imgWrap);
       const valueSpan = document.createElement('span');
       const valueColor = reward.type === 'shield' ? CONFIG.COLOR_SHIELD : '#00D9FF';
       valueSpan.style.cssText = `font-size: 14px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1; color: ${valueColor};`;
-      valueSpan.textContent = reward.type === 'shield' ? `Shield Level ${reward.level}` : `Suppression Bomb Level ${reward.level}`;
+      valueSpan.textContent = reward.type === 'shield' ? 'Shield' : `Suppression Bomb Level ${reward.level}`;
       valueRow.appendChild(valueSpan);
       textContainer.appendChild(valueRow);
     } else if (reward.type === 'movement_token' || reward.type === 'upgrade_plan') {
@@ -957,14 +1124,16 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
       imgWrap.appendChild(itemImg);
       if (stackCount > 1) {
         const badge = document.createElement('div');
+        badge.className = 'wave-complete-reward-stack-badge';
         badge.textContent = `x${stackCount}`;
         badge.style.cssText =
-          'position: absolute; bottom: -4px; right: -6px; font-size: 12px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1; color: #f472b8; text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.9); pointer-events: none;';
+          'position: absolute; bottom: -4px; right: -6px; font-size: 12px; line-height: 1; color: #f472b8; text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.9); pointer-events: none;';
         imgWrap.appendChild(badge);
       }
       valueRow.appendChild(imgWrap);
       const valueSpan = document.createElement('span');
-      valueSpan.style.cssText = 'font-size: 14px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1;';
+      valueSpan.className = MODAL_LUCKIEST_FIGURE_CLASS;
+      valueSpan.style.cssText = 'font-size: 14px; font-weight: 400; line-height: 1;';
       valueSpan.style.color = reward.type === 'movement_token' ? '#4FC3F7' : '#ff67e7';
       if (reward.type === 'movement_token') {
         valueSpan.textContent = stackCount === 1 ? '+1 Movement Token' : `+${stackCount} Movement Tokens`;
@@ -986,14 +1155,16 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
       imgWrap.appendChild(itemImg);
       if (stackCount > 1) {
         const badge = document.createElement('div');
+        badge.className = 'wave-complete-reward-stack-badge';
         badge.textContent = `x${stackCount}`;
         badge.style.cssText =
-          'position: absolute; bottom: -4px; right: -6px; font-size: 12px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1; color: #f472b8; text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.9); pointer-events: none;';
+          'position: absolute; bottom: -4px; right: -6px; font-size: 12px; line-height: 1; color: #f472b8; text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.9); pointer-events: none;';
         imgWrap.appendChild(badge);
       }
       valueRow.appendChild(imgWrap);
       const valueSpan = document.createElement('span');
-      valueSpan.style.cssText = 'font-size: 14px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1; color: #4ADE80;';
+      valueSpan.className = MODAL_LUCKIEST_FIGURE_CLASS;
+      valueSpan.style.cssText = 'font-size: 14px; font-weight: 400; line-height: 1; color: #4ADE80;';
       valueSpan.textContent = stackCount === 1 ? '+1 Tree Juice' : `+${stackCount} Tree Juice`;
       valueRow.appendChild(valueSpan);
       textContainer.appendChild(valueRow);
@@ -1019,11 +1190,11 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
     } else if (reward.type === 'currency') {
       appendCurrencyAmountWithOptionalNoDamageBonus(
         textContainer,
-        applyCurrencyGainBonuses(reward.amount ?? 0, gs),
-        noDamageExtra > 0 ? applyCurrencyGainBonuses(noDamageExtra, gs) : 0,
+        applyCurrencyGainBonuses(reward.amount ?? 0, gs) + protectionAdj,
+        noDamageAdj,
         'No damage bonus!',
         {
-          baseTooltip: digSiteCashRewardTooltip(gs, reward.amount ?? 0, siteName),
+          baseTooltip: digSiteSurvivalCashRewardTooltip(gs, reward.amount ?? 0, protectionExtra, siteName),
           bonusTooltip: digSiteNoDamageRewardTooltip(gs, noDamageExtra, siteName),
         },
       );
@@ -1031,19 +1202,17 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
       continue;
     }
 
-    if (reward.type !== 'currency' && noDamageExtra > 0) {
-      const ndRow = document.createElement('div');
-      ndRow.style.cssText = 'display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; width: 100%;';
-      const ndAmt = document.createElement('div');
-      ndAmt.style.cssText = 'font-size: 22px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1.1; color: #00FF88; flex-shrink: 0;';
-      ndAmt.textContent = `+$${applyCurrencyGainBonuses(noDamageExtra, gs)}`;
-      attachCurrencyRewardTooltip(ndAmt, digSiteNoDamageRewardTooltip(gs, noDamageExtra, siteName));
-      ndRow.appendChild(ndAmt);
-      const ndTag = document.createElement('div');
-      setBrLines(ndTag, ['No damage', 'bonus!']);
-      ndTag.style.cssText = 'color: #FFE566; font-size: 11px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1.15; text-transform: none; text-align: left; flex: 0 1 auto;';
-      ndRow.appendChild(ndTag);
-      textContainer.appendChild(ndRow);
+    if (reward.type !== 'currency' && (protectionAdj > 0 || noDamageAdj > 0)) {
+      appendCurrencyAmountWithOptionalNoDamageBonus(
+        textContainer,
+        protectionAdj,
+        noDamageAdj,
+        'No damage bonus!',
+        {
+          baseTooltip: digSiteProtectionRewardTooltip(gs, protectionExtra, siteName),
+          bonusTooltip: digSiteNoDamageRewardTooltip(gs, noDamageExtra, siteName),
+        },
+      );
     }
 
     const labelEl = document.createElement('div');
@@ -1067,14 +1236,16 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
 
   statsContainer.appendChild(statItemsContainer);
 
-  statsContainer.appendChild(createHexalonSampleCollectionRow(
-    hexalonCollected,
-    hexalonNeeded,
-    hexalonBonusCurrency,
-    hexalonBonusBase,
-    hexalonWaveGroup,
-    gs,
-  ));
+  if (samplesUnlocked) {
+    statsContainer.appendChild(createHexalonSampleCollectionRow(
+      hexalonCollected,
+      hexalonNeeded,
+      hexalonBonusCurrency,
+      hexalonBonusBase,
+      hexalonWaveGroup,
+      gs,
+    ));
+  }
 
   const totalEarnedSection = document.createElement('div');
   totalEarnedSection.className = 'wave-group-total-earned-section';
@@ -1098,7 +1269,7 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
 
   const totalAmount = document.createElement('div');
   totalAmount.textContent = `$${totalEarned}`;
-  totalAmount.style.cssText = 'color: #00FF88; font-size: 42px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1;';
+  stampModalCurrencyFigure(totalAmount, 42);
   attachCurrencyRewardTooltip(totalAmount, totalEarnedRewardTooltip(totalParts));
   totalTextContainer.appendChild(totalAmount);
 
@@ -1111,6 +1282,6 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
     tokenAmountRef,
     totalAmount,
     totalEarned,
-    hexalonAllCollected: hexalonCollected >= hexalonNeeded,
+    hexalonAllCollected: samplesUnlocked && hexalonCollected >= hexalonNeeded,
   };
 }

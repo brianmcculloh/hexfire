@@ -128,26 +128,38 @@ export function showSentinelModeModal(gameState, tower, clientX, clientY, option
       btn.classList.add('sentinel-mode-btn--inactive');
     }
 
-    const icon = document.createElement('img');
-    icon.src = assetUrl(mode.icon);
-    icon.alt = '';
-    icon.className = 'sentinel-mode-btn-icon';
-    if (mode.id === CONFIG.SENTINEL_MODE_VORTEX || mode.id === 'vortex') {
-      icon.classList.add('sentinel-mode-btn-icon--vortex');
+    const iconSrcs = Array.isArray(mode.icons) && mode.icons.length > 0
+      ? mode.icons
+      : (mode.icon ? [mode.icon] : []);
+    const makeIcon = (src) => {
+      const icon = document.createElement('img');
+      icon.src = assetUrl(src);
+      icon.alt = '';
+      icon.className = 'sentinel-mode-btn-icon';
+      if (mode.id === CONFIG.SENTINEL_MODE_VORTEX || mode.id === 'vortex') {
+        icon.classList.add('sentinel-mode-btn-icon--vortex');
+      }
+      icon.draggable = false;
+      const iconScale = mode.iconScale || 1;
+      if (iconScale !== 1 && iconSrcs.length === 1) {
+        const h = Math.round(34 * iconScale);
+        icon.style.height = `${h}px`;
+        icon.style.maxHeight = `${h}px`;
+        icon.style.maxWidth = `${Math.round(43 * iconScale)}px`;
+      }
+      if (mode.iconRotateDeg && iconSrcs.length === 1) {
+        icon.style.transform = `rotate(${mode.iconRotateDeg}deg)`;
+      }
+      return icon;
+    };
+    if (iconSrcs.length > 1) {
+      const stack = document.createElement('span');
+      stack.className = 'sentinel-mode-btn-icon-stack';
+      iconSrcs.forEach((src) => stack.appendChild(makeIcon(src)));
+      btn.appendChild(stack);
+    } else if (iconSrcs.length === 1) {
+      btn.appendChild(makeIcon(iconSrcs[0]));
     }
-    icon.draggable = false;
-    const iconScale = mode.iconScale || 1;
-    if (iconScale !== 1) {
-      // Scale icon visually; fixed button height prevents row size drift
-      const h = Math.round(34 * iconScale);
-      icon.style.height = `${h}px`;
-      icon.style.maxHeight = `${h}px`;
-      icon.style.maxWidth = `${Math.round(43 * iconScale)}px`;
-    }
-    if (mode.iconRotateDeg) {
-      icon.style.transform = `rotate(${mode.iconRotateDeg}deg)`;
-    }
-    btn.appendChild(icon);
 
     btn.addEventListener('mouseenter', (e) => {
       if (!tooltipSystem || !mode.tooltip) return;

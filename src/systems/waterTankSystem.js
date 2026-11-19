@@ -203,9 +203,6 @@ export class WaterTankSystem {
     markSpawnedDuringWaterHit(this.gameState, tank);
     this.waterTanks.set(tankId, tank);
     this.gridSystem.placeWaterTank(q, r, tankId);
-    if (!options.skipSpawnBounce) {
-      this.gameState.burningVaultSystem?.considerReflectHazardHint?.({ tank });
-    }
     
     return tankId;
   }
@@ -570,7 +567,6 @@ export class WaterTankSystem {
     
     // Place at new position
     this.gridSystem.placeWaterTank(newQ, newR, tankId);
-    this.gameState.burningVaultSystem?.considerReflectHazardHint?.({ tank });
     
     return true;
   }

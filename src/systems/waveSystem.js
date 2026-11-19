@@ -1,9 +1,22 @@
 // Wave System - Manages wave timing and progression
 
-import { CONFIG, getPulsingPower, getPulsingAttackInterval, getPathCountForWave, getFireSpawnProbabilities, getFireTypeConfig, getPowerUpMultiplier, getEffectiveDurationTowerAttackInterval, getPowerUpGraphicFilename, formatDisplayHundredths, formatWaterDamageRate, getSuppressionBombTotalUses, clampSuppressionBombLevel, getBossPatternForWaveGroup, getBossPatternForSpeech, getHeroPatternForWaveGroup, getHeroBossWaveSpeech, getSpeechBubblePatternGroup, getCampaignEndWaveGroup, getWaveGroupName, formatActiveWaveTimerText, isFinalSurvivalBossWave, isFinalSurvivalBossWaveGroup, getWaterTankTypeConfig, getWaterTankModalIconWidthPx, normalizeWaveGroupIndex, getHeroPortraitSpriteGroup, getPlacementBossAbilityDescription, getEffectiveIgnitionChance, applyCurrencyGainBonuses, getDungeonLevelConfig, getVortexLevelConfig, getVortexLevelForWaveGroup, getVortexSpawnChancePerTick, getRareVortexLevelForWaveGroup, getRareVortexSpawnChancePerTick, getHeroPowerVortexSpawnChanceMultiplier, getTownNoFireSpreadBonusCurrency, getTownProtectionBonusFull, getPerfectWaveBonusCurrency, getArtifactById } from '../config.js';
+import { CONFIG, getPulsingPower, getPulsingAttackInterval, getPathCountForWave, getFireSpawnProbabilities, getFireTypeConfig, getPowerUpMultiplier, getEffectiveDurationTowerAttackInterval, getPowerUpGraphicFilename, formatDisplayHundredths, formatWaterDamageRate, getSuppressionBombTotalUses, clampSuppressionBombLevel, clampShieldLevel, getBossPatternForWaveGroup, getBossPatternForSpeech, getHeroPatternForWaveGroup, getHeroBossWaveSpeech, getSpeechBubblePatternGroup, getCampaignEndWaveGroup, getWaveGroupName, formatActiveWaveTimerText, isFinalSurvivalBossWave, isFinalSurvivalBossWaveGroup, getWaterTankTypeConfig, getWaterTankModalIconWidthPx, normalizeWaveGroupIndex, getHeroPortraitSpriteGroup, getPlacementBossAbilityDescription, getEffectiveIgnitionChance, applyCurrencyGainBonuses, getDungeonLevelConfig, getVortexLevelConfig, getVortexLevelForWaveGroup, getVortexSpawnChancePerTick, getRareVortexLevelForWaveGroup, getRareVortexSpawnChancePerTick, getHeroPowerVortexSpawnChanceMultiplier, getTownNoFireSpreadBonusCurrency, getTownProtectionBonusFull, getPerfectWaveBonusCurrency, getArtifactById, getDigSiteNoDamageBonusCurrency, getDigSiteProtectionBonusCurrency } from '../config.js';
 import { assetUrl } from '../utils/assetUrl.js';
+import { captureWaveRewindSnapshot } from '../utils/waveRewindSnapshot.js';
 import { noteBestiaryGroupCompleted, noteBestiaryReached, noteBestiarySpeech } from '../utils/bestiaryUnlocks.js';
-import { getHexalonSampleGroupBonus } from './hexalonSampleSystem.js';
+import { areHexalonSamplesUnlocked, getHexalonSampleGroupBonus } from './hexalonSampleSystem.js';
+import {
+  applyGroupFeatStreaks,
+  buildGroupFeatBanner,
+  evaluateGroupFeats,
+  getGroupFeatAwardCurrency,
+  getGroupFeatStreakBonusCurrency,
+  getPendingGroupFeatAwardCash,
+  pendingGroupFeatWaveGroup,
+  recordGroupFeatAwardsEarned,
+  removeGroupFeatBanners,
+  revealGroupFeatBanner,
+} from './groupFeatSystem.js';
 
 /**
  * Regular and fast vortexes that {@link VortexSystem.trySpawnRandomItem} can roll this wave group.
@@ -170,8 +183,10 @@ import {
   fillFiresExtinguishedCountEl,
   createVortexesExtinguishedStatItem,
   createPerfectWaveBonusStatItem,
+  createWaveHexalonSampleStatus,
   getVortexPersonalBestBonusCurrency,
   groveProtectionRewardTooltip,
+  groupFeatCombinedAwardRewardTooltip,
   noFireSpreadRewardTooltip,
   perfectWaveRewardTooltip,
   scenarioCurrencyRewardTooltip,
@@ -183,6 +198,7 @@ import { attachStarRatingToHeader, evaluateAndRecordWaveStars, getLastStarResult
 import {
   showConfirmModal,
   createModalFloatingText,
+  stampModalCurrencyFigure,
   playModalEnterAnimation,
   prefersReducedModalMotion,
   closeModalOverlay,
@@ -290,7 +306,9 @@ const ARTIFACT_TRADER_PORTRAIT_CLASS = 'artifact-trader-portrait';
 
 /** Extra speech-bubble vertical offset by wave group (negative = higher). */
 const HERO_SPEECH_BUBBLE_TOP_OFFSET_PX = {
+  3: -150, // Rashka — portrait sits high; lift bubble so it doesn't cover his face
   5: -20, // Starseed — 20px higher than default
+  7: 200, // Rendwhisp — matches hero-shift-down-200 portrait layout
   12: -150, // Ael — portrait is taller; lift bubble so it doesn't cover his face
 };
 
@@ -338,7 +356,7 @@ function digSitePoolEntryToReward(e, gameState = null, reservedArtifactIds = nul
     case 'currency':
       return { type: 'currency', amount: Math.round((Number(e.amount) || 0) * count) };
     case 'shield':
-      return typeof e.level === 'number' ? { type: 'shield', level: e.level, count } : null;
+      return { type: 'shield', level: clampShieldLevel(e.level ?? 1), count };
     case 'suppression_bomb':
       return typeof e.level === 'number' ? { type: 'suppression_bomb', level: e.level, count } : null;
     case 'upgrade_plan':
@@ -465,6 +483,8 @@ export class WaveSystem {
   startPlacementPhase(options = {}) {
     const skipDigSiteGeneration = options.skipDigSiteGeneration === true;
 
+    this.gameState.waveRewindSnapshot = null;
+
     bindWaveRng(this.gameState, this.gameState.wave?.number || 1);
 
     this.gameState.wave.isPlacementPhase = true;
@@ -501,8 +521,9 @@ export class WaveSystem {
       this.gameState.dungeonEntranceSystem.ensureDungeonForWave(this.currentWaveGroup);
     }
 
-    // Dig sites for this wave (persist through the group). Wave 1 of a type's start group
-    // always spawns that type; later waves roll spawnChance. Skip during tutorial / after save restore.
+    // Dig sites for this wave (persist through the group). Wave 1 of each group spawns at least
+    // one site; wave 1 of a type's start group also introduces that type; later waves roll spawnChance.
+    // Skip during tutorial / after save restore.
     if (this.gameState.digSiteSystem && !this.gameState.tutorialMode && !skipDigSiteGeneration) {
       this.gameState.digSiteSystem.generateDigSites(this.currentWaveGroup);
     }
@@ -807,6 +828,11 @@ export class WaveSystem {
    */
   showCountdownAndStartWave() {
     this._pendingArtifactTraderReturn = null;
+    try {
+      this.gameState.waveRewindSnapshot = captureWaveRewindSnapshot(this.gameState);
+    } catch (e) {
+      this.gameState.waveRewindSnapshot = null;
+    }
     this.gameState.renderer?.resetMapReveal?.();
 
     // Remove clear all button if it exists
@@ -1072,7 +1098,7 @@ export class WaveSystem {
           tower.pulseBurstId = (tower.pulseBurstId || 0) + 1;
           tower.pendingPulseBurst = true;
           
-          // Attack all adjacent hexes immediately
+          // Attack the tower hex and surrounding rings immediately
           tower.affectedHexes.forEach(hexCoord => {
             const hex = this.gameState.gridSystem.getHex(hexCoord.q, hexCoord.r);
             if (hex && hex.isBurning) {
@@ -1123,6 +1149,29 @@ export class WaveSystem {
     if (this.callbacks.onWaveStart) {
       this.callbacks.onWaveStart(this.gameState.wave.number);
     }
+  }
+
+  /**
+   * After Timepiece rewind: return to pre–Start Wave placement (paused, Start Wave control).
+   */
+  finishTimepieceRewindToPlacement() {
+    this.gameState.wave.isActive = false;
+    this.gameState.wave.isPlacementPhase = true;
+    this.gameState.loadedWithActiveWave = false;
+    this.gameState.pausedByPlayer = false;
+    this.gameState.isPaused = true;
+    if (typeof window !== 'undefined' && window.gameLoop?.pause) {
+      window.gameLoop.pause();
+    }
+
+    const pauseBtn = document.getElementById('pauseBtn');
+    if (pauseBtn) pauseBtn.style.display = 'none';
+
+    this.enterPlacementMode({ skipMapReveal: true });
+
+    if (typeof window !== 'undefined' && window.updateUI) window.updateUI();
+    if (typeof window !== 'undefined' && window.updateInventory) window.updateInventory();
+    if (typeof window !== 'undefined' && window.syncPauseButton) window.syncPauseButton();
   }
 
   /**
@@ -1411,38 +1460,36 @@ export class WaveSystem {
       });
       
       // Check for dig sites becoming available
-      if (isMetaItemUnlocked(this.gameState, 'dig_sites')) {
-        Object.keys(CONFIG.DIG_SITE_TYPES).forEach(siteTypeKey => {
-          const siteType = parseInt(siteTypeKey);
-          const siteConfig = CONFIG.DIG_SITE_TYPES[siteType];
-          // Check if this is the first wave of a group (either by waveInGroup or by wave number calculation)
-          const isFirstWaveOfGroup = this.waveInGroup === 1 || (waveNumber % this.wavesPerGroup === 1 || waveNumber === 1);
-          // Check if this dig site type becomes available on this wave group
-          // Special case: wave 1 is always the first wave of group 1
-          const wave1Check = waveNumber === 1 && siteConfig.startWaveGroup === 1;
-          const groupCheck = this.currentWaveGroup === siteConfig.startWaveGroup && isFirstWaveOfGroup;
-          const isBecomingAvailable = wave1Check || groupCheck;
-          
-          if (isBecomingAvailable) {
-            hasNewItem = true;
-            newItems.push({
-              type: 'dig_site',
-              siteType: siteType, // Store siteType so we can mark it as introduced later
-              html: `
-                <div class="placement-new-item-frame">
-                  <img src="assets/images/items/${siteConfig.sprite}" alt="${siteConfig.name}" class="placement-new-item-icon placement-new-item-icon-dig-site" />
-                  <div class="placement-new-item-content">
-                    <div class="placement-new-item-name">${siteConfig.name.toUpperCase()}</div>
-                    <div class="placement-new-item-description">Protect dig sites from burning down to receive a bonus at the end of the wave group.</div>
-                  </div>
+      Object.keys(CONFIG.DIG_SITE_TYPES).forEach(siteTypeKey => {
+        const siteType = parseInt(siteTypeKey);
+        const siteConfig = CONFIG.DIG_SITE_TYPES[siteType];
+        // Check if this is the first wave of a group (either by waveInGroup or by wave number calculation)
+        const isFirstWaveOfGroup = this.waveInGroup === 1 || (waveNumber % this.wavesPerGroup === 1 || waveNumber === 1);
+        // Check if this dig site type becomes available on this wave group
+        // Special case: wave 1 is always the first wave of group 1
+        const wave1Check = waveNumber === 1 && siteConfig.startWaveGroup === 1;
+        const groupCheck = this.currentWaveGroup === siteConfig.startWaveGroup && isFirstWaveOfGroup;
+        const isBecomingAvailable = wave1Check || groupCheck;
+
+        if (isBecomingAvailable) {
+          hasNewItem = true;
+          newItems.push({
+            type: 'dig_site',
+            siteType: siteType, // Store siteType so we can mark it as introduced later
+            html: `
+              <div class="placement-new-item-frame">
+                <img src="assets/images/items/${siteConfig.sprite}" alt="${siteConfig.name}" class="placement-new-item-icon placement-new-item-icon-dig-site" />
+                <div class="placement-new-item-content">
+                  <div class="placement-new-item-name">${siteConfig.name.toUpperCase()}</div>
+                  <div class="placement-new-item-description">Protect dig sites from burning down to receive a bonus at the end of the wave group.</div>
                 </div>
-              `
-            });
-            
-            // Don't mark as introduced here - do it after HTML is inserted
-          }
-        });
-      }
+              </div>
+            `
+          });
+
+          // Don't mark as introduced here - do it after HTML is inserted
+        }
+      });
       
       // Check for mystery items becoming available
       Object.values(CONFIG.MYSTERY_ITEMS).forEach(mysteryItem => {
@@ -1644,7 +1691,7 @@ export class WaveSystem {
         bossRewardHtml += '<img src="assets/images/items/upgrade_token.png" alt="Upgrade Plans" class="placement-boss-reward-icon" />';
         bossRewardHtml += '</div>';
         bossRewardHtml += '<div class="placement-boss-reward-text">';
-        bossRewardHtml += '<div class="placement-boss-reward-amount" style="color: #ff67e7;">+1</div>';
+        bossRewardHtml += '<div class="placement-boss-reward-amount modal-luckiest-figure" style="color: #ff67e7;">+1</div>';
         bossRewardHtml += '<div class="placement-boss-reward-label-text">UPGRADE<br>PLANS</div>';
         bossRewardHtml += '</div>';
         bossRewardHtml += '</div>';
@@ -1655,7 +1702,7 @@ export class WaveSystem {
         bossRewardHtml += '<img src="assets/images/misc/group_bonus.png" alt="Group Bonus" class="placement-boss-reward-icon" />';
         bossRewardHtml += '</div>';
         bossRewardHtml += '<div class="placement-boss-reward-text">';
-        bossRewardHtml += `<div class="placement-boss-reward-amount" style="color: #00FF88;">$${groupBonusCurrency}</div>`;
+        bossRewardHtml += `<div class="placement-boss-reward-amount modal-luckiest-figure" style="color: #00FF88;">$${groupBonusCurrency}</div>`;
         bossRewardHtml += '<div class="placement-boss-reward-label-text">BOSS<br>BONUS</div>';
         bossRewardHtml += '</div>';
         bossRewardHtml += '</div>';
@@ -2268,14 +2315,16 @@ export class WaveSystem {
   /**
    * Enter actual placement mode (after modal)
    */
-  enterPlacementMode() {
+  enterPlacementMode(options = {}) {
     // Discoveries deferred under wave-complete / placement overlays can present now.
     this.gameState.progressionSystem?.flushDeferredUnlockModals?.();
 
-    if (this.waveInGroup === 1) {
-      this.gameState.renderer?.startMapReveal?.();
-    } else {
-      this.gameState.renderer?.resetMapReveal?.();
+    if (!options.skipMapReveal) {
+      if (this.waveInGroup === 1) {
+        this.gameState.renderer?.startMapReveal?.();
+      } else {
+        this.gameState.renderer?.resetMapReveal?.();
+      }
     }
 
     if (isFinalSurvivalBossWaveGroup(this.gameState)) {
@@ -2656,6 +2705,9 @@ export class WaveSystem {
     this.gameState.wave.survivalElapsed = 0;
     this.gameState.bossSystem?.onWaveCompleteCleanup?.();
     this.gameState.suppressionBombSystem?.resetPendingExplosions?.();
+    this.gameState.empSystem?.resetPendingExplosions?.();
+    this.gameState.empSystem?.flushRingJobs?.();
+    this.gameState.hexelixirSystem?.resetPendingActivations?.();
     
     // Open sidebar when wave completes
     if (window.toggleSidebar) {
@@ -2825,12 +2877,16 @@ export class WaveSystem {
       if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('earn');
       return;
     }
-    if (reward.type === 'shield' && typeof reward.level === 'number') {
+    if (reward.type === 'shield') {
       if (!this.gameState.player.inventory.purchasedShields) {
         this.gameState.player.inventory.purchasedShields = [];
       }
+      const level = clampShieldLevel(reward.level ?? 1);
       for (let i = 0; i < count; i++) {
-        this.gameState.player.inventory.purchasedShields.push({ type: 'shield', level: reward.level });
+        this.gameState.player.inventory.purchasedShields.push({
+          type: 'shield',
+          level,
+        });
       }
       return;
     }
@@ -2929,6 +2985,10 @@ export class WaveSystem {
     for (let i = 0; i < list.length; i++) {
       const entry = list[i];
       if (entry?.reward) this.applyDigSiteReward(entry.reward);
+      const prot = entry?.protectionBonusCurrency;
+      if (typeof prot === 'number' && prot > 0) {
+        this.gameState.player.currency = (this.gameState.player.currency || 0) + applyCurrencyGainBonuses(prot, this.gameState);
+      }
       const nd = entry?.noDamageBonusCurrency;
       if (typeof nd === 'number' && nd > 0) {
         this.gameState.player.currency = (this.gameState.player.currency || 0) + applyCurrencyGainBonuses(nd, this.gameState);
@@ -2937,8 +2997,25 @@ export class WaveSystem {
     if (typeof p.groupBonus === 'number' && p.groupBonus > 0) {
       this.gameState.player.currency = (this.gameState.player.currency || 0) + applyCurrencyGainBonuses(p.groupBonus, this.gameState);
     }
-    if (typeof p.hexalonSampleBonus === 'number' && p.hexalonSampleBonus > 0) {
+    if (
+      areHexalonSamplesUnlocked(this.gameState) &&
+      typeof p.hexalonSampleBonus === 'number' &&
+      p.hexalonSampleBonus > 0
+    ) {
       this.gameState.player.currency = (this.gameState.player.currency || 0) + applyCurrencyGainBonuses(p.hexalonSampleBonus, this.gameState);
+    }
+    const featAwardEach = getPendingGroupFeatAwardCash(p, this.gameState);
+    const featCount = Array.isArray(p.feats) ? p.feats.length : 0;
+    if (featAwardEach > 0 && featCount > 0) {
+      this.gameState.player.currency = (this.gameState.player.currency || 0) + featAwardEach * featCount;
+    }
+    const feats = Array.isArray(p.feats) ? p.feats : [];
+    for (let i = 0; i < feats.length; i++) {
+      const streakBase = getGroupFeatStreakBonusCurrency(feats[i]?.streak);
+      if (streakBase > 0) {
+        this.gameState.player.currency = (this.gameState.player.currency || 0)
+          + applyCurrencyGainBonuses(streakBase, this.gameState);
+      }
     }
     if (typeof p.upgradePlanDelta === 'number' && p.upgradePlanDelta > 0) {
       this.gameState.player.upgradePlans = (this.gameState.player.upgradePlans || 0) + p.upgradePlanDelta;
@@ -2972,6 +3049,18 @@ export class WaveSystem {
       const dmg = typeof raw === 'number' && !Number.isNaN(raw) ? raw : Number.NaN;
       fireDamageBySiteId.set(site.id, dmg);
     }
+    const dungeonsFloodedThisGroup = Math.max(
+      0,
+      Math.floor(Number(this.gameState.wave?.dungeonsFloodedThisGroup) || 0),
+    );
+    const achievedFeats = evaluateGroupFeats(this.gameState, completedGroupForDigStats, {
+      surviving,
+      fireDamageBySiteId,
+      dungeonsFlooded: dungeonsFloodedThisGroup,
+    });
+    const featStreaks = applyGroupFeatStreaks(this.gameState.groupFeatStreaks, achievedFeats);
+    this.gameState.groupFeatStreaks = featStreaks.streaks;
+    recordGroupFeatAwardsEarned(this.gameState, featStreaks.feats);
     for (const site of surviving) {
       this.gameState.runStats?.recordDigSiteSurvivedGroup?.(
         site.id,
@@ -2990,19 +3079,30 @@ export class WaveSystem {
       const siteConfig = CONFIG.DIG_SITE_TYPES?.[site.type];
       const fireDamage = fireDamageBySiteId.get(site.id);
       const tookNoFireDamage = Number.isFinite(fireDamage) && fireDamage <= noDamageEps;
-      const noDamageBonusAmt = Math.max(0, Math.round(siteConfig?.noDamageBonusCurrency ?? 0));
-      const noDamageBonusCurrency = tookNoFireDamage && noDamageBonusAmt > 0 ? noDamageBonusAmt : 0;
+      const protectionBonusAmt = getDigSiteProtectionBonusCurrency(site.type, completedGroupForDigStats);
+      const protectionBonusCurrency = protectionBonusAmt > 0 ? protectionBonusAmt : 0;
+      const noDamageBonusAmt = getDigSiteNoDamageBonusCurrency(site.type, completedGroupForDigStats);
+      const noDamageBonusCurrency = tookNoFireDamage && noDamageBonusAmt > 0
+        ? noDamageBonusAmt
+        : 0;
       digSiteRewards.push({
         siteName: siteConfig?.name ?? `Dig Site ${site.type}`,
         siteType: site.type,
         reward,
+        protectionBonusCurrency,
         noDamageBonusCurrency,
       });
     }
+    if (this.gameState.wave) this.gameState.wave.dungeonsFloodedThisGroup = 0;
 
     const groupBonus = CONFIG.WAVE_GROUP_BONUS_REWARD;
-    const hexalonCollected = Math.max(0, Math.floor(Number(this.gameState.wave?.hexalonSamplesThisGroup) || 0));
-    const hexalonSampleBonus = getHexalonSampleGroupBonus(hexalonCollected, this.currentWaveGroup);
+    const samplesUnlocked = areHexalonSamplesUnlocked(this.gameState);
+    const hexalonCollected = samplesUnlocked
+      ? Math.max(0, Math.floor(Number(this.gameState.wave?.hexalonSamplesThisGroup) || 0))
+      : 0;
+    const hexalonSampleBonus = samplesUnlocked
+      ? getHexalonSampleGroupBonus(hexalonCollected, this.currentWaveGroup)
+      : 0;
     const finalGroup = CONFIG.FINAL_WAVE_GROUP ?? 22;
     this.gameState.meta = this.gameState.meta || {};
     const isVictoryPath = this.currentWaveGroup === finalGroup && !this.gameState.meta.endlessMode;
@@ -3014,6 +3114,8 @@ export class WaveSystem {
       hexalonSamplesCollected: hexalonCollected,
       hexalonSampleBonus,
       hexalonSampleWaveGroup: this.currentWaveGroup,
+      feats: featStreaks.feats.map((f) => ({ ...f })),
+      featAwardCurrency: getGroupFeatAwardCurrency(completedGroupForDigStats),
     };
     if (this.gameState.wave) this.gameState.wave.hexalonSamplesThisGroup = 0;
 
@@ -3432,6 +3534,22 @@ export class WaveSystem {
     headerText.style.cssText = 'position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 2; color: #FFFFFF; font-size: 32px; font-weight: bold; font-family: "Exo 2", sans-serif; text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8); pointer-events: none; white-space: nowrap;';
     headerContainer.appendChild(headerText);
     modalFrameContent.insertBefore(headerContainer, modalFrameContent.firstChild);
+    removeGroupFeatBanners(modalFrameContent);
+    const victoryPending = this.gameState.wave?.pendingGroupRewards;
+    const victoryAwardWaveGroup = pendingGroupFeatWaveGroup(victoryPending, this.gameState);
+    const victoryFeatBanner = buildGroupFeatBanner(victoryPending?.feats, {
+      waveGroup: victoryAwardWaveGroup || victoryPending?.hexalonSampleWaveGroup,
+      pending: victoryPending,
+      gameState: this.gameState,
+      awardCashTooltip: (id, label, streak) => groupFeatCombinedAwardRewardTooltip(
+        this.gameState,
+        label,
+        victoryAwardWaveGroup || victoryPending?.hexalonSampleWaveGroup,
+        streak,
+      ),
+    });
+    headerContainer.insertAdjacentElement('afterend', victoryFeatBanner);
+    revealGroupFeatBanner(victoryFeatBanner, { delayMs: 400 });
 
     const sub = document.createElement('div');
     sub.className = 'victory-subtitle-block';
@@ -3778,7 +3896,7 @@ export class WaveSystem {
 
   /**
    * Show wave group complete modal
-   * @param {Array<{ siteName: string, siteType: number, reward: { type: string, amount?: number, level?: number, count?: number }, noDamageBonusCurrency?: number }>} [digSiteRewards] - Rewards from surviving dig sites
+   * @param {Array<{ siteName: string, siteType: number, reward: { type: string, amount?: number, level?: number, count?: number }, protectionBonusCurrency?: number, noDamageBonusCurrency?: number }>} [digSiteRewards] - Rewards from surviving dig sites
    */
   showWaveGroupCompleteModal(digSiteRewards = []) {
     const modal = document.getElementById('waveCompleteModal');
@@ -3874,14 +3992,35 @@ export class WaveSystem {
 
       // Insert header at the beginning of modal content
       modalFrameContent.insertBefore(headerContainer, modalFrameContent.firstChild);
+      removeGroupFeatBanners(modalFrameContent);
+      const groupPending = this.gameState.wave?.pendingGroupRewards;
+      const awardWaveGroup = pendingGroupFeatWaveGroup(groupPending, this.gameState);
+      const featBanner = buildGroupFeatBanner(groupPending?.feats, {
+        waveGroup: awardWaveGroup || groupPending?.hexalonSampleWaveGroup,
+        pending: groupPending,
+        gameState: this.gameState,
+        awardCashTooltip: (id, label, streak) => groupFeatCombinedAwardRewardTooltip(
+          this.gameState,
+          label,
+          awardWaveGroup || groupPending?.hexalonSampleWaveGroup,
+          streak,
+        ),
+      });
+      const statsHost = document.getElementById('waveStats');
+      if (statsHost && statsHost.parentElement === modalFrameContent) {
+        modalFrameContent.insertBefore(featBanner, statsHost);
+      } else {
+        headerContainer.insertAdjacentElement('afterend', featBanner);
+      }
       
       const { statsContainer, tokenAmountRef, totalAmount, totalEarned, hexalonAllCollected } = buildWaveGroupCompleteStatsContainer(this, digSiteRewards);
 
       attachStarRatingToHeader(headerContainer, getLastStarResult(this.gameState), {
         animate: true,
-        onFlyMostlyDone: hexalonAllCollected
-          ? () => playAllHexalonSamplesCollectedFlourish(statsContainer)
-          : null,
+        onFlyMostlyDone: () => {
+          revealGroupFeatBanner(featBanner);
+          if (hexalonAllCollected) playAllHexalonSamplesCollectedFlourish(statsContainer);
+        },
       });
 
       const finishGroupModal = () => {
@@ -4155,6 +4294,7 @@ export class WaveSystem {
       this.removeWaveCompleteHeroGraphic(modal);
     }
     modal.querySelector('.wave-complete-header-container')?.remove();
+    removeGroupFeatBanners(modal);
     modal.querySelector('.placement-header-container')?.remove();
     modal.querySelector('.placement-boss-header-label')?.remove();
     modal.querySelector('.placement-content-layout')?.remove();
@@ -5904,6 +6044,15 @@ export class WaveSystem {
         tooltipHtml: perfectWaveRewardTooltip(this.gameState),
       });
       if (perfectStatItem) statItemsContainer.appendChild(perfectStatItem);
+
+      if (areHexalonSamplesUnlocked(this.gameState)) {
+        statItemsContainer.appendChild(
+          createWaveHexalonSampleStatus(!!this.gameState.wave?.hexalonSampleCollectedThisWave, {
+            itemCss:
+              'display: flex; flex-direction: row; align-items: center; gap: 16px; width: 100%; max-width: 270px;',
+          }),
+        );
+      }
       
       statsContainer.appendChild(statItemsContainer);
       
@@ -5936,7 +6085,7 @@ export class WaveSystem {
       // Amount in bright green
       const totalAmount = document.createElement('div');
       totalAmount.textContent = `$${totalEarned}`;
-      totalAmount.style.cssText = 'color: #00FF88; font-size: 42px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1;';
+      stampModalCurrencyFigure(totalAmount, 42);
       attachCurrencyRewardTooltip(totalAmount, totalEarnedRewardTooltip([
         { label: 'Grove protection', amount: townBonus },
         { label: 'No fire spread', amount: townNoSpreadBonus },

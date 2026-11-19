@@ -5,6 +5,7 @@ import {
   bindSettingsDismiss,
   hideAllTowerSettingsModals,
   highlightedTowerSettingsId,
+  layoutNumericControlGrid,
   placeSettingsPanel,
   readChargeDistance,
   readChargeMode,
@@ -243,6 +244,8 @@ export function showChargeModeModal(gameState, tower, clientX, clientY, options 
 
   const minDistance = CONFIG.CHARGE_TARGET_MIN ?? 1;
   const maxDistance = CONFIG.CHARGE_TARGET_MAX ?? 20;
+  const distanceCount = maxDistance - minDistance + 1;
+  layoutNumericControlGrid(buttonsWrap, distanceCount, 5);
 
   for (let distance = minDistance; distance <= maxDistance; distance++) {
     const isValid = distance <= maxReach;
