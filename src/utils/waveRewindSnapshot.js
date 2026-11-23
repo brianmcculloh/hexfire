@@ -1,6 +1,7 @@
 /**
  * Captures map / wave-clock state at active-wave start and restores it for Timepiece rewinds.
- * Player inventory, tower placements, grove HP, currency, and XP are not reverted.
+ * Player inventory, tower placements (except map env), currency, and XP are not reverted.
+ * Timepiece: dungeon flood progress is taken from the live map (not wave-start HP); grove refills.
  */
 
 import { CONFIG, getEffectiveIgnitionChance, isFinalSurvivalBossWaveGroup } from '../config.js';
@@ -64,11 +65,44 @@ export function captureWaveRewindSnapshot(gameState) {
 }
 
 /**
- * Restore wave-start map environment from a snapshot produced by {@link captureWaveRewindSnapshot}.
+ * Replace snapshot dungeon rows with current map state (flood progress) before Timepiece restore.
  * @param {object} gameState
  * @param {object} snap
  */
-export function applyWaveRewindMapState(gameState, snap) {
+export function mergeLiveDungeonEntrancesIntoRewindSnapshot(gameState, snap) {
+  if (!snap || !gameState?.dungeonEntranceSystem?.getAllItems) return;
+  const items = gameState.dungeonEntranceSystem.getAllItems();
+  snap.dungeonEntrances = items.map((item) => ({
+    q: item.q,
+    r: item.r,
+    level: item.level,
+    health: item.health,
+    maxHealth: item.maxHealth,
+  }));
+  const list = gameState.dungeonEntranceSystem.pendingMidWaveSpawns;
+  const delayed = Array.isArray(list)
+    ? list
+        .filter((entry) => entry && Number.isFinite(entry.remainingSec) && entry.remainingSec > 0)
+        .map((entry) => ({
+          remainingSec: entry.remainingSec,
+          count: Math.max(1, Math.floor(Number(entry.count) || 2)),
+        }))
+    : [];
+  const staggered = Array.isArray(gameState.dungeonEntranceSystem.pendingStaggeredSpawns)
+    ? gameState.dungeonEntranceSystem.pendingStaggeredSpawns
+        .filter((entry) => entry && Number.isFinite(entry.remainingSec))
+        .map((entry) => ({ remainingSec: Math.max(0, Number(entry.remainingSec) || 0) }))
+    : [];
+  snap.dungeonMidWaveSpawns = { delayed, staggered };
+}
+
+/**
+ * Restore wave-start map environment from a snapshot produced by {@link captureWaveRewindSnapshot}.
+ * @param {object} gameState
+ * @param {object} snap
+ * @param {{ refillGroveHealth?: boolean }} [options]
+ */
+export function applyWaveRewindMapState(gameState, snap, options = {}) {
   if (!gameState || !snap) return;
 
   gameState.empSystem?.resetPendingExplosions?.();
@@ -498,6 +532,10 @@ export function applyWaveRewindMapState(gameState, snap) {
     gameState.gridSystem.groveSealBreakAnnouncedThisWave = !!snap.town.townGroveSealBreakAnnouncedThisWave;
   } else {
     gameState.gridSystem?.resetTownDamageThisWave?.();
+  }
+
+  if (options.refillGroveHealth) {
+    gameState.gridSystem?.restoreTownHealth?.(gameState.townLevel);
   }
 
   gameState.runStats?.resetTowerDamageForNewWave?.();

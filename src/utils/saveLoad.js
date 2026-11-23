@@ -621,6 +621,8 @@ function serializeGameState(gameState) {
       treeJuice: gameState.player.treeJuice || 0,
       timepiece: gameState.player.timepiece || 0,
       timepiecePurchases: Math.max(0, Math.floor(Number(gameState.player.timepiecePurchases) || 0)),
+      empPurchases: Math.max(0, Math.floor(Number(gameState.player.empPurchases) || 0)),
+      hexelixirPurchases: Math.max(0, Math.floor(Number(gameState.player.hexelixirPurchases) || 0)),
       towerRepairsPurchased: gameState.player.towerRepairsPurchased || 0,
       towerSellbacksPurchased: gameState.player.towerSellbacksPurchased || 0,
       shieldPurchasesByLevel: {
@@ -1066,6 +1068,108 @@ function serializeDigSites(digSiteSystem) {
 }
 
 /**
+ * @param {object} gameState
+ * @param {Array<{ q: number, r: number, type: number, health?: number, maxHealth?: number }>} rows
+ */
+function restoreDigSitesFromSave(gameState, rows) {
+  if (!gameState.digSiteSystem || !Array.isArray(rows)) return;
+  gameState.digSiteSystem.clearAllDigSites();
+  rows.forEach((siteData) => {
+    if (siteData == null || siteData.q == null || siteData.r == null) return;
+    const siteId = gameState.digSiteSystem.spawnDigSite(siteData.q, siteData.r, siteData.type, {
+      skipSpawnBounce: true,
+      fromSave: true,
+    });
+    if (siteId && siteData.health !== undefined) {
+      const site = gameState.digSiteSystem.getDigSite(siteId);
+      if (site) {
+        site.health = siteData.health;
+        site.maxHealth = siteData.maxHealth || site.health;
+      }
+    }
+  });
+
+  if (!gameState.tutorialMode) {
+    let mapWaveGroup =
+      gameState.waveSystem?.currentWaveGroup ||
+      gameState.wave?.currentGroup;
+    if (!mapWaveGroup) {
+      const wavesPerGroup = gameState.waveSystem?.wavesPerGroup || CONFIG.WAVES_PER_GROUP || 5;
+      mapWaveGroup = Math.ceil((gameState.wave?.number || 1) / wavesPerGroup);
+    }
+    gameState.digSiteSystem.ensureDigSitePresent(mapWaveGroup, { skipSpawnBounce: true });
+  }
+}
+
+/**
+ * @param {object} gameState
+ * @param {Array<object>} rows
+ */
+function restoreTowersFromSave(gameState, rows) {
+  if (!gameState.towerSystem || !Array.isArray(rows)) return;
+  const prevSuppress = !!gameState.suppressRunStatsHooks;
+  gameState.suppressRunStatsHooks = true;
+  gameState.towerSystem.clearAllTowers();
+  rows.forEach((towerData) => {
+    if (towerData == null || towerData.q == null || towerData.r == null) return;
+    const storedPayload = {
+      fromSave: true,
+      rangeLevel: towerData.rangeLevel || 1,
+      powerLevel: towerData.powerLevel || 1,
+      shield: towerData.shield || null,
+      sentinelMode: normalizeSentinelMode(towerData.sentinelMode || CONFIG.SENTINEL_MODE_DEFAULT),
+      perimeterRing: towerData.perimeterRing ?? CONFIG.PERIMETER_RING_DEFAULT,
+      chargeTargetDistance: clampChargeTargetDistance(
+        towerData.chargeTargetDistance ?? CONFIG.CHARGE_TARGET_DEFAULT
+      ),
+      chargeMode: normalizeChargeMode(towerData.chargeMode ?? CONFIG.CHARGE_MODE_DEFAULT),
+      runStatsInstanceId: towerData.runStatsInstanceId ?? null,
+    };
+    const towerId = gameState.towerSystem.placeTower(
+      towerData.q,
+      towerData.r,
+      towerData.direction,
+      towerData.type || 'jet',
+      true,
+      storedPayload
+    );
+    if (towerId) {
+      const tower = gameState.towerSystem.getTower(towerId);
+      if (tower) {
+        if (towerData.health !== undefined) {
+          tower.health = towerData.health;
+          tower.maxHealth = towerData.maxHealth || tower.health;
+        }
+        if (towerData.shield && towerData.shield.level && !tower.shield) {
+          tower.shield = {
+            level: towerData.shield.level,
+            health: towerData.shield.health,
+            maxHealth: towerData.shield.maxHealth,
+          };
+        }
+      }
+      return;
+    }
+    // Do not silently delete towers that fail live-spawn rules during load.
+    if (!gameState.player.inventory) gameState.player.inventory = {};
+    if (!gameState.player.inventory.storedTowers) gameState.player.inventory.storedTowers = [];
+    gameState.player.inventory.storedTowers.push({
+      type: towerData.type || 'jet',
+      rangeLevel: storedPayload.rangeLevel,
+      powerLevel: storedPayload.powerLevel,
+      shield: storedPayload.shield ? { ...storedPayload.shield } : null,
+      sentinelMode: storedPayload.sentinelMode,
+      perimeterRing: storedPayload.perimeterRing,
+      chargeTargetDistance: storedPayload.chargeTargetDistance,
+      chargeMode: storedPayload.chargeMode,
+      runStatsInstanceId: storedPayload.runStatsInstanceId,
+    });
+  });
+  gameState.towerSystem?.refreshAllTowerMaxHealth?.();
+  gameState.suppressRunStatsHooks = prevSuppress;
+}
+
+/**
  * Serialize temp power-up items
  * @param {TempPowerUpItemSystem} tempPowerUpItemSystem - Temp power-up item system
  * @returns {Array} Serialized item data
@@ -1477,6 +1581,24 @@ export function applyLoadedState(gameState, loadedData) {
     0,
     Math.floor(Number(loadedData.player.timepiecePurchases) || 0)
   );
+  const loadedEmpPurchases = loadedData.player.empPurchases;
+  let empPurchases = Math.max(0, Math.floor(Number(loadedEmpPurchases) || 0));
+  if (loadedEmpPurchases == null) {
+    const invEmps = loadedData.player.inventory?.purchasedEmps;
+    if (Array.isArray(invEmps)) {
+      empPurchases = Math.max(empPurchases, invEmps.length);
+    }
+  }
+  gameState.player.empPurchases = empPurchases;
+  const loadedHexelixirPurchases = loadedData.player.hexelixirPurchases;
+  let hexelixirPurchases = Math.max(0, Math.floor(Number(loadedHexelixirPurchases) || 0));
+  if (loadedHexelixirPurchases == null) {
+    const invHex = loadedData.player.inventory?.purchasedHexelixirs;
+    if (Array.isArray(invHex)) {
+      hexelixirPurchases = Math.max(hexelixirPurchases, invHex.length);
+    }
+  }
+  gameState.player.hexelixirPurchases = hexelixirPurchases;
   gameState.player.towerRepairsPurchased = Math.max(
     0,
     Math.floor(Number(loadedData.player.towerRepairsPurchased) || 0)
@@ -2198,55 +2320,8 @@ export function applyLoadedState(gameState, loadedData) {
     }
   }
 
-  // Restore towers
   gameState.suppressRunStatsHooks = true;
-  gameState.towerSystem.clearAllTowers();
-  if (loadedData.towers && Array.isArray(loadedData.towers)) {
-    loadedData.towers.forEach(towerData => {
-      const towerId = gameState.towerSystem.placeTower(
-        towerData.q,
-        towerData.r,
-        towerData.direction,
-        towerData.type || 'jet',
-        true, // useStoredTower = true
-        {
-          rangeLevel: towerData.rangeLevel || 1,
-          powerLevel: towerData.powerLevel || 1,
-          shield: towerData.shield || null,
-          sentinelMode: normalizeSentinelMode(towerData.sentinelMode || CONFIG.SENTINEL_MODE_DEFAULT),
-          perimeterRing: towerData.perimeterRing ?? CONFIG.PERIMETER_RING_DEFAULT,
-          chargeTargetDistance: clampChargeTargetDistance(
-            towerData.chargeTargetDistance ?? CONFIG.CHARGE_TARGET_DEFAULT
-          ),
-          chargeMode: normalizeChargeMode(towerData.chargeMode ?? CONFIG.CHARGE_MODE_DEFAULT),
-          runStatsInstanceId: towerData.runStatsInstanceId ?? null,
-        }
-      );
-      
-      if (towerId) {
-        const tower = gameState.towerSystem.getTower(towerId);
-        if (tower) {
-          // Restore tower health
-          if (towerData.health !== undefined) {
-            tower.health = towerData.health;
-            tower.maxHealth = towerData.maxHealth || tower.health;
-          }
-          
-          // Shield is already restored by placeTower when useStoredTower is true
-          // But we can double-check it's correct
-          if (towerData.shield && towerData.shield.level && !tower.shield) {
-            tower.shield = {
-              level: towerData.shield.level,
-              health: towerData.shield.health,
-              maxHealth: towerData.shield.maxHealth,
-            };
-          }
-        }
-      }
-    });
-    gameState.towerSystem?.refreshAllTowerMaxHealth?.();
-  }
-  
+
   // Restore suppression bombs
   if (gameState.suppressionBombSystem && loadedData.suppressionBombs && Array.isArray(loadedData.suppressionBombs)) {
     // Clear existing bombs first
@@ -2292,48 +2367,6 @@ export function applyLoadedState(gameState, loadedData) {
     });
   }
   
-  // Restore dig sites (v2 saves always include digSites as an array, possibly empty — never random-regenerate that case)
-  if (gameState.digSiteSystem) {
-    if (Array.isArray(loadedData.digSites)) {
-      gameState.digSiteSystem.clearAllDigSites();
-      loadedData.digSites.forEach(siteData => {
-        const siteId = gameState.digSiteSystem.spawnDigSite(siteData.q, siteData.r, siteData.type, {
-          skipSpawnBounce: true,
-        });
-        if (siteId && siteData.health !== undefined) {
-          const site = gameState.digSiteSystem.getDigSite(siteId);
-          if (site) {
-            site.health = siteData.health;
-            site.maxHealth = siteData.maxHealth || site.health;
-          }
-        }
-      });
-    } else {
-      // Legacy save without digSites key — approximate prior waves with one random generation (then load flow skips re-roll in startPlacementPhase)
-      gameState.digSiteSystem.clearAllDigSites();
-      let waveGroup = loadedData.wave.currentGroup;
-      if (!waveGroup && gameState.waveSystem) {
-        const wavesPerGroup = gameState.waveSystem.wavesPerGroup || 5;
-        waveGroup = Math.ceil((loadedData.wave.number || 1) / wavesPerGroup);
-      }
-      if (waveGroup) {
-        gameState.digSiteSystem.generateDigSites(waveGroup);
-      }
-    }
-
-    // Saves from before guaranteed group-start dig sites may have zero sites on a group that should have one.
-    if (!gameState.tutorialMode) {
-      let mapWaveGroup =
-        gameState.waveSystem?.currentWaveGroup ||
-        loadedData.wave?.currentGroup;
-      if (!mapWaveGroup) {
-        const wavesPerGroup = gameState.waveSystem?.wavesPerGroup || CONFIG.WAVES_PER_GROUP || 5;
-        mapWaveGroup = Math.ceil((loadedData.wave?.number || 1) / wavesPerGroup);
-      }
-      gameState.digSiteSystem.ensureDigSitePresent(mapWaveGroup, { skipSpawnBounce: true });
-    }
-  }
-
   gameState.suppressRunStatsHooks = false;
   
   // Restore temp power-up items
@@ -2498,6 +2531,40 @@ export function applyLoadedState(gameState, loadedData) {
         }
       });
     }
+  }
+
+  // Dig sites last (v2 saves: digSites array, possibly empty — never random-regenerate that case).
+  // After grid, paths, spawners, towers, and ambient items so restore is not blocked by fire/occupancy.
+  if (gameState.digSiteSystem) {
+    if (Array.isArray(loadedData.digSites)) {
+      restoreDigSitesFromSave(gameState, loadedData.digSites);
+    } else {
+      // Legacy save without digSites key — approximate prior waves with one random generation
+      gameState.digSiteSystem.clearAllDigSites();
+      let waveGroup = loadedData.wave.currentGroup;
+      if (!waveGroup && gameState.waveSystem) {
+        const wavesPerGroup = gameState.waveSystem.wavesPerGroup || 5;
+        waveGroup = Math.ceil((loadedData.wave.number || 1) / wavesPerGroup);
+      }
+      if (waveGroup) {
+        gameState.digSiteSystem.generateDigSites(waveGroup);
+      }
+      if (!gameState.tutorialMode) {
+        let mapWaveGroup =
+          gameState.waveSystem?.currentWaveGroup ||
+          loadedData.wave?.currentGroup;
+        if (!mapWaveGroup) {
+          const wavesPerGroup = gameState.waveSystem?.wavesPerGroup || CONFIG.WAVES_PER_GROUP || 5;
+          mapWaveGroup = Math.ceil((loadedData.wave?.number || 1) / wavesPerGroup);
+        }
+        gameState.digSiteSystem.ensureDigSitePresent(mapWaveGroup, { skipSpawnBounce: true });
+      }
+    }
+  }
+
+  // Towers after map entities so fire/occupancy during load does not drop saved placements.
+  if (loadedData.towers && Array.isArray(loadedData.towers)) {
+    restoreTowersFromSave(gameState, loadedData.towers);
   }
   
   // Update UI

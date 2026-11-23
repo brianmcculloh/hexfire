@@ -2500,13 +2500,22 @@ let _jaggedWaveExtinguishParCache = null;
 function getJaggedWaveExtinguishParTable() {
   if (_jaggedWaveExtinguishParCache) return _jaggedWaveExtinguishParCache;
   const ceilMult = CONFIG.WAVE_EXTINGUISH_PAR_CEILING_MULTIPLIER ?? JAGGED_PAR_CEILING_MULTIPLIER;
-  _jaggedWaveExtinguishParCache = buildJaggedWaveExtinguishPar(CONFIG.WAVE_EXTINGUISH_PAR || [], undefined, ceilMult);
+  _jaggedWaveExtinguishParCache = buildJaggedWaveExtinguishPar(
+    CONFIG.WAVE_EXTINGUISH_PAR || [],
+    undefined,
+    ceilMult,
+    CONFIG.WAVE_EXTINGUISH_PAR_GROUP_W1 || null,
+  );
   return _jaggedWaveExtinguishParCache;
 }
 
 export function getWaveExtinguishPar(waveNumber) {
   const wave = Math.max(1, Math.floor(Number(waveNumber)) || 1);
   if (wave >= getFinalSurvivalWaveNumber()) return 0;
+  const override = CONFIG.WAVE_EXTINGUISH_PAR_OVERRIDE?.[wave];
+  if (override != null && Number.isFinite(Number(override))) {
+    return Math.max(0, Math.floor(Number(override)));
+  }
   const table = getJaggedWaveExtinguishParTable();
   if (table.length === 0) return 0;
   const idx = Math.max(0, Math.min(wave - 1, table.length - 1));
@@ -3679,17 +3688,20 @@ export function getTempPowerUpDescription(powerUp) {
  * @param {string} effectType - Effect type (e.g., 'waterTowerPower', 'towerRange', etc.)
  * @param {Object} powerUps - Player's permanent power-ups object { powerUpId: count }
  * @param {Array} tempPowerUps - Player's temporary power-ups array [{ powerUpId, expiresAt }]
+ * @param {import('./main.js').GameState | null} [gameState]
+ * @param {{ heroPermPowerUpBoost?: boolean }} [options] - When `heroPermPowerUpBoost` is false, permanent power-up strengths ignore the active hero blessing (Power specialty still applies).
  * @returns {number} Multiplier (1.0 = no effect, 1.1 = 10% increase, etc.)
  *
  * Stacking rules (permanent count + each active temp pickup):
  * - Positive `value` (water, XP, tower health, spawn chance boost, rareChanceBonus): additive on the multiplier — start 1, add count×value for permanents, add `value` per temp. `rareChanceBonus` scales rare-tier temp power-up roll weights, the base `randomSpawnChance` for `mystery_rare` boxes, and the base `spawnChance` for ancient dig sites (type 3) (see tempPowerUpItemSystem / mysteryItemSystem / digSiteSystem).
  * - Negative `value` (fire spread, fire DPS): multiplicative compounding — each permanent stack applies (1+value); each temp applies (1+value) once. Same formula for perm and temp.
  */
-export function getPowerUpMultiplier(effectType, powerUps = {}, tempPowerUps = [], gameState = null) {
+export function getPowerUpMultiplier(effectType, powerUps = {}, tempPowerUps = [], gameState = null, options = null) {
   let multiplier = 1.0;
   const gs = gameState
     ?? (typeof window !== 'undefined' ? window.gameLoop?.gameState : null);
-  const permEffectBoost = getHeroPowerPermanentPowerUpEffectMultiplier(gs)
+  const heroPermBoost = options?.heroPermPowerUpBoost !== false;
+  const permEffectBoost = (heroPermBoost ? getHeroPowerPermanentPowerUpEffectMultiplier(gs) : 1)
     * (1 + getSpecialtyPowerBonusFraction(gs));
   
   // Apply permanent power-ups

@@ -296,7 +296,7 @@ const HERO_PORTRAIT_LAYOUT_CLASSES = [
 
 const ARTIFACT_TRADER_HERO_SRC = 'assets/images/creatures/artifact-trader.png?v=3';
 const ARTIFACT_TRADER_SPEECH_TEXT =
-  "Curious curios, sealed deals, and—when the wind's right—genuine upgrade plans. Show me the pieces, not the excuses, and we both leave happier than the last wave left your inventory.";
+  "I see you\'ve procured some shiny baubles. Mind if I have a look? I\'ve got some valuable items to trade if your artifacts are of interest to me...";
 /** After morph runs, wait for shell swap-in to finish before showing speech bubbles. */
 const PANEL_SWAP_SPEECH_REVEAL_MS = MODAL_CONTENT_FADE_IN_MS + 48;
 /** Matches .wave-complete-hero-graphic img { top: 50px } */

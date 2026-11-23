@@ -36,22 +36,27 @@ function buildGroupRamp(w5, w1, wavesPerGroup) {
  * @param {number[]} baseTable - Smooth {@link CONFIG.WAVE_EXTINGUISH_PAR} baseline (one entry per wave).
  * @param {number} [wavesPerGroup]
  * @param {number} [ceilingMultiplier] - Wave-5 scale ({@link JAGGED_PAR_CEILING_MULTIPLIER}); 1 = legacy curve.
+ * @param {Record<number, number>} [groupWave1Overrides] - 1-based wave group → forced effective wave-1 floor (below chain).
  * @returns {number[]}
  */
 export function buildJaggedWaveExtinguishPar(
   baseTable,
   wavesPerGroup = JAGGED_PAR_WAVES_PER_GROUP,
   ceilingMultiplier = JAGGED_PAR_CEILING_MULTIPLIER,
+  groupWave1Overrides = null,
 ) {
   const base = Array.isArray(baseTable) ? baseTable : [];
   const wpg = Math.max(1, Math.floor(Number(wavesPerGroup)) || JAGGED_PAR_WAVES_PER_GROUP);
   const ceilMult = Math.max(1, Number(ceilingMultiplier)) || 1;
   const out = [];
   let prev = null;
+  const w1Overrides =
+    groupWave1Overrides && typeof groupWave1Overrides === 'object' ? groupWave1Overrides : null;
 
   for (let i = 0; i < base.length; i += wpg) {
     const chunk = base.slice(i, i + wpg);
     while (chunk.length < wpg) chunk.push(0);
+    const groupNumber = Math.floor(i / wpg) + 1;
 
     const w5 = Math.max(0, Math.floor(Number(chunk[wpg - 1]) || 0));
     if (w5 <= 0) {
@@ -75,6 +80,8 @@ export function buildJaggedWaveExtinguishPar(
         w1Target = Math.min(baselineW1, prev.w5 - 1);
       }
     }
+    const forcedW1 = w1Overrides ? Math.floor(Number(w1Overrides[groupNumber]) || 0) : 0;
+    if (forcedW1 > 0) w1Target = forcedW1;
     w1Target = Math.max(1, Math.min(w1Target, maxW1));
 
     const ramp = buildGroupRamp(w5, w1Target, wpg);

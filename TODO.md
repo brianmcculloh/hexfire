@@ -2,24 +2,23 @@
 
 Queue:
 
-Bug: check if tips are reset and specialty is gained, does the sequencing result in the game resuming during spending the specialty plans?
-
 Need to do a hunter run and see how easy that is to accomplish, and make sure the required minimum number is doable but still feels hard and somewhat hurts chances of getting the other two awards.
 
 Current/next playtest notes:
+    --as i go, tie in the end speech to beginning speeches for all heroes to create more conversational text
     --increased starting currency to 20k and increased tower prices across the board
     --reduced award amounts and streak amounts after wg10 this run because i had too much money
     --reworked shields and suppression bombs - burning containers weren't really hurting towers a lot but they were stacked with shields so see if same thing happens next run
 
-Lore rewrite (rewrite each character as i progress through the next playtest)
-    --left off on The Grove Incarnate group 25
-        --tie the end speech into the next beginning speech better
-    --hero power speech
-    --boss speech
-    --victory speeches
-    --artifact trader speech
+Bug: check if tips are reset and specialty is gained, does the sequencing result in the game resuming during spending the specialty plans?
+
+
+
+
 
 New items/mechanics to add:
+--Fleeting map items only hit with suppression or water that spawn on edges and come towards the grove and detonate when they get there
+    --these should be used to buy new items that reset a random shop item that is above the base price back to its base price
 --Tower types should be taken into acount for special spawning items - some should only be able to be hit with suppression, and some only with water
 --Samples and awards can be used/spent on super powerful items
 --Awards threshold requirements can be called "decorations" or "accolades"
@@ -284,7 +283,7 @@ Vuul - serves the Demon of Allfire and mastered the demonic art of dark resurrec
 Demons:
 
 Qlaxxis - serves noone but himself, an absolute chaos agent and rogue demon, unpredictable and shrewd in his craft
-Arch Demon - created by the King of Flame as an immortal demon and his right-hand captain
+Arch Demon - created by the King of Flame as an immortal demon and his right-hand captain, creator of the Molten Seal
 Demon of Allfire - the only demon to challenge the King of Flame in power, and even exceeds him in knowledge and intellect
 King of Flame - pure evil, the most powerful being in all of Hexalon
 

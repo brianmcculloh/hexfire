@@ -27,6 +27,9 @@ export function endWaterHitPass(gameState) {
 /** Call when a map pickup is created. No-op outside an active water pass. */
 export function markSpawnedDuringWaterHit(gameState, entity) {
   if (!gameState || !entity) return;
+  // EMP ripples span many frames: id snapshot blocks re-hits; skip tagging immunity so
+  // gift loot isn't permanently resistant to tower water after the pulse passes.
+  if (gameState.empSystem?._empDestructibleSnapshot) return;
   if ((gameState._waterHitPassDepth || 0) > 0) {
     entity.waterHitImmunePassId = gameState._waterHitPassId;
   }

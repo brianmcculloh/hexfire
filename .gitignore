@@ -10,6 +10,11 @@ Thumbs.db
 # IDE files
 .vscode/
 .idea/
+
+# Cursor: keep project rules only (not a mirrored copy of the game)
+.cursor/*
+!.cursor/rules/
+!.cursor/rules/**
 *.swp
 *.swo
 *~

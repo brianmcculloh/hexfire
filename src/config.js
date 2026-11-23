@@ -440,7 +440,7 @@ export const CONFIG = {
    * Wave-group awards shown on the group-complete screen.
    * Defender: no fire or vortex spread onto or within the grove this group (strikes OK).
    * Hunter: flood count is inverse of this group's dungeon entrance level
-   * (level 1 → 5 floods, level 5 → 1 flood).
+   * (level 1 → 6 floods, level 5 → 2 floods).
    * Protector: every dig site that appeared survived at 100% health.
    * Each award earned this group pays {@link GROUP_FEAT_AWARD_PER_WAVE_GROUP} × the wave group.
    * Streak bonus (consecutive groups): see {@link GROUP_FEAT_STREAK_BONUS_FIRST_MARGINAL} and
@@ -1091,6 +1091,36 @@ export const CONFIG = {
   SENTINEL_POWER_LEVEL_3: 133,
   SENTINEL_POWER_LEVEL_4: 175,
 
+  /**
+   * In-flight sentinel bomb visuals only (damage/targeting unchanged). Slightly smaller
+   * droplets and a tighter, dimmer brightness pulse so paths and vortexes stay readable.
+   */
+  SENTINEL_PROJECTILE_VISUAL: {
+    /** Uniform scale on projectile radius (all power levels); 0.8 = 20% smaller. */
+    globalSizeScale: 0.8,
+    impactSizeMult: { 1: 0.55, 2: 0.72, 3: 0.86, 4: 0.96, 5: 1.06 },
+    colorPulseSwing: 0.55,
+    /** In-flight pulse cycle (orthogonal to Water visibility slider). */
+    pulseAlphaCycle: { min: 0.34, max: 0.62 },
+    coreAlphaCycle: { min: 0.34, max: 0.58 },
+    /**
+     * Water visibility slider endpoints (t=0 min, t=1 max). In-between values linearly interpolate.
+     * Adjust `min` or `max` independently; mids follow the lerp automatically.
+     */
+    waterVisibility: {
+      globalCtxAlpha: { min: 1, max: 0.88 },
+      bodyFillAlpha: { min: 1, max: 0.655 },
+      tailAlphaScale: { min: 0.75, max: 0.484 },
+      glowAlphaJitter: { min: 0.653, max: 0.421 },
+      glowAlphaStill: { min: 0.557, max: 0.359 },
+      organicAuraOuter: { min: 0.169, max: 0.109 },
+      organicAuraInner: { min: 0.315, max: 0.203 },
+      layerAlphaScale: { min: 1.21, max: 0.78 },
+    },
+    /** Water visibility (0–1) at/above which sentinel organic aura uses additive blend again. */
+    additiveAuraWaterVisibility: 0.55,
+  },
+
   /** Perimeter tower: ms between successive shots along the selected hex ring. */
   PERIMETER_SHOT_INTERVAL_MS_LEVEL_1: 250,
   PERIMETER_SHOT_INTERVAL_MS_LEVEL_2: 200,
@@ -1245,6 +1275,16 @@ export const CONFIG = {
    * Regenerate baseline: scripts/generate-wave-extinguish-par.mjs
    */
   WAVE_EXTINGUISH_PAR_CEILING_MULTIPLIER: 1.25,
+  /** Optional 1-based wave group → forced jagged wave-1 floor (when resetting below chain). */
+  WAVE_EXTINGUISH_PAR_GROUP_W1: {
+    24: 850,
+  },
+  /** Optional 1-based global wave number → effective Perfect extinguish par (overrides jagged table). */
+  WAVE_EXTINGUISH_PAR_OVERRIDE: {
+    117: 1150, // 24-2
+    118: 1250, // 24-3
+    119: 1850, // 24-4
+  },
   WAVE_EXTINGUISH_PAR: [
     // Wave group 1
     219, 278, 342, 345, 355,
@@ -1289,11 +1329,11 @@ export const CONFIG = {
     // Wave group 21
     1911, 1814, 1660, 1766, 1866,
     // Wave group 22
-    1999, 2126, 2347, 2230, 2115,
+    1365, 1440, 1590, 1510, 1583,
     // Wave group 23
-    1904, 1682, 1509, 1549, 1517,
-    // Wave group 24
-    1660, 1649, 1592, 1573, 1642,
+    1904, 1682, 1509, 1549, 3040,
+    // Wave group 24 (wave-1 floor via WAVE_EXTINGUISH_PAR_GROUP_W1; w5 → effective ~3374 @ 1.25×)
+    988, 1649, 1592, 1573, 2698,
     // Wave group 25
     1530, 1576, 1575, 1625, 1637,
     // Wave group 26
@@ -2207,8 +2247,8 @@ export const CONFIG = {
     GIFT: 'hsl(330, 100%, 64%)',
     /** Dungeon entrances. Bright electric purple. */
     DUNGEON: 'hsl(275, 100%, 66%)',
-    /** Hexalon Samples. */
-    HEXALON_SAMPLE: 'hsl(0, 0%, 96%)',
+    /** Hexalon Samples. Bright electric blue (↔ white pulse at {@link BURNING_CONTAINER_PULSE_CHANGES_PER_SECOND}). */
+    HEXALON_SAMPLE: 'hsl(205, 100%, 56%)',
     /** Tower marker only — hex fill is not overridden; white center dot. */
     TOWER_DOT: 'hsl(0, 0%, 100%)',
     /** Placed Sixagon — white hex fill + electric blue inner circle ({@link SIXAGON_DOT_RADIUS_FRACTION} of hex size). */

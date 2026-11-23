@@ -2,7 +2,10 @@
 
 import { getTimepieceItemSpritePath } from '../config.js';
 import { showConfirmModal } from './modal.js';
-import { applyWaveRewindMapState } from './waveRewindSnapshot.js';
+import {
+  applyWaveRewindMapState,
+  mergeLiveDungeonEntrancesIntoRewindSnapshot,
+} from './waveRewindSnapshot.js';
 import { assetUrl } from './assetUrl.js';
 
 export const TIMEPIECE_COLOR = '#E8C547';
@@ -243,7 +246,8 @@ export async function playTimepieceRewindSequence(gameState, sourceRect) {
       await sleep(CENTER_HOLD_MS + BLACK_HOLD_EXTRA_MS);
     }
 
-    applyWaveRewindMapState(gameState, snap);
+    mergeLiveDungeonEntrancesIntoRewindSnapshot(gameState, snap);
+    applyWaveRewindMapState(gameState, snap, { refillGroveHealth: true });
     renderer?.beginTimepieceRewindCinematic?.();
     renderer?.startMapReveal?.();
 

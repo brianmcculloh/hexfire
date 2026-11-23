@@ -107,7 +107,6 @@ export class TowerSystem {
       );
       return null;
     }
-    // Check if placement is valid
     if (!this.gridSystem.canPlaceTower(q, r)) {
       return null;
     }

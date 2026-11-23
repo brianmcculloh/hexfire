@@ -13049,7 +13049,7 @@ function updateShopItems(currency, playerLevel) {
     const timepieceStatus = getTowerUnlockStatus('timepiece', playerLevel, null, false);
     const timepieceCost = getTimepieceShopCost(gameState);
     const canAffordTimepiece = currency >= timepieceCost;
-    const timepieceDesc = 'Use during a wave to restart that wave from the beginning with no star penalty. Tower damage and items collected during the wave are kept.';
+    const timepieceDesc = 'Use during a wave to restart that wave from the beginning with no star penalty. Tower damage, dungeon flood progress, and items collected during the wave are kept. The grove is fully healed.';
     const timepieceTooltip = tooltipSystem
       ? tooltipSystem.getTimepieceTooltipContentForInventory(gameState, { cost: timepieceCost })
       : null;
@@ -15073,8 +15073,6 @@ function buySuppressionBomb(level) {
 
     if (!gameState.player.suppressionBombPurchasesByLevel || typeof gameState.player.suppressionBombPurchasesByLevel !== 'object') {
       gameState.player.suppressionBombPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  gameState.player.empPurchases = 0;
-  gameState.player.hexelixirPurchases = 0;
     }
     gameState.player.suppressionBombPurchasesByLevel[safeLevel] = purchasedCount + 1;
     

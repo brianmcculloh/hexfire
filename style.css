@@ -16353,8 +16353,8 @@ button.tower-stats-header-trigger.label {
 
 .lore-grid {
     display: grid;
-    /* One column once a card can no longer hold a doubled portrait plus a readable text column. */
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 720px), 1fr));
+    /* ~270px portrait column + gap + readable speech (~min 200px); stack cards in grid only when each would be slimmer. */
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr));
     gap: 14px 16px;
     width: 100%;
     align-items: stretch;
@@ -16362,6 +16362,8 @@ button.tower-stats-header-trigger.label {
 
 .lore-card {
     display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
     align-items: flex-start;
     gap: 18px;
     min-width: 0;
@@ -16648,18 +16650,51 @@ button.tower-stats-header-trigger.label {
     flex: 0 0 auto;
 }
 
-@media (max-width: 760px) {
+/* ≤1200px: one lore card per row (list column). Card interior stays portrait | speech until 650px. */
+@media (max-width: 1200px) {
+    .lore-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ≤650px: stack portrait/name/power on top, speeches below. */
+@media (max-width: 650px) {
+    .lore-card {
+        flex-direction: column;
+    }
+
+    .lore-card-side {
+        flex-basis: auto;
+        width: min(270px, 100%);
+        align-self: center;
+    }
+
+    .lore-card--hero:has(.lore-speeches--scroll) {
+        position: relative;
+    }
+
+    .lore-card--hero .lore-card-speech:has(.lore-speeches--scroll) {
+        position: static;
+        top: auto;
+        right: auto;
+        bottom: auto;
+        left: auto;
+        width: 100%;
+        margin-top: 12px;
+    }
+
+    .lore-card--hero .lore-speeches--scroll {
+        max-height: min(420px, 52vh);
+    }
+}
+
+@media (max-width: 520px) {
     .lore-card {
         gap: 14px;
     }
 
     .lore-card-side {
-        flex-basis: 180px;
-        width: 180px;
-    }
-
-    .lore-card--hero .lore-card-speech:has(.lore-speeches--scroll) {
-        left: calc(14px + 180px + 14px);
+        width: min(180px, 100%);
     }
 
     .lore-card-portrait img {

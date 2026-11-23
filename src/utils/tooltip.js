@@ -30,7 +30,7 @@ export function formatSixagonHealVineStatus(stacks, regrowMultiplier) {
 }
 
 function getEmpTooltipDescriptionHtml() {
-  return `<div style="color: #FFFFFF; margin-top: 8px; font-size: 15px; line-height: 1.5;">Triggers an immensely powerful shockwave that extinguishes every fire and vortex on the map when placed on any empty hex.</div>`;
+  return `<div style="color: #FFFFFF; margin-top: 8px; font-size: 15px; line-height: 1.5;">Triggers an immensely powerful shockwave that covers the entire map with suppression, extinguishing all fires and vortices.</div>`;
 }
 
 function getHexelixirTooltipDescriptionHtml() {
@@ -778,7 +778,15 @@ export class TooltipSystem {
     // Calculate actual extinguishing power per second and attribute values
     const powerUps = gameState?.player?.powerUps || {};
     const tempPowerUps = gameState?.player?.tempPowerUps || [];
-    const waterPowerMultiplier = getPowerUpMultiplier('waterTowerPower', powerUps, tempPowerUps);
+    const waterPowerMultiplier = getPowerUpMultiplier('waterTowerPower', powerUps, tempPowerUps, gameState);
+    /** Permanent shop power-ups only (no temp pickups or hero blessing on power-up strength). */
+    const permanentWaterPowerMultiplier = getPowerUpMultiplier(
+      'waterTowerPower',
+      powerUps,
+      [],
+      gameState,
+      { heroPermPowerUpBoost: false },
+    );
     const superchargePower = getTowerSuperchargePowerMultiplier(gameState, tower.type);
     const superchargeRange = getTowerSuperchargeRangeBonus(gameState, tower.type);
     const intervalNow = getTempPowerUpTimeReference(
@@ -788,6 +796,11 @@ export class TooltipSystem {
     
     const rangeSlots = getTowerStatSlotCount(gameState, tower.type, getTowerUpgradeTrackAttrId(tower.type, 'range'));
     const powerSlots = getTowerStatSlotCount(gameState, tower.type, getTowerUpgradeTrackAttrId(tower.type, 'power'));
+
+    /** Level power × permanent Water Pressure (etc.); omits temp pickups, hero blessings, supercharge. */
+    const powerWithPermanentShopBoosts = (levelPower) => (
+      baselinePowerStats ? levelPower : levelPower * permanentWaterPowerMultiplier
+    );
 
     const applyRunPowerScale = (basePower, towerType) => {
       if (baselinePowerStats) return basePower;
@@ -810,9 +823,10 @@ export class TooltipSystem {
       }
     };
 
-    /** Current power. Map and inventory also show the unboosted value; shop previews do not. */
+    /** Current = all boosts; Base line = level stat with permanent shop power-ups only. */
     const powerAmountHtml = (current, base, unit, { icon = 'assets/images/misc/fire_blue.png', marginLeft = 2, suffix = '' } = {}) => {
-      const baseLine = baselinePowerStats
+      const baseDiffersFromCurrent = formatWaterDamageRate(current) !== formatWaterDamageRate(base);
+      const baseLine = baselinePowerStats || !baseDiffersFromCurrent
         ? ''
         : `<span style="color: #00D9FF; font-size: 10px; line-height: 1.15; padding-left: 20px;">(Base: ${formatWaterDamageRate(base)} ${unit})</span>`;
       return `<span style="margin-left: ${marginLeft}px; display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px;">
@@ -849,7 +863,7 @@ export class TooltipSystem {
       content += `<div style="color: #FFC41D; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Speed: <span style="display: inline-flex; align-items: center; gap: 2px;">${speedGraphics}</span> <span style="margin-left: 2px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_orange.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatEveryInterval(attackInterval)}</span></div>`;
       content += `<div style="color: #F7375C; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Impact: <span style="display: inline-flex; align-items: center; gap: 2px;">${impactGraphics}</span> <span style="margin-left: 2px;">${splashLabel}</span></div>`;
       if (!vitalsOnly) {
-      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: flex-start; gap: 6px;">${powerAmountHtml(perHexPower, basePower, 'HP/hex', { marginLeft: 0, suffix: ` at target (${formatWaterDamageRate(totalHpPerBomb)} HP/bomb)` })}</div>`;
+      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: flex-start; gap: 6px;">${powerAmountHtml(perHexPower, powerWithPermanentShopBoosts(basePower), 'HP/hex', { marginLeft: 0, suffix: ` at target (${formatWaterDamageRate(totalHpPerBomb)} HP/bomb)` })}</div>`;
       }
     } else if (isSentinel) {
       const speedGraphics = createLevelGraphics(tower.rangeLevel, rangeSlots, 'assets/images/misc/speed.png', '#FFC41D');
@@ -876,7 +890,7 @@ export class TooltipSystem {
         ? `<span style="position:relative;display:block;width:48px;height:40px;">${modeIcons.map((src, i) => `<img src="${assetUrl(src)}" alt="" style="position:absolute;left:${i * 10}px;top:${i * 8}px;height:30px;max-width:34px;width:auto;object-fit:contain;image-rendering:pixelated;z-index:${i + 1};${i > 0 ? 'filter:drop-shadow(-2px -1px 1px rgba(0,0,0,0.55));' : ''}" />`).join('')}</span>`
         : `<img src="${assetUrl(modeIcons[0] || getSentinelModeIcon(modeId))}" alt="" style="${modeIconStyle}" />`;
       content += `<div style="color: #FFC41D; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Speed: <span style="display: inline-flex; align-items: center; gap: 2px;">${speedGraphics}</span> <span style="margin-left: 2px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_orange.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatEveryInterval(attackInterval)}</span></div>`;
-      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: flex-start; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> ${powerAmountHtml(hpPerHex, getSentinelPower(tower.powerLevel) / Math.max(1, totalHexes), 'HP/hex')}</div>`;
+      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: flex-start; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> ${powerAmountHtml(hpPerHex, powerWithPermanentShopBoosts(getSentinelPower(tower.powerLevel) / Math.max(1, totalHexes)), 'HP/hex')}</div>`;
       if (!vitalsOnly) {
       content += `<div style="color: #F7375C; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;"><img src="assets/images/misc/impact.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${totalHexes} hex${totalHexes !== 1 ? 'es' : ''} per bomb (${formatWaterDamageRate(hpPerBombCluster)} HP/bomb)</div>`;
       }
@@ -910,7 +924,7 @@ export class TooltipSystem {
       const isPlacedOnMap = Number.isFinite(tower.q) && Number.isFinite(tower.r);
 
       content += `<div style="color: #FFC41D; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Speed: <span style="display: inline-flex; align-items: center; gap: 2px;">${speedGraphics}</span> <span style="margin-left: 2px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_orange.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatEveryInterval(attackInterval)}</span></div>`;
-      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: flex-start; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> ${powerAmountHtml(perHexPower, perimeterBasePower, 'HP/hex')}</div>`;
+      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: flex-start; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> ${powerAmountHtml(perHexPower, powerWithPermanentShopBoosts(perimeterBasePower), 'HP/hex')}</div>`;
       if (!vitalsOnly) {
       content += `<div style="color: #F7375C; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;"><img src="assets/images/misc/impact.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${totalHexes} hex (${formatWaterDamageRate(totalHpPerBomb)} HP/bomb)</div>`;
       }
@@ -959,7 +973,7 @@ export class TooltipSystem {
       const isPlacedOnMap = Number.isFinite(tower.q) && Number.isFinite(tower.r);
 
       content += `<div style="color: #FFC41D; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Speed: <span style="display: inline-flex; align-items: center; gap: 2px;">${speedGraphics}</span> <span style="margin-left: 2px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_orange.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatEveryInterval(attackInterval)}</span></div>`;
-      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: flex-start; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> ${powerAmountHtml(perHexPower, chargeBasePerHex, 'HP/hex')}</div>`;
+      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: flex-start; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> ${powerAmountHtml(perHexPower, powerWithPermanentShopBoosts(chargeBasePerHex), 'HP/hex')}</div>`;
       if (!vitalsOnly) {
       content += `<div style="color: #F7375C; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;"><img src="assets/images/misc/fire_red.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${totalHexes} hex${totalHexes !== 1 ? 'es' : ''} (${ringCount} rings, ${formatWaterDamageRate(totalHpPerBomb)} HP/bomb)</div>`;
       }
@@ -1007,7 +1021,7 @@ export class TooltipSystem {
         ) + superchargeRange;
       const pulseHexCount = 1 + 3 * pulseRadius * (pulseRadius + 1);
       content += `<div style="color: #FFC41D; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Speed: <span style="display: inline-flex; align-items: center; gap: 2px;">${speedGraphics}</span> <span style="margin-left: 2px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_orange.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatEveryInterval(attackInterval)}</span></div>`;
-      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: flex-start; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> ${powerAmountHtml(perHexPower, pulsingBasePower, 'HP/hex')}</div>`;
+      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: flex-start; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> ${powerAmountHtml(perHexPower, powerWithPermanentShopBoosts(pulsingBasePower), 'HP/hex')}</div>`;
       if (!vitalsOnly) {
       const hpPerBomb = perHexPower * attackInterval;
       content += `<div style="color: #F7375C; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;"><img src="assets/images/misc/impact.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${pulseHexCount} hex${pulseHexCount !== 1 ? 'es' : ''} (${formatWaterDamageRate(hpPerBomb)} HP/bomb)</div>`;
@@ -1049,7 +1063,7 @@ export class TooltipSystem {
         ? (rangeForLabel === 1 ? 'hex ring' : 'hex rings')
         : (rangeForLabel === 1 ? 'hex' : 'hexes');
       content += `<div style="color: #00FF00; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">Range: <span style="display: inline-flex; align-items: center; gap: 2px;">${rangeGraphics}</span> <span style="margin-left: 2px; display: inline-flex; align-items: center; gap: 4px;"><img src="assets/images/misc/fire_green.png" style="width: 16px; height: 16px; image-rendering: crisp-edges;" /> ${formatDisplayHundredths(rangeValue)} ${rangeUnitLabel}</span></div>`;
-      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: flex-start; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> ${powerAmountHtml(extinguishingPowerPerSecond, configPower, 'HP/s')}</div>`;
+      content += `<div style="color: #00D9FF; margin-bottom: 4px; display: flex; align-items: flex-start; gap: 6px;">Power: <span style="display: inline-flex; align-items: center; gap: 2px;">${powerGraphics}</span> ${powerAmountHtml(extinguishingPowerPerSecond, powerWithPermanentShopBoosts(configPower), 'HP/s')}</div>`;
     }
     
     if (!vitalsOnly) {
@@ -1293,7 +1307,7 @@ export class TooltipSystem {
   getTimepieceTooltipContentForInventory(gameState = null, options = {}) {
     void gameState;
     let html = `<div style="font-weight: bold; color: #FFFFFF; margin-bottom: 8px; font-size: 14px;">Timepiece</div>`;
-    html += `<div style="color: #FFFFFF; margin-top: 8px; font-size: 15px; line-height: 1.5;">Use during a wave to restart that wave from the beginning with no star penalty. Tower damage and items collected during the wave are kept.</div>`;
+    html += `<div style="color: #FFFFFF; margin-top: 8px; font-size: 15px; line-height: 1.5;">Use during a wave to restart that wave from the beginning with no star penalty. Tower damage, dungeon flood progress, and items collected during the wave are kept. The grove is fully healed.</div>`;
     const costStep = Math.max(0, Math.floor(Number(CONFIG.TIMEPIECE_COST_INCREASE_PER_PURCHASE) || 0));
     if (options.cost != null && costStep > 0) {
       html += shopOriginalCostNote(

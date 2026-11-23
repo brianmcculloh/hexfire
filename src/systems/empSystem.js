@@ -18,6 +18,8 @@ export class EmpSystem {
     /** @type {Array<{ dueAt: number, q: number, r: number, ring: number, fromQ: number, fromR: number }>} */
     this.pendingRingJobs = [];
     this.onFireExtinguished = null;
+    /** Item ids on the map when the pulse began (excludes loot spawned by the pulse). */
+    this._empDestructibleSnapshot = null;
   }
 
   /**
@@ -62,6 +64,7 @@ export class EmpSystem {
     });
     this.explodingEmps.clear();
     this.pendingRingJobs = [];
+    this._clearEmpBlastSnapshot();
   }
 
   flushRingJobs() {
@@ -73,6 +76,7 @@ export class EmpSystem {
       job.dueAt = now;
       this._executeRingJob(job);
     }
+    if (!this.pendingRingJobs.length) this._clearEmpBlastSnapshot();
   }
 
   /**
@@ -104,6 +108,7 @@ export class EmpSystem {
       this._executeRingJob(job);
     }
     this.pendingRingJobs = waiting;
+    if (!this.pendingRingJobs.length) this._clearEmpBlastSnapshot();
   }
 
   _getMaxRingFrom(q, r) {
@@ -123,6 +128,8 @@ export class EmpSystem {
     } catch (e) {
       // ignore render side errors
     }
+
+    this._empDestructibleSnapshot = this._captureEmpDestructibleSnapshot();
 
     const maxRing = this._getMaxRingFrom(emp.q, emp.r);
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -151,6 +158,100 @@ export class EmpSystem {
       this._executeRingJobInner(job);
     } finally {
       endWaterHitPass(this.gameState);
+    }
+  }
+
+  _captureEmpDestructibleSnapshot() {
+    const gs = this.gameState;
+    const snap = {
+      burningVault: new Set(),
+      waterTank: new Set(),
+      tempPowerUp: new Set(),
+      hexalonSample: new Set(),
+      mystery: new Set(),
+      artifact: new Set(),
+      currency: new Set(),
+    };
+    gs?.burningVaultSystem?.getAllItems?.()?.forEach((item) => {
+      if (item?.isActive && item.id) snap.burningVault.add(item.id);
+    });
+    gs?.waterTankSystem?.getAllWaterTanks?.()?.forEach((tank) => {
+      if (tank?.isActive && tank.id) snap.waterTank.add(tank.id);
+    });
+    gs?.tempPowerUpItemSystem?.getAllItems?.()?.forEach((item) => {
+      if (item?.isActive && item.id) snap.tempPowerUp.add(item.id);
+    });
+    gs?.hexalonSampleSystem?.getAllItems?.()?.forEach((item) => {
+      if (item?.isActive && item.id) snap.hexalonSample.add(item.id);
+    });
+    gs?.mysteryItemSystem?.getAllItems?.()?.forEach((item) => {
+      if (item?.isActive && item.id) snap.mystery.add(item.id);
+    });
+    gs?.artifactSystem?.getAllItems?.()?.forEach((item) => {
+      if (item?.isActive && item.id) snap.artifact.add(item.id);
+    });
+    gs?.currencyItemSystem?.getAllItems?.()?.forEach((item) => {
+      if (item?.isActive && item.id) snap.currency.add(item.id);
+    });
+    return snap;
+  }
+
+  _clearEmpBlastSnapshot() {
+    this._empDestructibleSnapshot = null;
+  }
+
+  /**
+   * Destroy/collect map pickups that existed when the pulse started (same targets as suppression water).
+   * @param {number} q
+   * @param {number} r
+   * @param {number} power
+   */
+  _applyEmpDestructiblesToHex(q, r, power) {
+    const snap = this._empDestructibleSnapshot;
+    if (!snap) return;
+
+    const gs = this.gameState;
+    const hex = this.gridSystem.getHex(q, r);
+    if (!hex) return;
+
+    const hitsSomething = hex.isBurning || hex.hasWaterTank || hex.hasTempPowerUpItem || hex.hasHexalonSample
+      || hex.hasMysteryItem || hex.hasArtifactItem || hex.hasCurrencyItem
+      || hex.hasBurningVault || hex.hasVortex;
+    if (hitsSomething) {
+      hex.isBeingSprayed = true;
+    }
+
+    if (hex.hasWaterTank) {
+      const tank = gs.waterTankSystem?.getWaterTankAt?.(q, r);
+      if (tank?.isActive && snap.waterTank.has(tank.id)) {
+        gs.waterTankSystem.damageWaterTank(q, r, power);
+      }
+    }
+    if (hex.hasTempPowerUpItem && hex.tempPowerUpItemId && snap.tempPowerUp.has(hex.tempPowerUpItemId)) {
+      gs.tempPowerUpItemSystem?.damageItem(q, r, power);
+      gs.tempPowerUpItemSystem?.checkCollection(q, r);
+    }
+    if (hex.hasHexalonSample && hex.hexalonSampleId && snap.hexalonSample.has(hex.hexalonSampleId)) {
+      gs.hexalonSampleSystem?.damageItem(q, r, power);
+      gs.hexalonSampleSystem?.checkCollection(q, r);
+    }
+    if (hex.hasMysteryItem && hex.mysteryItemId && snap.mystery.has(hex.mysteryItemId)) {
+      gs.mysteryItemSystem?.damageItem(q, r, power);
+      gs.mysteryItemSystem?.checkCollection(q, r);
+    }
+    if (hex.hasArtifactItem && hex.artifactItemId && snap.artifact.has(hex.artifactItemId)) {
+      gs.artifactSystem?.damageItem(q, r, power);
+      gs.artifactSystem?.checkCollection(q, r);
+    }
+    if (hex.hasCurrencyItem && hex.currencyItemId && snap.currency.has(hex.currencyItemId)) {
+      gs.currencyItemSystem?.damageItem(q, r, power);
+      gs.currencyItemSystem?.checkCollection(q, r);
+    }
+    if (hex.hasBurningVault && hex.burningVaultId && snap.burningVault.has(hex.burningVaultId)) {
+      const item = gs.burningVaultSystem?.getItem?.(hex.burningVaultId);
+      if (item?.isActive) {
+        gs.burningVaultSystem.openVault(item);
+      }
     }
   }
 
@@ -193,6 +294,8 @@ export class EmpSystem {
           this.gameState.vortexSystem.extinguishVortex(vortex);
         }
       }
+
+      this._applyEmpDestructiblesToHex(hexCoord.q, hexCoord.r, power);
     });
   }
 
@@ -252,6 +355,7 @@ export class EmpSystem {
     this.emps.clear();
     this.explodingEmps.clear();
     this.pendingRingJobs = [];
+    this._clearEmpBlastSnapshot();
   }
 
   setOnFireExtinguished(callback) {

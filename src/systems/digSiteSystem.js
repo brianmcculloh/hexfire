@@ -238,7 +238,7 @@ export class DigSiteSystem {
    * @param {number} q - Hex q coordinate
    * @param {number} r - Hex r coordinate
    * @param {number} type - Dig site type (1, 2, or 3)
-   * @param {{ skipSpawnBounce?: boolean }} [options]
+   * @param {{ skipSpawnBounce?: boolean, fromSave?: boolean }} [options]
    * @returns {string|null} Site ID or null if spawn failed
    */
   spawnDigSite(q, r, type, options = {}) {
@@ -254,13 +254,31 @@ export class DigSiteSystem {
     
     const siteConfig = CONFIG.DIG_SITE_TYPES[type];
     if (!siteConfig) return null;
-    
-    // Double-check validity
-    if (hex.isTown || hex.isPath || hex.hasTower || hex.isBurning || 
-        hex.hasWaterTank || hex.hasSuppressionBomb || hex.hasDigSite || hex.hasFireSpawner ||
-        hex.hasTempPowerUpItem || hex.hasHexalonSample || hex.pendingHexalonSample || hex.hasMysteryItem || hex.hasCurrencyItem || hex.hasBurningVault || hex.hasDungeonEntrance ||
-        hex.hasArtifactItem || hex.hasSixagon) {
-      return null;
+
+    if (hex.isTown || hex.hasTower) return null;
+
+    // Save restore: site was already on this hex — allow fire and skip live-spawn occupancy
+    // checks (grid/items are restored around this in applyLoadedState).
+    if (!options.fromSave) {
+      if (
+        hex.isPath ||
+        hex.isBurning ||
+        hex.hasWaterTank ||
+        hex.hasSuppressionBomb ||
+        hex.hasDigSite ||
+        hex.hasFireSpawner ||
+        hex.hasTempPowerUpItem ||
+        hex.hasHexalonSample ||
+        hex.pendingHexalonSample ||
+        hex.hasMysteryItem ||
+        hex.hasCurrencyItem ||
+        hex.hasBurningVault ||
+        hex.hasDungeonEntrance ||
+        hex.hasArtifactItem ||
+        hex.hasSixagon
+      ) {
+        return null;
+      }
     }
     
     // Check distance from town center (must be ring 4+)

@@ -45,7 +45,7 @@ export const BOSS_PATTERNS = {
       title: 'The Guardian',
       speechBubbles: [
         'What? Water on Hexalon?? <span class="text-gradient-fire text-jitter-fast">BLASPHEMY!</span>', 
-        'Noooooooo!! My fire is quenched!!! Wait until <span class="text-fire text-jitter-fast">Faelith</span> hears of this!!!'
+        'Wait until <span class="text-fire text-jitter-fast">Faelith</span> hears of this!!!'
       ],
       powerActivationSpeech: ['<span class="text-fire text-glow text-jitter text-uppercase">Rain of fire!</span>', '<span class="text-fire text-breathe text-uppercase">Flame barrage!</span>', '<span class="text-gradient-fire text-glow">Death by fire!</span>'],
       abilities: [
@@ -89,8 +89,8 @@ export const BOSS_PATTERNS = {
       name: 'Ash',
       title: 'The Caller',
       speechBubbles: [
-        'Kli\'kesh roth ithi calleth vaxath\'aniti! Shagol zekas, mavaxath\'aniti!!!<br />translation: <span class="text-breathe text-fire text-glow text-uppercase">die!!!</span>',
-        'Ach\'ich vaxath\'aniti! Shagol zekas, mavaxath\'aniti!!!<br />translation: <span class="text-breathe text-fire text-glow text-uppercase">noo!!!!!</span>'
+        'Kli\'kesh roth ithi calleth vaxath\'aniti! Shagol mavaxath\'aniti!!!<br />translation: <span class="text-breathe text-fire text-glow text-uppercase">die!!!</span>',
+        'Ach\'ich vaxath\'aniti! Shagol zekas, mavaxath!!!<br />translation: <span class="text-breathe text-fire text-glow text-uppercase">Noooo!!!</span>'
       ],
       powerActivationSpeech: ['<span class="text-fire-cinder text-jitter text-glow text-uppercase">Vaxath\'aniti!</span>', '<span class="text-fire-flame text-jitter text-glow text-uppercase">Sharsh\'ishi vath!</span>', '<span class="text-fire-firestorm text-jitter text-glow text-uppercase">Gol\'shanishi styth!</span>'],
       abilities: [
@@ -98,7 +98,7 @@ export const BOSS_PATTERNS = {
           type: 'fireball',
           screenShake: true,
           name: 'Fireball',
-          description: 'Ignites two hex clusters somewhere on the map every 15s',
+          description: 'Ignites two hex clusters on the map every 15s',
           interval: 15,
           soundMode: 'once',
           params: {
@@ -120,7 +120,7 @@ export const BOSS_PATTERNS = {
           type: 'distraction',
           screenShake: true,
           name: 'Distraction',
-          description: 'Ignites random edge hexes and then targets a path every 15s',
+          description: 'Ignites random map edges and then targets a path every 15s',
           interval: 15,
           soundMode: 'once',
           params: {
@@ -136,10 +136,10 @@ export const BOSS_PATTERNS = {
       name: 'Direwitch',
       title: 'The Matriarch',
       speechBubbles: [
-        'A <span class="text-breathe text-fire-inferno text-glow">hex</span> upon all that you place. All that you cherish.',
-        'Back to the <span class="text-fire text-glow-pulse">shadows</span> I go..... to rebuild my power.....'
+        'Did my jabbering fool of a brother Rashka send you? A <span class="text-breathe text-fire-inferno text-glow">hex</span> upon all that you desire!',
+        'Back to the <span class="text-fire text-glow-pulse">shadows</span> I go to rebuild my power.....'
       ],
-      powerActivationSpeech: ['<span class="text-jitter-fast text-cycle-fire text-uppercase">A curse upon you!</span>', '<span class="text-cycle-fire text-fitter text-uppercase">I see your precious items!</span>', '<span class="text-fire-firestorm text-jitter text-glow text-uppercase">Say goodbye!!</span>'],
+      powerActivationSpeech: ['<span class="text-jitter-fast text-cycle-fire text-uppercase">A curse upon you both!</span>', '<span class="text-cycle-fire text-fitter text-uppercase">I see your precious items!</span>', '<span class="text-fire-firestorm text-jitter text-glow text-uppercase">You and Rashka shall both die!!</span>'],
       abilities: [
         {
           type: 'cursefire',
@@ -158,10 +158,10 @@ export const BOSS_PATTERNS = {
       name: 'Vexxor',
       title: 'The Hex Lord',
       speechBubbles: [
-        'Stay away from my sister! I will put a <span class="text-fire text-wave text-uppercase">hex</span> upon the hexes beneath your feet.',
-        'My powerful allies will avenge my defeat!!!'
+        'Stay away from my sister or I will surround you with <span class="text-fire text-wave text-uppercase">flame!</span>',
+        'My sister has betrayed me!!!'
       ],
-      powerActivationSpeech: ['Doom <span class="text-jitter-fast text-cycle-fire text-uppercase">surrounds</span> you!', 'Become <span class="text-jitter-fast text-cycle-fire text-uppercase">encircled in flame!</span>', 'There is no way out!!'],
+      powerActivationSpeech: ['Doom <span class="text-jitter-fast text-cycle-fire text-uppercase">surrounds</span> you!', 'Become encircled in <span class="text-jitter-fast text-cycle-fire text-uppercase">flame!</span>', 'Leelia, what are you doing??'],
       abilities: [
         {
           type: 'surround',
@@ -182,8 +182,8 @@ export const BOSS_PATTERNS = {
       name: 'Skyfury',
       title: 'The Flayer',
       speechBubbles: [
-        'How dare you ascend to skies I call my own! Go back to the lowborn ground you belong to!',
-        'Nooooo... Cloudband is mine forever!'
+        'Friends with Rendwhisp are you? He is my kin, not yours!!',
+        'Nooooo... Cloudband was to be mine alone!'
       ],
       powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow text-uppercase">Liquid fire!</span>', '<span class="text-fire-inferno text-jitter text-glow text-uppercase">Death from above!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Be covered in flame!</span>'],
       abilities: [
@@ -204,16 +204,16 @@ export const BOSS_PATTERNS = {
       name: 'Mytherios',
       title: 'The Avenger',
       speechBubbles: [
-        'I\'ve seen you rummaging about the gates. You\'re no threat to me.',
-        'Your strength gain is my peril! Blast you to the depths of Hexalon!'
+        'I may have been cursed by Vuul, but I derive my power from the Molten Seal, and I worship its creator: the Arch Demon.',
+        'I retreat to my master, The Arch Demon. He will soon destroy you!!'
       ],
-      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow text-uppercase">Pick that up? Burn!</span>', '<span class="text-fire-inferno text-jitter text-glow text-uppercase">Your ambition fuels me!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">I\'ll show you who\'s in charge!</span>'],
+      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow text-uppercase">Pick that up? Burn!</span>', '<span class="text-fire-inferno text-jitter text-glow text-uppercase">Your greed is foolish!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Should have left that alone!</span>'],
       abilities: [
         {
           type: 'provoked-burn',
           screenShake: true,
           name: 'Provoked Burn',
-          description: 'Ignites a straight line through the Ancient Grove whenever you collect a map item or destroy a water tank with water.',
+          description: 'Ignites a straight line through the Ancient Grove whenever you collect a map item or destroy a water tank.',
           trigger: 'map item collected',
           soundMode: 'once',
           params: {
@@ -228,11 +228,10 @@ export const BOSS_PATTERNS = {
       name: 'Greeves',
       title: 'The Explorer',
       speechBubbles: [
-        'There is no green path on <span class="text-hexalon text-grow-pulse">Hexalon</span> that will remain unscathed and unburned.',
-        'My lantern! It..... it\'s going out! <span class="text-breathe text-fire text-glow text-uppercase">Aaaaaaahhhhhhhhh.....</span>'
+        'That pathetic War Council I used to advise on has led you astray. <span class="text-hexalon text-grow-pulse">Vuul</span> has mastered dark resurrection, and it is he that I now serve.',
+        'My lantern! It..... it\'s going out! Vuul, don\'t forget me!!!'
       ],
-      powerActivationSpeech: ['No path is safe!', 'Lock on!', 'You can\'t hide from my lantern!'],
-      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow text-uppercase">No path is safe!</span>', '<span class="text-fire-inferno text-jitter text-glow text-uppercase">Lock on!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">You can\'t hide from my lantern!</span>'],
+      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow text-uppercase">No path is safe!</span>', '<span class="text-fire-inferno text-jitter text-glow text-uppercase">Lock on!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">See the light of my lantern!</span>'],
       abilities: [
         {
           type: 'heat-seek',
@@ -252,16 +251,16 @@ export const BOSS_PATTERNS = {
       name: 'Vuul',
       title: 'The Marked',
       speechBubbles: [
-        'The <span class="text-fire-cinder text-jitter text-glow">Valley of Blight</span> bears my mark. And soon, so will your previous <span class="text-gradient-grove">Grove</span>.',
+        'The <span class="text-fire-cinder text-jitter text-glow">Valley of Blight</span> bears my mark. And soon, so will your precious <span class="text-gradient-grove">Grove</span>.',
         'My mark... it is.... erased! <span class="text-jitter-fast text-fire text-glow text-uppercase">Impossible!!!</span>'
       ],
-      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow text-uppercase">X marks the spot!</span>', '<span class="text-fire-inferno text-jitter text-glow text-uppercase">Receive my mark!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">An evil curse upon you!!</span>'],
+      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow text-uppercase">X marks the spot!</span>', '<span class="text-fire-inferno text-jitter text-glow text-uppercase">Receive my mark!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">My mark is permanent!</span>'],
       abilities: [
         {
           type: 'mark-of-flame',
           screenShake: true,
           name: 'Mark of Flame',
-          description: 'Ignites an X pattern from the map edges through the Ancient Grove every 15s',
+          description: 'Ignites a giant X pattern through the Ancient Grove every 15s',
           interval: 15,
           soundMode: 'once',
           params: {
@@ -275,7 +274,7 @@ export const BOSS_PATTERNS = {
       title: 'The Sabateur',
       speechBubbles: [
         'Your towers. Your items. Your hope. All too easily destroyed.',
-        'I curse you from the depths!!! <span class="text-jitter-fast text-fire text-glow text-uppercase">Gyaaaaahhhhrrrrggghhhh!!!!!</span>'
+        'Just wait until you face the Arch Demon!!!'
       ],
       powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow text-uppercase">Pitiful towers!</span>', '<span class="text-fire-inferno text-jitter text-glow text-uppercase">You thought you were winning?!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Sabatoge!!</span>'],
       abilities: [
@@ -296,8 +295,8 @@ export const BOSS_PATTERNS = {
       name: 'Hellfang',
       title: 'The Decorated',
       speechBubbles: [
-        'The fires burning in the Golden City will ever increase in strength. I will <span class="text-jitter-fast text-fire text-glow text-uppercase">stoke</span> them.',
-        'You simple minded fools, wait until you meet the <span class="text-fire text-jitter-fast text-glow">Serpentress!!!</span>'
+        'Your contraptions are cute. Perfect fodder for my flames.',
+        'The Molten Seal has failed me!!!'
       ],
       powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow text-uppercase">Fires of Hell, Burn!</span>', '<span class="text-fire-inferno text-jitter text-glow">Try to stop THESE flames!!!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Fires, burn brighter!</span>'],
       abilities: [
@@ -305,7 +304,7 @@ export const BOSS_PATTERNS = {
           type: 'hell-stoke',
           screenShake: true,
           name: 'Hell Stoke',
-          description: 'Strengthens all burning fires, then spawns 5 randomly placed fast vortexes on the paths every 15s',
+          description: 'Strengthens all burning fires and then spawns 5 randomly placed fast vortexes every 15s',
           interval: 15,
           soundMode: 'once',
           params: {
@@ -321,10 +320,10 @@ export const BOSS_PATTERNS = {
       name: 'Serpentress',
       title: 'The Crazed',
       speechBubbles: [
-        'Behold, I bring <span class="text-gradient-fire text-glow text-uppercase">chaos!</span> The serpentine fires will wind through the <span class="text-gradient-grove">Grove</span>, and it will <span class="text-fire-flame text-glow text-jitter">burn</span>.',
-        'Avenge me, my serpent children!!!'
+        'Behold, I wield <span class="text-gradient-fire text-glow text-uppercase">chaos!</span> Hail the Molten Seal forever!',
+        'Hexalon burns from within!!!!'
       ],
-      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow">Chaos reigns!</span>', '<span class="text-fire-inferno text-jitter text-glow">Winding flame!</span>', '<span class="text-fire-cataclysm text-jitter text-glow">Unpredictable fire!</span>'],
+      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow">Experience true chaos!</span>', '<span class="text-fire-inferno text-jitter text-glow">Stare into the fire!</span>', '<span class="text-fire-cataclysm text-jitter text-glow">I can do this all day!</span>'],
       abilities: [
         {
           type: 'serpentine-char',
@@ -345,10 +344,10 @@ export const BOSS_PATTERNS = {
       name: 'Behemoth',
       title: 'The Ancient',
       speechBubbles: [
-        '<span class="text-fire text-jitter-fast text-glow">Rooooaaaarrrr!!!</span> *snarl*...*growl*... this strange one will pay the price for trespassing!',
+        '<span class="text-fire text-jitter-fast text-glow">Rooooaaaarrrr!!!</span> *snarl*...*growl*... Burlybear desires peace. How foolish of him!',
         '*choke*...*cough*...*gasp*...*sputter*... It can\'t be!!!!!!!'
       ],
-      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow">Surround and contain!</span>', '<span class="text-fire-inferno text-jitter text-glow">Hexagonal cage!</span>', '<span class="text-fire-cataclysm text-jitter text-glow">Furious collapsing blast!</span>'],
+      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow">Burlybear can\'t help you!</span>', '<span class="text-fire-inferno text-jitter text-glow">The flames are coming...</span>', '<span class="text-fire-cataclysm text-jitter text-glow">Hope you\'re not claustrophobic!</span>'],
       abilities: [
         {
           type: 'collapsing-fire',
@@ -367,10 +366,10 @@ export const BOSS_PATTERNS = {
       name: 'Qlaxxis',
       title: 'The Colorful',
       speechBubbles: [
-        'No one escapes these halls unscathed. I will <span class="text-fire text-jitter-fast text-glow text-uppercase">burn you to a crisp</span>.',
-        'All.... color..... fading..... <span class="text-gradient-fire text-glow-pulse">awaaaaaaaaayyyyyyy.........</span>'
+        'I appeal to no greater power than my own. Everything and everyone will burn, freefolk and fire lords alike.',
+        'All.. color... fading... <span class="text-gradient-fire text-glow-pulse">awaaaaayyy.....</span>'
       ],
-      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow text-uppercase">Gotcha!</span>', '<span class="text-fire-inferno text-jitter text-glow text-uppercase">Color and flame!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">You\'re mine!!!</span>'],
+      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow text-uppercase">Sprawling, beautiful fire!</span>', '<span class="text-fire-inferno text-jitter text-glow text-uppercase">Color and flame!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">You\'re mine!!!</span>'],
       abilities: [
         {
           type: 'barrage-of-flames',
@@ -393,10 +392,10 @@ export const BOSS_PATTERNS = {
       name: 'Crug',
       title: 'The Heavy',
       speechBubbles: [
-        'Feel the weight of my <span class="text-fire text-jitter-fast text-glow">flames!</span> You can\'t outrun them, no matter how fast you run.',
-        'Defeat!?!? <span class="text-jitter-fast text-fire text-glow text-uppercase">Impossible!!!!</span>'
+        'That blasted Sprigget is always messing around. He can\'t outrun my flames, no matter how fast he is.',
+        'I hate that stupid furry creature!!!'
       ],
-      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow text-uppercase">A blast of power!</span>', '<span class="text-fire-inferno text-jitter text-glow text-uppercase">Triple impact!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Squash!!!!</span>'],
+      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow text-uppercase">Die Sprigget!</span>', '<span class="text-fire-inferno text-jitter text-glow text-uppercase">Quadruple impact!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Squash!!!!</span>'],
       abilities: [
         {
           type: 'meteor-strike',
@@ -439,16 +438,16 @@ export const BOSS_PATTERNS = {
       name: 'Arch Demon',
       title: 'The Immortal',
       speechBubbles: [
-        'Cute. I am greatly amused.',
-        'My <span class="text-fire-cataclysm text-glow-pulse">immortatity</span> is unquestioned. I will see you again.'
+        'Ah, you have arrived. My minions have alerted me to your previous deeds, which cease now. I made the Molten Seal, and only I control it.',
+        'My <span class="text-fire-cataclysm text-glow-pulse">immortatity</span> is unquestioned. I WILL see you again.'
       ],
-      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow text-uppercase">Behold the flames of doom!</span>', '<span class="text-fire-inferno text-jitter text-glow text-uppercase">Amplified fire!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">The strongest grows even stronger!</span>'],
+      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow text-uppercase">Behold your doom!</span>', '<span class="text-fire-inferno text-jitter text-glow text-uppercase">Amplified fire!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Your fate is Sealed!</span>'],
       abilities: [
         {
           type: 'doomfire',
           screenShake: true,
           name: 'Doomfire',
-          description: 'Increases area of the strongest burning fire type (or ignites 10 hexes with that fire type) every 10s, with a 3-strike pattern every 3rd activation',
+          description: 'Increases area of the strongest burning fire type every 10s, with a 3-strike pattern every 3rd time.',
           interval: 10,
           soundMode: 'once',
           params: {
@@ -463,10 +462,10 @@ export const BOSS_PATTERNS = {
       name: 'Thrasp',
       title: 'The Pursuer',
       speechBubbles: [
-        '*Hiisssssss* Who is thisssss... <br /><span class="text-fire text-breathe text-glow">tressssspassssssser?!?!</span>',
-        'Noooo, I\'ve been <br /><span class="text-fire text-breathe text-glow">sssssssstymied!!!!!!</span>'
+        '*Hiisssssss* Who is thisssss... <br /><span class="text-fire text-breathe text-glow">tresspasssser?!?!</span>',
+        'I\'ve been <br /><span class="text-fire text-breathe text-glow">ssssstymied!!!!</span>'
       ],
-      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow text-uppercase">Receive your lashings!</span>', '<span class="text-fire-inferno text-jitter text-glow text-uppercase">More..... MORE!!!!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">You will be desssssssstroyed!!!!</span>'],
+      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow text-uppercase">Receive your lashings!</span>', '<span class="text-fire-inferno text-jitter text-glow text-uppercase">More..... MORE!!!!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">You will be dessstroyed!!</span>'],
       abilities: [
         {
           type: 'firelash',
@@ -486,10 +485,10 @@ export const BOSS_PATTERNS = {
       name: 'Demon of Allfire',
       title: 'The Knower',
       speechBubbles: [
-        'You think you have defeated many foes? I taught them <br /><span class="text-gradient-fire text-breathe text-glow">everything</span><br /> they know.',
-        'Back to the core of <span class="text-gradient-fire text-glow">Hexalon\'s flames</span> I will descend...'
+        'So, mortal, you have defeated many fire lords on Hexalon? I taught them <br /><span class="text-gradient-fire text-breathe text-glow">everything</span><br /> they know.',
+        'I will descend... and I will gain even more strength...'
       ],
-      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow text-uppercase">All power is my power!</span>', '<span class="text-fire-inferno text-jitter text-glow text-uppercase">Hexalon\'s flames are my flames!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">All knowledge is my knowledge!</span>'],
+      powerActivationSpeech: ['<span class="text-fire-firestorm text-jitter text-glow text-uppercase">All power is my power</span>', '<span class="text-fire-inferno text-jitter text-glow text-uppercase">Hexalon\'s flames are my flames</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">All knowledge is my knowledge</span>'],
       abilities: [
         {
           type: 'legion',
@@ -526,16 +525,16 @@ export const BOSS_PATTERNS = {
       name: 'Deathwing',
       title: 'The Collector',
       speechBubbles: [
-        'Everything will become <span class="text-upgrade text-jitter text-glow text-uppercase">mine</span>. Every rock, every path, every tree.... and your precious <span class="text-gradient-grove text-glow">Ancient Grove</span> stands no chance against the <span class="text-fire-cataclysm text-glow-pulse">furnace within me</span>.',
-        'This defeat will not stand! I invoke the last, and <span class="text-fire-cataclysm text-glow-pulse text-uppercase">most powerful</span>, being in this world. He will deal with you!!!'
+        'Aaahhh, the mortal alien. I have a sacred fire that exceeds the heat of any natural flame. I indeed have a <span class="text-fire-cataclysm text-glow-pulse">great furnace</span> within me...',
+        'I now summon the ultimate power of Hexalon. He will deal with you!!!'
       ],
-      powerActivationSpeech: ['<span class="text-upgrade text-jitter text-glow text-uppercase">Mine!! Allllll mine!!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">I exhale death!</span>', '<span class="text-hexalon text-jitter text-glow text-uppercase">No inch of Hexalon is safe!!</span>'],
+      powerActivationSpeech: ['<span class="text-upgrade text-jitter text-glow text-uppercase">Mine!! Allllll mine!!</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">I breathe death!</span>', '<span class="text-hexalon text-jitter text-glow text-uppercase">No inch of Hexalon is safe!!</span>'],
       abilities: [
         {
           type: 'fire-breathe',
           screenShake: true,
           name: 'Fire Breathe',
-          description: 'Progressively blankets the map with fire every 10s; each cast ignites more hexes',
+          description: 'Progressively blankets the map with fire every 10s.',
           interval: 10,
           soundMode: 'once',
           params: {
@@ -550,7 +549,7 @@ export const BOSS_PATTERNS = {
       title: 'The Uncreated',
       speechBubbles: [
         'You think you are powerful. You have faced nothing yet. Prepare to understand the <span class="text-fire-cataclysm text-glow-pulse text-uppercase">true power</span> seated at the core of Hexalon. <br /><span class="text-fire text-breathe text-glow text-uppercase">My power</span>.',
-        'Wretched alien filth... this is not the last you will see of me. I\'m eternal, uncreated, unstoppable...........<span class="text-fire-inferno text-glow text-uppercase">FOREVER!!!!</span>'
+        'Wretched alien filth... I\'m eternal, uncreated, unstoppable...........<span class="text-fire-inferno text-glow text-uppercase">FOREVER!!!!</span>'
       ],
       powerActivationSpeech: ['<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Be purified</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">There is no escape</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Receive your punishment</span>'],
       abilities: [
@@ -558,7 +557,7 @@ export const BOSS_PATTERNS = {
           type: 'purify',
           screenShake: true,
           name: 'Purify',
-          description: 'Ignites 100 random hexes every 15s. Every 3rd activation strikes 3 times, then spawns a growing number of fast vortexes at every path end.',
+          description: 'Ignites 100 random hexes every 15s with a 3-strike pattern every third time, then spawns a growing number of fast vortexes.',
           interval: 15,
           soundMode: 'once',
           params: {
@@ -576,7 +575,7 @@ export const BOSS_PATTERNS = {
       title: 'The Uncreated',
       speechBubbles: [
         'I told you I was unstoppable, but you didn\'t listen. My power only grows <span class="text-fire-cataclysm text-glow-pulse text-uppercase">stronger</span> with each passing moment.',
-        'As long as Hexalon remains, I will remain. You have not seen the last of me!'
+        'As long as Hexalon remains, I will remain!'
       ],
       powerActivationSpeech: ['<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Be purified</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">There is no escape</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Receive your punishment</span>'],
       abilities: [
@@ -584,7 +583,7 @@ export const BOSS_PATTERNS = {
           type: 'purify',
           screenShake: true,
           name: 'Purify',
-          description: 'Ignites 100 random hexes every 15s. Every 3rd activation strikes 3 times, then spawns a growing number of fast vortexes at every path end.',
+          description: 'Ignites 100 random hexes every 15s with a 3-strike pattern every third time, then spawns a growing number of fast vortexes.',
           interval: 15,
           triggerAt: 3,
           soundMode: 'once',
@@ -614,8 +613,8 @@ export const BOSS_PATTERNS = {
       name: 'King of Flame',
       title: 'The Uncreated',
       speechBubbles: [
-        'Ha! You and your pitiful tree friends think you can stand against the deepmost evil flames? You are fools!',
-        'This defeat is insignificant, and it will result in your impending destruction!'
+        'You and your pitiful tree friends think you can stand against the deepmost evil? You are fools!',
+        'This defeat is no defeat at all...'
       ],
       powerActivationSpeech: ['<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Be purified</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">There is no escape</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Receive your punishment</span>'],
       abilities: [
@@ -623,7 +622,7 @@ export const BOSS_PATTERNS = {
           type: 'purify',
           screenShake: true,
           name: 'Purify',
-          description: 'Ignites 100 random hexes every 15s. Every 3rd activation strikes 3 times, then spawns a growing number of fast vortexes at every path end.',
+          description: 'Ignites 100 random hexes every 15s with a 3-strike pattern every third time, then spawns a growing number of fast vortexes.',
           interval: 15,
           triggerAt: 3,
           soundMode: 'once',
@@ -654,7 +653,7 @@ export const BOSS_PATTERNS = {
       title: 'The Uncreated',
       speechBubbles: [
         'Now, it is time... to <span class="text-fire-cataclysm text-glow-pulse text-uppercase">die!</span>',
-        'I can play this game until the end of the ages. You have not yet seen true pain!!!'
+        'You have not yet felt true despair!!!'
       ],
       powerActivationSpeech: ['<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Be purified</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">There is no escape</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Receive your punishment</span>'],
       abilities: [
@@ -662,7 +661,7 @@ export const BOSS_PATTERNS = {
           type: 'purify',
           screenShake: true,
           name: 'Purify',
-          description: 'Ignites 100 random hexes every 15s. Every 3rd activation strikes 3 times, then spawns a growing number of fast vortexes at every path end.',
+          description: 'Ignites 100 random hexes every 15s with a 3-strike pattern every third time, then spawns a growing number of fast vortexes.',
           interval: 15,
           triggerAt: 3,
           soundMode: 'once',
@@ -692,8 +691,8 @@ export const BOSS_PATTERNS = {
       name: 'King of Flame',
       title: 'The Uncreated',
       speechBubbles: [
-        'There is no being, treekind or firelord, that matches my strength and resolve. I weild a power the universe has never seen!',
-        'You provoke me. That is a mistake you\'ll soon regret!!!'
+        'No device of yours can harm me. Why do you continue to try? I wield a dark power the universe has never seen!',
+        'You have provoked me. Bad mistake!'
       ],
       powerActivationSpeech: ['<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Be purified</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">There is no escape</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Receive your punishment</span>'],
       abilities: [
@@ -701,7 +700,7 @@ export const BOSS_PATTERNS = {
           type: 'purify',
           screenShake: true,
           name: 'Purify',
-          description: 'Ignites 100 random hexes every 15s. Every 3rd activation strikes 3 times, then spawns a growing number of fast vortexes at every path end.',
+          description: 'Ignites 100 random hexes every 15s with a 3-strike pattern every third time, then spawns a growing number of fast vortexes.',
           interval: 15,
           triggerAt: 3,
           soundMode: 'once',
@@ -731,8 +730,8 @@ export const BOSS_PATTERNS = {
       name: 'King of Flame',
       title: 'The Uncreated',
       speechBubbles: [
-        'I am the first and last. The alpha and the omega. The beginning and the end. The fire and the ash.',
-        'You will never defeat me. Why do you even try???'
+        'I am the first and last. The beginning and the end. The fire and the ash.',
+        'You will never defeat me. Do you not see???'
       ],
       powerActivationSpeech: ['<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Be purified</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">There is no escape</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Receive your punishment</span>'],
       abilities: [
@@ -740,7 +739,7 @@ export const BOSS_PATTERNS = {
           type: 'purify',
           screenShake: true,
           name: 'Purify',
-          description: 'Ignites 100 random hexes every 15s. Every 3rd activation strikes 3 times, then spawns a growing number of fast vortexes at every path end.',
+          description: 'Ignites 100 random hexes every 15s with a 3-strike pattern every third time, then spawns a growing number of fast vortexes.',
           interval: 15,
           triggerAt: 3,
           soundMode: 'once',
@@ -770,8 +769,8 @@ export const BOSS_PATTERNS = {
       name: 'King of Flame',
       title: 'The Uncreated',
       speechBubbles: [
-        'Up to now I have only toyed with you for sport. I have grown bored of this game. It is time to <span class="text-fire-cataclysm text-glow-pulse text-uppercase">end it!!!</span>',
-        'You have failed your friends. You have failed Hexalon. You have failed the universe. You will <span class="text-fire-cataclysm text-glow-pulse text-uppercase">die!!</span>'
+        'I grow tired of toying with you for sport. It is time to <span class="text-fire-cataclysm text-glow-pulse text-uppercase">end it!!!</span>',
+        'You have failed your friends, and you have failed Hexalon.'
       ],
       powerActivationSpeech: ['<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Be purified</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">There is no escape</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Receive your punishment</span>'],
       abilities: [
@@ -779,7 +778,7 @@ export const BOSS_PATTERNS = {
           type: 'purify',
           screenShake: true,
           name: 'Purify',
-          description: 'Ignites 100 random hexes every 15s. Every 3rd activation strikes 3 times, then spawns a growing number of fast vortexes at every path end.',
+          description: 'Ignites 100 random hexes every 15s with a 3-strike pattern every third time, then spawns a growing number of fast vortexes.',
           interval: 15,
           triggerAt: 3,
           soundMode: 'once',
@@ -810,7 +809,7 @@ export const BOSS_PATTERNS = {
       title: 'The Uncreated',
       speechBubbles: [
         'The time has come!!! You will now experience the full extent of my power. Good bye, weak and pathetic imbicile.',
-        'How??? How have you discovered the source of my power??? Curse you and curse this dismal world. I\'m ruined!!!!!!!!!!!!!!'
+        'How??? How have you discovered the source of my power??? Noooooooo.....'
       ],
       powerActivationSpeech: ['<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Be purified</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">There is no escape</span>', '<span class="text-fire-cataclysm text-jitter text-glow text-uppercase">Receive your punishment</span>'],
       abilities: [
@@ -818,7 +817,7 @@ export const BOSS_PATTERNS = {
           type: 'purify',
           screenShake: true,
           name: 'Purify',
-          description: 'Ignites 100 random hexes every 15s. Every 3rd activation strikes 3 times, then spawns a growing number of fast vortexes at every path end.',
+          description: 'Ignites 100 random hexes every 15s with a 3-strike pattern every third time, then spawns a growing number of fast vortexes.',
           interval: 15,
           triggerAt: 3,
           soundMode: 'once',
@@ -872,20 +871,20 @@ export const GROVE_INCARNATE_ANCIENT_BLESSING_POWER = {
   type: 'ancient-blessing',
   screenShake: false,
   name: 'The Ancient Blessing',
-  description: 'Throws 3 of each water item and 2 tree juices onto random hexes 2 seconds after this hero arrives, then every 60 seconds.',
+  description: 'Throws 3 of each water item and 2 tree juices onto the map every 60 seconds.',
   firstInterval: 2,
   interval: 60,
   soundMode: 'once',
   activationSpeech: [
     '<span class="text-gradient-grove text-glow">Drink of the living grove!</span>',
-    '<span class="text-cycle-grove text-glow">The first roots provide!</span>',
+    '<span class="text-cycle-grove text-glow">Quench the parched earth!</span>',
     '<span class="text-grove text-glow text-uppercase">Take these gifts!</span>',
   ],
   params: {},
 };
 
 export const GROVE_INCARNATE_ANCIENT_BLESSING_SPEECH =
-  'The <span class="text-gradient-grove text-glow">Ancient Blessing</span> tosses tree juice and water onto unburned ground!';
+  'The <span class="text-gradient-grove text-glow">Ancient Blessing</span> throws tree juice and water onto unburned ground!';
 
 export const HERO_PATTERNS = {
     1: { name: 'Sir Wickworthy', title: 'Knight of the Grove', speechBubbles: [
@@ -963,7 +962,7 @@ export const HERO_PATTERNS = {
     powers: [{
       type: 'seek-water',
       name: 'Seek Water',
-      description: 'Water bucket/tank/vat spawn rates are doubled. Throws a random assortment of water buckets onto the map every 30 seconds.',
+      description: 'Water item spawn rates are doubled, and throws a random assortment of water buckets onto the map every 30 seconds.',
       firstInterval: 2,
       interval: 30,
       screenShake: false,
@@ -1030,7 +1029,7 @@ export const HERO_PATTERNS = {
       description: 'The Ancient Grove takes 75% less fire damage.',
       params: { townFireDamageMultiplier: 0.25 },
     }],
-    bossWaveSpeech: 'My <span class="text-grove text-glow">Seed Sower</span> blessing helps protect the Grove!',
+    bossWaveSpeech: '<span class="text-grove text-glow">Seed Sowers</span> help protect the Grove!',
     speechBubbles: [
       { 
         placement: 'Welcome to the <span class="text-glow-pulse">Silver City</span>! My father Sir Wickworthy has sent word of your skill. <span class="text-fire-blaze text-glow-pulse">Blazes</span> have been spotted, in addition to <span class="text-fire-flame text-glow-pulse">flames</span> and <span class="text-fire-cinder text-glow-pulse">cinders</span>. We don\'t have time for foolish songs, we must fight NOW!', 
@@ -1090,7 +1089,7 @@ export const HERO_PATTERNS = {
       description: 'Bomber tower strength is doubled.',
       params: { bomberDamageMultiplier: 2.0 },
     }],
-    bossWaveSpeech: 'Take <span class="text-shimmer text-water">Flight</span> with me — your bomber towers do double damage!',
+    bossWaveSpeech: 'My <span class="text-shimmer text-water">Flight</span> causes bomber towers to do double damage!',
     speechBubbles: [
       { 
         placement: 'This is the high fortress of <span class="text-shimmer text-water">Cloudband!</span> How did you get up here?', 
@@ -1117,14 +1116,14 @@ export const HERO_PATTERNS = {
     powers: [{
       type: 'suppression',
       name: 'Suppression',
-      description: 'Suppression bombs do quad damage. Throws a random assortment of suppression bombs onto the map every 30 seconds.',
+      description: 'Suppression bombs do quad damage, and throws suppression bombs onto the map every 30 seconds.',
       firstInterval: 2,
       interval: 30,
       screenShake: false,
       soundMode: 'once',
       params: { suppressionBombDamageMultiplier: 4 },
     }],
-    bossWaveSpeech: 'My <span class="text-water text-glow">Suppression</span> blessing quadruples your suppression bombs\' power!',
+    bossWaveSpeech: 'With the power of <span class="text-water text-glow">Suppression</span> your suppression bombs do quad damage!',
     speechBubbles: [
       { 
         placement: 'Hey, over here! You the one I\'ve been hearing the rumors about? What\'s that? My hair? Yeah it\'s <span class="text-gradient-grove">green</span>. Pretty hot, I know.', 
@@ -1185,9 +1184,9 @@ export const HERO_PATTERNS = {
       params: { fireDamageResistanceMultiplier: 0.5 },
       requiresMetaUnlock: 'fire_resistance',
       whenMetaLocked: {
-        description: 'Vortexes spawn twice as often but move half as fast (including fast vortexes).',
+        description: 'vortexes spawn twice as often but move half as fast (including fast vortexes).',
         params: { vortexSpawnChanceMultiplier: 2, vortexMoveSpeedMultiplier: 0.5 },
-        bossWaveSpeech: '<span class="text-gradient-rainbow">Safety</span> doubles vortex spawn rate, but they move half as fast!',
+        bossWaveSpeech: '<span class="text-gradient-rainbow">Safety</span> aids you in dealing with vortexes!',
       },
     }],
     bossWaveSpeech: '<span class="text-gradient-rainbow">Safety</span> reduces the harm of fire!',
@@ -1217,14 +1216,14 @@ export const HERO_PATTERNS = {
     powers: [{
       type: 'windfall',
       name: 'Windfall',
-      description: 'Gifts of the Grove spawn twice as often. Throws a random assortment of gifts of the grove onto the map every 30 seconds.',
+      description: 'Gifts of the Grove spawn twice as often, and throws a random assortment of gifts of the grove onto the map every 30 seconds.',
       firstInterval: 2,
       interval: 30,
       screenShake: false,
       soundMode: 'once',
       params: { mysteryItemSpawnMultiplier: 2 },
     }],
-    bossWaveSpeech: '<span class="text-grove text-glow">Windfall</span> brings more Gifts of the Grove!',
+    bossWaveSpeech: '<span class="text-grove text-glow">Windfall</span> causes more Gifts of the Grove to appear!',
     speechBubbles: [
       { 
         placement: 'From the Valley, are you? Nothing but doom and sabatoge \'round these parts. Here, we battle mighty <span class="text-cycle text-fire-inferno text-breathe text-glow">Infernos!</span>', 
@@ -1270,7 +1269,7 @@ export const HERO_PATTERNS = {
       },
       { 
         placement: 'If we make it out you HAVE to meet my older twin siblings, Calistys and Dornthyr.', 
-        complete: 'WHOA that last fight was EPIC! Did you see those Vortecies??' 
+        complete: 'WHOA that last fight was EPIC! Did you see those vortexes??' 
       },
       { 
         placement: '<span class="text-fire text-jitter-fast text-glow">Hellfang!</span> His splendor is... breathtaking... terrifying...', 
@@ -1314,7 +1313,7 @@ export const HERO_PATTERNS = {
       description: 'Rare spawns are twice as likely.',
       params: { rareSpawnMultiplier: 2.0 },
     }],
-    bossWaveSpeech: 'My <span class="text-grove text-glow">Luck</span> is with you, spawning more rare items!',
+    bossWaveSpeech: 'My <span class="text-grove text-glow">Luck</span> helps you find more rare items!',
     speechBubbles: [
       { 
         placement: 'You\'re human by the looks of it, eh? I\'ll take your opposable thumbs as a "yes". The <span class="text-cycle text-fire-inferno text-glow text-uppercase">Infernos</span> are spreading. Are you gonna do something about it?', 
@@ -1413,14 +1412,14 @@ export const HERO_PATTERNS = {
     powers: [{
       type: 'favor',
       name: 'Favor',
-      description: 'Temporary power-up spawn rate is doubled. Throws a random assortment of temporary power-ups onto the map every 30 seconds.',
+      description: 'Temporary power-up spawn rate is doubled, and throws a random assortment of temporary power-ups onto the map every 30 seconds.',
       firstInterval: 2,
       interval: 30,
       screenShake: false,
       soundMode: 'once',
       params: { tempPowerUpSpawnMultiplier: 2.0 },
     }],
-    bossWaveSpeech: '<span class="text-water text-wave">Favor</span> increases the chance of temporary power-ups to spawn!',
+    bossWaveSpeech: '<span class="text-water text-wave">Favor</span> helps you find more temporary power-ups!',
     speechBubbles: [
       { 
         placement: 'Do be careful, that <span class="text-fire-cataclysm text-glow-pulse">purple fire</span> scorches everything. Come on, let\'s fight it together!', 
@@ -1451,7 +1450,7 @@ export const HERO_PATTERNS = {
       params: { sentinelAttackIntervalScale: 0.5 },
       requiresMetaUnlock: 'sentinel_tower',
       whenMetaLocked: {
-        description: 'All applied shield amounts are tripled. Throws a random assortment of shields onto the map every 30 seconds.',
+        description: 'All applied shield amounts are tripled, and throws extra shields onto the map every 30 seconds.',
         params: { shieldHealthMultiplier: 3 },
         firstInterval: 2,
         interval: 30,
@@ -1490,7 +1489,7 @@ export const HERO_PATTERNS = {
       description: 'All XP collected is tripled.',
       params: { xpGainMultiplier: 3 },
     }],
-    bossWaveSpeech: '<span class="text-water text-wave">Wisdom</span> triples earned XP points!',
+    bossWaveSpeech: '<span class="text-water text-wave">Wisdom</span> triples your XP!',
     speechBubbles: [
       { 
         placement: 'Divert your eyes, if you must. My beauty is blinding, and reserved only for the <span class="text-water text-wave text-glow">queen of the sea</span>.', 
@@ -1547,7 +1546,7 @@ export const HERO_PATTERNS = {
     powers: [{
       type: 'fortune',
       name: 'Fortune',
-      description: 'All money collected on the map is tripled. Throws a random assortment of money onto the map every 30 seconds.',
+      description: 'All money collected on the map is tripled, and throws extra money onto the map every 30 seconds.',
       firstInterval: 2,
       interval: 30,
       screenShake: false,
@@ -1606,20 +1605,20 @@ export const HERO_PATTERNS = {
         complete: 'Good. Gooooooood.' 
       },
       { 
-        placement: 'We are mustering the ancient trees that exist only in the most distant memories of the oldest among us.', 
-        complete: 'Green. Trees. Water. We fight for them together!' 
+        placement: 'We muster ancient powers that exist only in distant memories of the oldest beings.', 
+        complete: 'Green. Trees. Water. We fight to restore Hexalon to its natural order!' 
       },
       { 
-        placement: 'Come, young engineer of the liquid of life. We fight!', 
-        complete: 'I live. WE live.' 
+        placement: 'Come, young engineer of the liquid of life. You and I shall suprise our foes!', 
+        complete: 'I live. WE live!' 
       },
       { 
         placement: 'Prove to me that you can defeat the King of Flame a second time, and I will tell you the tale of Hexalon\'s first age.', 
-        complete: 'My trust in you grows with each battle.' 
+        complete: 'I predict victory.' 
       },
       { 
-        placement: 'Remember your training, and your friends. They are counting on you.', 
-        complete: 'You have done it. I had no doubt.' 
+        placement: 'Remember, you skills are unmached. Do not dwell on the face of evil, lest you become paralyzed by fear, as so many before you have.', 
+        complete: 'We sojourn together through these desolate lands! Take shade under my many branches and listen to my story...'
       },
     ]},
     24: { name: 'Grove Incarnate', title: 'The Living', speechBubbles: [
@@ -1647,15 +1646,15 @@ export const HERO_PATTERNS = {
     25: { name: 'Grove Incarnate', title: 'The Living', speechBubbles: [
       { 
         placement: 'Fire is a natural element, one that should be harnessed and used for good. It is not a weapon to be used against the innocent.', 
-        complete: 'Once again, well done. We continue...' 
+        complete: 'We discovered something interesting emmanating directly from the core of Hexalon...' 
       },
       { 
-        placement: 'We discovered a group&mdash;for lack of a better term&mdash;of beings that have been quietly building their strength over untold eons within the core of Hexalon.', 
-        complete: 'Your skill continues to improve.' 
+        placement: '...A group of beings that have been quietly building their strength over untold eons.', 
+        complete: 'The beings we found are alien to our world, and we know not their provenance...' 
       },
       { 
-        placement: 'These beings are alien to our world, and we know not their provenance. They all hold one thing in common: they are firelords, able to wield fire with the power of the core itself.', 
-        complete: 'Your rewards are much deserved.' 
+        placement: '...What we do know is that they are firelords, able to harness the power of the core itself.', 
+        complete: 'Your rewards are well deserved.' 
       },
       { 
         placement: 'It was <span class="text-shimmer text-water">Rendwhisp</span> who first saw them, from his patrols high in the skies above Cloudband.', 
@@ -1663,91 +1662,91 @@ export const HERO_PATTERNS = {
       },
       { 
         placement: 'By now you must have realized that The King of Flame&mdash;self-proclaimed, mind you&mdash; is in fact unstoppable. At least, that is our working theory. We have yet to find a way to permanently hurt him.', 
-        complete: 'Fantastic work, you have earned the privelege of hearing another chapter of this tale.' 
+        complete: 'Fantastic work, you have earned the privelege of hearing another chapter of our tale...' 
       },
     ]},
     26: { name: 'Grove Incarnate', title: 'The Living', speechBubbles: [
       { 
         placement: 'I noticed in the last wave that The King of Flame\'s source of power seems to be connected to the core of Hexalon itself. Interesting...', 
-        complete: 'Well done, water wielder.' 
+        complete: 'Anyway, where was I? Oh yes, Rendwhisp\'s discovery...' 
       },
       { 
-        placement: 'Anyway, where was I? Oh yes, Rendwhisp\'s discovery. A fleeting sight, but enough to confirm our suspicions. The deepest part of Hexalon that us free folk have ever seen is called Earthroot. I believe you\'ve been there before.', 
-        complete: 'A true hero, you are.' 
+        placement: '...A fleeting sight, but enough to confirm our suspicions. The deepest part of Hexalon that us free folk have ever seen is called Earthroot. I believe you\'ve been there before.', 
+        complete: 'Beyond Earthroot lies realms we\'ve never even imagined...' 
       },
       { 
-        placement: 'Beyond Earthroot lies realms we\'ve never even imagined. Those deepest parts of Hexalon are the realm of the firelords, and we believe they developed secret arts to harness the power of the core itself.', 
-        complete: 'Beautifully done. We continue...' 
+        placement: '...The deepest parts of Hexalon are the realms of the firelords, and we believe they developed secret arts to harness the power of the core itself.', 
+        complete: 'Just a moment, I must interrupt my own story...' 
       },
       { 
-        placement: 'Just a moment, I must interrupt my own story. I now realize that the path to defeating the King of Flame might be even more <span class="text-fire text-glow text-uppercase">perilous</span> than I first thought.', 
-        complete: 'Take these rewards. I have plenty more.' 
+        placement: '...I now realize that the path to defeating the King of Flame might be even more <span class="text-fire text-glow text-uppercase">perilous</span> than I first thought.', 
+        complete: 'I will explain my latest revelation in a moment, but first...' 
       },
       { 
-        placement: 'Your fifth battle against the ultimate firelord has come. Do well, fight hard, keep your head about you.', 
-        complete: 'Excellent work. It is high time I tell you the fear that has developed within me.' 
+        placement: '...Your fifth battle against the ultimate firelord has come. Make the free folk proud.', 
+        complete: 'Excellent work! As promised, I will tell you the fear that has developed within me...' 
       },
     ]},
     27: { name: 'Grove Incarnate', title: 'The Living', speechBubbles: [
       { 
         placement: 'I wonder... during this next onslaught of fire, will you allow me to more deeply observe what is going on below the surface?', 
-        complete: 'Thank you, I have been able to learn much about the nature of the King of Flame.' 
+        complete: 'I have discovered that the King of Flame is NOT invincible, nor is he unstoppable...' 
       },
       { 
-        placement: 'I have discovered that the King of Flame is not invincible. He is not unstoppable. He is not impervious to any device, natural or magical. He is not beyond the reach of the water wielder. But there seems to be a catch...', 
-        complete: 'Continue fighting, dear friend. I will be watching.' 
+        placement: '...He is NOT impervious to any device, natural or magical. But there seems to be a catch...', 
+        complete: 'Continue fighting, dear friend. I need time to ponder these new discoveries...' 
       },
       { 
-        placement: 'The King of Flame seems to be inextricably connected to the core of Hexalon itself. It appears that there is a way to destroy him once and for all, but I do not wish to dwell on that just yet.', 
-        complete: 'You continue to hone your skills. Well done.' 
+        placement: '...The King of Flame seems to be inextricably connected to the core of Hexalon itself.', 
+        complete: 'It appears that there is a way to destroy him once and for all, but I do not wish to dwell on that just yet...' 
       },
       { 
-        placement: 'We will return to my recent discovery soon, but for now, we continue with the tale of Hexalon\'s first age.', 
-        complete: 'Your heraldry is known far and wide.' 
+        placement: '...after this battle, we continue with the tale of Hexalon\'s first age.', 
+        complete: 'After Rendwhisp\'s discovery, we held a council of the strongest and bravest among us at Stonekeep...' 
       },
       { 
-        placement: 'Another day, another battle against the King of Flame. Your sixth battle, in fact. Do not give up, we\'re so close to the end!', 
-        complete: 'Hexalon\'s fate rests in your hands. You are the chosen one.' 
+        placement: '...Alas I would continue the story, but your sixth encounter has come. Do not give up, we\'re so close to the end!', 
+        complete: 'We last left off at the Council of Stonekeep. in attendance was Sir Wickworthy, Gaelwynn, Dornthyr, and Lord Finstable, among others.' 
       },
     ]},
     28: { name: 'Grove Incarnate', title: 'The Living', speechBubbles: [
       { 
-        placement: 'After Rendwhisp\'s discovery, we held a council of the strongest and bravest among us at Stonekeep. In attendance was Sir Wickworthy, Gaelwynn, Dornthyr, and Lord Finstable, among others.', 
-        complete: 'Brilliant, once again.' 
+        placement: 'This newly assmebled council was called to discuss the future of Hexalon. It was called the War Council. You\'ve met many of its members.', 
+        complete: 'The council made a proclamation...' 
       },
       { 
-        placement: 'The council determined that we would concentrate our efforts protecting the Ancient Grove in each realm at all costs.', 
-        complete: 'I never thought we would make it this far.' 
+        placement: '...It was determined that we would concentrate our efforts on protecting the Ancient Grove in each realm at all costs.', 
+        complete: 'We were winning the fight for many centuries, but soon it became apparent that the corrupted firelords were not going away...' 
       },
       { 
-        placement: 'We were winning the fight for many centuries, but soon it became apparent that the corrupted firelords were not going away. They were growing stronger, and we were growing weaker.', 
-        complete: 'My limbs and branches stretch just a bit farther today.' 
+        placement: '...They were growing stronger, and we were growing weaker. Something had to be done.', 
+        complete: 'A last ditch effort was made to destroy the firelords once and for all, let by Queen Ardent and her mount Mareveth...' 
       },
       { 
-        placement: 'A last ditch effort was made to destroy the firelords once and for all, let by Queen Ardent and Mareveth. We thought we were victorious. We were not.', 
-        complete: 'Take these rewards and use them well.' 
+        placement: '...We thought we were victorious. We were not. The firelords continued to grow stronger with every passing day.', 
+        complete: 'We are nearing the end of the story, but before we arrive there...' 
       },
       { 
-        placement: 'A seventh battle against the King of Flame and his summoned firelords. Come, we will do what we can!', 
-        complete: 'The fury of the firelords is surely mounting by now.' 
+        placement: '...A seventh battle against the King of Flame and his summoned firelords must be fought. Take heart, we will do what we can to hold him off!', 
+        complete: 'A masterful showing. Now we come to the present, and we return to my great fear...' 
       },
     ]},
     29: { name: 'Grove Incarnate', title: 'The Living', speechBubbles: [
       { 
-        placement: 'Now we come to the present, and we return to my great fear. The fate of Hexalon is at stake, and I do not see a future in which it continues to exist.', 
-        complete: 'Your towers are ever trustworthy.' 
+        placement: '...The fate of Hexalon is at stake, and I do not see a future in which it continues to exist.', 
+        complete: 'Have you guessed what my fear is yet?' 
       },
       { 
-        placement: 'Have you guessed what my fear is yet? I dare not speak it aloud...', 
-        complete: 'You fight the Blackfyre bravely.' 
+        placement: '...I dare not speak it aloud...', 
+        complete: 'I fear that if I\'m right, it means the end of not only you and me, but our entire world...' 
       },
       { 
-        placement: 'Fine... if I must... my fear is this: the only way to destroy the King of Flame... is to destroy <span class="text-fire text-glow text-uppercase">Hexalon</span> itself!', 
-        complete: 'Hexalon, though it soon may not exist, owes you a debt.' 
+        placement: '...My fear is this: the only way to destroy the King of Flame... is to destroy <span class="text-fire text-glow text-uppercase">Hexalon</span> itself!', 
+        complete: 'Because the King of Flame derives his power directly from Hexalon\'s core, we must destroy Hexalon to stop him...' 
       },
       { 
-        placement: 'Because the King of Flame derives his power directly from Hexalon\'s core, we must destroy Hexalon. Though it pains me to say it, I would not risk this evil spreading to other worlds.', 
-        complete: 'Is this the last time we will see each other?' 
+        placement: '...Though it pains me to say it, I would not risk this evil spreading to other worlds.', 
+        complete: 'I know that is a heavy burden to bear, but I believe it is our only hope.' 
       },
       { 
         placement: 'This is it, the eighth and final battle against the King of Flame. Should you succeed, this world will be no more. At least, it will not be recognizable as such. But we have to do this for the sake of the cosmos.', 
@@ -1756,7 +1755,7 @@ export const HERO_PATTERNS = {
     ]},
     30: { name: 'Grove Incarnate', title: 'The Living', speechBubbles: [
       { 
-        placement: 'Look! Only pieces and fragments of Hexalon remain. They will eventually be completely swallowed by the Blackfyre, and all the firelords will be swallowed up with it, like a snake eating its tail. Come, we die together in a blaze of glory. I will see you in the next life, dear cherished friend and savior of the universe!!'
+        placement: 'Look! Only pieces and fragments of Hexalon remain. They will eventually be completely swallowed by the Blackfyre, and all the firelords will be swallowed up with it, like a snake eating its tail. Come, we die together in a blaze of glory. I will see you in the next life, dear cherished friend and savior of Hexalon!!'
       },
     ]},
   };
@@ -1781,26 +1780,26 @@ for (const key of Object.keys(HERO_PATTERNS)) {
 export const VICTORY_SPEECH_PLACEHOLDERS = {
   1: 'Splendid work, champion! The Ancient Grove sings of your valor!',
   2: 'You did it you did it!! Thank you thank you!',
-  3: 'Impressive. Methodical. Your deeds have been noted.',
+  3: 'Impressive. Methodical. I might write a book about you.',
   4: 'A triumph worthy of verse! The chorus practically writes itself!',
   5: 'The seeds of hope take root. The Silver City may yet bloom again.',
   6: 'A dance of victory! The dunes themselves whirl in celebration!',
   7: 'Cloudband stands taller yet today.',
-  8: 'The wilds are safer tonight. My bow and I salute you, ranger of water.',
+  8: 'Gaelwynn and I can live out our days in peace.',
   9: '*strums* A ballad for the ages! Encore, encore!!',
-  10: 'Fascinating! Pure alchemy of the battlefield!',
-  11: 'Order is restored. The upright path was hard, but you walked it with honor.',
-  12: '…Thank you. Maybe the path home is a little clearer now. Maybe.',
-  13: 'The elfkind owe you a debt. Name it, and it\'s yours.',
-  14: 'Grr-ateful! Time for some celebratory salmon and honey!',
-  15: 'Who will tell the tale of your numerous victories? Shall I...!?',
-  16: 'The gems shine brighter tonight! Favor upon you!',
-  17: 'You have earned the court’s eternal thanks and cemented yourself as a legend among our people',
-  18: 'Unshakable you were, and unbroken we stand.',
+  10: 'Today, science has taken a great leap forward!',
+  11: 'Order is restored, and I can walk these corridors without fear.',
+  12: 'I can finally take to the skies with Rendwhisp again!',
+  13: 'Perhaps the War Council will no longer be necessary...',
+  14: 'Come, Sprigget, let us honor our hero together!',
+  15: 'My sister and I are grateful! I sing and she dances in honor of you!',
+  16: 'Sprigget only needs hiding spots for fun now! Not danger!',
+  17: 'The water beings can thrive again, thanks to you.',
+  18: 'I have always known there was a light inside you.',
   19: 'Highborn or low, today we bow to you. The realm remembers its champion.',
-  20: 'The throne’s fires cool at last. Ahh..... sweet relief.',
+  20: 'The great demon will trouble us no more!',
   21: 'Not many alive today can boast of the dragons\'s favor. You are one of the few.',
-  22: 'The Spirit of the Grove whispers: you did what gods could not—Hexalon lives on.',
+  22: 'You did what no one else could. Hexalon lives!',
 };
 
 /**
@@ -1808,26 +1807,26 @@ export const VICTORY_SPEECH_PLACEHOLDERS = {
  * Same voices as {@link VICTORY_SPEECH_PLACEHOLDERS}, but Hexalon is gone.
  */
 export const FINAL_STAND_SPEECH = {
-  1: 'There is no shore past this, champion. You walked until Hexalon ran out.',
-  2: 'We went and went and went!! And then there wasn\'t any more Hexalon to go to!',
-  3: 'Maximum range. The map ends. So does the world. You reached both.',
-  4: 'No verse remains for a land that isn\'t there. You wrote the last line anyway.',
-  5: 'The Silver City was already a memory. You kept its last seed until the soil forgot.',
-  6: 'The dunes have nowhere left to whirl. You danced them off the edge of the sky.',
-  7: 'Cloudband has no horizon beyond this. You held it until the clouds let go.',
-  8: 'No trail left, ranger. You ranged farther than the wilds ever reached.',
-  9: '*one last chord* The ballad ends where the world does. You played every note.',
-  10: 'You solved for time until the last variable was the planet. Remarkable.',
-  11: 'The upright path stops here. No kingdom past the last hex. You walked them all.',
-  12: '...There isn\'t a home past this. You stayed until even the road gave up.',
-  13: 'No realm left to owe you. Take the quiet. You earned every inch of it.',
-  14: 'No salmon. No honey. No Hexalon. Grr... you still did good.',
-  15: 'I will tell the last tale: you went until there was nowhere left to tell it.',
-  16: 'No mountain left for the gems. Favor upon you, at the end of favor.',
-  17: 'The court is ash. The legend is not. You outlasted the realm that would have crowned you.',
-  18: 'The ground gave out before you did. Unbroken, even now.',
-  19: 'None of them remain. Today we bow to the one who stayed until the world didn\'t.',
-  20: 'No hall. No throne. No kingdom. You held until a world can hold no longer.',
-  21: 'The dragons have no sky past this. Their favor ends where Hexalon ends. You held both.',
-  22: 'The Grove is quiet. Not beaten — finished. You went as far as a world can go.',
+  1: 'Your bravery, water wielder, will be remembered...',
+  2: 'At least Faelith can no longer bother me!',
+  3: 'I will tell your story in my next book.',
+  4: 'Take heart! Heroes are forever remembered in song!',
+  5: 'No more Silver City... My father and I must find a new home.',
+  6: 'I will dance in honor of Hexalon... what\'s left of it.',
+  7: 'Cloudband is no more. Where can I fly?',
+  8: 'Hexalon may not be eternal, but my love for Gaelwynn is.',
+  9: 'Do not worry, young one. The Bard\'s Guild will encourage those who have lost their homes.',
+  10: 'One thing lasts beyond this physical world: knowledge. And we have it now.',
+  11: 'I never thought I\'d live to see the day when my home was destroyed...',
+  12: 'I will fly with Rendwhisp until we find a new home. Goodbye!',
+  13: 'The elfkind thank you. We do not blame you for the evil deeds of the firelords.',
+  14: 'Those demons have destroyed my home! All is lost.',
+  15: 'Wherever you go next, take me with you, water wielder!',
+  16: 'Sprigget has no place to hide now! Sprigget must run far away!',
+  17: 'Somehow I knew the water beings would need to leave Hexalon eventually.',
+  18: 'Do no trouble yourself, we know you did all you could. Thank you.',
+  19: 'My brilliance will dazzle even without a planet to gallop across!',
+  20: 'The demons have caused all of us great trouble. Take your rest, hero.',
+  21: 'The only respite I have is knowing Deathwing has also lost his home.',
+  22: 'I was the first to awaken on Hexalon, and now I will be the last.',
 };

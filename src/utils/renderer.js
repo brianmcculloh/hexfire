@@ -899,6 +899,39 @@ export class Renderer {
   }
 
   /**
+   * Sentinel in-flight bombs only: extra transparency as Water visibility rises
+   * (slider min leaves multiplier at 1 so the low-visibility look is unchanged).
+   * @returns {number}
+   */
+  /**
+   * Lerp one sentinel projectile visual between Water-visibility slider endpoints.
+   * @param {object|undefined|null} vis CONFIG.SENTINEL_PROJECTILE_VISUAL
+   * @param {string} key within `waterVisibility`
+   * @param {number} t 0 = slider min, 1 = slider max
+   * @param {number} [fallback]
+   * @returns {number}
+   */
+  _sentinelWaterVisLerp(vis, key, t, fallback = 1) {
+    const wv = vis?.waterVisibility;
+    const pair = wv?.[key];
+    if (pair && typeof pair.min === 'number' && typeof pair.max === 'number') {
+      return pair.min + (pair.max - pair.min) * t;
+    }
+    if (key === 'globalCtxAlpha') {
+      const atMin = typeof vis?.alphaAtMinVisibility === 'number' ? vis.alphaAtMinVisibility : 1;
+      const atMax = typeof vis?.alphaAtMaxVisibility === 'number' ? vis.alphaAtMaxVisibility : 0.88;
+      return atMin + (atMax - atMin) * t;
+    }
+    return fallback;
+  }
+
+  getSentinelProjectileVisibilityAlphaScale() {
+    const vis = CONFIG.SENTINEL_PROJECTILE_VISUAL || {};
+    const t = this._waterVisibilityUnit();
+    return Math.min(1, this._sentinelWaterVisLerp(vis, 'globalCtxAlpha', t, 1));
+  }
+
+  /**
    * Multiplier for how MANY water particles to spawn. 1.0 with full visuals; when
    * "Simple water" is on, returns CONFIG.SIMPLIFIED_WATER_VISUALS_PARTICLE_SCALE
    * so the performance setting actually thins particle counts (purely cosmetic — damage is
@@ -4416,12 +4449,17 @@ export class Renderer {
           ? 'sentinel-chartreuse'
           : 'bomber-fuchsia';
 
-    this.hexFlashes.set(`${centerQ},${centerR}`, {
-      startTime: performance.now(),
-      duration: 280,
-      color: centerFlashColor,
-      opacityScale: explosionAlphaScale,
-    });
+    const flashStart = performance.now();
+    const flashDuration = 280;
+    for (let i = 0; i < impactHexes.length; i++) {
+      const h = impactHexes[i];
+      this.hexFlashes.set(`${h.q},${h.r}`, {
+        startTime: flashStart,
+        duration: flashDuration,
+        color: centerFlashColor,
+        opacityScale: explosionAlphaScale,
+      });
+    }
 
     const washLife = 0.34;
     for (let i = 0; i < impactHexes.length; i++) {
@@ -12761,8 +12799,13 @@ export class Renderer {
           0.14 * Math.sin(t * 2.6 * d + 1.1) +
           0.08 * Math.sin(t * 5.5 * d + sizeScale * 0.5));
     const BASE_RADIUS_AT_IMPACT_3 = 12.5 * (1 + 0.28 * (3 - 1));
-    const impactSizeMult = { 1: 0.6, 2: 0.8, 3: 1, 4: 1.2, 5: 1.4 }[impactLevel] ?? 1;
-    const baseRadius = BASE_RADIUS_AT_IMPACT_3 * impactSizeMult * sizeScale;
+    const sentinelTint = opts.sentinelTint === true;
+    const sentinelVis = sentinelTint ? (CONFIG.SENTINEL_PROJECTILE_VISUAL || {}) : null;
+    const defaultImpactSizeMult = { 1: 0.6, 2: 0.8, 3: 1, 4: 1.2, 5: 1.4 };
+    const sentinelImpactSize = sentinelVis?.impactSizeMult || defaultImpactSizeMult;
+    const impactSizeMult = (sentinelTint ? sentinelImpactSize : defaultImpactSizeMult)[impactLevel] ?? 1;
+    const sentinelGlobalSize = sentinelTint ? (sentinelVis?.globalSizeScale ?? 0.8) : 1;
+    const baseRadius = BASE_RADIUS_AT_IMPACT_3 * impactSizeMult * sizeScale * sentinelGlobalSize;
     const r = baseRadius * wobble;
 
     const travelAngle = opts.travelAngle;
@@ -12774,9 +12817,36 @@ export class Renderer {
     }
 
     const colorPhase = (Math.sin(t * 3.4 * d) + 1) / 2;
-    const sentinelTint = opts.sentinelTint === true;
     const perimeterTint = opts.perimeterTint === true;
     const chargeTint = opts.chargeTint === true;
+    const pulseCycle = sentinelVis?.pulseAlphaCycle
+      || { min: sentinelVis?.pulseAlphaMin ?? 0.34, max: sentinelVis?.pulseAlphaMax ?? 0.62 };
+    const sentinelPulseAlpha = sentinelVis
+      ? pulseCycle.min + (pulseCycle.max - pulseCycle.min) * colorPhase
+      : null;
+    const sentinelColorSwing = sentinelVis?.colorPulseSwing ?? 0.55;
+    const waterVisT = this._waterVisibilityUnit();
+    const sentinelLayerVisMult = sentinelTint && sentinelVis
+      ? this._sentinelWaterVisLerp(sentinelVis, 'layerAlphaScale', waterVisT, 1)
+      : 1;
+    const sentinelBodyFillA = sentinelTint && sentinelVis
+      ? this._sentinelWaterVisLerp(sentinelVis, 'bodyFillAlpha', waterVisT, 0.84)
+      : null;
+    const sentinelTailScale = sentinelTint && sentinelVis
+      ? this._sentinelWaterVisLerp(sentinelVis, 'tailAlphaScale', waterVisT, 0.62)
+      : null;
+    const sentinelGlowJitter = sentinelTint && sentinelVis
+      ? this._sentinelWaterVisLerp(sentinelVis, 'glowAlphaJitter', waterVisT, 0.54)
+      : null;
+    const sentinelGlowStill = sentinelTint && sentinelVis
+      ? this._sentinelWaterVisLerp(sentinelVis, 'glowAlphaStill', waterVisT, 0.46)
+      : null;
+    const sentinelAuraOuter = sentinelTint && sentinelVis
+      ? this._sentinelWaterVisLerp(sentinelVis, 'organicAuraOuter', waterVisT, 0.14)
+      : null;
+    const sentinelAuraInner = sentinelTint && sentinelVis
+      ? this._sentinelWaterVisLerp(sentinelVis, 'organicAuraInner', waterVisT, 0.26)
+      : null;
     let br;
     let bg;
     let bb;
@@ -12788,10 +12858,11 @@ export class Renderer {
         1.35,
       );
     } else if (sentinelTint) {
+      const c = colorPhase * sentinelColorSwing;
       [br, bg, bb] = this._boostWaterBombSaturation(
-        200 + colorPhase * 45,
-        238 + colorPhase * 17,
-        145 + colorPhase * 95,
+        200 + c * 45,
+        238 + c * 17,
+        145 + c * 95,
       );
     } else if (chargeTint) {
       [br, bg, bb] = this._boostWaterBombSaturation(
@@ -12810,7 +12881,8 @@ export class Renderer {
 
     if (hasTail) {
       const tailIntensity = useJitter ? 1 : 0.95;
-      this._drawWaterProjectileTail(drawX, drawY, r, travelAngle, br, bg, bb, tailIntensity);
+      const tailAlphaScale = sentinelTint ? sentinelTailScale : 1;
+      this._drawWaterProjectileTail(drawX, drawY, r, travelAngle, br, bg, bb, tailIntensity * tailAlphaScale);
     }
 
     const bombColor = `rgb(${br}, ${bg}, ${bb})`;
@@ -12819,15 +12891,25 @@ export class Renderer {
     if (organic) {
       // Soft nebulous aura (additive) — cheap 1–2 fills, no per-frame radial gradients.
       // Keeps the tower-tint identity while reading more like a wet glowing droplet.
+      const auraOuter = sentinelTint
+        ? (useJitter ? sentinelAuraOuter : sentinelAuraOuter * 0.85)
+        : (useJitter ? 0.16 : 0.12);
+      const auraInner = sentinelTint
+        ? (useJitter ? sentinelAuraInner : sentinelAuraInner * 0.85)
+        : (useJitter ? 0.28 : 0.22);
       this.ctx.save();
-      this.ctx.globalCompositeOperation = 'lighter';
+      const sentinelAdditiveThreshold = sentinelVis?.additiveAuraWaterVisibility ?? 0.55;
+      const sentinelUseAdditive = sentinelTint && waterVisT >= sentinelAdditiveThreshold;
+      this.ctx.globalCompositeOperation = sentinelUseAdditive || !sentinelTint ? 'lighter' : 'source-over';
+      const auraOuterA = auraOuter;
+      const auraInnerA = auraInner;
       this.ctx.beginPath();
       this.ctx.arc(drawX, drawY, r * 2.15, 0, 2 * Math.PI);
-      this.ctx.fillStyle = `rgba(${br}, ${bg}, ${bb}, ${useJitter ? 0.16 : 0.12})`;
+      this.ctx.fillStyle = `rgba(${br}, ${bg}, ${bb}, ${auraOuterA})`;
       this.ctx.fill();
       this.ctx.beginPath();
       this.ctx.arc(drawX, drawY, r * 1.55, 0, 2 * Math.PI);
-      this.ctx.fillStyle = `rgba(${br}, ${bg}, ${bb}, ${useJitter ? 0.28 : 0.22})`;
+      this.ctx.fillStyle = `rgba(${br}, ${bg}, ${bb}, ${auraInnerA})`;
       this.ctx.fill();
       this.ctx.restore();
     }
@@ -12835,18 +12917,23 @@ export class Renderer {
     const glowA = perimeterTint
       ? (useJitter ? 0.68 : 0.58)
       : sentinelTint
-      ? (useJitter ? 0.66 : 0.56)
+      ? (useJitter ? sentinelGlowJitter : sentinelGlowStill)
       : chargeTint
       ? (useJitter ? 0.68 : 0.58)
       : (useJitter ? 0.78 : 0.68);
+    const glowFillA = organic ? glowA * 0.72 : glowA;
     this.ctx.beginPath();
     this.ctx.arc(drawX, drawY, r * (organic ? 1.28 : 1.42), 0, 2 * Math.PI);
-    this.ctx.fillStyle = `rgba(${br}, ${bg}, ${bb}, ${organic ? glowA * 0.72 : glowA})`;
+    this.ctx.fillStyle = `rgba(${br}, ${bg}, ${bb}, ${glowFillA})`;
     this.ctx.fill();
 
     this.ctx.beginPath();
     this.ctx.arc(drawX, drawY, r * (organic ? 0.92 : 1), 0, 2 * Math.PI);
-    this.ctx.fillStyle = bombColor;
+    if (sentinelTint) {
+      this.ctx.fillStyle = `rgba(${br}, ${bg}, ${bb}, ${sentinelBodyFillA})`;
+    } else {
+      this.ctx.fillStyle = bombColor;
+    }
     this.ctx.fill();
 
     this.ctx.beginPath();
@@ -12855,8 +12942,11 @@ export class Renderer {
       const [ir, ig, ib] = this._boostWaterBombSaturation(130 + colorPhase * 90, 235 + colorPhase * 20, 255, 1.35);
       this.ctx.fillStyle = `rgba(${ir}, ${ig}, ${ib}, ${0.54 + 0.32 * colorPhase})`;
     } else if (sentinelTint) {
-      const [ir, ig, ib] = this._boostWaterBombSaturation(215, 255, 185 + colorPhase * 55);
-      this.ctx.fillStyle = `rgba(${ir}, ${ig}, ${ib}, ${0.5 + 0.34 * colorPhase})`;
+      const [ir, ig, ib] = this._boostWaterBombSaturation(215, 255, 185 + colorPhase * sentinelColorSwing * 55);
+      const coreCycle = sentinelVis?.coreAlphaCycle
+        || { min: sentinelVis?.coreAlphaMin ?? 0.34, max: sentinelVis?.coreAlphaMax ?? 0.58 };
+      const coreA = (coreCycle.min + (coreCycle.max - coreCycle.min) * colorPhase) * sentinelLayerVisMult;
+      this.ctx.fillStyle = `rgba(${ir}, ${ig}, ${ib}, ${coreA})`;
     } else if (chargeTint) {
       const [ir, ig, ib] = this._boostWaterBombSaturation(190 + colorPhase * 65, 255, 130 + colorPhase * 60);
       this.ctx.fillStyle = `rgba(${ir}, ${ig}, ${ib}, ${0.52 + 0.34 * colorPhase})`;
@@ -12880,7 +12970,10 @@ export class Renderer {
       this.ctx.strokeStyle = `rgba(${rr}, ${rg}, ${rb}, ${0.86 + 0.12 * useJitter})`;
     } else if (sentinelTint) {
       const [rr, rg, rb] = this._boostWaterBombSaturation(185, 255, 175);
-      this.ctx.strokeStyle = `rgba(${rr}, ${rg}, ${rb}, ${0.82 + 0.14 * useJitter})`;
+      const rimA = (sentinelPulseAlpha ?? 0.5)
+        * (0.88 + 0.12 * (useJitter ? 1 : 0.85))
+        * sentinelLayerVisMult;
+      this.ctx.strokeStyle = `rgba(${rr}, ${rg}, ${rb}, ${rimA})`;
     } else if (chargeTint) {
       const [rr, rg, rb] = this._boostWaterBombSaturation(85, 255, 95);
       this.ctx.strokeStyle = `rgba(${rr}, ${rg}, ${rb}, ${0.84 + 0.14 * useJitter})`;
@@ -12898,7 +12991,10 @@ export class Renderer {
       this.ctx.strokeStyle = `rgba(${er}, ${eg}, ${eb}, ${0.5 + d * 0.26 * Math.sin(t * 3 * d)})`;
     } else if (sentinelTint) {
       const [er, eg, eb] = this._boostWaterBombSaturation(170, 250, 190);
-      this.ctx.strokeStyle = `rgba(${er}, ${eg}, ${eb}, ${0.46 + d * 0.26 * Math.sin(t * 3 * d)})`;
+      const edgeMin = pulseCycle.min;
+      const edgeSpan = (pulseCycle.max - edgeMin) * 0.42;
+      const edgeA = (edgeMin * 0.92 + d * edgeSpan * Math.sin(t * 3 * d)) * sentinelLayerVisMult;
+      this.ctx.strokeStyle = `rgba(${er}, ${eg}, ${eb}, ${edgeA})`;
     } else if (chargeTint) {
       const [er, eg, eb] = this._boostWaterBombSaturation(55, 245, 65);
       this.ctx.strokeStyle = `rgba(${er}, ${eg}, ${eb}, ${0.48 + d * 0.26 * Math.sin(t * 3 * d)})`;
@@ -12938,7 +13034,12 @@ export class Renderer {
         const idSalt = (bomb.id?.length || 0) * 0.31;
         const impactLevel = Math.floor(bomb.impactLevel || bomb.powerLevel || 3);
         const isPerimeter = bomb.isPerimeter === true;
-        this.ctx.globalAlpha = parentAlpha * projectileBoost * (isPerimeter ? 1 : bombDim);
+        const isSentinelBomb = bomb.isSentinel === true;
+        let projectileAlpha = projectileBoost * (isPerimeter ? 1 : bombDim);
+        if (isSentinelBomb) {
+          projectileAlpha *= this.getSentinelProjectileVisibilityAlphaScale();
+        }
+        this.ctx.globalAlpha = parentAlpha * projectileAlpha;
         this._drawBomberWaterProjectile(screenX, screenY, {
           idSalt,
           impactLevel,
@@ -21456,8 +21557,12 @@ export class Renderer {
     const burningContainerActive = (this.gameState.burningVaultSystem?.getAllItems?.()?.length ?? 0) > 0;
     const digSitePulseActive = (this.gameState.digSiteSystem?.getAllDigSites?.()?.length ?? 0) > 0;
     const dungeonPulseActive = (this.gameState.dungeonEntranceSystem?.getAllItems?.()?.length ?? 0) > 0;
+    const hexalonSamplePulseActive =
+      (this.gameState.hexalonSampleSystem?.getAllItems?.()?.length ?? 0) > 0
+      || !!this.gameState.hexalonSampleSystem?.getDigFx?.();
     // Throttle the canvas redraw — 5 Hz when static; ~15 Hz while any pulsing minimap markers exist.
-    const minimapPulseActive = burningContainerActive || digSitePulseActive || dungeonPulseActive;
+    const minimapPulseActive =
+      burningContainerActive || digSitePulseActive || dungeonPulseActive || hexalonSamplePulseActive;
     const minimapRedrawMs = minimapPulseActive ? 66 : 200;
     if (this._minimapLastDrawAt !== undefined && nowMs - this._minimapLastDrawAt < minimapRedrawMs) {
       return;
@@ -21675,8 +21780,8 @@ export class Renderer {
           hex.hasCurrencyItem
         ) {
           fillColor = mmGift;
-        } else if (hex.hasHexalonSample) {
-          fillColor = mmSample;
+        } else if (hex.hasHexalonSample || hex.pendingHexalonSample) {
+          fillColor = getMinimapWhitePulseColor(mmSample, nowMs, mmBurningPulseCps);
         }
       }
       
