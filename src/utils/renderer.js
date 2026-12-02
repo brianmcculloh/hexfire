@@ -5091,6 +5091,10 @@ export class Renderer {
     particle.color = color; // Store particle color
     particle.alphaScale = undefined;
     particle.spriteVariant = undefined; // 'soft' = nebulous radial sprite (jet/spread organic)
+    // Sprite memo for drawAllWaterParticles (keyed by cachedColorBase + spriteVariant).
+    particle.spriteEntry = null;
+    particle.spriteEntryBase = null;
+    particle.spriteEntryVariant = null;
     // Only jet/spread spray + filler set this. Pooled particles must not keep it.
     particle.jetStream = false;
     particle.expireAtMaxDistance = false;
@@ -17832,16 +17836,6 @@ export class Renderer {
     // single hex for the whole group. for-of avoids forEach callback allocation.
     // hexScreenCache is allocated once and cleared per group to avoid GC churn.
     const hexScreenCache = this._waterHexScreenCache || (this._waterHexScreenCache = new Map());
-    // Per-call sprite cache shortcut: avoid a Map.get for every particle by remembering
-    // the last colorBase+variant we resolved (spray towers spawn a single color per group).
-    let lastColorBase = null;
-    let lastVariant = null;
-    let lastSprite = null;
-    let lastSpriteCanvas = null;
-    let lastSpriteRefRadius = 0;
-    let lastSpriteSize = 0;
-    let lastSlot = -1;
-
     const layer = this._getGlSpriteLayer();
     let layerAlpha = ctx.globalAlpha;
     if (layer) layer.begin(ctx.canvas.width, ctx.canvas.height, ctx.getTransform());
@@ -17890,21 +17884,20 @@ export class Renderer {
         const finalSize = particle.size * lifeAlpha * sizeMult;
         if (finalSize <= 0) continue;
 
+        // Neighboring particles often alternate colors, so a "same as last" shortcut misses;
+        // each particle remembers its own sprite instead.
         const colorBase = particle.cachedColorBase || 'rgba(100, 200, 255, ';
         const variant = particle.spriteVariant === 'soft' ? 'soft' : 'default';
-        if (colorBase !== lastColorBase || variant !== lastVariant) {
-          lastSprite = this._getWaterParticleSprite(colorBase, variant);
-          lastColorBase = colorBase;
-          lastVariant = variant;
-          lastSpriteCanvas = lastSprite.canvas;
-          lastSpriteRefRadius = lastSprite.refRadius;
-          lastSpriteSize = lastSprite.size;
-          if (layer) lastSlot = layer.slotFor(lastSpriteCanvas);
+        let sprite = particle.spriteEntry;
+        if (!sprite || particle.spriteEntryBase !== colorBase || particle.spriteEntryVariant !== variant) {
+          sprite = this._getWaterParticleSprite(colorBase, variant);
+          particle.spriteEntry = sprite;
+          particle.spriteEntryBase = colorBase;
+          particle.spriteEntryVariant = variant;
         }
 
         // Scale sprite so its main-blob radius (refRadius in sprite space) maps to finalSize.
-        const scale = finalSize / lastSpriteRefRadius;
-        const drawSize = lastSpriteSize * scale;
+        const drawSize = sprite.size * (finalSize / sprite.refRadius);
         const half = drawSize * 0.5;
 
         const alpha = baseAlpha * lifeAlpha * (particle.alphaScale ?? 1) * (particle.jetStream ? streamLift : 1);
@@ -17912,10 +17905,10 @@ export class Renderer {
           // Canvas ignores globalAlpha outside [0, 1], so such a particle kept the previous
           // particle's alpha. Keep that look.
           if (alpha >= 0 && alpha <= 1) layerAlpha = alpha;
-          layer.push(lastSlot, screenX - half, screenY - half, drawSize, drawSize, layerAlpha);
+          layer.push(layer.slotFor(sprite.canvas), screenX - half, screenY - half, drawSize, drawSize, layerAlpha);
         } else {
           ctx.globalAlpha = alpha;
-          ctx.drawImage(lastSpriteCanvas, screenX - half, screenY - half, drawSize, drawSize);
+          ctx.drawImage(sprite.canvas, screenX - half, screenY - half, drawSize, drawSize);
         }
       }
     }

@@ -51,6 +51,8 @@ void main() {
 
 const IDENTITY = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
 
+let layerGeneration = 0;
+
 const RECT_VERT = `#version 300 es
 layout(location = 0) in vec2 aPos;
 uniform vec2 uViewport;
@@ -138,8 +140,9 @@ export class GlSpriteLayer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
-    /** @type {WeakMap<HTMLCanvasElement, number>} */
-    this._slots = new WeakMap();
+    // Sprites remember their slot along with this; it changes whenever existing slots become
+    // invalid (atlas reset) and differs between layers.
+    this.generation = ++layerGeneration;
     this._nextSlot = 0;
     this._slotUv = new Float32Array(1024 * 4);
     // Shelf packing: rows of similar-height sprites, filled left to right.
@@ -264,8 +267,9 @@ export class GlSpriteLayer {
    * @returns {number}
    */
   slotFor(sprite) {
-    let slot = this._slots.get(sprite);
-    if (slot !== undefined) return slot;
+    // Memoized on the canvas itself: hot loops call this per particle, and a property read
+    // is several times cheaper than a WeakMap lookup.
+    if (sprite._glSlotGen === this.generation) return sprite._glSlot;
     const w = sprite.width;
     const h = sprite.height;
     if (w === 0 || h === 0 || w + PAD > ATLAS_SIZE || h + PAD > ATLAS_SIZE) return -1;
@@ -273,14 +277,14 @@ export class GlSpriteLayer {
     if (!pos) {
       // Atlas full: draw what's queued with the current atlas, then start over.
       this._flushDraw();
-      this._slots = new WeakMap();
+      this.generation = ++layerGeneration;
       this._nextSlot = 0;
       this._shelves.length = 0;
       this._shelfTop = 0;
       pos = this._allocRect(w + PAD, h + PAD);
       if (!pos) return -1;
     }
-    slot = this._nextSlot++;
+    const slot = this._nextSlot++;
     if (slot * 4 + 4 > this._slotUv.length) {
       const next = new Float32Array(this._slotUv.length * 2);
       next.set(this._slotUv);
@@ -299,7 +303,8 @@ export class GlSpriteLayer {
     uv[slot * 4 + 1] = y / ATLAS_SIZE;
     uv[slot * 4 + 2] = (x + w) / ATLAS_SIZE;
     uv[slot * 4 + 3] = (y + h) / ATLAS_SIZE;
-    this._slots.set(sprite, slot);
+    sprite._glSlot = slot;
+    sprite._glSlotGen = this.generation;
     return slot;
   }
 
