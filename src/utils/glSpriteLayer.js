@@ -49,6 +49,16 @@ void main() {
   outColor = texture(uAtlas, vUv) * vAlpha;
 }`;
 
+const RECT_VERT = `#version 300 es
+layout(location = 0) in vec2 aPos;
+uniform vec2 uViewport;
+out vec2 vDevice;
+void main() {
+  vDevice = aPos;
+  vec2 clip = aPos / uViewport * 2.0 - 1.0;
+  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+}`;
+
 export class GlSpriteLayer {
   /** @returns {GlSpriteLayer|null} null when WebGL2 isn't available */
   static create() {
@@ -332,19 +342,104 @@ export class GlSpriteLayer {
   }
 
   /**
-   * Draw everything queued since begin() and composite it onto `ctx` (batch mode, full alpha).
+   * Draw everything queued since begin() and composite it onto `ctx`. By default the whole
+   * layer goes on with the batch mode at full alpha; `opts` can override the operation and
+   * alpha, and limit the copy to device-pixel rects [x, y, w, h, ...].
    * @param {CanvasRenderingContext2D} ctx
+   * @param {{ mode?: string, alpha?: number, rects?: number[] }} [opts]
    */
-  end(ctx) {
+  end(ctx, opts) {
     this._flushDraw();
     if (!this._drawnThisFrame) return;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = this._mode;
+    ctx.globalAlpha = opts?.alpha ?? 1;
+    ctx.globalCompositeOperation = opts?.mode || this._mode;
     ctx.filter = 'none';
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(this.canvas, 0, 0);
+    const rects = opts?.rects;
+    if (rects) {
+      for (let i = 0; i + 3 < rects.length; i += 4) {
+        const w = rects[i + 2];
+        const h = rects[i + 3];
+        if (w > 0 && h > 0) ctx.drawImage(this.canvas, rects[i], rects[i + 1], w, h, rects[i], rects[i + 1], w, h);
+      }
+    } else {
+      ctx.drawImage(this.canvas, 0, 0);
+    }
     ctx.restore();
+  }
+
+  /**
+   * Compile (once per key) a program that fills device-pixel rects with a custom fragment
+   * shader. The shader receives `in vec2 vDevice` (pixel position, y down).
+   * @param {string} key
+   * @param {string} fragSrc
+   * @returns {{ program: WebGLProgram, uniform: (name: string) => WebGLUniformLocation|null }|null}
+   */
+  rectProgram(key, fragSrc) {
+    if (!this._rectPrograms) this._rectPrograms = new Map();
+    let info = this._rectPrograms.get(key);
+    if (info !== undefined) return info;
+    const program = this._link(RECT_VERT, fragSrc);
+    if (!program) {
+      this._rectPrograms.set(key, null);
+      return null;
+    }
+    const gl = this.gl;
+    const locs = new Map();
+    info = {
+      program,
+      uniform: (name) => {
+        let loc = locs.get(name);
+        if (loc === undefined) {
+          loc = gl.getUniformLocation(program, name);
+          locs.set(name, loc);
+        }
+        return loc;
+      },
+    };
+    this._rectPrograms.set(key, info);
+    return info;
+  }
+
+  /**
+   * Fill device-pixel rects [x, y, w, h, ...] with a rectProgram, writing straight into the
+   * layer (no blending). `setup(gl, info)` binds that program's uniforms and textures.
+   */
+  drawRects(info, rects, setup) {
+    this._flushDraw();
+    const gl = this.gl;
+    if (!this._rectVao) {
+      this._rectVao = gl.createVertexArray();
+      this._rectBuf = gl.createBuffer();
+      gl.bindVertexArray(this._rectVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this._rectBuf);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.bindVertexArray(null);
+    }
+    const n = Math.floor(rects.length / 4);
+    if (!this._rectVerts || this._rectVerts.length < n * 12) this._rectVerts = new Float32Array(n * 12);
+    const v = this._rectVerts;
+    let o = 0;
+    for (let i = 0; i < n; i++) {
+      const x0 = rects[i * 4];
+      const y0 = rects[i * 4 + 1];
+      const x1 = x0 + rects[i * 4 + 2];
+      const y1 = y0 + rects[i * 4 + 3];
+      v[o++] = x0; v[o++] = y0; v[o++] = x1; v[o++] = y0; v[o++] = x0; v[o++] = y1;
+      v[o++] = x0; v[o++] = y1; v[o++] = x1; v[o++] = y0; v[o++] = x1; v[o++] = y1;
+    }
+    gl.useProgram(info.program);
+    gl.uniform2f(info.uniform('uViewport'), this._width, this._height);
+    setup(gl, info);
+    gl.bindVertexArray(this._rectVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this._rectBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, v.subarray(0, n * 12), gl.STREAM_DRAW);
+    gl.disable(gl.BLEND);
+    gl.drawArrays(gl.TRIANGLES, 0, n * 6);
+    gl.bindVertexArray(null);
+    this._drawnThisFrame = true;
   }
 }

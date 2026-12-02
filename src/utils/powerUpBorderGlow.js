@@ -217,6 +217,7 @@ function buildStops(rgbs) {
     const rgb = sampleGlowWheel(hsls, u >= 1 ? 0 : u);
     stops[i] = {
       offset: u,
+      rgb,
       color: `rgba(${rgb[0]},${rgb[1]},${rgb[2]},1)`,
     };
   }
@@ -358,6 +359,118 @@ function paintGlow(state, stops, angle, solidRgb) {
   ctx.globalCompositeOperation = 'source-over';
 }
 
+// Same edge falloff and conic wheel as the 2D path, computed per pixel on the GPU. The 2D
+// path repaints an offscreen canvas every frame, and copying that canvas into the frame
+// cost ~1 ms of main thread per frame.
+const GLOW_FRAG = `#version 300 es
+precision highp float;
+in vec2 vDevice;
+uniform vec2 uScale;
+uniform vec2 uCssSize;
+uniform vec3 uReach;
+uniform float uRimGain;
+uniform float uAngle;
+uniform float uUseSolid;
+uniform vec3 uSolid;
+uniform sampler2D uLut;
+uniform float uLutN;
+out vec4 outColor;
+float smoothFalloff(float t) { float s = 1.0 - t; return s * s * (3.0 - 2.0 * s); }
+float featherRemain(float u) { float s = 1.0 - u; return 0.55 * s + 0.45 * s * s * (3.0 - 2.0 * s); }
+float edgeAlpha(float dist, float core, float tail, float prevTail) {
+  if (dist >= tail) return 0.0;
+  float coreA = dist < core ? smoothFalloff(dist / core) : 0.0;
+  float prevA = dist < prevTail ? smoothFalloff(dist / prevTail) * 0.38 : 0.0;
+  float inner = min(1.0, coreA * 0.94 + prevA) * uRimGain;
+  if (dist <= core || !(tail > core)) return inner;
+  float base = min(1.0, (prevTail > 0.0 ? smoothFalloff(core / prevTail) : 0.0) * 0.38) * uRimGain;
+  return base * featherRemain((dist - core) / (tail - core));
+}
+void main() {
+  vec2 css = vDevice / uScale;
+  float dist = min(min(css.x, css.y), min(uCssSize.x - css.x, uCssSize.y - css.y));
+  float a = edgeAlpha(dist, uReach.x, uReach.y, uReach.z);
+  vec3 c = uSolid;
+  if (uUseSolid < 0.5) {
+    vec2 d = css - uCssSize * 0.5;
+    float t = fract((atan(d.y, d.x) - uAngle) / 6.283185307179586);
+    c = texture(uLut, vec2((t * (uLutN - 1.0) + 0.5) / uLutN, 0.5)).rgb;
+  }
+  outColor = vec4(c * a, a);
+}`;
+
+/**
+ * GPU version of paintGlow + blitGlow. Returns false if the GL layer can't be used.
+ */
+function drawGlowGl(renderer, state, rgbs, pulse) {
+  const layer = renderer._getGlSpriteLayer?.();
+  if (!layer) return false;
+  const info = layer.rectProgram('tempPowerUpBorderGlow', GLOW_FRAG);
+  if (!info) return false;
+  const gl = layer.gl;
+  const ctx = renderer.ctx;
+  const m = ctx.getTransform();
+  const sx = m.a;
+  const sy = m.d;
+  const { w, h } = state;
+  const { band, core, tail, prevTail } = layoutFor(w, h);
+  const solid = rgbs.length === 1 ? rgbs[0] : null;
+
+  if (!solid) {
+    if (!state.lutTex || state.lutGl !== gl) {
+      state.lutTex = gl.createTexture();
+      state.lutGl = gl;
+      state.lutKey = '';
+    }
+    if (state.lutKey !== state.stopsKey) {
+      const stops = state.stops;
+      const data = new Uint8Array(stops.length * 4);
+      for (let i = 0; i < stops.length; i++) {
+        data[i * 4] = stops[i].rgb[0];
+        data[i * 4 + 1] = stops[i].rgb[1];
+        data[i * 4 + 2] = stops[i].rgb[2];
+        data[i * 4 + 3] = 255;
+      }
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, state.lutTex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, stops.length, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.activeTexture(gl.TEXTURE0);
+      state.lutKey = state.stopsKey;
+    }
+  }
+
+  // The four border bands, in device pixels (same split as fillBands).
+  const rects = state.glRects || (state.glRects = []);
+  rects.length = 0;
+  const midH = h - band * 2;
+  rects.push(0, 0, w * sx, band * sy, 0, (h - band) * sy, w * sx, band * sy);
+  if (midH > 0) rects.push(0, band * sy, band * sx, midH * sy, (w - band) * sx, band * sy, band * sx, midH * sy);
+  for (let i = 0; i < rects.length; i++) rects[i] = Math.round(rects[i]);
+
+  layer.begin(ctx.canvas.width, ctx.canvas.height, m, 'source-over');
+  layer.drawRects(info, rects, (g, p) => {
+    g.uniform2f(p.uniform('uScale'), sx, sy);
+    g.uniform2f(p.uniform('uCssSize'), w, h);
+    g.uniform3f(p.uniform('uReach'), core, tail, prevTail);
+    g.uniform1f(p.uniform('uRimGain'), RIM_GAIN);
+    g.uniform1f(p.uniform('uAngle'), solid ? 0 : state.angle);
+    g.uniform1f(p.uniform('uUseSolid'), solid ? 1 : 0);
+    g.uniform3f(p.uniform('uSolid'), solid ? solid[0] / 255 : 0, solid ? solid[1] / 255 : 0, solid ? solid[2] / 255 : 0);
+    g.activeTexture(g.TEXTURE1);
+    g.bindTexture(g.TEXTURE_2D, solid ? null : state.lutTex);
+    g.uniform1i(p.uniform('uLut'), 1);
+    g.uniform1f(p.uniform('uLutN'), solid ? 1 : state.stops.length);
+    g.activeTexture(g.TEXTURE0);
+  });
+  layer.end(ctx, { mode: 'screen', alpha: pulse, rects });
+  return true;
+}
+
 function blitGlow(mainCtx, state, alpha) {
   const { glow, w, h, band } = state;
   mainCtx.save();
@@ -409,8 +522,9 @@ export function drawTempPowerUpBorderGlow(renderer) {
       state.stops = buildStops(rgbs);
       state.stopsKey = key;
     }
-    paintGlow(state, state.stops, state.angle, null);
     state.solidKey = '';
+    if (drawGlowGl(renderer, state, rgbs, pulse)) return;
+    paintGlow(state, state.stops, state.angle, null);
   }
 
   blitGlow(renderer.ctx, state, pulse);
