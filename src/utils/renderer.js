@@ -8838,7 +8838,19 @@ export class Renderer {
    */
   _strokeHexClusterOutline(gridSystem, hexKeys, skipNeighbor, color) {
     if (!gridSystem || !hexKeys || hexKeys.length === 0 || !color) return;
+    const path = this._buildHexClusterOutlinePath(gridSystem, hexKeys, skipNeighbor, this.offsetX, this.offsetY);
+    this.ctx.strokeStyle = color;
+    this.ctx.lineWidth = 2.5;
+    this.ctx.stroke(path);
+  }
 
+  /**
+   * Outline of a hex cluster as one Path2D (one subpath per chain), centers shifted by (ox, oy).
+   * Stroking it once matches stroking each chain separately only for opaque colors.
+   * @returns {Path2D}
+   */
+  _buildHexClusterOutlinePath(gridSystem, hexKeys, skipNeighbor, ox, oy) {
+    const out = new Path2D();
     const edgeToNeighbor = [0, 5, 4, 3, 2, 1];
     const radius = CONFIG.HEX_RADIUS;
     const vertexKey = (x, y) => `${Math.round(x * 20)},${Math.round(y * 20)}`;
@@ -8868,8 +8880,8 @@ export class Renderer {
       const hex = gridSystem.getHex(q, r);
       if (!hex) continue;
       const { x, y } = axialToPixel(q, r);
-      const cx = x + this.offsetX;
-      const cy = y + this.offsetY;
+      const cx = x + ox;
+      const cy = y + oy;
       const verts = getHexVertices(cx, cy, radius);
       const neighbors = getNeighbors(q, r);
       for (let e = 0; e < 6; e++) {
@@ -8893,9 +8905,6 @@ export class Renderer {
       }
       return null;
     };
-
-    this.ctx.strokeStyle = color;
-    this.ctx.lineWidth = 2.5;
 
     adj.forEach((list, startK) => {
       for (let i = 0; i < list.length; i++) {
@@ -8921,17 +8930,16 @@ export class Renderer {
         }
 
         if (pts.length < 2) continue;
-        this.ctx.beginPath();
-        this.ctx.moveTo(pts[0].x, pts[0].y);
+        out.moveTo(pts[0].x, pts[0].y);
         for (let p = 1; p < pts.length; p++) {
-          this.ctx.lineTo(pts[p].x, pts[p].y);
+          out.lineTo(pts[p].x, pts[p].y);
         }
         if (currK === startK) {
-          this.ctx.closePath();
+          out.closePath();
         }
-        this.ctx.stroke();
       }
     });
+    return out;
   }
 
   /**
@@ -8946,7 +8954,67 @@ export class Renderer {
    */
   drawPathSilhouetteOutlines(gridSystem, pathIndexByHex) {
     if (!gridSystem) return;
+    const outlines = this._getPathSilhouetteOutlines(gridSystem, pathIndexByHex);
+    const pathSystem = this.gameState?.pathSystem;
+    const ctx = this.ctx;
 
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 2.5;
+    ctx.translate(this.offsetX, this.offsetY);
+    for (let i = 0; i < outlines.length; i++) {
+      const { pathIndex, path } = outlines[i];
+      const color = pathIndex < 0
+        ? (pathSystem?.getPathColor(0) || 'hsl(145, 100.00%, 50.00%)')
+        : pathSystem?.getPathColor(pathIndex);
+      if (!color) continue;
+      ctx.strokeStyle = color;
+      ctx.stroke(path);
+    }
+    ctx.restore();
+  }
+
+  /**
+   * World-space silhouette outlines (pathIndex -1 is the grove), rebuilt only when
+   * the paths, grove hexes, map structure or hex radius change.
+   * @returns {{ pathIndex: number, path: Path2D }[]}
+   */
+  _getPathSilhouetteOutlines(gridSystem, pathIndexByHex) {
+    const sig = this._pathSilhouetteSigScratch || (this._pathSilhouetteSigScratch = []);
+    sig.length = 0;
+    sig.push(gridSystem.structureVersion || 0, CONFIG.HEX_RADIUS);
+    const currentPaths = this.gameState?.pathSystem?.currentPaths;
+    if (Array.isArray(currentPaths)) {
+      for (let p = 0; p < currentPaths.length; p++) {
+        const path = currentPaths[p];
+        const len = Array.isArray(path) ? path.length : 0;
+        sig.push(len);
+        for (let i = 0; i < len; i++) sig.push(path[i].q, path[i].r);
+      }
+    }
+    sig.push(NaN);
+    const townHexes = gridSystem.getAllTownHexes?.() || [];
+    for (let i = 0; i < townHexes.length; i++) sig.push(townHexes[i].q, townHexes[i].r);
+
+    const cached = this._pathSilhouetteCache;
+    if (cached && cached.gridSystem === gridSystem && cached.sig.length === sig.length) {
+      let same = true;
+      for (let i = 0; i < sig.length; i++) {
+        const a = sig[i];
+        const b = cached.sig[i];
+        if (a !== b && !(a !== a && b !== b)) { same = false; break; }
+      }
+      if (same) return cached.outlines;
+    }
+
+    const outlines = this._buildPathSilhouetteOutlines(gridSystem, pathIndexByHex || this._getPathIndexByHex());
+    this._pathSilhouetteCache = { gridSystem, sig: sig.slice(), outlines };
+    return outlines;
+  }
+
+  _buildPathSilhouetteOutlines(gridSystem, pathIndexByHex) {
+    const outlines = [];
     const hexesByPath = [];
     if (pathIndexByHex) {
       pathIndexByHex.forEach((pathIndex, hexKey) => {
@@ -8957,17 +9025,10 @@ export class Renderer {
 
     const sequentialNeighbors = this._getPathSequentialNeighborKeys();
 
-    this.ctx.save();
-    this.ctx.lineCap = 'round';
-    this.ctx.lineJoin = 'round';
-
     for (let pathIndex = 0; pathIndex < hexesByPath.length; pathIndex++) {
       const hexKeys = hexesByPath[pathIndex];
       if (!hexKeys || hexKeys.length === 0) continue;
-      const color = this.gameState?.pathSystem?.getPathColor(pathIndex);
-      if (!color) continue;
-
-      this._strokeHexClusterOutline(
+      const path = this._buildHexClusterOutlinePath(
         gridSystem,
         hexKeys,
         (nq, nr, q, r) => {
@@ -8978,15 +9039,16 @@ export class Renderer {
           if (nHex?.isTown) return true;
           return false;
         },
-        color
+        0,
+        0
       );
+      outlines.push({ pathIndex, path });
     }
 
     const townHexes = gridSystem.getAllTownHexes?.() || [];
     if (townHexes.length > 0) {
-      const groveColor = this.gameState?.pathSystem?.getPathColor(0) || 'hsl(145, 100.00%, 50.00%)';
       const groveKeys = townHexes.map((hex) => `${hex.q},${hex.r}`);
-      this._strokeHexClusterOutline(
+      const path = this._buildHexClusterOutlinePath(
         gridSystem,
         groveKeys,
         (nq, nr) => {
@@ -8995,11 +9057,12 @@ export class Renderer {
           if (pathIndexByHex?.has(`${nq},${nr}`) || nHex?.isPath) return true;
           return false;
         },
-        groveColor
+        0,
+        0
       );
+      outlines.push({ pathIndex: -1, path });
     }
-
-    this.ctx.restore();
+    return outlines;
   }
 
   /**
@@ -9100,7 +9163,7 @@ export class Renderer {
           }
         });
 
-        this.drawPathSilhouetteOutlines(gridSystem, this._getPathIndexByHex());
+        this.drawPathSilhouetteOutlines(gridSystem);
 
         // Dynamic town center overlay (sprite + draining hex; HP bar is drawn after particles)
         this.drawTownCenterHex(gridSystem);
