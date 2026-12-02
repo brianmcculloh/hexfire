@@ -1,6 +1,6 @@
 // Dungeon Entrance — water floods it (fire ignored). Flooded → choose 1 of 3 reward bundles,
-// unless the level's empty chance comes up (then a sting plays and no treasure is granted).
-// One spawns at the start of each wave group. All remaining entrances expire at the group boundary.
+// unless the effective empty chance comes up (then a sting plays and no treasure is granted).
+// One spawns at the start of each wave group (not on final survival group 30). All remaining entrances expire at the group boundary.
 // After a flood claim or an empty flood: two new entrances spawn after 5s of unpaused wave time.
 // Pending 5s spawns persist into later waves of the same group; they are cleared at the group boundary.
 
@@ -9,7 +9,8 @@ import {
   addPlayerScore,
   getDungeonLevelForWaveGroup,
   getDungeonLevelConfig,
-  getDungeonEmptyChance,
+  getEffectiveDungeonEmptyChance,
+  applyDungeonEmptyChanceReductionForFlood,
 } from '../config.js';
 import {
   showDungeonRewardOverlay,
@@ -23,6 +24,7 @@ import {
   filterWeightedRewardBundlePool,
 } from '../utils/rewardPoolUnlocks.js';
 import { rngLayout, rngLoot } from '../utils/rng.js';
+import { deferAfterMapPresentation, isMapPresentationActive } from '../utils/mapPresentationDefer.js';
 
 let dungeonEntranceIdCounter = 0;
 
@@ -41,6 +43,20 @@ const FLOOD_CAMERA_MS = 500;
 const FLOOD_GEYSER_MS = 1700;
 /** Beat after the geyser before the reward picker. */
 const FLOOD_REWARD_DELAY_MS = 500;
+
+/** No dungeon entrances on the final untimed survival wave group (group 30). */
+function isFinalSurvivalWaveGroup(waveGroup) {
+  const survivalGroup = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP) || 30));
+  const wg = Math.max(1, Math.floor(Number(waveGroup) || 0));
+  return wg >= survivalGroup;
+}
+
+function currentWaveGroupForDungeonSpawns(gameState) {
+  return Math.max(
+    1,
+    Math.floor(Number(gameState?.waveSystem?.currentWaveGroup ?? gameState?.wave?.currentGroup) || 0)
+  );
+}
 
 function resolveDungeonRewardBundle(gameState, bundle) {
   return filterRewardBundleParts(gameState, bundle);
@@ -155,6 +171,8 @@ export class DungeonEntranceSystem {
    * @returns {string|null}
    */
   spawnDungeonEntrance(q, r, options = {}) {
+    if (isFinalSurvivalWaveGroup(currentWaveGroupForDungeonSpawns(this.gameState))) return null;
+
     const hex = this.gridSystem.getHex(q, r);
     if (!hex) return null;
 
@@ -269,6 +287,8 @@ export class DungeonEntranceSystem {
     if (this.gameState.tutorialMode) return;
 
     const wg = waveGroup || this.gameState.waveSystem?.currentWaveGroup || 1;
+    if (isFinalSurvivalWaveGroup(wg)) return;
+
     const actives = this.getActiveItems();
     for (const active of actives) {
       this.gridSystem.placeDungeonEntrance(active.q, active.r, active.id);
@@ -296,6 +316,7 @@ export class DungeonEntranceSystem {
   scheduleMidWaveSpawnAfterClaim() {
     if (this.gameState.tutorialMode) return;
     if (!this.gameState.wave?.isActive) return;
+    if (isFinalSurvivalWaveGroup(currentWaveGroupForDungeonSpawns(this.gameState))) return;
 
     this.pendingMidWaveSpawns.push({
       remainingSec: MID_WAVE_RESPAWN_DELAY_SEC,
@@ -311,6 +332,7 @@ export class DungeonEntranceSystem {
     if (this.gameState.tutorialMode) return;
     if (!this.gameState.wave?.isActive) return;
     if (this.gameState.isDungeonRewardMode) return;
+    if (isFinalSurvivalWaveGroup(currentWaveGroupForDungeonSpawns(this.gameState))) return;
 
     const n = Math.max(1, Math.floor(Number(count) || SPAWNS_PER_FLOOD));
     let delay = 0;
@@ -346,6 +368,10 @@ export class DungeonEntranceSystem {
     if (this.gameState.tutorialMode) return;
     if (!this.gameState.wave?.isActive) return;
     if (this.gameState.isDungeonRewardMode) return;
+    if (isFinalSurvivalWaveGroup(currentWaveGroupForDungeonSpawns(this.gameState))) {
+      this.pendingStaggeredSpawns = [];
+      return;
+    }
 
     const dt = Number.isFinite(Number(deltaTime)) ? Number(deltaTime) : 0;
     const stillPending = [];
@@ -387,7 +413,7 @@ export class DungeonEntranceSystem {
    */
   _rollCameUpEmpty(level) {
     if (this.gameState?.wave?.forceDungeonEmpty) return true;
-    const chance = getDungeonEmptyChance(level);
+    const chance = getEffectiveDungeonEmptyChance(this.gameState, level);
     if (chance <= 0) return false;
     if (chance >= 1) return true;
     return rngLoot().nextFloat() < chance;
@@ -438,6 +464,7 @@ export class DungeonEntranceSystem {
 
     const dungeonLevel = level || 1;
     const empty = this._rollCameUpEmpty(dungeonLevel);
+    applyDungeonEmptyChanceReductionForFlood(this.gameState, dungeonLevel, 1);
     const choicesOffered = CONFIG.DUNGEON_ENTRANCE?.choicesOffered ?? 3;
     const choices = empty ? [] : this._rollRewardChoices(dungeonLevel, choicesOffered);
     const levelCfg = getDungeonLevelConfig(dungeonLevel);
@@ -452,11 +479,19 @@ export class DungeonEntranceSystem {
       choices,
     };
 
-    if (this._floodCinematicRunning || isDungeonFloodResultOpen()) {
-      this._floodCinematicQueue.push(payload);
+    const launchFloodCinematic = () => {
+      if (this._floodCinematicRunning || isDungeonFloodResultOpen()) {
+        this._floodCinematicQueue.push(payload);
+        return;
+      }
+      this._startFloodCinematic(payload);
+    };
+
+    if (isMapPresentationActive(this.gameState)) {
+      deferAfterMapPresentation(this.gameState, launchFloodCinematic);
       return;
     }
-    this._startFloodCinematic(payload);
+    launchFloodCinematic();
   }
 
   /**
@@ -569,6 +604,10 @@ export class DungeonEntranceSystem {
     if (this.pendingMidWaveSpawns.length === 0) return;
     if (!this.gameState.wave?.isActive) return;
     if (this.gameState.isDungeonRewardMode) return;
+    if (isFinalSurvivalWaveGroup(currentWaveGroupForDungeonSpawns(this.gameState))) {
+      this.pendingMidWaveSpawns = [];
+      return;
+    }
 
     const dt = Number.isFinite(Number(deltaTime)) ? Number(deltaTime) : 1;
     const due = [];

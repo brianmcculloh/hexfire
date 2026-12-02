@@ -1,13 +1,31 @@
 // Tower Status HUD — compact list of placed towers under the top-left overlay (see updateTowerStatusPanel).
 
 import { CONFIG, getShieldItemSpriteFilename } from '../config.js';
+import { axialToPixel } from './hexMath.js';
 import { isHealthBarDamageSimActive } from './tempPowerUpClock.js';
 import { getOpenTowerSettingsId, makeTowerSettingsGearButton, towerTypeHasSettings } from './towerSettingsShared.js';
+
+/**
+ * Map Towers panel list order (left → right on map, then top → bottom, then id).
+ * Shared with keyboard Tab / ↑ / ↓ tower cycling.
+ * @param {Array<{ id: string, q: number, r: number }>} towers
+ */
+export function sortTowersForMapTowersPanel(towers) {
+  return [...towers].sort((a, b) => {
+    const pa = axialToPixel(a.q, a.r);
+    const pb = axialToPixel(b.q, b.r);
+    if (pa.x !== pb.x) return pa.x - pb.x;
+    if (pa.y !== pb.y) return pa.y - pb.y;
+    return a.id.localeCompare(b.id);
+  });
+}
 
 let lastTowerSignature = '';
 let hoveredTowerId = null;
 /** Avoid retoggling the open-settings highlight every frame. */
 let lastOpenSettingsId = undefined;
+/** Last {@link gameState.lastInteractedTowerId} applied to Map Towers cards. */
+let lastKeyboardActiveTowerId = undefined;
 let hoverPointer = { x: 0, y: 0 };
 
 function mapTowersViewportBottomInsetPx() {
@@ -158,6 +176,7 @@ function rebuildList(towers, gameState) {
   cardRefsByTowerId.clear();
   hoveredTowerId = null;
   lastOpenSettingsId = undefined;
+  lastKeyboardActiveTowerId = undefined;
   gameState.inputHandler?.tooltipSystem?.hide?.();
 
   for (const tower of towers) {
@@ -313,6 +332,42 @@ function syncOpenSettingsHighlight() {
   }
 }
 
+function scrollMapTowerCardIntoView(towerId) {
+  const refs = cardRefsByTowerId.get(towerId);
+  if (!refs?.card) return;
+  const scroll = refs.card.closest('.tower-status-scroll-area');
+  if (!scroll) return;
+  refs.card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+/**
+ * White border on the Map Towers row matching {@link gameState.lastInteractedTowerId}.
+ * @param {object} gameState
+ */
+function syncKeyboardActiveTowerHighlight(gameState) {
+  const raw = gameState?.lastInteractedTowerId;
+  const want = raw == null || raw === '' ? '' : String(raw);
+  const changed = want !== lastKeyboardActiveTowerId;
+
+  if (!changed) {
+    if (want === '') return;
+    const refs = cardRefsByTowerId.get(want);
+    if (refs?.card.classList.contains('tower-status-card--keyboard-active')) return;
+  }
+
+  lastKeyboardActiveTowerId = want;
+  for (const [id, refs] of cardRefsByTowerId) {
+    const active = want !== '' && String(id) === want;
+    refs.card.classList.toggle('tower-status-card--keyboard-active', active);
+    const row = refs.card.closest('.tower-status-row') || refs.card.parentElement;
+    row?.classList.toggle('tower-status-row--keyboard-active', active);
+  }
+
+  if (want && changed) {
+    scrollMapTowerCardIntoView(want);
+  }
+}
+
 function refreshHoverTooltip(gameState) {
   if (!hoveredTowerId) return;
   const tooltip = gameState.inputHandler?.tooltipSystem;
@@ -365,6 +420,7 @@ export function initTowerStatusPanel() {
     if (!t) return;
     e.preventDefault();
     e.stopPropagation();
+    gs.inputHandler?.selectTowerForRotationArrows?.(t, { playSound: false });
     const mss = gs.inputHandler?.getMapScrollSystem?.();
     mss?.scrollToShowHex?.(t.q, t.r, { horizontal: 'center', vertical: 'center', animated: true, duration: 500 });
     gs.renderer.startTowerFocusPulse(id);
@@ -385,11 +441,12 @@ export function updateTowerStatusPanel(gameState) {
     cardRefsByTowerId.clear();
     hoveredTowerId = null;
     lastOpenSettingsId = undefined;
+    lastKeyboardActiveTowerId = undefined;
     gameState.inputHandler?.tooltipSystem?.hide?.();
     return;
   }
 
-  const towers = gameState.towerSystem.getAllTowers().slice().sort((a, b) => a.id.localeCompare(b.id));
+  const towers = sortTowersForMapTowersPanel(gameState.towerSystem.getAllTowers());
   const sig = towers
     .map(
       (t) =>
@@ -406,6 +463,7 @@ export function updateTowerStatusPanel(gameState) {
       cardRefsByTowerId.clear();
       hoveredTowerId = null;
       lastOpenSettingsId = undefined;
+      lastKeyboardActiveTowerId = undefined;
       gameState.inputHandler?.tooltipSystem?.hide?.();
     } else {
       rebuildList(towers, gameState);
@@ -421,5 +479,6 @@ export function updateTowerStatusPanel(gameState) {
   }
 
   syncOpenSettingsHighlight();
+  syncKeyboardActiveTowerHighlight(gameState);
   refreshHoverTooltip(gameState);
 }

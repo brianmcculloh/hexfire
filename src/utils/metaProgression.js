@@ -1,4 +1,5 @@
 import { CONFIG, getPowerUpGraphicFilename } from '../config.js';
+import { escapeHtmlAttribute } from '../systems/waveGroupStatsBuilder.js';
 import { assetUrl } from './assetUrl.js';
 
 const META_ITEM_ALIASES = {
@@ -273,11 +274,10 @@ export function buildMetaProgressionUnlocksHtml(unlocks = [], options = {}) {
   const introText = options.introText || 'These items and mechanics have been unlocked and will become available for future runs.';
 
   const itemsHtml = unlocks.map((def) => `
-    <div class="placement-new-item-frame">
+    <div class="placement-new-item-frame" data-map-item-tooltip="${escapeHtmlAttribute(def.description || '')}">
       ${getMetaUnlockIconHtml(def)}
       <div class="placement-new-item-content">
         <div class="placement-new-item-name">${escapeHtml(def.name).toUpperCase()}</div>
-        <div class="placement-new-item-description">${escapeHtml(def.description || '')}</div>
       </div>
     </div>
   `).join('');
@@ -320,15 +320,17 @@ export function buildMetaProgressionGalleryHtml(gameState) {
     const displayName = isUnlocked ? escapeHtml(def.name).toUpperCase() : '???';
     const lockedClass = isUnlocked ? '' : ' is-locked';
 
+    const tooltip = isUnlocked
+      ? (def.description || '')
+      : `Complete wave group ${required} to unlock.`;
     return `
-      <div class="placement-new-item-frame meta-progression-gallery-card${lockedClass}">
+      <div class="placement-new-item-frame meta-progression-gallery-card${lockedClass}" data-map-item-tooltip="${escapeHtmlAttribute(tooltip)}">
         <div class="meta-progression-gallery-icon-wrap">
           ${getMetaUnlockIconHtml(def)}
           ${isUnlocked ? '' : '<img src="assets/images/misc/lock.png" alt="Locked" class="meta-progression-gallery-lock" />'}
         </div>
         <div class="placement-new-item-content">
           <div class="placement-new-item-name">${displayName}</div>
-          <div class="placement-new-item-description">Complete wave group ${required} to unlock.</div>
         </div>
       </div>
     `;

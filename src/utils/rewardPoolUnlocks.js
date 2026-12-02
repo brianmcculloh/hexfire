@@ -4,7 +4,7 @@ import {
   getTowerUnlockStatus,
   isTowerRepairShopUnlocked,
   isWaterTankDropPoolType,
-  isWaterTankTypeAvailableAtWaveGroup,
+  isWaterTankTypeAvailable,
 } from '../config.js';
 import { isMetaItemUnlocked } from './metaProgression.js';
 import { isShopPricePassType } from './shopPricePasses.js';
@@ -170,8 +170,7 @@ export function isWeightedRewardUnlockedInRun(gameState, row) {
 
   if (t === 'currency' || t === 'money' || t === 'xp') return true;
   if (isWaterTankDropPoolType(t)) {
-    const wg = gameState?.waveSystem?.currentWaveGroup ?? gameState?.wave?.currentGroup ?? 1;
-    return isWaterTankTypeAvailableAtWaveGroup(t, wg);
+    return isWaterTankTypeAvailable(t, gameState);
   }
 
   if (t === 'shield') {
@@ -216,8 +215,7 @@ export function isWeightedRewardUnlockedInRun(gameState, row) {
   }
 
   if (t === 'water_item_cluster') {
-    const wg = gameState?.waveSystem?.currentWaveGroup ?? gameState?.wave?.currentGroup ?? 1;
-    return Object.keys(CONFIG.WATER_TANK_TYPES || {}).some((id) => isWaterTankTypeAvailableAtWaveGroup(id, wg));
+    return Object.keys(CONFIG.WATER_TANK_TYPES || {}).some((id) => isWaterTankTypeAvailable(id, gameState));
   }
 
   if (t === 'permanent_power_up_random') {

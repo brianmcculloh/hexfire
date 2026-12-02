@@ -1,6 +1,7 @@
 // Wave System - Manages wave timing and progression
 
-import { CONFIG, getPulsingPower, getPulsingAttackInterval, getPathCountForWave, getFireSpawnProbabilities, getFireTypeConfig, getPowerUpMultiplier, getEffectiveDurationTowerAttackInterval, getPowerUpGraphicFilename, formatDisplayHundredths, formatWaterDamageRate, getSuppressionBombTotalUses, clampSuppressionBombLevel, clampShieldLevel, getBossPatternForWaveGroup, getBossPatternForSpeech, getHeroPatternForWaveGroup, getHeroBossWaveSpeech, getSpeechBubblePatternGroup, getCampaignEndWaveGroup, getWaveGroupName, formatActiveWaveTimerText, isFinalSurvivalBossWave, isFinalSurvivalBossWaveGroup, getWaterTankTypeConfig, getWaterTankModalIconWidthPx, normalizeWaveGroupIndex, getHeroPortraitSpriteGroup, getPlacementBossAbilityDescription, getEffectiveIgnitionChance, applyCurrencyGainBonuses, getDungeonLevelConfig, getVortexLevelConfig, getVortexLevelForWaveGroup, getVortexSpawnChancePerTick, getRareVortexLevelForWaveGroup, getRareVortexSpawnChancePerTick, getHeroPowerVortexSpawnChanceMultiplier, getTownNoFireSpreadBonusCurrency, getTownProtectionBonusFull, getPerfectWaveBonusCurrency, getArtifactById, getDigSiteNoDamageBonusCurrency, getDigSiteProtectionBonusCurrency } from '../config.js';
+import { CONFIG, getPulsingPower, getPulsingAttackInterval, getPathCountForWave, getFireSpawnProbabilities, getFireTypeConfig, getPowerUpMultiplier, getEffectiveDurationTowerAttackInterval, getPowerUpGraphicFilename, formatDisplayHundredths, formatWaterDamageRate, getSuppressionBombTotalUses, clampSuppressionBombLevel, clampShieldLevel, getBossPatternForWaveGroup, getBossPatternForSpeech, getHeroPatternForWaveGroup, getHeroBossWaveSpeech, isGroveAncientBlessingWaveGroup, getSpeechBubblePatternGroup, getCampaignEndWaveGroup, getWaveGroupName, formatActiveWaveTimerText, isFinalSurvivalBossWave, isFinalSurvivalBossWaveGroup, getWaterTankTypeConfig, getWaterTankModalIconWidthPx, normalizeWaveGroupIndex, getHeroPortraitSpriteGroup, getPlacementBossAbilityDescription, getEffectiveIgnitionChance, applyCurrencyGainBonuses, getDungeonLevelConfig, getVortexLevelConfig, getVortexLevelForWaveGroup, getVortexSpawnChancePerTick, getRareVortexLevelForWaveGroup, getRareVortexSpawnChancePerTick, getHeroPowerVortexSpawnChanceMultiplier, getHeroPowerRareSpawnMultiplier, getTownNoFireSpreadBonusCurrency, getTownProtectionBonusFull, getPerfectWaveBonusCurrency, getArtifactById, getDigSiteNoDamageBonusCurrency, getDigSiteProtectionBonusCurrency, isMapItemPlacementIntroMoment, getWaterTankUnlockWaveInGroup, getMysteryItemUnlockWaveInGroup, getDigSiteUnlockWaveInGroup, isVerboseInfoEnabled } from '../config.js';
+import { GROVE_INCARNATE_ANCIENT_BLESSING_POWER } from '../patterns.js';
 import { assetUrl } from '../utils/assetUrl.js';
 import { captureWaveRewindSnapshot } from '../utils/waveRewindSnapshot.js';
 import { noteBestiaryGroupCompleted, noteBestiaryReached, noteBestiarySpeech } from '../utils/bestiaryUnlocks.js';
@@ -61,7 +62,8 @@ function placementVortexTypesForWaveGroup(waveGroup, gameState) {
 
   const rareLevel = getRareVortexLevelForWaveGroup(wg);
   if (rareLevel != null) {
-    const rareChance = getRareVortexSpawnChancePerTick() * heroSpawnMult;
+    const rareChance =
+      getRareVortexSpawnChancePerTick() * heroSpawnMult * getHeroPowerRareSpawnMultiplier(gameState);
     const rareCfg = getVortexLevelConfig(rareLevel);
     if (rareCfg && rareChance > 0) {
       rows.push(rowFrom(rareCfg, rareChance, false));
@@ -96,8 +98,32 @@ function placementSpawnPercentTooltipHtml(info) {
   if (info.kind === 'vortex') {
     lines.push('Chance this vortex spawns each second during the wave.');
     lines.push('One roll per second for the whole map. This is separate from the fire chances.');
+    if (!info.rare && info.kind === 'vortex') {
+      const capSec = Math.max(0, Number(CONFIG.VORTEX?.vortexSpawnSurvivalCapSeconds) || 0);
+      if (capSec > 0) {
+        const capMin = Math.max(1, Math.round(capSec / 60));
+        lines.push(
+          `On the survival wave, spawn chance ramps up to this rate over ${capMin} minutes, then stays capped.`
+        );
+      }
+    }
     if (info.rare) {
       lines.push('Separate roll from the vortexes above. Only during wave group 30.');
+      const delaySec = Math.max(0, Number(CONFIG.VORTEX?.rareSpawnDelaySeconds) || 0);
+      if (delaySec > 0) {
+        const delayMin = Math.max(1, Math.round(delaySec / 60));
+        lines.push(`Cannot appear for the first ${delayMin} minutes of the survival wave.`);
+      }
+      const rampEnd = Math.max(1, Number(CONFIG.VORTEX?.rareSpawnRampEndMultiplier) || 1);
+      const rampMin = Math.max(
+        1,
+        Math.round((Number(CONFIG.VORTEX?.rareSpawnRampDurationSeconds) || 0) / 60)
+      );
+      if (rampEnd > 1 && rampMin > 0) {
+        lines.push(
+          `Spawn chance rises over the next ${rampMin} minutes (up to ${formatDisplayHundredths(rampEnd)}× the starting rate).`
+        );
+      }
     }
     if (info.isFast) {
       const mult = Number(CONFIG.VORTEX?.fastSpawnChanceMultiplier);
@@ -144,6 +170,18 @@ function formatPlacementSpawnPercent(prob) {
     : `${Math.round(percentFloat)}%`;
 }
 
+function placementSpawnPercentSpanHtml(percentDisplay, attrs) {
+  if (!isVerboseInfoEnabled()) return '';
+  return `<span class="placement-fire-type-percent"${attrs}>(${percentDisplay})</span>`;
+}
+
+/** Grid has a spawn-% column only when verbose info is on (see `.placement-fire-types-frame--no-spawn-percent`). */
+function placementFireTypesFrameClass() {
+  return isVerboseInfoEnabled()
+    ? 'placement-fire-types-frame'
+    : 'placement-fire-types-frame placement-fire-types-frame--no-spawn-percent';
+}
+
 function placementVortexTypeRowsHtml(rows) {
   return rows.map((row) => {
     const spinDurationSec = (1 / row.spinRps).toFixed(3);
@@ -165,7 +203,7 @@ function placementVortexTypeRowsHtml(rows) {
       `<span class="${nameClass}"${nameStyle}>${row.name}</span>` +
       `<span class="placement-fire-type-stat placement-fire-type-stat-hp"><img src="assets/images/misc/health.png" alt="" /> ${formatDisplayHundredths(row.maxHealth)}HP</span>` +
       `<span class="placement-fire-type-stat placement-fire-type-stat-dps"><img src="assets/images/misc/damage.png" alt="" /> ${formatDisplayHundredths(row.dps)}HP/s</span>` +
-      `<span class="placement-fire-type-percent" data-spawn-kind="vortex" data-spawn-name="${escapePlacementTip(row.name)}" data-spawn-percent="${escapePlacementTip(percentDisplay)}"${fastAttr}${rareAttr}${heroAttr}>(${percentDisplay})</span>` +
+      `${placementSpawnPercentSpanHtml(percentDisplay, ` data-spawn-kind="vortex" data-spawn-name="${escapePlacementTip(row.name)}" data-spawn-percent="${escapePlacementTip(percentDisplay)}"${fastAttr}${rareAttr}${heroAttr}`)}` +
       `</div>`
     );
   }).join('');
@@ -178,6 +216,8 @@ import {
   appendCurrencyAmountWithOptionalNoDamageBonus,
   appendExtinguishedPersonalBestLine,
   attachCurrencyRewardTooltip,
+  escapeHtmlAttribute,
+  wirePlacementNewMapItemTooltips,
   buildWaveGroupCompleteStatsContainer,
   playAllHexalonSamplesCollectedFlourish,
   fillFiresExtinguishedCountEl,
@@ -509,7 +549,8 @@ export class WaveSystem {
         if (tower.bombs) tower.bombs.length = 0;
       });
     }
-    
+    this.gameState.renderer?.clearTransientCombatVisuals?.();
+
     // Dungeon first: live entrances own their hex until flooded or the wave group ends.
     // Dig sites / other ambient rolls must yield to those hexes — never steal or relocate them.
     // Skip when restoring a save (dungeons restored from file) or during tutorial.
@@ -818,7 +859,16 @@ export class WaveSystem {
       const heroPattern = getHeroPatternForWaveGroup(this.currentWaveGroup);
       const heroSpeech = getHeroBossWaveSpeech(heroPattern, this.gameState);
       if (heroSpeech) {
-        this.showHeroSpeechBubbleForWave(heroSpeech);
+        if (isGroveAncientBlessingWaveGroup(this.currentWaveGroup)) {
+          const activationLines = GROVE_INCARNATE_ANCIENT_BLESSING_POWER.activationSpeech;
+          const flavor = Array.isArray(activationLines) ? activationLines[0] : activationLines;
+          const combined = flavor ? `${heroSpeech}<br><br>${flavor}` : heroSpeech;
+          this.showHeroSpeechBubbleForWave(combined);
+          const heroAbilities = this.gameState?.heroAbilitySystem;
+          if (heroAbilities) heroAbilities.skipNextActivationSpeechBubble = true;
+        } else {
+          this.showHeroSpeechBubbleForWave(heroSpeech);
+        }
       }
     }
   }
@@ -1401,13 +1451,21 @@ export class WaveSystem {
       const newItems = []; // Array to collect all new items
       
       if (!isScenario) {
-      const isFirstWaveOfGroupWater = this.waveInGroup === 1;
       Object.keys(CONFIG.WATER_TANK_TYPES || {}).forEach((typeId) => {
+        if (this.introducedWaterTankTypes.has(typeId)) return;
         const typeConfig = getWaterTankTypeConfig(typeId);
         const minWaveGroup = typeConfig.minWaveGroup ?? 1;
-        const isBecomingAvailable =
-          this.currentWaveGroup === minWaveGroup && isFirstWaveOfGroupWater;
-        if (!isBecomingAvailable) return;
+        const unlockWaveInGroup = getWaterTankUnlockWaveInGroup(typeConfig);
+        if (
+          !isMapItemPlacementIntroMoment(
+            this.currentWaveGroup,
+            this.waveInGroup,
+            minWaveGroup,
+            unlockWaveInGroup,
+          )
+        ) {
+          return;
+        }
 
         const blastHexCount = 1 + 3 * typeConfig.explosionRings * (typeConfig.explosionRings + 1);
         const power = formatWaterDamageRate(typeConfig.explosionDamage);
@@ -1418,11 +1476,10 @@ export class WaveSystem {
           type: 'water_tank_type',
           waterTankTypeId: typeId,
           html: `
-            <div class="placement-new-item-frame">
+            <div class="placement-new-item-frame" data-map-item-tooltip="${escapeHtmlAttribute(`Hit with water to trigger a ${typeConfig.explosionRings}-ring blast (~${blastHexCount} hexes) that extinguishes nearby fires.`)}">
               <img src="${spriteUrl}" alt="${typeConfig.name}" class="placement-new-item-icon placement-new-item-icon-water" style="width: ${waterIconWidth}px;" />
               <div class="placement-new-item-content">
                 <div class="placement-new-item-name">${typeConfig.name.toUpperCase()}</div>
-                <div class="placement-new-item-description">Hit with water to trigger a ${typeConfig.explosionRings}-ring blast (~${blastHexCount} hexes) that extinguishes nearby fires.</div>
               </div>
             </div>
           `,
@@ -1445,11 +1502,10 @@ export class WaveSystem {
             type: 'powerup',
             boosterId: booster.id, // Store boosterId so we can mark it as introduced later
             html: `
-              <div class="placement-new-item-frame">
+              <div class="placement-new-item-frame" data-map-item-tooltip="${escapeHtmlAttribute(`${booster.description}. Extinguish them with water to collect temporary bonuses.`)}">
                 <img src="assets/images/power_ups/${graphicFilename}" alt="${booster.name}" class="placement-new-item-icon" />
                 <div class="placement-new-item-content">
                   <div class="placement-new-item-name">${booster.name.toUpperCase()}</div>
-                  <div class="placement-new-item-description">${booster.description}. Extinguish them with water to collect temporary bonuses.</div>
                 </div>
               </div>
             `
@@ -1463,58 +1519,68 @@ export class WaveSystem {
       Object.keys(CONFIG.DIG_SITE_TYPES).forEach(siteTypeKey => {
         const siteType = parseInt(siteTypeKey);
         const siteConfig = CONFIG.DIG_SITE_TYPES[siteType];
-        // Check if this is the first wave of a group (either by waveInGroup or by wave number calculation)
-        const isFirstWaveOfGroup = this.waveInGroup === 1 || (waveNumber % this.wavesPerGroup === 1 || waveNumber === 1);
-        // Check if this dig site type becomes available on this wave group
-        // Special case: wave 1 is always the first wave of group 1
-        const wave1Check = waveNumber === 1 && siteConfig.startWaveGroup === 1;
-        const groupCheck = this.currentWaveGroup === siteConfig.startWaveGroup && isFirstWaveOfGroup;
-        const isBecomingAvailable = wave1Check || groupCheck;
-
-        if (isBecomingAvailable) {
-          hasNewItem = true;
-          newItems.push({
-            type: 'dig_site',
-            siteType: siteType, // Store siteType so we can mark it as introduced later
-            html: `
-              <div class="placement-new-item-frame">
-                <img src="assets/images/items/${siteConfig.sprite}" alt="${siteConfig.name}" class="placement-new-item-icon placement-new-item-icon-dig-site" />
-                <div class="placement-new-item-content">
-                  <div class="placement-new-item-name">${siteConfig.name.toUpperCase()}</div>
-                  <div class="placement-new-item-description">Protect dig sites from burning down to receive a bonus at the end of the wave group.</div>
-                </div>
-              </div>
-            `
-          });
-
-          // Don't mark as introduced here - do it after HTML is inserted
+        if (this.introducedDigSites.has(siteType)) return;
+        const startWaveGroup = siteConfig.startWaveGroup ?? 999;
+        const unlockWaveInGroup = getDigSiteUnlockWaveInGroup(siteConfig);
+        if (
+          !isMapItemPlacementIntroMoment(
+            this.currentWaveGroup,
+            this.waveInGroup,
+            startWaveGroup,
+            unlockWaveInGroup,
+          )
+        ) {
+          return;
         }
+
+        hasNewItem = true;
+        newItems.push({
+          type: 'dig_site',
+          siteType: siteType, // Store siteType so we can mark it as introduced later
+          html: `
+            <div class="placement-new-item-frame" data-map-item-tooltip="${escapeHtmlAttribute('Protect dig sites from burning down to receive a bonus at the end of the wave group.')}">
+              <img src="assets/images/items/${siteConfig.sprite}" alt="${siteConfig.name}" class="placement-new-item-icon placement-new-item-icon-dig-site" />
+              <div class="placement-new-item-content">
+                <div class="placement-new-item-name">${siteConfig.name.toUpperCase()}</div>
+              </div>
+            </div>
+          `,
+        });
+
+        // Don't mark as introduced here - do it after HTML is inserted
       });
       
       // Check for mystery items becoming available
       Object.values(CONFIG.MYSTERY_ITEMS).forEach(mysteryItem => {
+        if (this.introducedMysteryItems.has(mysteryItem.id)) return;
         const availableAtWaveGroup = mysteryItem.availableAtWaveGroup || 999;
-        const isFirstWaveOfGroup = this.waveInGroup === 1;
-        const isBecomingAvailable = this.currentWaveGroup === availableAtWaveGroup && isFirstWaveOfGroup;
-        
-        if (isBecomingAvailable) {
-          hasNewItem = true;
-          newItems.push({
-            type: 'mystery_item',
-            mysteryItemId: mysteryItem.id, // Store mysteryItemId so we can mark it as introduced later
-            html: `
-              <div class="placement-new-item-frame">
-                <img src="assets/images/items/${mysteryItem.sprite}" alt="${mysteryItem.name}" class="placement-new-item-icon" style="width: 90px;" />
-                <div class="placement-new-item-content">
-                  <div class="placement-new-item-name">${mysteryItem.name.toUpperCase()}</div>
-                  <div class="placement-new-item-description">${mysteryItem.description}</div>
-                </div>
-              </div>
-            `
-          });
-          
-          // Don't mark as introduced here - do it after HTML is inserted
+        const unlockWaveInGroup = getMysteryItemUnlockWaveInGroup(mysteryItem);
+        if (
+          !isMapItemPlacementIntroMoment(
+            this.currentWaveGroup,
+            this.waveInGroup,
+            availableAtWaveGroup,
+            unlockWaveInGroup,
+          )
+        ) {
+          return;
         }
+
+        hasNewItem = true;
+        newItems.push({
+          type: 'mystery_item',
+          mysteryItemId: mysteryItem.id, // Store mysteryItemId so we can mark it as introduced later
+          html: `
+            <div class="placement-new-item-frame" data-map-item-tooltip="${escapeHtmlAttribute(mysteryItem.description)}">
+              <img src="assets/images/items/${mysteryItem.sprite}" alt="${mysteryItem.name}" class="placement-new-item-icon" style="width: 90px;" />
+              <div class="placement-new-item-content">
+                <div class="placement-new-item-name">${mysteryItem.name.toUpperCase()}</div>
+              </div>
+            </div>
+          `
+        });
+
+        // Don't mark as introduced here - do it after HTML is inserted
       });
 
       // Artifacts (map pickups): show on placement when the category unlocks (first wave of that wave group)
@@ -1530,11 +1596,10 @@ export class WaveSystem {
         newItems.push({
           type: 'artifact_map',
           html: `
-            <div class="placement-new-item-frame">
+            <div class="placement-new-item-frame" data-map-item-tooltip="${escapeHtmlAttribute(`These weird, unique trinkets don't seem very important. But they could be, to the right person.`)}">
               <img src="assets/images/artifacts/${modalSprite}" alt="Artifacts" class="placement-new-item-icon" style="width: 90px;" />
               <div class="placement-new-item-content">
                 <div class="placement-new-item-name">ARTIFACTS</div>
-                <div class="placement-new-item-description">These weird, unique trinkets don't seem very important. But they could be, to the right person.</div>
               </div>
             </div>
           `,
@@ -1554,11 +1619,10 @@ export class WaveSystem {
         newItems.push({
           type: 'burning_crate_map',
           html: `
-            <div class="placement-new-item-frame" data-map-item-intro="burning-crate">
+            <div class="placement-new-item-frame" data-map-item-intro="burning-crate" data-map-item-tooltip="${escapeHtmlAttribute('Water drains its power while fire restores it. Lasts only one wave group. Careful, it fights back!')}">
               <img src="assets/images/items/${crateSprite}" alt="${crateCfg?.name || 'Burning Crate'}" class="placement-new-item-icon" style="width: 90px;" />
               <div class="placement-new-item-content">
                 <div class="placement-new-item-name">${(crateCfg?.name || 'Burning Crate').toUpperCase()}</div>
-                <div class="placement-new-item-description">Water drains its power while fire restores it. Lasts only one wave group. Careful, it fights back!</div>
               </div>
             </div>
           `,
@@ -1578,11 +1642,10 @@ export class WaveSystem {
         newItems.push({
           type: 'burning_chest_map',
           html: `
-            <div class="placement-new-item-frame" data-map-item-intro="burning-chest">
+            <div class="placement-new-item-frame" data-map-item-intro="burning-chest" data-map-item-tooltip="${escapeHtmlAttribute('Water drains its power while fire restores it. Lasts only one wave group. Careful, it fights back!')}">
               <img src="assets/images/items/${bcSprite}" alt="${bcCfg?.name || 'Burning Chest'}" class="placement-new-item-icon" style="width: 90px;" />
               <div class="placement-new-item-content">
                 <div class="placement-new-item-name">${(bcCfg?.name || 'Burning Chest').toUpperCase()}</div>
-                <div class="placement-new-item-description">Water drains its power while fire restores it. Lasts only one wave group. Careful, it fights back!</div>
               </div>
             </div>
           `,
@@ -1602,11 +1665,10 @@ export class WaveSystem {
         newItems.push({
           type: 'burning_vault_map',
           html: `
-            <div class="placement-new-item-frame" data-map-item-intro="burning-vault">
+            <div class="placement-new-item-frame" data-map-item-intro="burning-vault" data-map-item-tooltip="${escapeHtmlAttribute('Water drains its power while fire restores it. Lasts only one wave group. Careful, it fights back!')}">
               <img src="assets/images/items/${bvSprite}" alt="${bvCfg.name || 'Burning Vault'}" class="placement-new-item-icon" style="width: 90px;" />
               <div class="placement-new-item-content">
                 <div class="placement-new-item-name">${(bvCfg.name || 'Burning Vault').toUpperCase()}</div>
-                <div class="placement-new-item-description">Water drains its power while fire restores it. Lasts only one wave group. Careful, it fights back!</div>
               </div>
             </div>
           `,
@@ -1634,11 +1696,10 @@ export class WaveSystem {
           type: 'dungeon_entrance_map',
           dungeonLevel: level,
           html: `
-            <div class="placement-new-item-frame">
+            <div class="placement-new-item-frame" data-map-item-tooltip="${escapeHtmlAttribute('Flood with water to discover the submerged treasures within. Each flood spawns two new entrances, treasure or not.')}">
               <img src="assets/images/items/${dungeonSprite}" alt="${dungeonName}" class="placement-new-item-icon placement-new-item-icon-dungeon" style="width: 72px;" />
               <div class="placement-new-item-content">
                 <div class="placement-new-item-name">${dungeonNameHtml}</div>
-                <div class="placement-new-item-description">Flood with water to discover the submerged treasures within. Each flood spawns two new entrances, treasure or not.</div>
               </div>
             </div>
           `,
@@ -1919,7 +1980,7 @@ export class WaveSystem {
         if (newFireTypeHtml || newVortexHtml) {
           fireTypesHtml += `<div class="placement-new-fire-type-row">${newFireTypeHtml}${newVortexHtml}</div>`;
         }
-        fireTypesHtml += '<div class="placement-fire-types-frame">';
+        fireTypesHtml += `<div class="${placementFireTypesFrameClass()}">`;
         
         percentages.forEach(({ type, name, percentFloat, prob }) => {
           if (prob <= 0) return;
@@ -1949,7 +2010,10 @@ export class WaveSystem {
           fireTypesHtml += `<span class="placement-fire-type-stat placement-fire-type-stat-hp"><img src="assets/images/misc/health.png" alt="" /> ${formatDisplayHundredths(extinguishTime)}HP</span>`;
           fireTypesHtml += `<span class="placement-fire-type-stat placement-fire-type-stat-dps"><img src="assets/images/misc/damage.png" alt="" /> ${formatDisplayHundredths(damagePerSecond)}HP/s</span>`;
           const spawnKind = isScenario ? 'scenario' : 'fire';
-          fireTypesHtml += `<span class="placement-fire-type-percent" data-spawn-kind="${spawnKind}" data-spawn-name="${escapePlacementTip(name)}" data-spawn-percent="${escapePlacementTip(percentDisplay)}">(${percentDisplay})</span>`;
+          fireTypesHtml += placementSpawnPercentSpanHtml(
+            percentDisplay,
+            ` data-spawn-kind="${spawnKind}" data-spawn-name="${escapePlacementTip(name)}" data-spawn-percent="${escapePlacementTip(percentDisplay)}"`,
+          );
           fireTypesHtml += `</div>`;
         });
 
@@ -1971,7 +2035,7 @@ export class WaveSystem {
         fireTypesHtml += '<span class="label-middle-bg"></span>';
         fireTypesHtml += '<span class="label-text">FIRE TYPES THIS WAVE</span>';
         fireTypesHtml += '</label></div>';
-        fireTypesHtml += '<div class="placement-fire-types-frame"></div>';
+        fireTypesHtml += `<div class="${placementFireTypesFrameClass()}"></div>`;
         fireTypesHtml += '<div class="placement-start-button-container"></div>';
         fireTypesHtml += '</div>';
       }
@@ -2116,6 +2180,7 @@ export class WaveSystem {
           ${mainContentHtml}
         `;
         wirePlacementSpawnPercentTooltips(statsDiv);
+        wirePlacementNewMapItemTooltips(modal);
         
         // Populate scenario inventory placeholder (main.js provides this)
         if (isScenario && typeof this.gameState.populateScenarioInventoryPlaceholder === 'function') {
@@ -2701,6 +2766,7 @@ export class WaveSystem {
     );
 
     this.gameState.wave.isActive = false;
+    this.gameState.inputHandler?.releaseHeldInventoryOnGameplayInterrupt?.();
     this.gameState.wave.untimedSurvival = false;
     this.gameState.wave.survivalElapsed = 0;
     this.gameState.bossSystem?.onWaveCompleteCleanup?.();
@@ -3580,6 +3646,7 @@ export class WaveSystem {
       if (metaUnlocksHtml) {
         statsDiv.insertAdjacentHTML('beforeend', metaUnlocksHtml);
       }
+      wirePlacementNewMapItemTooltips(statsDiv);
     }
 
     const {
@@ -3835,6 +3902,7 @@ export class WaveSystem {
     }
 
     statsDiv.innerHTML = statsHtml || '';
+    wirePlacementNewMapItemTooltips(statsDiv);
 
     const cast = this.buildVictoryHeroCast(FINAL_STAND_SPEECH);
     modal.insertBefore(cast.heroDock, modal.firstChild);

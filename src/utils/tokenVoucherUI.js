@@ -132,6 +132,9 @@ export function showMovementTokenSellbackModal(gameState) {
   if (typeof window !== 'undefined' && window.hideAutoShieldsPicker) {
     window.hideAutoShieldsPicker();
   }
+  if (typeof window !== 'undefined' && window.hideAutoSuppressionPicker) {
+    window.hideAutoSuppressionPicker();
+  }
   hideMovementTokenSellbackPicker();
 
   const overlay = document.createElement('div');

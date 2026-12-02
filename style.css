@@ -1688,6 +1688,11 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     image-rendering: auto;
 }
 
+/* Holo replaces the visible img; both are absolutely stacked (see heroBlessingVisual.js). */
+.inventory-item .icon .icon-inner .hero-blessing-holo-canvas {
+    position: absolute;
+}
+
 /* Sixagon art is a tight hex. 25% larger than the 64px item icons, nudged down to sit in the frame like upgrade plans. */
 .inventory-item.sixagon-inventory-card .icon {
     margin-top: 11px;
@@ -1950,10 +1955,14 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     z-index: 2000; /* Higher than settings modal (1000) to appear on top */
 }
 
-/* Splash Screen Overlay - Full Viewport */
+/* Splash / main menu: full viewport; backdrop shared with story + settings (see .story-screen) */
 .splash-screen {
-    background: rgba(0, 0, 0, 1);
     padding: 0;
+}
+
+#settingsModal > .modal {
+    position: relative;
+    z-index: 1;
 }
 
 /* Wave modals (placement, complete, group complete) - same darkness as settings */
@@ -4592,11 +4601,18 @@ body > .character-speech-bubble {
     object-fit: contain;
 }
 
-/* Settings modal (inner) should appear above splash screen */
+/* Settings modals: layer above splash; backdrop shared with .story-screen below */
 #settingsModalInner,
 #advancedSettingsModal {
     z-index: 1500;
-    background: rgba(0, 0, 0, 0.85); /* Dark overlay mask to cover main menu behind it */
+    align-items: center;
+    justify-content: center;
+}
+
+#settingsModalInner > .modal,
+#advancedSettingsModal > .modal {
+    position: relative;
+    z-index: 1;
 }
 
 /* Run history / meta progression — above advanced settings */
@@ -6741,6 +6757,10 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     color: #fff;
 }
 
+.sentinel-mode-btn--full-width {
+    grid-column: 1 / -1;
+}
+
 .perimeter-mode-overlay {
     position: fixed;
     inset: 0;
@@ -7621,6 +7641,62 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     border-color: #ff30cf;
 }
 
+/* Auto-suppression picker — cyan to match bomb stack counts (#00D9FF) */
+.auto-suppression-option-btn {
+    border-color: rgba(0, 217, 255, 0.55);
+    background: rgba(0, 217, 255, 0.12);
+}
+
+.auto-suppression-option-btn:hover {
+    background: rgba(0, 217, 255, 0.22);
+    border-color: #00D9FF;
+}
+
+.auto-suppression-option-btn.token-voucher-sellback-btn--disabled {
+    opacity: 0.45;
+    border-color: rgba(0, 217, 255, 0.28);
+    background: rgba(0, 217, 255, 0.07);
+    color: rgba(255, 255, 255, 0.58);
+    cursor: var(--cursor-x) !important;
+}
+
+.auto-suppression-option-btn.token-voucher-sellback-btn--disabled:hover {
+    background: rgba(0, 217, 255, 0.07);
+    border-color: rgba(0, 217, 255, 0.28);
+    cursor: var(--cursor-x) !important;
+}
+
+.auto-suppression-panel-title-icon {
+    width: 48px;
+    height: auto;
+    flex-shrink: 0;
+    image-rendering: pixelated;
+    object-fit: contain;
+    pointer-events: none;
+}
+
+.auto-suppression-confirm {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+}
+
+.auto-suppression-confirm-bomb {
+    width: 52px;
+    height: 52px;
+    image-rendering: pixelated;
+    object-fit: contain;
+}
+
+.auto-suppression-confirm-count {
+    color: #00D9FF;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1;
+    text-align: center;
+}
+
 .auto-shields-confirm-exchange {
     display: flex;
     align-items: center;
@@ -7683,6 +7759,7 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 /* Movement token inventory — sellback corner button (Token Voucher purchased) */
 .movement-token-sellback-btn,
 .auto-shields-btn,
+.auto-suppression-btn,
 .tower-details-btn {
     position: absolute;
     top: 14px;
@@ -7713,6 +7790,7 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 
 .movement-token-sellback-btn:hover,
 .auto-shields-btn:hover,
+.auto-suppression-btn:hover,
 .inventory-item.tower:hover .tower-details-btn:hover {
     opacity: 0.7;
     transform: translateY(-3px);
@@ -7720,6 +7798,7 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 
 .movement-token-sellback-btn img,
 .auto-shields-btn img,
+.auto-suppression-btn img,
 .tower-details-btn img {
     width: 100%;
     height: auto;
@@ -7785,28 +7864,21 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 }
 
 .tower-settings-set-all .toggle-switch {
-    width: 36px;
-    height: 18px;
+    --hexfire-check-size: 22px;
+    width: var(--hexfire-check-size);
+    height: var(--hexfire-check-size);
     flex-shrink: 0;
 }
 
-.tower-settings-set-all .toggle-slider:before {
-    height: 14px;
-    width: 14px;
-    left: 2px;
-    bottom: 2px;
+.tower-settings-set-all .toggle-switch input:checked + .hexfire-check {
+    border-color: var(--set-all-color, rgba(72, 195, 255, 0.95));
+    box-shadow:
+        inset 0 0 10px rgba(255, 255, 255, 0.08),
+        0 0 9px color-mix(in srgb, var(--set-all-color, #48c3ff) 55%, transparent);
 }
 
-.tower-settings-set-all .toggle-switch input:checked + .toggle-slider {
-    background-color: var(--set-all-color, #4CAF50);
-}
-
-.tower-settings-set-all .toggle-switch input:checked + .toggle-slider:before {
-    transform: translateX(18px);
-}
-
-.tower-settings-set-all .toggle-switch input:hover + .toggle-slider {
-    box-shadow: 0 0 6px var(--set-all-color, #4CAF50);
+.tower-settings-set-all .toggle-switch input:hover + .hexfire-check {
+    border-color: color-mix(in srgb, var(--set-all-color, #48c3ff) 75%, white);
 }
 
 .token-voucher-bundle-icon {
@@ -8594,41 +8666,63 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     z-index: 1;
 }
 
-/* Settings frame is wide enough for five footer buttons on one row */
-#settingsModalInner > .modal.settings-modal-panel {
+/* Main + advanced settings panel (~30% narrower than previous 1240px layout) */
+#settingsModalInner > .modal.settings-modal-panel,
+#advancedSettingsModal > .modal.settings-modal-panel {
     box-sizing: border-box;
-    width: min(1240px, calc(100vw - 32px));
-    max-width: min(1240px, calc(100vw - 32px));
+    width: min(868px, calc(100vw - 32px));
+    max-width: min(868px, calc(100vw - 32px));
     max-height: 90vh;
 }
 
+@media (min-width: 900px) {
+    #settingsModalInner > .modal.settings-modal-panel,
+    #advancedSettingsModal > .modal.settings-modal-panel {
+        width: 868px;
+        min-width: 868px;
+        max-width: 868px;
+    }
+}
+
 /* Settings: pin footer buttons; settings grid scrolls with bottom fade */
-#settingsModalInner .modal-frame-content {
+#settingsModalInner .modal-frame-content,
+#advancedSettingsModal .modal-frame-content {
     display: flex;
     flex-direction: column;
     min-height: 0;
     max-height: 100%;
     overflow: hidden;
+    box-sizing: border-box;
 }
 
-#settingsModalInner .modal-frame-content::after {
+#settingsModalInner .modal-frame-content::after,
+#advancedSettingsModal .modal-frame-content::after {
     display: none;
 }
 
 #settingsModalInner .modal-frame-content > h2,
-#settingsModalInner .modal-frame-content > .modal-choices-settings-footer {
+#settingsModalInner .modal-frame-content > .modal-choices-settings-footer,
+#advancedSettingsModal .modal-frame-content > h2,
+#advancedSettingsModal .modal-frame-content > .modal-choices-advanced-footer {
     flex-shrink: 0;
+    padding-left: 15px;
+    padding-right: 15px;
+    box-sizing: border-box;
 }
 
-#settingsModalInner .settings-scroll-wrap {
+/* Non-scrolling shell: bottom fade stays on the scrollport, not on scrollable content */
+#settingsModalInner .settings-scroll-outer,
+#advancedSettingsModal .settings-scroll-outer {
     position: relative;
     flex: 1 1 auto;
     min-height: 0;
     display: flex;
     flex-direction: column;
+    overflow: hidden;
 }
 
-#settingsModalInner .settings-scroll-wrap::after {
+#settingsModalInner .settings-scroll-outer::after,
+#advancedSettingsModal .settings-scroll-outer::after {
     content: '';
     position: absolute;
     left: 0;
@@ -8640,29 +8734,344 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     z-index: 2;
 }
 
-#settingsModalInner #settingsContent.settings-grid {
+#settingsModalInner .settings-scroll-wrap,
+#advancedSettingsModal .settings-scroll-wrap {
     flex: 1 1 auto;
     min-height: 0;
+    display: flex;
+    flex-direction: column;
     overflow-y: auto;
     overflow-x: hidden;
-    margin: 0px;
-    padding-bottom:26px;
     scrollbar-width: thin;
     scrollbar-color: rgba(34, 45, 75, 0.8) rgba(22, 33, 62, 0.3);
 }
 
-#settingsModalInner #settingsContent.settings-grid::-webkit-scrollbar {
+#settingsModalInner .settings-scroll-wrap::-webkit-scrollbar,
+#advancedSettingsModal .settings-scroll-wrap::-webkit-scrollbar {
     width: 10px;
 }
 
-#settingsModalInner #settingsContent.settings-grid::-webkit-scrollbar-track {
+#settingsModalInner .settings-scroll-wrap::-webkit-scrollbar-track,
+#advancedSettingsModal .settings-scroll-wrap::-webkit-scrollbar-track {
     background: rgba(22, 33, 62, 0.3);
     border-radius: 5px;
 }
 
-#settingsModalInner #settingsContent.settings-grid::-webkit-scrollbar-thumb {
+#settingsModalInner .settings-scroll-wrap::-webkit-scrollbar-thumb,
+#advancedSettingsModal .settings-scroll-wrap::-webkit-scrollbar-thumb {
     background: rgba(34, 45, 75, 0.8);
     border-radius: 5px;
+}
+
+#settingsModalInner #settingsContent.settings-list,
+#advancedSettingsModal #advancedSettingsContent.settings-list {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 0 15px 18px;
+    box-sizing: border-box;
+    font-size: 16px;
+    --settings-muted-blue: rgba(158, 202, 238, 0.62);
+    --settings-row-label-hover: rgba(152, 205, 255, 0.95);
+    --settings-row-label-hover-debug: rgba(255, 152, 152, 0.95);
+}
+
+/* Main + advanced settings: single-column rows (no inner panels) */
+#settingsModalInner .settings-list,
+#advancedSettingsModal .settings-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+}
+
+#settingsModalInner .settings-section {
+    margin-bottom: 25px;
+}
+
+#settingsModalInner .settings-section:last-child {
+    margin-bottom: 4px;
+}
+
+#settingsModalInner .settings-section-title {
+    margin: 0 0 4px;
+    font-size: 14px;
+    font-weight: 400;
+    letter-spacing: calc(0.08em + 1px);
+    text-transform: uppercase;
+    color: #ff9f43;
+    text-align: left;
+}
+
+#settingsModalInner .settings-section-rule {
+    height: 1px;
+    margin-bottom: 6px;
+    background: linear-gradient(
+        90deg,
+        rgba(255, 159, 67, 0.55) 0%,
+        rgba(255, 255, 255, 0.12) 45%,
+        transparent 100%
+    );
+}
+
+#settingsModalInner .settings-subsection-label {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 400;
+    letter-spacing: calc(0.08em + 1px);
+    text-transform: uppercase;
+    color: var(--settings-muted-blue);
+}
+
+#settingsModalInner .settings-alarms-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 6px 0 2px;
+}
+
+#settingsModalInner .settings-alarms-header .settings-alarms-intro {
+    margin: 0;
+    max-width: min(280px, 58%);
+    text-align: right;
+    line-height: 1.35;
+}
+
+#settingsModalInner .setting-row,
+#advancedSettingsModal .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0;
+    padding: 8px 0;
+    color: #fff;
+    box-sizing: border-box;
+    cursor: var(--cursor-default);
+}
+
+#settingsModalInner .setting-row--stacked {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 8px 0;
+}
+
+#settingsModalInner .setting-row--slider,
+#advancedSettingsModal .setting-row--slider {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    padding: 8px 0 3px;
+}
+
+#settingsModalInner .setting-row--toggle:hover .setting-row-title,
+#settingsModalInner .setting-row--dropdown:hover .setting-row-title,
+#advancedSettingsModal .setting-row--toggle:not(:has(.toggle-switch--debug)):hover .setting-row-title {
+    color: var(--settings-row-label-hover);
+}
+
+#advancedSettingsModal .setting-row--toggle:has(.toggle-switch--debug):hover .setting-row-title {
+    color: var(--settings-row-label-hover-debug);
+}
+
+#settingsModalInner .setting-row--slider:hover .setting-row-slider-name,
+#advancedSettingsModal .setting-row--slider:hover .setting-row-slider-name,
+#settingsModalInner .setting-row--stacked:hover .setting-row-heading label {
+    color: var(--settings-row-label-hover);
+}
+
+#settingsModalInner .setting-row-title,
+#settingsModalInner .setting-row-slider-name,
+#advancedSettingsModal .setting-row-title,
+#advancedSettingsModal .setting-row-slider-name,
+#settingsModalInner .setting-row--stacked .setting-row-heading label {
+    transition: color 0.14s ease;
+}
+
+#settingsModalInner .setting-row--slider + .setting-row--slider,
+#advancedSettingsModal .setting-row--slider + .setting-row--slider {
+    margin-top: 0;
+}
+
+#settingsModalInner .setting-row--slider .setting-slider,
+#advancedSettingsModal .setting-row--slider .setting-slider {
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+#settingsModalInner .setting-row-heading {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+}
+
+#settingsModalInner .setting-row-heading .setting-row-hint {
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: right;
+}
+
+#settingsModalInner .setting-row-heading label {
+    font-weight: 700;
+    margin: 0;
+    cursor: var(--cursor-default);
+}
+
+#settingsModalInner .setting-row-hint {
+    color: var(--settings-muted-blue);
+    font-size: 13px;
+    font-weight: normal;
+    line-height: 1.4;
+}
+
+#settingsModalInner .setting-row-title,
+#settingsModalInner .setting-row-slider-label,
+#advancedSettingsModal .setting-row-title,
+#advancedSettingsModal .setting-row-slider-label {
+    font-weight: 700;
+    margin: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+    cursor: var(--cursor-default);
+}
+
+#settingsModalInner .setting-row-slider-label,
+#advancedSettingsModal .setting-row-slider-label {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    font-weight: 600;
+    width: 100%;
+    line-height: 1.2;
+    margin: 0;
+}
+
+#settingsModalInner .setting-row-slider-name,
+#advancedSettingsModal .setting-row-slider-name {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+#settingsModalInner .setting-row-slider-value,
+#advancedSettingsModal .setting-row-slider-value {
+    flex: 0 0 auto;
+    position: relative;
+    top: 3px;
+    text-align: right;
+    font-weight: 600;
+}
+
+#settingsModalInner .setting-row .toggle-switch,
+#advancedSettingsModal .setting-row .toggle-switch {
+    flex-shrink: 0;
+    margin-left: 0;
+}
+
+#advancedSettingsModal .setting-row--toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+#settingsModalInner .setting-row-dropdown {
+    flex: 0 1 200px;
+    width: 200px;
+    max-width: 48%;
+}
+
+/* Settings selects: kit chevron (art points left; closed = down, open = up) */
+#settingsModalInner .scenario-dropdown-arrow {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    margin-left: 8px;
+    color: transparent;
+    font-size: 0;
+    line-height: 0;
+    background: url('assets/images/ui/chevron.png') center / contain no-repeat;
+    image-rendering: crisp-edges;
+    transform: rotate(-90deg);
+    transform-origin: center center;
+    opacity: 0.9;
+    transition: transform 0.28s ease, opacity 0.2s ease, filter 0.2s ease;
+    filter: drop-shadow(0 0 3px rgba(120, 190, 255, 0.35));
+}
+
+#settingsModalInner .scenario-dropdown-selected:hover .scenario-dropdown-arrow {
+    opacity: 1;
+    filter: drop-shadow(0 0 5px rgba(140, 210, 255, 0.55));
+}
+
+#settingsModalInner .scenario-dropdown-selected.active .scenario-dropdown-arrow {
+    transform: rotate(90deg);
+}
+
+#settingsModalInner .scenario-dropdown-selected {
+    padding: 9.6px 12.8px;
+}
+
+#settingsModalInner .scenario-dropdown-selected:hover {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(66, 186, 255, 0.75);
+}
+
+#settingsModalInner .scenario-dropdown-selected.active {
+    border-color: rgba(66, 186, 255, 0.95);
+    background: linear-gradient(160deg, rgba(10, 38, 72, 0.55) 0%, rgba(12, 28, 52, 0.65) 100%);
+    box-shadow:
+        0 0 12px rgba(48, 160, 255, 0.38),
+        inset 0 0 10px rgba(48, 160, 255, 0.12);
+}
+
+/* Menus reparent to document.body when open — must not scope to #settingsModalInner */
+.scenario-dropdown-menu.settings-dropdown-menu {
+    border-color: rgba(66, 186, 255, 0.55);
+    box-shadow:
+        0 8px 28px rgba(0, 0, 0, 0.55),
+        0 0 14px rgba(48, 160, 255, 0.22);
+}
+
+.settings-dropdown-menu .scenario-dropdown-option {
+    padding: 9.6px 12.8px;
+    color: rgba(255, 255, 255, 0.92);
+}
+
+.settings-dropdown-menu .scenario-dropdown-option:hover {
+    background: rgba(48, 160, 255, 0.22);
+    color: #b8ecff;
+}
+
+.settings-dropdown-menu .scenario-dropdown-option.selected {
+    background: rgba(48, 160, 255, 0.34);
+    color: #dff6ff;
+    font-weight: bold;
+}
+
+.settings-dropdown-menu .scenario-dropdown-option:active {
+    background: rgba(48, 160, 255, 0.4);
+    color: #e8f8ff;
+}
+
+#settingsModalInner .setting-row--stacked .rename-input {
+    margin-bottom: 0;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+#settingsModalInner .setting-row.endless-toggle-locked,
+#settingsModalInner .setting-row--toggle.endless-toggle-locked {
+    opacity: 0.7;
+    cursor: not-allowed;
+}
+
+#settingsModalInner .setting-row.endless-toggle-locked:hover .setting-row-title,
+#settingsModalInner .setting-row--toggle.endless-toggle-locked:hover .setting-row-title {
+    color: #fff;
 }
 
 /* Settings: two footer rows (utility links, then Done / Advanced) */
@@ -8693,13 +9102,27 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     white-space: nowrap;
 }
 
-/* Advanced settings: full-width Done only */
+/* Four utility CTAs on one row: slightly tighter caps so labels fit at 868px */
+#settingsModalInner .modal-choices-settings-footer-row:first-child .choice-btn.cta-button {
+    padding-left: 18px;
+    padding-right: 18px;
+}
+
+#settingsModalInner .modal-choices-settings-footer-row:first-child .choice-btn.cta-button::before,
+#settingsModalInner .modal-choices-settings-footer-row:first-child .choice-btn.cta-button::after {
+    width: 18px;
+    background-size: 18px 66px;
+}
+
+/* Advanced settings footer */
 #advancedSettingsModal .modal-choices-advanced-footer {
     flex-wrap: nowrap;
     width: 100%;
     max-width: 100%;
     box-sizing: border-box;
-    margin-top:20px;
+    margin-top: 8px;
+    position: relative;
+    z-index: 3;
 }
 
 #advancedSettingsModal .modal-choices-advanced-footer .choice-btn {
@@ -8802,107 +9225,323 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 }
 
 .setting-slider {
+    --setting-slider-track-h: 14px;
+    --setting-slider-thumb-w: 34px;
+    --setting-slider-thumb-h: 43px;
+    /* Thumb grows downward: top edge matches former 41px-tall handle */
+    --setting-slider-thumb-align-h: 41px;
+    --slider-fill-pct: 0%;
+    display: block;
     width: 100%;
-    height: 6px;
-    border-radius: 3px;
-    background: rgba(255, 255, 255, 0.1);
+    height: var(--setting-slider-thumb-h);
+    margin: 2px 0;
+    padding: 0;
+    background: transparent;
     outline: none;
+    border: none;
     -webkit-appearance: none;
     appearance: none;
+    cursor: var(--cursor-default);
+}
+
+.setting-slider::-webkit-slider-runnable-track {
+    height: var(--setting-slider-track-h);
+    border-radius: 7px;
+    border: 1px solid rgba(112, 168, 235, 0.38);
+    background: linear-gradient(
+        to right,
+        rgba(24, 58, 98, 1) 0%,
+        rgba(38, 104, 168, 0.98) var(--slider-fill-pct, 0%),
+        rgba(10, 18, 36, 0.98) var(--slider-fill-pct, 0%),
+        rgba(20, 32, 56, 0.94) 100%
+    );
+    box-shadow:
+        inset 0 2px 5px rgba(0, 0, 0, 0.45),
+        inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .setting-slider::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: #4CAF50;
-    cursor: var(--cursor-default);
-    transition: all 0.2s;
+    width: var(--setting-slider-thumb-w);
+    height: var(--setting-slider-thumb-h);
+    margin-top: calc((var(--setting-slider-track-h) - var(--setting-slider-thumb-align-h)) / 2);
+    border: none;
+    border-radius: 0;
+    background: url('assets/images/ui/slider_handle.png') center / contain no-repeat;
+    image-rendering: crisp-edges;
+    filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45));
+    transition: transform 0.16s ease, filter 0.16s ease;
 }
 
-.setting-slider::-webkit-slider-thumb:hover {
-    background: #66BB6A;
-    transform: scale(1.1);
+.setting-slider:hover::-webkit-slider-thumb {
+    transform: scale(1.05);
+    filter: drop-shadow(0 0 9px rgba(72, 200, 255, 0.55));
+}
+
+.setting-slider:active::-webkit-slider-thumb {
+    transform: scale(1.02);
+}
+
+.setting-slider:focus-visible::-webkit-slider-thumb {
+    filter: drop-shadow(0 0 10px rgba(72, 210, 255, 0.75));
+}
+
+.setting-slider::-moz-range-track {
+    height: var(--setting-slider-track-h);
+    border-radius: 7px;
+    background: linear-gradient(180deg, rgba(10, 18, 36, 0.98) 0%, rgba(20, 32, 56, 0.94) 100%);
+    border: 1px solid rgba(112, 168, 235, 0.38);
+    box-shadow:
+        inset 0 2px 5px rgba(0, 0, 0, 0.45),
+        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.setting-slider::-moz-range-progress {
+    height: var(--setting-slider-track-h);
+    border-radius: 7px 0 0 7px;
+    background: linear-gradient(180deg, rgba(24, 58, 98, 1) 0%, rgba(38, 104, 168, 0.98) 100%);
+    box-shadow:
+        inset 0 1px 0 rgba(160, 220, 255, 0.22),
+        inset 0 -1px 3px rgba(0, 0, 0, 0.25);
 }
 
 .setting-slider::-moz-range-thumb {
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: #4CAF50;
-    cursor: var(--cursor-default);
+    width: var(--setting-slider-thumb-w);
+    height: var(--setting-slider-thumb-h);
     border: none;
-    transition: all 0.2s;
+    border-radius: 0;
+    background: url('assets/images/ui/slider_handle.png') center / contain no-repeat;
+    image-rendering: crisp-edges;
+    filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45));
+    transform: translateY(-1px);
+    transition: transform 0.16s ease, filter 0.16s ease;
 }
 
-.setting-slider::-moz-range-thumb:hover {
-    background: #66BB6A;
-    transform: scale(1.1);
+.setting-slider:hover::-moz-range-thumb {
+    transform: translateY(-1px) scale(1.05);
+    filter: drop-shadow(0 0 9px rgba(72, 200, 255, 0.55));
 }
 
-/* Toggle Switch */
+.setting-slider:active::-moz-range-thumb {
+    transform: translateY(-1px) scale(1.02);
+}
+
+.setting-slider:focus-visible {
+    outline: none;
+}
+
+.setting-slider:focus-visible::-moz-range-thumb {
+    filter: drop-shadow(0 0 10px rgba(72, 210, 255, 0.75));
+}
+
+/* Hexfire checkbox (replaces pill toggles) */
+@keyframes hexfire-check-pop {
+    0% {
+        opacity: 0;
+        transform: translate(-50%, -50%) scale(0.25) rotate(-8deg);
+    }
+    55% {
+        opacity: 1;
+        transform: translate(-50%, -52%) scale(1.22) rotate(2deg);
+    }
+    100% {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1.12) rotate(0deg);
+    }
+}
+
 .toggle-switch {
+    --hexfire-check-size: 26px;
     position: relative;
-    display: inline-block;
-    width: 50px;
-    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--hexfire-check-size);
+    height: var(--hexfire-check-size);
+    flex-shrink: 0;
+    vertical-align: middle;
+    overflow: visible;
+    cursor: var(--cursor-default);
 }
 
 .toggle-switch input {
+    position: absolute;
+    inset: 0;
     opacity: 0;
-    width: 0;
-    height: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    cursor: inherit;
+    z-index: 2;
 }
 
-.toggle-slider {
+.hexfire-check {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    border-radius: 6px;
+    border: 2px solid rgba(112, 168, 235, 0.42);
+    background: linear-gradient(160deg, rgba(6, 14, 32, 0.96) 0%, rgba(18, 30, 54, 0.9) 100%);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.09),
+        inset 0 -2px 6px rgba(0, 0, 0, 0.35),
+        0 1px 4px rgba(0, 0, 0, 0.3);
+    transition:
+        border-color 0.22s ease,
+        box-shadow 0.28s ease,
+        background 0.22s ease,
+        transform 0.12s ease;
+    pointer-events: none;
+}
+
+.hexfire-check::after {
+    content: '';
     position: absolute;
-    cursor: var(--cursor-default);
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background-color: rgba(255, 255, 255, 0.2);
-    transition: 0.3s;
-    border-radius: 24px;
+    left: 50%;
+    top: 48%;
+    width: 168%;
+    height: 168%;
+    transform: translate(-50%, -50%) scale(0.2);
+    opacity: 0;
+    background: url('assets/images/ui/toggle_check.png') center / contain no-repeat;
+    filter: drop-shadow(0 0 5px rgba(56, 196, 255, 0.45));
+    transition:
+        transform 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+        opacity 0.16s ease,
+        filter 0.22s ease;
+    pointer-events: none;
+    will-change: transform, opacity;
 }
 
-.toggle-slider:before {
-    position: absolute;
-    content: "";
-    height: 18px;
-    width: 18px;
-    left: 3px;
-    bottom: 3px;
-    background-color: white;
-    transition: 0.3s;
-    border-radius: 50%;
+.toggle-switch input:checked + .hexfire-check {
+    border-color: rgba(66, 186, 255, 0.95);
+    background: linear-gradient(160deg, rgba(10, 38, 72, 0.98) 0%, rgba(16, 52, 88, 0.92) 100%);
+    box-shadow:
+        inset 0 0 14px rgba(48, 160, 255, 0.22),
+        0 0 12px rgba(48, 160, 255, 0.38),
+        0 0 0 1px rgba(96, 196, 255, 0.28);
 }
 
-.toggle-switch input:checked + .toggle-slider {
-    background-color: #4CAF50;
+.toggle-switch input:checked + .hexfire-check::after {
+    opacity: 1;
+    filter: drop-shadow(0 0 8px rgba(72, 210, 255, 0.75));
+    animation: hexfire-check-pop 0.34s cubic-bezier(0.34, 1.35, 0.64, 1) forwards;
 }
 
-.toggle-switch input:checked + .toggle-slider:before {
-    transform: translateX(26px);
+.toggle-switch input:not(:checked) + .hexfire-check::after {
+    animation: none;
 }
 
-.toggle-switch input:disabled + .toggle-slider {
-    opacity: 0.45;
+.toggle-switch input:hover + .hexfire-check {
+    border-color: rgba(152, 205, 255, 0.75);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.11),
+        inset 0 -2px 6px rgba(0, 0, 0, 0.32),
+        0 0 10px rgba(64, 160, 255, 0.22);
+}
+
+.toggle-switch input:hover:checked + .hexfire-check::after {
+    filter: drop-shadow(0 0 10px rgba(96, 220, 255, 0.9));
+}
+
+.toggle-switch input:focus-visible + .hexfire-check {
+    outline: 2px solid rgba(255, 159, 67, 0.9);
+    outline-offset: 3px;
+}
+
+.toggle-switch input:active + .hexfire-check {
+    transform: scale(0.93);
+}
+
+.toggle-switch input:active:checked + .hexfire-check::after {
+    transform: translate(-50%, -50%) scale(1.05);
+}
+
+.toggle-switch input:disabled {
     cursor: not-allowed;
 }
 
-.toggle-switch input:disabled:hover + .toggle-slider {
-    box-shadow: none;
+.toggle-switch input:disabled + .hexfire-check {
+    opacity: 0.42;
+    filter: grayscale(0.35) brightness(0.85);
+    cursor: not-allowed;
+}
+
+.toggle-switch input:disabled:hover + .hexfire-check {
+    border-color: rgba(112, 168, 235, 0.42);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.09),
+        inset 0 -2px 6px rgba(0, 0, 0, 0.35),
+        0 1px 4px rgba(0, 0, 0, 0.3);
+}
+
+.toggle-switch input:disabled:checked + .hexfire-check::after {
+    animation: none;
+    opacity: 0.85;
+    transform: translate(-50%, -50%) scale(1.05);
+}
+
+/* Debug mode toggle — red accent */
+.toggle-switch--debug .hexfire-check {
+    border-color: rgba(235, 128, 128, 0.48);
+    background: linear-gradient(160deg, rgba(32, 8, 12, 0.96) 0%, rgba(48, 14, 20, 0.9) 100%);
+}
+
+.toggle-switch--debug input:checked + .hexfire-check {
+    border-color: rgba(255, 92, 92, 0.95);
+    background: linear-gradient(160deg, rgba(72, 14, 22, 0.98) 0%, rgba(96, 20, 28, 0.92) 100%);
+    box-shadow:
+        inset 0 0 14px rgba(255, 56, 56, 0.22),
+        0 0 12px rgba(255, 48, 48, 0.38),
+        0 0 0 1px rgba(255, 120, 120, 0.28);
+}
+
+.toggle-switch--debug .hexfire-check::after {
+    filter: drop-shadow(0 0 5px rgba(255, 88, 88, 0.45));
+}
+
+.toggle-switch--debug input:checked + .hexfire-check::after {
+    filter: drop-shadow(0 0 8px rgba(255, 96, 96, 0.75));
+}
+
+.toggle-switch--debug input:hover + .hexfire-check {
+    border-color: rgba(255, 152, 152, 0.78);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.08),
+        inset 0 -2px 6px rgba(0, 0, 0, 0.32),
+        0 0 10px rgba(255, 64, 64, 0.24);
+}
+
+.toggle-switch--debug input:hover:checked + .hexfire-check::after {
+    filter: drop-shadow(0 0 10px rgba(255, 112, 112, 0.9));
+}
+
+.toggle-switch--debug input:disabled:hover + .hexfire-check {
+    border-color: rgba(235, 128, 128, 0.48);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.09),
+        inset 0 -2px 6px rgba(0, 0, 0, 0.35),
+        0 1px 4px rgba(0, 0, 0, 0.3);
 }
 
 .setting-item.endless-toggle-locked {
     opacity: 0.7;
 }
 
-.toggle-switch input:hover + .toggle-slider {
-    box-shadow: 0 0 8px rgba(76, 175, 80, 0.5);
+@media (prefers-reduced-motion: reduce) {
+    .hexfire-check::after,
+    .toggle-switch input:checked + .hexfire-check::after {
+        animation: none !important;
+        transition-duration: 0.01ms;
+    }
+
+    .toggle-switch input:checked + .hexfire-check::after {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1.12);
+    }
 }
 
 .choice-btn:not(.cta-button) {
@@ -10339,7 +10978,8 @@ body.game-not-started .water-power-legend {
 }
 
 .tower-status-row:hover::after,
-.tower-status-row--settings-open::after {
+.tower-status-row--settings-open::after,
+.tower-status-row--keyboard-active::after {
     pointer-events: auto;
 }
 
@@ -10397,6 +11037,7 @@ body.game-not-started .water-power-legend {
     border-radius: 8px;
     z-index: 0;
     pointer-events: none;
+    transition: background 0.28s ease;
 }
 
 .tower-status-card::after {
@@ -10447,10 +11088,26 @@ body.game-not-started .water-power-legend {
     animation: none;
 }
 
+.tower-status-card.tower-status-card--keyboard-active::before {
+    background: rgba(255, 255, 255, 0.9);
+    animation: none;
+}
+
+.tower-status-card.tower-status-card--keyboard-active::after {
+    border-color: #000000;
+    border-width: 2px;
+    animation: none;
+}
+
 .tower-status-card.tower-status-card--burning:hover::before,
 .tower-status-card.tower-status-card--burning.tower-status-card--settings-open::before {
     animation: none;
     background: rgba(58, 18, 18, 0.72);
+}
+
+.tower-status-card.tower-status-card--burning.tower-status-card--keyboard-active::before {
+    animation: none;
+    background: rgba(255, 255, 255, 0.9);
 }
 
 .tower-status-card > * {
@@ -10894,7 +11551,7 @@ body.left-overlays-collapsed .overlay-debug-selector {
     margin-left: 10px;
 }
 
-/* Color for fire-count, overlayPlacedTowers, and overlayPlacedItems is now set dynamically in updateUI() */
+/* Color for fire-count, overlayDungeonsFloodedThisGroup, and overlayPlacedItems is now set dynamically in updateUI() */
 
 .overlay-timer {
     font-family: "Luckiest Guy", Impact, sans-serif;
@@ -11539,6 +12196,12 @@ body.hint-active .water-power-toggle * {
     z-index: 250000 !important;
 }
 
+#game-tooltip.game-tooltip--temp-powerup-pickup {
+    max-width: max-content !important;
+    width: max-content;
+    padding: 8px 10px !important;
+}
+
 /* Blur layer behind the tooltip - same pattern as modals */
 #game-tooltip::before {
     content: '';
@@ -11749,6 +12412,88 @@ body.hint-active .water-power-toggle * {
 
 .tooltip-hp-stack > .tooltip-health-row {
     display: contents;
+}
+
+/*
+ * Sentinel power grid — row 1: Power | bolts | HP (+ base in col 3)
+ * row 2: 7 hexes/bomb under Power + bolts (cols 1–2), not under HP
+ */
+.tower-tooltip-sentinel-power {
+    display: grid;
+    grid-template-columns: max-content max-content minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    column-gap: 6px;
+    row-gap: 2px;
+    align-items: start;
+    margin-bottom: 4px;
+    width: 100%;
+}
+
+.tower-tooltip-sentinel-power__label {
+    color: #00D9FF;
+    white-space: nowrap;
+    grid-column: 1;
+    grid-row: 1;
+}
+
+.tower-tooltip-sentinel-power__bolts {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    grid-column: 2;
+    grid-row: 1;
+}
+
+.tower-tooltip-sentinel-power__values {
+    grid-column: 3;
+    grid-row: 1 / 3;
+    margin-left: 2px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+}
+
+.tower-tooltip-sentinel-power__main {
+    color: #00D9FF;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    line-height: 1.2;
+}
+
+.tower-tooltip-sentinel-power__hp-icon {
+    width: 16px;
+    height: 16px;
+    image-rendering: crisp-edges;
+    flex-shrink: 0;
+}
+
+.tower-tooltip-sentinel-power__base {
+    color: #00D9FF;
+    font-size: 10px;
+    line-height: 1.15;
+}
+
+.tower-tooltip-sentinel-power__impact {
+    color: #F7375C;
+    grid-column: 1 / 3;
+    grid-row: 2;
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    line-height: 1.2;
+}
+
+.tower-tooltip-sentinel-power__impact img {
+    width: 16px;
+    height: 16px;
+    image-rendering: crisp-edges;
+    flex-shrink: 0;
+    transform: translateY(2px);
 }
 
 .tooltip-health-meta-row {
@@ -12201,15 +12946,37 @@ body.hint-active .water-power-toggle * {
     margin-right: 6px;
 }
 
-/* Story Screen */
+/* Story Screen — Shards of Hexalon (wave group 30) art under the standard dark mask */
 .story-screen {
-    background: rgba(0, 0, 0, 1);
     z-index: 2000;
+}
+
+.story-screen,
+#settingsModal,
+#settingsModalInner,
+#advancedSettingsModal {
+    background-color: #000;
+    background-image: url('assets/images/backgrounds/group30.png');
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
     padding: 0;
+}
+
+.story-screen::before,
+#settingsModal::before,
+#settingsModalInner::before,
+#advancedSettingsModal::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.85);
+    pointer-events: none;
 }
 
 .story-screen-container {
     position: relative;
+    z-index: 1;
     width: 100%;
     height: 100%;
     display: flex;
@@ -14332,7 +15099,7 @@ body.hint-active .water-power-toggle * {
 .placement-new-item-name {
     color: #1FE2F5;
     font-family: "Luckiest Guy", Impact, sans-serif;
-    font-size: 16px;
+    font-size: 26px;
     font-weight: 400;
     text-transform: uppercase;
     word-wrap: break-word;
@@ -14609,6 +15376,26 @@ body.hint-active .water-power-toggle * {
     max-width: 100%;
     margin-inline: auto;
     box-sizing: border-box;
+}
+
+/* Verbose off: spawn % cells are omitted — use 4 columns so rows stay aligned */
+.placement-fire-types-frame--no-spawn-percent {
+    grid-template-columns:
+        36px
+        minmax(0, max-content)
+        5.5rem
+        5.75rem;
+}
+
+.placement-fire-types-frame--no-spawn-percent .placement-fire-type-name {
+    padding-right: 4px;
+}
+
+.placement-fire-types-frame--no-spawn-percent .placement-vortex-type-entry .placement-fire-type-name {
+    max-width: 6.75rem;
+    white-space: normal;
+    line-height: 1.05;
+    text-align: left;
 }
 
 .placement-fire-type-entry {
@@ -15502,7 +16289,7 @@ body:has(.dungeon-reward-overlay) #confirmModal.modal-overlay.active {
     align-items: center;
     justify-content: flex-start;
     width: 100%;
-    max-width: 920px;
+    max-width: 1000px;
     height: 100%;
     min-height: 0;
     margin: 0 auto;
@@ -15564,7 +16351,7 @@ body:has(.dungeon-reward-overlay) #confirmModal.modal-overlay.active {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 31px;
     width: 100%;
-    max-width: 720px;
+    max-width: 960px;
     margin: 0 auto;
 }
 
@@ -16841,44 +17628,39 @@ body:has(#superchargeOptionsModal.active) #confirmModal.modal-overlay.active {
     display: flex;
     flex-direction: row;
     align-items: center;
-    gap: 16px;
+    gap: 31px;
 }
 
-.supercharge-tower-vitals > div:first-child {
-    display: flex !important;
-    flex-direction: column;
-    align-items: center;
-    justify-content: flex-start;
+.supercharge-tower-vitals .supercharge-tower-icon-col {
     flex: 0 0 100px;
     width: 100px;
     min-width: 100px;
     max-width: 100px;
-    gap: 10px !important;
-    padding-bottom: 0 !important;
-    margin-bottom: 0 !important;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
-.supercharge-tower-vitals > div:first-child > div {
-    flex: none !important;
-    width: 100%;
-    padding-left: 0 !important;
-    padding-top: 6px !important;
-    margin-top: 2px;
-    align-items: center !important;
-    gap: 0 !important;
-    position: relative;
-    z-index: 1;
+.supercharge-tower-vitals .supercharge-tower-stats-col {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
 }
 
-.supercharge-tower-vitals > div:first-child > div > div {
+.supercharge-tower-vitals .tower-tooltip-name,
+.supercharge-tower-vitals .supercharge-tower-name {
     color: #ffffff !important;
-    font-size: 13px;
-    text-align: center;
-    line-height: 1.2;
-}
-
-.supercharge-tower-vitals .tower-tooltip-name {
-    color: #ffffff !important;
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-weight: 400;
+    font-size: 25px;
+    line-height: 1.05;
+    text-align: left;
+    align-self: flex-start;
+    white-space: nowrap;
+    transform: translateY(0.12em);
 }
 
 .supercharge-tower-vitals .tower-tooltip-details {
@@ -16902,6 +17684,18 @@ body:has(#superchargeOptionsModal.active) #confirmModal.modal-overlay.active {
     margin-bottom: 0 !important;
 }
 
+.supercharge-tower-vitals .tower-tooltip-details > .tower-tooltip-sentinel-power {
+    display: grid !important;
+    grid-template-columns: 3.6em minmax(0, 1fr);
+    column-gap: 4px;
+    align-items: center;
+    margin-bottom: 0 !important;
+}
+
+.supercharge-tower-vitals .tower-tooltip-sentinel-power__label.supercharge-stat-label {
+    color: #00D9FF;
+}
+
 .supercharge-tower-vitals .supercharge-stat-label {
     white-space: nowrap;
 }
@@ -16917,7 +17711,7 @@ body:has(#superchargeOptionsModal.active) #confirmModal.modal-overlay.active {
     display: inline-flex !important;
     align-items: center;
     gap: 2px;
-    transform: translateY(4px);
+    transform: translateY(1px);
     flex-shrink: 0;
 }
 
@@ -16929,14 +17723,15 @@ body:has(#superchargeOptionsModal.active) #confirmModal.modal-overlay.active {
     flex-shrink: 0;
 }
 
-.supercharge-tower-vitals .tower-tooltip-details img {
-    width: 18px !important;
-    height: 18px !important;
-}
-
-.supercharge-tower-vitals .supercharge-stat-bolts img {
-    width: 22px !important;
-    height: 22px !important;
+/* Value / flame icons (range, speed, power) — one size, not lightning bolts */
+.supercharge-tower-vitals .supercharge-stat-value img[src*="fire_"],
+.supercharge-tower-vitals .supercharge-stat-value .tower-tooltip-sentinel-power__hp-icon {
+    width: 16px !important;
+    height: 16px !important;
+    max-width: 16px !important;
+    max-height: 16px !important;
+    object-fit: contain;
+    flex-shrink: 0;
 }
 
 .supercharge-tower-vitals .tower-tooltip-details .supercharge-track-badge {
@@ -16944,10 +17739,19 @@ body:has(#superchargeOptionsModal.active) #confirmModal.modal-overlay.active {
     height: 25px !important;
 }
 
+/* All range/speed/power/impact level-slot bolts — one size everywhere */
+.supercharge-tower-vitals .tower-tooltip-details img[src*="speed.png"],
+.supercharge-tower-vitals .tower-tooltip-details img[src*="power.png"],
+.supercharge-tower-vitals .tower-tooltip-details img[src*="range.png"],
+.supercharge-tower-vitals .tower-tooltip-details img[src*="impact.png"] {
+    width: 22px !important;
+    height: 22px !important;
+}
+
 .supercharge-tower-vitals .tooltip-tower-icon {
     pointer-events: none;
-    transform: scale(0.86) !important;
-    transform-origin: top center !important;
+    transform: scale(1.075) !important;
+    transform-origin: center center !important;
     width: 64px !important;
     min-width: 64px !important;
     height: 60px;
@@ -17040,7 +17844,7 @@ body:has(#superchargeOptionsModal.active) #confirmModal.modal-overlay.active {
 }
 
 .supercharge-option-values {
-    color: #FFD24A;
+    color: #FFFFFF;
     font-family: "Exo 2", sans-serif;
     font-size: 13px;
     font-weight: 600;
@@ -17049,6 +17853,15 @@ body:has(#superchargeOptionsModal.active) #confirmModal.modal-overlay.active {
 .supercharge-option-arrow {
     color: #FFFFFF;
     margin: 0 6px;
+}
+
+#inventoryGrid #supercharger-inventory .icon .icon-inner {
+    transform: translate(-50%, calc(-50% + 10px));
+}
+
+#inventoryGrid #supercharger-inventory .icon .icon-inner img {
+    height: 76.8px !important;
+    width: auto !important;
 }
 
 #betaAnalysisModal.beta-analysis-overlay {
@@ -17749,6 +18562,11 @@ body:has(#superchargeOptionsModal.active) #confirmModal.modal-overlay.active {
 
 .item-reveal-name {
     margin-top: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: baseline;
+    gap: 0.2em;
     font-family: "Luckiest Guy", Impact, sans-serif;
     font-weight: 400;
     font-size: clamp(36px, 6vw, 58px);
@@ -17760,6 +18578,17 @@ body:has(#superchargeOptionsModal.active) #confirmModal.modal-overlay.active {
     text-shadow:
         0 4px 0 rgba(0, 0, 0, 0.5),
         0 0 22px var(--reveal-glow);
+}
+
+.item-reveal-name-qty {
+    font-family: inherit;
+    font-size: 0.88em;
+    color: #fda801;
+    -webkit-text-stroke: 7px rgba(0, 0, 0, 0.88);
+    paint-order: stroke fill;
+    text-shadow:
+        0 4px 0 rgba(0, 0, 0, 0.5),
+        0 0 18px rgba(253, 168, 1, 0.65);
 }
 
 .item-reveal-desc {

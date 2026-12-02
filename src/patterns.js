@@ -908,7 +908,7 @@ export const HERO_PATTERNS = {
         <span class="text-gradient-rainbow">gradient rainbow</span> <span class="text-cycle-rainbow">cycle rainbow</span><br />
         <span class="text-cycle-water text-wave text-glow">water wave</span> <span class="text-water text-wave-fast">water wave-fast</span><br />
         `,*/ 
-        placement: 'Well met, stranger! I\'m Sir Wickworthy of the <span class="text-grove">Ancient Grove</span>. Come, join in the fight against Hexalon\'s <span class="text-fire text-jitter text-glow">evil flames</span>!', 
+        placement: 'Well met, stranger! I\'m Sir Wickworthy and I patrol these meadows. Come, join in the fight against the <span class="text-fire text-jitter text-glow">evil flames</span>!', 
         complete: 'Indeed, you have come to our aid! I shall call you <span class="text-gradient-water">Swellcrest Waterlord!</span>' 
       },
       { 
@@ -1006,7 +1006,7 @@ export const HERO_PATTERNS = {
         complete: 'I will write a song about you!' 
       },
       { 
-        placement: '"The wondrous <span class="text-wave text-cycle-water">wielder of water</span> wisely wets the world a \'burning, <br />Though wafting smoke doth <span class="text-cycle-fire text-wave">weave and whirl</span>, the water\'s ever churning!" Still working on it... "', 
+        placement: '"The wondrous <span class="text-wave text-cycle-water">wielder of water</span> wisely wets the world a \'burning, <br />Though wafting smoke doth <span class="text-cycle-fire text-wave">weave and whirl</span>, the water\'s ever churning!" Still working on it...', 
         complete: 'How did you like my last tune? You didn\'t say anything...' 
       },
       { 
@@ -1036,7 +1036,7 @@ export const HERO_PATTERNS = {
         complete: 'They say I\'m just a girl, but they can call me a 500 pound underdweller for all I care. Come on, we have work to do!' 
       },
       { 
-        placement: 'You stop the fire, I\'ll plan the trees. We make a good team.', 
+        placement: 'You stop the fire, I\'ll plant the trees. We make a good team.', 
         complete: 'I spoke to Shylen who lives in the Mesa, and she said you made quick work of my mother Faelith\'s onslaught!' 
       },
       { 
@@ -1646,10 +1646,10 @@ export const HERO_PATTERNS = {
     25: { name: 'Grove Incarnate', title: 'The Living', speechBubbles: [
       { 
         placement: 'Fire is a natural element, one that should be harnessed and used for good. It is not a weapon to be used against the innocent.', 
-        complete: 'We discovered something interesting emmanating directly from the core of Hexalon...' 
+        complete: 'I will continue my story...' 
       },
       { 
-        placement: '...A group of beings that have been quietly building their strength over untold eons.', 
+        placement: '...A group of beings within the core of Hexalon have been quietly building their strength over untold eons.', 
         complete: 'The beings we found are alien to our world, and we know not their provenance...' 
       },
       { 
@@ -1657,7 +1657,7 @@ export const HERO_PATTERNS = {
         complete: 'Your rewards are well deserved.' 
       },
       { 
-        placement: 'It was <span class="text-shimmer text-water">Rendwhisp</span> who first saw them, from his patrols high in the skies above Cloudband.', 
+        placement: 'It was <span class="text-shimmer text-water">Rendwhisp</span> who first saw the firelords, from his patrols high in the skies above Cloudband.', 
         complete: 'Another onslought squelched!' 
       },
       { 
@@ -1668,11 +1668,11 @@ export const HERO_PATTERNS = {
     26: { name: 'Grove Incarnate', title: 'The Living', speechBubbles: [
       { 
         placement: 'I noticed in the last wave that The King of Flame\'s source of power seems to be connected to the core of Hexalon itself. Interesting...', 
-        complete: 'Anyway, where was I? Oh yes, Rendwhisp\'s discovery...' 
+        complete: 'Where was I? Oh yes, Rendwhisp\'s discovery...' 
       },
       { 
-        placement: '...A fleeting sight, but enough to confirm our suspicions. The deepest part of Hexalon that us free folk have ever seen is called Earthroot. I believe you\'ve been there before.', 
-        complete: 'Beyond Earthroot lies realms we\'ve never even imagined...' 
+        placement: '...A fleeting sight, but enough to confirm our suspicions. The deepest part of Hexalon that you have been to is called Earthroot.', 
+        complete: 'Beyond Earthroot lies realms you can\'t imagine...' 
       },
       { 
         placement: '...The deepest parts of Hexalon are the realms of the firelords, and we believe they developed secret arts to harness the power of the core itself.', 
@@ -1684,25 +1684,25 @@ export const HERO_PATTERNS = {
       },
       { 
         placement: '...Your fifth battle against the ultimate firelord has come. Make the free folk proud.', 
-        complete: 'Excellent work! As promised, I will tell you the fear that has developed within me...' 
+        complete: 'Excellent work! As promised, I will tell you my fear...' 
       },
     ]},
     27: { name: 'Grove Incarnate', title: 'The Living', speechBubbles: [
       { 
-        placement: 'I wonder... during this next onslaught of fire, will you allow me to more deeply observe what is going on below the surface?', 
-        complete: 'I have discovered that the King of Flame is NOT invincible, nor is he unstoppable...' 
+        placement: 'I wonder... I wonder... hmmm...', 
+        complete: 'Aha! I have discovered that the King of Flame is NOT invincible, nor is he unstoppable...' 
       },
       { 
         placement: '...He is NOT impervious to any device, natural or magical. But there seems to be a catch...', 
-        complete: 'Continue fighting, dear friend. I need time to ponder these new discoveries...' 
+        complete: 'Continue the fight! I need time to ponder these new discoveries...' 
       },
       { 
-        placement: '...The King of Flame seems to be inextricably connected to the core of Hexalon itself.', 
+        placement: '...The King of Flame\'s power seems to be connected to the core of Hexalon itself.', 
         complete: 'It appears that there is a way to destroy him once and for all, but I do not wish to dwell on that just yet...' 
       },
       { 
-        placement: '...after this battle, we continue with the tale of Hexalon\'s first age.', 
-        complete: 'After Rendwhisp\'s discovery, we held a council of the strongest and bravest among us at Stonekeep...' 
+        placement: '...after this battle, I will finish the tale of Hexalon\'s first age.', 
+        complete: 'To continue the tale, after Rendwhisp\'s discovery, we held a council of the strongest and bravest among us at Stonekeep...' 
       },
       { 
         placement: '...Alas I would continue the story, but your sixth encounter has come. Do not give up, we\'re so close to the end!', 
@@ -1712,23 +1712,23 @@ export const HERO_PATTERNS = {
     28: { name: 'Grove Incarnate', title: 'The Living', speechBubbles: [
       { 
         placement: 'This newly assmebled council was called to discuss the future of Hexalon. It was called the War Council. You\'ve met many of its members.', 
-        complete: 'The council made a proclamation...' 
+        complete: 'Wonderful! ...So, the council made a proclamation...' 
       },
       { 
         placement: '...It was determined that we would concentrate our efforts on protecting the Ancient Grove in each realm at all costs.', 
-        complete: 'We were winning the fight for many centuries, but soon it became apparent that the corrupted firelords were not going away...' 
+        complete: 'Your artistry and skill grows stronger Back to the tale...' 
       },
       { 
-        placement: '...They were growing stronger, and we were growing weaker. Something had to be done.', 
-        complete: 'A last ditch effort was made to destroy the firelords once and for all, let by Queen Ardent and her mount Mareveth...' 
+        placement: '...We were winning the fight for many centuries, but soon it became apparent that the tides of war favored the corrupted firelords.', 
+        complete: 'Brilliant showing! To continue...' 
       },
       { 
-        placement: '...We thought we were victorious. We were not. The firelords continued to grow stronger with every passing day.', 
+        placement: '...A last ditch effort was made to destroy the firelords once and for all, led by Queen Ardent and her mount Mareveth. It did nothing to stop them.', 
         complete: 'We are nearing the end of the story, but before we arrive there...' 
       },
       { 
         placement: '...A seventh battle against the King of Flame and his summoned firelords must be fought. Take heart, we will do what we can to hold him off!', 
-        complete: 'A masterful showing. Now we come to the present, and we return to my great fear...' 
+        complete: 'Ahh, momentary relief! Now our tale arrives at the present, and we return to my great fear...' 
       },
     ]},
     29: { name: 'Grove Incarnate', title: 'The Living', speechBubbles: [
@@ -1741,12 +1741,12 @@ export const HERO_PATTERNS = {
         complete: 'I fear that if I\'m right, it means the end of not only you and me, but our entire world...' 
       },
       { 
-        placement: '...My fear is this: the only way to destroy the King of Flame... is to destroy <span class="text-fire text-glow text-uppercase">Hexalon</span> itself!', 
+        placement: '...My fear is this: the only way to destroy the King of Flame... is to destroy <span class="text-fire text-glow text-uppercase">Hexalon</span> itself.', 
         complete: 'Because the King of Flame derives his power directly from Hexalon\'s core, we must destroy Hexalon to stop him...' 
       },
       { 
         placement: '...Though it pains me to say it, I would not risk this evil spreading to other worlds.', 
-        complete: 'I know that is a heavy burden to bear, but I believe it is our only hope.' 
+        complete: 'I know your burden is truly heavy, but destroying Hexalon is what must be done.' 
       },
       { 
         placement: 'This is it, the eighth and final battle against the King of Flame. Should you succeed, this world will be no more. At least, it will not be recognizable as such. But we have to do this for the sake of the cosmos.', 
@@ -1755,7 +1755,7 @@ export const HERO_PATTERNS = {
     ]},
     30: { name: 'Grove Incarnate', title: 'The Living', speechBubbles: [
       { 
-        placement: 'Look! Only pieces and fragments of Hexalon remain. They will eventually be completely swallowed by the Blackfyre, and all the firelords will be swallowed up with it, like a snake eating its tail. Come, we die together in a blaze of glory. I will see you in the next life, dear cherished friend and savior of Hexalon!!'
+        placement: 'Look! Only pieces and fragments of Hexalon remain. They will eventually be swallowed by the Blackfyre, and all the firelords will be swallowed up with it, like a snake devouring its tail. Come, let us call on all the powerful free folk to make our last, glorious stand!!'
       },
     ]},
   };

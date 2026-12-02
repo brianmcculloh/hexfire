@@ -1,6 +1,15 @@
 // Mystery Item System - Manages mystery items that spawn on the map
 
-import { CONFIG, getFireTypeConfig, addPlayerScore, getPowerUpMultiplier, getHeroPowerMysteryItemSpawnMultiplier, getHeroPowerFireDamageResistanceMultiplier } from '../config.js';
+import {
+  CONFIG,
+  getFireTypeConfig,
+  addPlayerScore,
+  getPowerUpMultiplier,
+  getHeroPowerMysteryItemSpawnMultiplier,
+  getHeroPowerFireDamageResistanceMultiplier,
+  isMysteryItemAvailableAtWave,
+  getMysteryItemUnlockWaveInGroup,
+} from '../config.js';
 import { heroThrowSpecFromOptions, isHeroThrowInFlight, isValidMysteryDropHex } from './currencyItemSystem.js';
 import { isImmuneToActiveWaterHit, markSpawnedDuringWaterHit } from '../utils/waterHitPass.js';
 import { getNeighbors } from '../utils/hexMath.js';
@@ -77,13 +86,10 @@ export class MysteryItemSystem {
    * @returns {string} Mystery item ID
    */
   getRandomMysteryItemId() {
-    const currentWaveGroup = this.gameState.waveSystem?.currentWaveGroup || 1;
-    
     // Filter to only available items
-    const availableItems = Object.values(CONFIG.MYSTERY_ITEMS).filter(item => {
-      const availableAtWaveGroup = item.availableAtWaveGroup || 999;
-      return currentWaveGroup >= availableAtWaveGroup;
-    });
+    const availableItems = Object.values(CONFIG.MYSTERY_ITEMS).filter((item) =>
+      isMysteryItemAvailableAtWave(item, this.gameState),
+    );
     
     if (availableItems.length === 0) return null; // No items available yet
     
@@ -118,21 +124,21 @@ export class MysteryItemSystem {
     if (!this.gameState.wave?.isActive) return; // Only spawn during active waves
     if (this.gameState.tutorialMode) return; // No mystery items during tutorial
     
-    // Check if any items are available at current wave group
-    const currentWaveGroup = this.gameState.waveSystem?.currentWaveGroup || 1;
-    const availableItems = Object.values(CONFIG.MYSTERY_ITEMS).filter(item => {
-      const availableAtWaveGroup = item.availableAtWaveGroup || 999;
-      return currentWaveGroup >= availableAtWaveGroup;
-    });
+    const availableItems = Object.values(CONFIG.MYSTERY_ITEMS).filter((item) =>
+      isMysteryItemAvailableAtWave(item, this.gameState),
+    );
     if (availableItems.length === 0) return; // No items available yet
-    
-    // Find the earliest wave group when any item becomes available
-    const earliestWaveGroup = Math.min(...availableItems.map(item => item.availableAtWaveGroup || 999));
     
     // Calculate scaled spawn chance based on wave number for each item type
     const currentWave = this.gameState.wave?.number || 1;
     const wavesPerGroup = CONFIG.WAVES_PER_GROUP || 5;
-    const minWaveNumber = (earliestWaveGroup - 1) * wavesPerGroup + 1;
+    const minWaveNumber = Math.min(
+      ...availableItems.map((item) => {
+        const unlockWg = Math.max(1, Math.floor(Number(item.availableAtWaveGroup)) || 999);
+        const unlockWig = getMysteryItemUnlockWaveInGroup(item);
+        return (unlockWg - 1) * wavesPerGroup + unlockWig;
+      }),
+    );
     const wavesSinceMin = Math.max(0, currentWave - minWaveNumber + 1);
     const scalingFactor = CONFIG.MYSTERY_ITEM_SPAWN_SCALING || 0.15;
     

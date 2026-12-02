@@ -597,7 +597,7 @@ export class FireSystem {
 
   /**
    * Lightning bolt + strike SFX with no hex state change (e.g. vortex hexes on a path sweep).
-   * `options.super` draws the boss-vortex bolt (jagged, longer, thicker) instead of a normal strike.
+   * `options.super` draws the boss-vortex bolt (standard path, held longer, white/purple) instead of a normal strike.
    * @param {number} q
    * @param {number} r
    * @param {string} [fireType]
@@ -612,8 +612,9 @@ export class FireSystem {
       renderer?.spawnLightningEffect?.(q, r, type, superBolt ? { super: true } : null);
       renderer?.hexFlashes?.set(`${q},${r}`, {
         startTime: performance.now(),
-        duration: superBolt ? 420 : 280,
-        color: 'fire',
+        duration: superBolt ? 2200 : 280,
+        color: superBolt ? 'vortex-super' : 'fire',
+        opacityScale: superBolt ? 1.65 : 1,
       });
     } catch (e) {
       // ignore render side errors

@@ -2,16 +2,20 @@
 
 Queue:
 
-Need to do a hunter run and see how easy that is to accomplish, and make sure the required minimum number is doable but still feels hard and somewhat hurts chances of getting the other two awards.
-
 Current/next playtest notes:
     --as i go, tie in the end speech to beginning speeches for all heroes to create more conversational text
     --increased starting currency to 20k and increased tower prices across the board
     --reduced award amounts and streak amounts after wg10 this run because i had too much money
     --reworked shields and suppression bombs - burning containers weren't really hurting towers a lot but they were stacked with shields so see if same thing happens next run
+    --by wg29 no towers were losing any health from fires or burning containers, and shields never seemed to matter
+        --increase dps of burning vaults?
+    --Need to do a hunter run and see how easy that is to accomplish, and make sure the required minimum number is doable but still feels hard and somewhat hurts chances of getting the other two awards.
+    --jet towers never lost health in wave group 30 because their DPS was higher than blackfyre dps
 
-Bug: check if tips are reset and specialty is gained, does the sequencing result in the game resuming during spending the specialty plans?
-
+Playthroughs needed after mechanics are solidified
+    --a complete run to figure out end game currency and price scaling
+    --a run chasing all three different archetypes
+    --a run to figure out difficulty
 
 
 

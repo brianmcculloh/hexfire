@@ -865,10 +865,16 @@ function createTradeArrowElement() {
   return img;
 }
 
-function applyRewardBundleToPlayer(gameState, rewardBundle) {
+/**
+ * @param {import('../main.js').GameState | null | undefined} gameState
+ * @param {object[]} rewardBundle
+ * @param {{ ignoreRunUnlockGates?: boolean }} [options] - Guaranteed rewards (e.g. specialty milestones) skip shop/wave gates.
+ */
+function applyRewardBundleToPlayer(gameState, rewardBundle, options = {}) {
+  const ignoreRunUnlockGates = options.ignoreRunUnlockGates === true;
   for (const part of rewardBundle) {
     if (!part || !part.type) continue;
-    if (!isWeightedRewardUnlockedInRun(gameState, part)) continue;
+    if (!ignoreRunUnlockGates && !isWeightedRewardUnlockedInRun(gameState, part)) continue;
     const n = part.count != null && part.count > 0 ? Math.floor(part.count) : 1;
     if (part.type === 'upgrade_plans') {
       gameState.player.upgradePlans = (gameState.player.upgradePlans || 0) + n;

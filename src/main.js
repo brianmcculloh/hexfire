@@ -1,6 +1,6 @@
 // Main Entry Point - Initializes and starts the game
 
-import { CONFIG, getWaveExtinguishPar, getFireTypeConfig, getSuppressionBombCost, getSuppressionBombTotalUses, getSuppressionBombMaxLevel, clampSuppressionBombLevel, normalizePurchasedSuppressionBombs, getEffectiveSuppressionBombPower, getShieldCost, getShieldHealth, getShieldItemSpriteFilename, clampShieldLevel, getSuppressionBundleItemSpritePath, getLevelThreshold, getLevelTierSpritePath, getTowerUnlockStatus, getPlayerLevel, getTowerPower, getPulsingPower, getPulsingAttackInterval, getRainPower, getBomberPower, getBomberAttackInterval, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, addPlayerScore, getPowerUpGraphicFilename, getPermanentPowerUpShopPurchaseCost, getPermanentPowerUpShopCostIncrease, getPowerUpShopPurchases, getMovementTokenShopCost, getPartsVoucherShopCost, getUpgradePlanShopCost, getTownUpgradeShopCost, getTowerRepairShopCost, getTowerSellbackShopCost, getEscalatingShopBulkCost, getShieldShopCost, getSuppressionBombShopCost, getEmpShopCost, getHexelixirShopCost, getSuppressionBundleShopCost, pickRandomSuppressionBundleLevel, getShieldPurchasesForLevel, getSuppressionBombPurchasesForLevel, getEmpPurchasesForRun, getHexelixirPurchasesForRun, getTimepiecePurchasesForRun, getTimepieceShopCost, getTotalSuppressionBombUnitsPurchased, getTowerShopCost, getTowerPurchasesForType, getTowerBaseShopCost, getArtifactById, isTowerRepairShopUnlocked, getWaveGroupName, formatActiveWaveTimerText, formatClockMinutesSeconds, formatWaveGroupSlotDisplay, formatPowerUpStackEffectSummary, getPermanentPowerUpDescription, getTempPowerUpDescription, resolveWaterTankTypeIdFromPoolRow, isWaterTankTypeAvailableAtWaveGroup, getSentinelTurretSizeMultiplier, getPerimeterTurretSizeMultiplier, getPerimeterTurretOffsetPx, getChargeTurretHeightMultiplier, getChargeTurretAspectRatio, getChargeTurretOffsetPx, getHealthBarFillColor, applyCurrencyGainBonuses, formatWaterDamageRate, getTowerSuperchargedAttrs, getTowerReachedSuperchargeLevelAttrs, canTowerBeUpgraded, getHeroBlessingVisualTargets, isItemHeroBlessedVisually, getHeroBlessingEnhancementTooltipHtmlForItem } from './config.js';
+import { CONFIG, getWaveExtinguishPar, getFireTypeConfig, getSuppressionBombCost, getSuppressionBombTotalUses, getSuppressionBombMaxLevel, clampSuppressionBombLevel, normalizePurchasedSuppressionBombs, getEffectiveSuppressionBombPower, getShieldCost, getShieldHealth, getShieldItemSpriteFilename, clampShieldLevel, getSuppressionBundleItemSpritePath, getLevelThreshold, getLevelTierSpritePath, getTowerUnlockStatus, getPlayerLevel, getTowerPower, getPulsingPower, getPulsingAttackInterval, getRainPower, getBomberPower, getBomberAttackInterval, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, addPlayerScore, getPowerUpGraphicFilename, getPermanentPowerUpShopPurchaseCost, getPermanentPowerUpShopCostIncrease, getPowerUpShopPurchases, getMovementTokenShopCost, getPartsVoucherShopCost, getUpgradePlanShopCost, getTownUpgradeShopCost, getTowerRepairShopCost, getTowerSellbackShopCost, getEscalatingShopBulkCost, getShieldShopCost, getSuppressionBombShopCost, getEmpShopCost, getHexelixirShopCost, getSuppressionBundleShopCost, pickRandomSuppressionBundleLevel, getShieldPurchasesForLevel, getSuppressionBombPurchasesForLevel, getEmpPurchasesForRun, getHexelixirPurchasesForRun, getTimepiecePurchasesForRun, getTimepieceShopCost, getTotalSuppressionBombUnitsPurchased, getTowerShopCost, getTowerPurchasesForType, getTowerBaseShopCost, getArtifactById, isTowerRepairShopUnlocked, getWaveGroupName, formatActiveWaveTimerText, formatClockMinutesSeconds, formatWaveGroupSlotDisplay, formatPowerUpStackEffectSummary, getPermanentPowerUpDescription, getTempPowerUpDescription, resolveWaterTankTypeIdFromPoolRow, isWaterTankTypeAvailable, getSentinelTurretSizeMultiplier, getPerimeterTurretSizeMultiplier, getPerimeterTurretOffsetPx, getChargeTurretHeightMultiplier, getChargeTurretAspectRatio, getChargeTurretOffsetPx, getHealthBarFillColor, applyCurrencyGainBonuses, formatWaterDamageRate, getTowerSuperchargedAttrs, getTowerReachedSuperchargeLevelAttrs, canTowerBeUpgraded, getHeroBlessingVisualTargets, isItemHeroBlessedVisually, getHeroBlessingEnhancementTooltipHtmlForItem } from './config.js';
 import { filterWeightedRewardPool } from './utils/rewardPoolUnlocks.js';
 import {
   showConfirmModal,
@@ -27,12 +27,14 @@ import {
   GROUP_FEAT_IDS,
   GROUP_FEAT_LABELS,
   getGroupFeatSpriteUrl,
+  getHunterMinFloodsForWaveGroup,
   groupFeatAwardCollectionTooltipHtml,
   hasAnyGroupFeatAwardsThisRun,
 } from './systems/groupFeatSystem.js';
 import {
   normalizeMaxFiresExtinguishedByWave,
   normalizeMaxVortexesExtinguishedByWave,
+  wirePlacementNewMapItemTooltips,
 } from './systems/waveGroupStatsBuilder.js';
 import { ProgressionSystem } from './systems/progressionSystem.js';
 import { SuppressionBombSystem } from './systems/suppressionBombSystem.js';
@@ -51,7 +53,13 @@ import { forceCloseDungeonRewardOverlay } from './utils/dungeonRewardUI.js';
 import { VortexSystem } from './systems/vortexSystem.js';
 import { ArtifactSystem } from './systems/artifactSystem.js';
 import { SixagonSystem } from './systems/sixagonSystem.js';
-import { forceCloseItemReveal, isItemRevealEventTarget } from './utils/itemReveal.js';
+import { forceCloseItemReveal, isItemRevealEventTarget, isItemRevealOpen } from './utils/itemReveal.js';
+import {
+  deferAfterMapPresentation,
+  isMapPresentationActive,
+  isMapPresentationDeferPending,
+  resetMapPresentationUiWaits,
+} from './utils/mapPresentationDefer.js';
 import { fitCheebryCornerWrap } from './utils/cheebryCorner.js';
 import { HexalonSampleSystem, areHexalonSamplesUnlocked, getHexalonSampleStack } from './systems/hexalonSampleSystem.js';
 import { HintSystem } from './systems/hintSystem.js';
@@ -63,7 +71,7 @@ import { Renderer } from './utils/renderer.js';
 import { InputHandler, CURSOR_DEFAULT, CURSOR_DRAG, CURSOR_PLUS, CURSOR_X, setBodyCursor } from './utils/inputHandler.js';
 import { NotificationSystem, normalizeNotificationLevel, showActionToast } from './utils/notifications.js';
 import { normalizeTooltipLevel, shopOriginalCostNote, shopPriceLockedNote } from './utils/tooltip.js';
-import { saveGame, loadGame, renameSave, deleteSave, hasSaveData, getSaveInfo, warmSaveListSummaries, applyLoadedState, repairStoredSave, saveTutorialState, loadTutorialState, clearTutorialState, formatTimestamp } from './utils/saveLoad.js';
+import { saveGame, loadGame, renameSave, deleteSave, hasSaveData, getSaveInfo, warmSaveListSummaries, applyLoadedState, repairStoredSave, stripDungeonEntrancesFromStoredSave, saveTutorialState, loadTutorialState, clearTutorialState, formatTimestamp } from './utils/saveLoad.js';
 import { setLocalStorageItemWithRetry, trimLeaderboard, trimRunHistory } from './utils/localStorageQuota.js';
 import { submitFeedbackReport } from './utils/feedbackReport.js';
 import { initTowerStatusPanel, syncMapTowersScrollMaxHeight } from './utils/towerStatusPanel.js';
@@ -78,6 +86,7 @@ import {
   showMovementTokenSellbackModal,
 } from './utils/tokenVoucherUI.js';
 import { attachAutoShieldsButton, initAutoShieldsUI } from './utils/autoShieldsUI.js';
+import { attachAutoSuppressionButton, initAutoSuppressionUI } from './utils/autoSuppressionUI.js';
 import { fetchLeaderboard, submitRunScore, flushPendingLeaderboardSubmit, getLeaderboardSubmitSkipReason, resetAllLeaderboards } from './utils/leaderboard.js';
 import { flushPendingBetaSubmit, installBetaPageHide, submitBetaTelemetry } from './utils/betaTelemetry.js';
 import { openBetaAnalysisModal, wireBetaAnalysisModal } from './utils/betaAnalysisUI.js';
@@ -122,6 +131,7 @@ import { getTempPowerUpTimeReference } from './utils/tempPowerUpClock.js';
 import {
   invalidateHeroBlessingDomSync,
   markHeroBlessingTarget,
+  purgeAllHeroBlessingHolos,
   repairBottomEdgePowerUpHudHolos,
 } from './utils/heroBlessingVisual.js';
 import {
@@ -224,6 +234,8 @@ const gameState = {
   notificationSystem: null,
   towers: [],
   selectedTowerId: null,
+  /** Last map tower the player clicked, dragged, or rotated (persists after hover deselect). */
+  lastInteractedTowerId: null,
   placementPreview: null,
   tickCount: 0,
   isPaused: false,
@@ -338,6 +350,8 @@ const gameState = {
   groupFeatStreaks: emptyGroupFeatStreaks(),
   groupFeatAwardCounts: emptyGroupFeatStreaks(),
   groupFeatStreakPeaks: emptyGroupFeatStreaks(),
+  /** Per dungeon level: 0–1 empty-chance reduction from prior wave-group floods (1% per flood). */
+  dungeonEmptyChanceReductionByLevel: {},
   
   // Scenario-specific unlocks (null when not in scenario mode)
   scenarioUnlockedItems: null,
@@ -634,10 +648,11 @@ function init() {
   // Initialize text effects - processes .text-wave and .text-wave-fast, watches for new content
   initTextEffects();
   
+  syncAudioEnabledFlagsFromVolumes();
   // Initialize audio (volumes and enabled from CONFIG; SFX preloaded; context unlocked on first user gesture)
   AudioManager.init({
-    sfxEnabled: CONFIG.AUDIO_SFX_ENABLED !== false,
-    musicEnabled: CONFIG.AUDIO_MUSIC_ENABLED !== false,
+    sfxEnabled: CONFIG.AUDIO_SFX_ENABLED,
+    musicEnabled: CONFIG.AUDIO_MUSIC_ENABLED,
     sfxVolume: CONFIG.AUDIO_SFX_VOLUME ?? 0.8,
     musicVolume: CONFIG.AUDIO_MUSIC_VOLUME ?? 0.2,
     sfxPaths: CONFIG.AUDIO_SFX_PATHS || {},
@@ -1599,6 +1614,9 @@ function init() {
 
   function setMovementTokenMode(active) {
     const on = !!active;
+    if (on) {
+      gameState.inputHandler?.releaseHeldInventoryOnGameplayInterrupt?.();
+    }
     gameState.isMovementTokenMode = on;
     if (on) {
       snapshotMovementTokenOrigins();
@@ -1617,6 +1635,9 @@ function init() {
   }
 
   function setRepairSelectionMode(active) {
+    if (active) {
+      gameState.inputHandler?.releaseHeldInventoryOnGameplayInterrupt?.();
+    }
     gameState.isRepairSelectionMode = !!active;
     document.body.classList.toggle('repair-selection-mode', !!active);
     if (active) {
@@ -1628,6 +1649,9 @@ function init() {
   }
 
   function setPartsRecycleMode(active) {
+    if (active) {
+      gameState.inputHandler?.releaseHeldInventoryOnGameplayInterrupt?.();
+    }
     gameState.isPartsRecycleMode = !!active;
     document.body.classList.toggle('parts-recycle-mode', !!active);
     if (active) {
@@ -1811,6 +1835,7 @@ function init() {
   initChargeModeUI(gameState);
   initTokenVoucherUI();
   initAutoShieldsUI();
+  initAutoSuppressionUI();
   window.renderer = gameState.renderer;
   window.gameLoop = gameLoop;
   window.applyWaveJumpAfterVictory = applyWaveJumpAfterVictory;
@@ -1839,6 +1864,8 @@ function init() {
   window.handleGameOver = handleGameOver;
   window.repairHexfireAutosave = () => repairStoredSave(null);
   window.repairHexfireSaveSlot = (slot) => repairStoredSave(slot);
+  window.stripHexfireDungeonEntrancesFromAutosave = () => stripDungeonEntrancesFromStoredSave(null);
+  window.stripHexfireDungeonEntrancesFromSaveSlot = (slot) => stripDungeonEntrancesFromStoredSave(slot);
   // High-frequency callers (e.g. fire ignite/extinguish loops) should call this instead of
   // updateUI() directly: it coalesces N calls per frame down to a single updateUI() pass.
   // Avoids DOM thrash when many fires change state in rapid succession during a wave.
@@ -2776,6 +2803,9 @@ function init() {
     const clicked = e.target.closest('button, [role="button"], .scenario-dropdown-option, .scenario-dropdown-selected');
     if (!clicked || !window.AudioManager) return;
     if (clicked.closest('[data-no-click-sfx="1"]')) return;
+    // Main settings custom dropdowns use setting-updated.wav (menus may be reparented to body).
+    if (e.target.closest('.settings-dropdown-menu')) return;
+    if (clicked.closest('#settingsModalInner .setting-row-dropdown')) return;
     window.AudioManager.playSFX('button1');
   }, true);
   
@@ -3784,6 +3814,22 @@ function buildFiresExtinguishedTooltipHtml() {
   return `<div style="color: #FFFFFF; font-size: 13px; line-height: 1.5;">${escapeTooltipText(text)}</div>`;
 }
 
+/** Dungeon entrances flooded (extinguished) this wave group — HUD stat + Hunter Award requirement. */
+function buildDungeonsFloodedThisGroupTooltipHtml() {
+  const flooded = Math.max(0, Math.floor(Number(gameState?.wave?.dungeonsFloodedThisGroup) || 0));
+  const waveGroup = Math.max(
+    1,
+    Math.floor(Number(gameState.waveSystem?.currentWaveGroup ?? gameState?.wave?.currentGroup) || 1),
+  );
+  const hunterMin = getHunterMinFloodsForWaveGroup(waveGroup);
+  const hunterLine =
+    hunterMin === 1
+      ? 'Hunter Award: flood 1 or more dungeon entrances this wave group.'
+      : `Hunter Award: flood ${hunterMin} or more dungeon entrances this wave group.`;
+  const text = `Current number of dungeon entrances flooded this wave group. ${hunterLine}`;
+  return `<div style="color: #FFFFFF; font-size: 13px; line-height: 1.5;">${escapeTooltipText(text)}</div>`;
+}
+
 // Setup tooltips for overlay panel rows (XP, town health, score, currency, etc.)
 function setupOverlayTooltips() {
   document.querySelectorAll('.overlay-row-tooltip').forEach((row) => {
@@ -3807,6 +3853,21 @@ function setupOverlayTooltips() {
         const tooltipSystem = gameState?.inputHandler?.tooltipSystem;
         if (!tooltipSystem) return;
         tooltipSystem.show(buildFiresExtinguishedTooltipHtml(), e.clientX, e.clientY);
+      });
+      row.addEventListener('mouseleave', () => {
+        gameState?.inputHandler?.tooltipSystem?.hide();
+      });
+      row.addEventListener('mousemove', (e) => {
+        const ts = gameState?.inputHandler?.tooltipSystem;
+        if (ts?.currentContent) ts.updateMousePosition(e.clientX, e.clientY);
+      });
+      return;
+    }
+    if (row.id === 'overlayDungeonsFloodedThisGroupTip') {
+      row.addEventListener('mouseenter', (e) => {
+        const tooltipSystem = gameState?.inputHandler?.tooltipSystem;
+        if (!tooltipSystem) return;
+        tooltipSystem.show(buildDungeonsFloodedThisGroupTooltipHtml(), e.clientX, e.clientY);
       });
       row.addEventListener('mouseleave', () => {
         gameState?.inputHandler?.tooltipSystem?.hide();
@@ -4766,6 +4827,8 @@ function restoreActionPauseLoop() {
  * @param {{ loop?: 'upgrade' | 'ambient' }} [options]
  */
 function pauseGameWithAudio(options = {}) {
+  gameState.inputHandler?.releaseHeldInventoryOnGameplayInterrupt?.();
+
   const am = window.AudioManager;
   if (options.loop === 'upgrade') am?.setPauseLoop?.('upgrade_loop');
   else if (options.loop === 'ambient') am?.setPauseLoop?.('ambient_loop');
@@ -4856,7 +4919,7 @@ function midWaveArtifactTradeHoldsPause(options) {
 }
 
 function resumeGameWithAudio(options = {}) {
-  if (gameState.progressionSystem?.isComboLevelUpRevealPending?.()) {
+  if (gameState.progressionSystem?.shouldHoldWaveForLevelUpReveal?.() || isMapPresentationDeferPending()) {
     if (window.syncPauseButton) window.syncPauseButton();
     return;
   }
@@ -4900,7 +4963,7 @@ function resumeGameWithAudio(options = {}) {
  * @param {{ force?: boolean }} [options]
  */
 function resumeGameSilently(options = {}) {
-  if (gameState.progressionSystem?.isComboLevelUpRevealPending?.()) {
+  if (gameState.progressionSystem?.shouldHoldWaveForLevelUpReveal?.() || isMapPresentationDeferPending()) {
     if (window.syncPauseButton) window.syncPauseButton();
     return;
   }
@@ -4955,6 +5018,7 @@ function shouldUnpauseAfterModalClose() {
  */
 function resumeGameAfterModalClose({ withAudio = false } = {}) {
   if (!window.gameLoop?.isPaused) return;
+  if (isItemRevealOpen()) return;
   if (!shouldUnpauseAfterModalClose()) return;
   // Keep the game paused when the player had clicked Pause, or a mid-wave load has not been resumed yet
   if (playerPauseBlocksAutoResume()) {
@@ -5068,6 +5132,7 @@ function openSettingsModalInner() {
   const settingsModalInner = document.getElementById('settingsModalInner');
   if (settingsModalInner) {
     openModalOverlay(settingsModalInner);
+    requestAnimationFrame(() => refreshAllSettingSliderFills());
   }
 }
 
@@ -5091,10 +5156,15 @@ function openAdvancedSettingsModal() {
   const openAdvanced = () => {
     if (advancedSettingsModal) openModalOverlay(advancedSettingsModal);
   };
+  const afterOpen = () => requestAnimationFrame(() => refreshAllSettingSliderFills());
   if (settingsModalInner?.classList.contains('active')) {
-    crossfadeModalOverlays(settingsModalInner, openAdvanced, { toEl: advancedSettingsModal });
+    crossfadeModalOverlays(settingsModalInner, () => {
+      openAdvanced();
+      afterOpen();
+    }, { toEl: advancedSettingsModal });
   } else {
     openAdvanced();
+    afterOpen();
   }
 }
 
@@ -5121,6 +5191,7 @@ function renderMetaProgressionGallery() {
   const grid = document.getElementById('metaProgressionUnlockGrid');
   if (!grid) return;
   grid.innerHTML = buildMetaProgressionGalleryHtml(gameState);
+  wirePlacementNewMapItemTooltips(grid);
 }
 
 function openMetaProgressionModal() {
@@ -5227,9 +5298,27 @@ function sliderPctToWaterVisibility(pct) {
  * @returns {string}
  */
 function formatWaterVisibilityLabel(pct) {
-  if (pct <= WATER_VISIBILITY_UI_MIN) return 'min';
-  if (pct >= WATER_VISIBILITY_UI_MAX) return 'max';
+  if (pct <= WATER_VISIBILITY_UI_MIN) return 'Minimum';
+  if (pct >= WATER_VISIBILITY_UI_MAX) return 'Maximum';
   return `${pct}%`;
+}
+
+function syncAudioEnabledFlagsFromVolumes() {
+  const sfxVol = Math.max(0, Math.min(1, Number(CONFIG.AUDIO_SFX_VOLUME) || 0));
+  const musicVol = Math.max(0, Math.min(1, Number(CONFIG.AUDIO_MUSIC_VOLUME) || 0));
+  CONFIG.AUDIO_SFX_VOLUME = sfxVol;
+  CONFIG.AUDIO_MUSIC_VOLUME = musicVol;
+  CONFIG.AUDIO_SFX_ENABLED = sfxVol > 0;
+  CONFIG.AUDIO_MUSIC_ENABLED = musicVol > 0;
+}
+
+function applyAudioVolumesToManager() {
+  if (!window.AudioManager) return;
+  syncAudioEnabledFlagsFromVolumes();
+  window.AudioManager.setSFXEnabled(CONFIG.AUDIO_SFX_ENABLED);
+  window.AudioManager.setMusicEnabled(CONFIG.AUDIO_MUSIC_ENABLED);
+  window.AudioManager.setSFXVolume(CONFIG.AUDIO_SFX_VOLUME);
+  window.AudioManager.setMusicVolume(CONFIG.AUDIO_MUSIC_VOLUME);
 }
 
 const DEFAULT_SETTINGS = {
@@ -5246,12 +5335,14 @@ const DEFAULT_SETTINGS = {
   SCREEN_SHAKE_ENABLED: CONFIG.SCREEN_SHAKE_ENABLED,
   ENABLE_HINTS: CONFIG.ENABLE_HINTS,
   SHOW_FPS_COUNTER: CONFIG.SHOW_FPS_COUNTER,
+  VERBOSE_INFO: CONFIG.VERBOSE_INFO,
   SHOW_WATER_POWER_OVERLAY: CONFIG.SHOW_WATER_POWER_OVERLAY,
   MAP_ZOOM: CONFIG.MAP_ZOOM,
   TOOLTIP_LEVEL: CONFIG.TOOLTIP_LEVEL,
   NOTIFICATION_LEVEL: CONFIG.NOTIFICATION_LEVEL,
   SIMPLIFIED_WATER_VISUALS: CONFIG.SIMPLIFIED_WATER_VISUALS,
   SIMPLIFIED_FIRE_VISUALS: CONFIG.SIMPLIFIED_FIRE_VISUALS,
+  DISABLE_HERO_BLESSING_VISUALS: CONFIG.DISABLE_HERO_BLESSING_VISUALS,
   WATER_VISIBILITY: CONFIG.WATER_VISIBILITY,
   DISABLE_ALL_WATER_EFFECTS: CONFIG.DISABLE_ALL_WATER_EFFECTS,
   AUDIO_SFX_ENABLED: CONFIG.AUDIO_SFX_ENABLED,
@@ -5319,10 +5410,17 @@ function loadUserSettings() {
       const v = CONFIG.DISABLE_ALL_WATER_EFFECTS;
       CONFIG.DISABLE_ALL_WATER_EFFECTS = v === true || v === 1 || v === 'true';
     }
+    if (typeof CONFIG.DISABLE_HERO_BLESSING_VISUALS !== 'boolean') {
+      const v = CONFIG.DISABLE_HERO_BLESSING_VISUALS;
+      CONFIG.DISABLE_HERO_BLESSING_VISUALS = v === true || v === 1 || v === 'true';
+    }
     if (typeof CONFIG.ENABLE_HINTS !== 'boolean') {
       const v = CONFIG.ENABLE_HINTS;
       CONFIG.ENABLE_HINTS = v !== false && v !== 0 && v !== 'false';
     }
+    CONFIG.VERBOSE_INFO = CONFIG.VERBOSE_INFO === true
+      || CONFIG.VERBOSE_INFO === 1
+      || CONFIG.VERBOSE_INFO === 'true';
     CONFIG.SHOW_WATER_POWER_OVERLAY = CONFIG.SHOW_WATER_POWER_OVERLAY === true
       || CONFIG.SHOW_WATER_POWER_OVERLAY === 1
       || CONFIG.SHOW_WATER_POWER_OVERLAY === 'true';
@@ -5390,6 +5488,14 @@ function loadUserSettings() {
         savedSettings.MAX_VORTEXES_EXTINGUISHED_BY_WAVE
       );
     }
+    // Legacy mute toggles → 0% volume; enabled state is derived from volume only.
+    if (savedSettings.AUDIO_SFX_ENABLED === false) {
+      CONFIG.AUDIO_SFX_VOLUME = 0;
+    }
+    if (savedSettings.AUDIO_MUSIC_ENABLED === false) {
+      CONFIG.AUDIO_MUSIC_VOLUME = 0;
+    }
+    syncAudioEnabledFlagsFromVolumes();
   } catch (error) {
     console.error('Failed to load user settings:', error);
   } finally {
@@ -5408,6 +5514,7 @@ function loadUserSettings() {
  * Save user settings to localStorage
  */
 function saveUserSettings() {
+  syncAudioEnabledFlagsFromVolumes();
   try {
     const settings = {
       ENDLESS_MODE: gameState.meta?.endlessMode ?? false,
@@ -5435,12 +5542,14 @@ function saveUserSettings() {
       SCREEN_SHAKE_ENABLED: CONFIG.SCREEN_SHAKE_ENABLED,
       ENABLE_HINTS: CONFIG.ENABLE_HINTS !== false,
       SHOW_FPS_COUNTER: CONFIG.SHOW_FPS_COUNTER === true,
+      VERBOSE_INFO: CONFIG.VERBOSE_INFO === true,
       SHOW_WATER_POWER_OVERLAY: CONFIG.SHOW_WATER_POWER_OVERLAY === true,
       MAP_ZOOM: snapMapZoomLevel(CONFIG.MAP_ZOOM ?? CONFIG.MAP_ZOOM_DEFAULT ?? 1),
       TOOLTIP_LEVEL: normalizeTooltipLevel(CONFIG.TOOLTIP_LEVEL),
       NOTIFICATION_LEVEL: normalizeNotificationLevel(CONFIG.NOTIFICATION_LEVEL),
       SIMPLIFIED_WATER_VISUALS: CONFIG.SIMPLIFIED_WATER_VISUALS === true,
       SIMPLIFIED_FIRE_VISUALS: CONFIG.SIMPLIFIED_FIRE_VISUALS === true,
+      DISABLE_HERO_BLESSING_VISUALS: CONFIG.DISABLE_HERO_BLESSING_VISUALS === true,
       WATER_VISIBILITY: (() => {
         const t = CONFIG.WATER_VISIBILITY;
         if (typeof t !== 'number' || Number.isNaN(t)) return 1;
@@ -5495,6 +5604,166 @@ async function promptDisplayNameIfNeeded() {
     maxLength: 24,
   });
   persistDisplayName(entered || 'Player');
+}
+
+function updateSettingSliderFill(slider) {
+  if (!slider) return;
+  const min = parseFloat(slider.min);
+  const max = parseFloat(slider.max);
+  const val = parseFloat(slider.value);
+  const minV = Number.isFinite(min) ? min : 0;
+  const maxV = Number.isFinite(max) ? max : 100;
+  const valV = Number.isFinite(val) ? val : minV;
+  const span = maxV - minV;
+  const t = span <= 0 ? 0 : (valV - minV) / span;
+
+  // Match WebKit thumb travel: centers move between half-thumb inset on each end.
+  const trackWidth = slider.getBoundingClientRect().width;
+  const thumbW = parseFloat(getComputedStyle(slider).getPropertyValue('--setting-slider-thumb-w')) || 34;
+  const thumbRatio = trackWidth > 0 ? Math.min(1, Math.max(0, thumbW / trackWidth)) : 0;
+  const thumbCenterRatio = t * (1 - thumbRatio) + thumbRatio / 2;
+  const fillPct = thumbCenterRatio * 100;
+
+  slider.style.setProperty('--slider-fill-pct', `${fillPct}%`);
+}
+
+function refreshAllSettingSliderFills() {
+  document.querySelectorAll('input.setting-slider').forEach(updateSettingSliderFill);
+}
+
+function wireSettingSliderFills() {
+  const resizeObserver =
+    typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver((entries) => {
+          entries.forEach((entry) => {
+            if (entry.target instanceof HTMLInputElement) {
+              updateSettingSliderFill(entry.target);
+            }
+          });
+        })
+      : null;
+
+  document.querySelectorAll('input.setting-slider').forEach((slider) => {
+    if (slider.dataset.sliderFillWired === '1') return;
+    slider.dataset.sliderFillWired = '1';
+    slider.addEventListener('input', () => updateSettingSliderFill(slider));
+    resizeObserver?.observe(slider);
+    updateSettingSliderFill(slider);
+  });
+}
+
+function playSettingUpdatedSFX() {
+  window.AudioManager?.playSFX?.('setting_updated', { maxConcurrent: 6 });
+}
+
+function wireSettingsRowInteractions() {
+  const roots = [
+    document.getElementById('settingsModalInner'),
+    document.getElementById('advancedSettingsModal'),
+  ].filter(Boolean);
+
+  const isDirectToggleClick = (target) =>
+    target instanceof Element &&
+    (target.closest('label.toggle-switch') ||
+      target.closest('.hexfire-check') ||
+      (target instanceof HTMLInputElement && target.type === 'checkbox'));
+
+  roots.forEach((root) => {
+    // Capture: full dropdown row toggles open/close (before selected's stopPropagation).
+    root.addEventListener(
+      'click',
+      (e) => {
+        if (e.target.closest('.settings-dropdown-menu .scenario-dropdown-option')) return;
+        const dropdownRow = e.target.closest('.setting-row--dropdown');
+        if (!dropdownRow || !root.contains(dropdownRow)) return;
+        const selected = dropdownRow.querySelector('.scenario-dropdown-selected');
+        const menu = getCustomDropdownMenuForSelected(selected);
+        if (!selected || !menu) return;
+        e.preventDefault();
+        e.stopPropagation();
+        toggleCustomDropdown(selected, menu);
+      },
+      true
+    );
+
+    root.addEventListener('click', (e) => {
+      const toggleRow = e.target.closest('.setting-row--toggle');
+      if (toggleRow && root.contains(toggleRow)) {
+        if (toggleRow.classList.contains('endless-toggle-locked')) return;
+        if (isDirectToggleClick(e.target)) return;
+        const cb = toggleRow.querySelector('.toggle-switch input[type="checkbox"]');
+        if (!cb || cb.disabled) return;
+        cb.checked = !cb.checked;
+        cb.dispatchEvent(new Event('change', { bubbles: true }));
+        return;
+      }
+
+      const stackedRow = e.target.closest('.setting-row--stacked');
+      if (stackedRow && root.contains(stackedRow)) {
+        if (e.target.closest('input.rename-input, #settingDisplayName')) return;
+        const input = stackedRow.querySelector('#settingDisplayName, input.rename-input');
+        input?.focus();
+      }
+    });
+
+    root.addEventListener(
+      'mouseover',
+      (e) => {
+        const row = e.target.closest('.setting-row');
+        if (!row || !root.contains(row)) return;
+        const from = e.relatedTarget?.closest?.('.setting-row');
+        if (from === row) return;
+        window.AudioManager?.playSFX?.('hover2');
+      },
+      true
+    );
+  });
+}
+
+function wireSettingsPanelChangeSfx() {
+  if (document.body.dataset.settingsPanelSfxWired === '1') return;
+  document.body.dataset.settingsPanelSfxWired = '1';
+
+  const roots = [
+    document.getElementById('settingsModalInner'),
+    document.getElementById('advancedSettingsModal'),
+  ].filter(Boolean);
+
+  roots.forEach((root) => {
+    root.addEventListener(
+      'input',
+      (e) => {
+        if (e.target instanceof HTMLInputElement && e.target.classList.contains('setting-slider')) {
+          playSettingUpdatedSFX();
+        }
+      },
+      { passive: true }
+    );
+
+    root.addEventListener('change', (e) => {
+      const t = e.target;
+      if (!(t instanceof HTMLInputElement)) return;
+      if (t.classList.contains('setting-slider')) return;
+      if (t.type === 'checkbox' || t.type === 'text' || t.type === 'number') {
+        playSettingUpdatedSFX();
+      }
+    });
+  });
+
+  // Capture: option handlers call stopPropagation(), so bubble never reaches document.
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (e.target.closest('.settings-dropdown-menu .scenario-dropdown-option')) {
+        playSettingUpdatedSFX();
+        return;
+      }
+      if (e.target.closest('#settingsModalInner .setting-row--dropdown')) {
+        playSettingUpdatedSFX();
+      }
+    },
+    true
+  );
 }
 
 function updateSettingsUI() {
@@ -5603,28 +5872,21 @@ function updateSettingsUI() {
     }
   }
   
-  // Sound Effects: toggle + volume
-  const enableSfxCheckbox = document.getElementById('settingEnableSfx');
+  // Sound: 0% volume = SFX/music off
   const sfxVolumeSlider = document.getElementById('settingSfxVolume');
   const sfxVolumeValue = document.getElementById('settingSfxVolumeValue');
-  if (enableSfxCheckbox) enableSfxCheckbox.checked = CONFIG.AUDIO_SFX_ENABLED !== false;
   if (sfxVolumeSlider) {
     const sfxPct = Math.round((CONFIG.AUDIO_SFX_VOLUME ?? 0.8) * 100);
     sfxVolumeSlider.value = sfxPct;
     if (sfxVolumeValue) sfxVolumeValue.textContent = sfxPct + '%';
-    sfxVolumeSlider.disabled = CONFIG.AUDIO_SFX_ENABLED === false;
   }
-  
-  // Music: toggle + volume
-  const enableMusicCheckbox = document.getElementById('settingEnableMusic');
+
   const musicVolumeSlider = document.getElementById('settingMusicVolume');
   const musicVolumeValue = document.getElementById('settingMusicVolumeValue');
-  if (enableMusicCheckbox) enableMusicCheckbox.checked = CONFIG.AUDIO_MUSIC_ENABLED !== false;
   if (musicVolumeSlider) {
     const musicPct = Math.round((CONFIG.AUDIO_MUSIC_VOLUME ?? 0.2) * 100);
     musicVolumeSlider.value = musicPct;
     if (musicVolumeValue) musicVolumeValue.textContent = musicPct + '%';
-    musicVolumeSlider.disabled = CONFIG.AUDIO_MUSIC_ENABLED === false;
   }
 
   for (const alarm of ALARM_SFX_SETTINGS) {
@@ -5646,6 +5908,11 @@ function updateSettingsUI() {
   const enableHintsCheckbox = document.getElementById('settingEnableHints');
   if (enableHintsCheckbox) {
     enableHintsCheckbox.checked = CONFIG.ENABLE_HINTS !== false;
+  }
+
+  const verboseInfoCheckbox = document.getElementById('settingVerboseInfo');
+  if (verboseInfoCheckbox) {
+    verboseInfoCheckbox.checked = CONFIG.VERBOSE_INFO === true;
   }
 
   syncWaterPowerToggleButton();
@@ -5686,6 +5953,11 @@ function updateSettingsUI() {
   if (simplifiedFireCheckbox) {
     const sf = CONFIG.SIMPLIFIED_FIRE_VISUALS;
     simplifiedFireCheckbox.checked = sf === true || sf === 1 || sf === 'true';
+  }
+
+  const heroBlessingVisualsCheckbox = document.getElementById('settingHeroBlessingVisuals');
+  if (heroBlessingVisualsCheckbox) {
+    heroBlessingVisualsCheckbox.checked = CONFIG.DISABLE_HERO_BLESSING_VISUALS !== true;
   }
 
   const disableWaterEffectsCheckbox = document.getElementById('settingDisableWaterEffects');
@@ -5729,6 +6001,7 @@ function updateSettingsUI() {
   // Update debug panel visibility
   updateDebugPanelVisibility();
   updateFpsCounterVisibility();
+  refreshAllSettingSliderFills();
 }
 
 /**
@@ -6122,6 +6395,14 @@ function toggleCustomDropdown(selectedEl, menuEl) {
   }
 }
 
+function getCustomDropdownMenuForSelected(selectedEl) {
+  if (!selectedEl) return null;
+  if (selectedEl.id?.endsWith('Selected')) {
+    return document.getElementById(selectedEl.id.replace(/Selected$/, 'Menu'));
+  }
+  return selectedEl.closest('.scenario-dropdown')?.querySelector('.scenario-dropdown-menu') ?? null;
+}
+
 /**
  * Setup settings controls event listeners
  */
@@ -6233,7 +6514,7 @@ function setupSettingsControls() {
     }
   });
 
-  document.getElementById('settingsContent')?.addEventListener('scroll', () => {
+  document.querySelector('#settingsModalInner .settings-scroll-wrap')?.addEventListener('scroll', () => {
     closeAllCustomDropdowns();
   }, { passive: true });
   document.getElementById('settingsModalInner')?.addEventListener('scroll', () => {
@@ -6244,6 +6525,7 @@ function setupSettingsControls() {
     const openMenu = document.querySelector('.scenario-dropdown-menu.active');
     const openSelected = document.querySelector('.scenario-dropdown-selected.active');
     if (openMenu && openSelected) positionCustomDropdownMenu(openSelected, openMenu);
+    refreshAllSettingSliderFills();
   });
   
   // Click to Scroll
@@ -6334,50 +6616,28 @@ function setupSettingsControls() {
     });
   }
   
-  // Enable Sound Effects toggle
-  const enableSfxCheckbox = document.getElementById('settingEnableSfx');
   const sfxVolumeSlider = document.getElementById('settingSfxVolume');
   const sfxVolumeValue = document.getElementById('settingSfxVolumeValue');
-  if (enableSfxCheckbox && window.AudioManager) {
-    enableSfxCheckbox.addEventListener('change', (e) => {
-      const enabled = e.target.checked;
-      CONFIG.AUDIO_SFX_ENABLED = enabled;
-      window.AudioManager.setSFXEnabled(enabled);
-      if (sfxVolumeSlider) sfxVolumeSlider.disabled = !enabled;
-      saveUserSettings();
-    });
-  }
-  if (sfxVolumeSlider && window.AudioManager) {
+  if (sfxVolumeSlider) {
     sfxVolumeSlider.addEventListener('input', (e) => {
       const pct = parseInt(e.target.value, 10);
       const value = pct / 100;
       CONFIG.AUDIO_SFX_VOLUME = value;
       if (sfxVolumeValue) sfxVolumeValue.textContent = pct + '%';
-      window.AudioManager.setSFXVolume(value);
+      applyAudioVolumesToManager();
       saveUserSettings();
     });
   }
-  
-  // Enable Music toggle
-  const enableMusicCheckbox = document.getElementById('settingEnableMusic');
+
   const musicVolumeSlider = document.getElementById('settingMusicVolume');
   const musicVolumeValue = document.getElementById('settingMusicVolumeValue');
-  if (enableMusicCheckbox && window.AudioManager) {
-    enableMusicCheckbox.addEventListener('change', (e) => {
-      const enabled = e.target.checked;
-      CONFIG.AUDIO_MUSIC_ENABLED = enabled;
-      window.AudioManager.setMusicEnabled(enabled);
-      if (musicVolumeSlider) musicVolumeSlider.disabled = !enabled;
-      saveUserSettings();
-    });
-  }
-  if (musicVolumeSlider && window.AudioManager) {
+  if (musicVolumeSlider) {
     musicVolumeSlider.addEventListener('input', (e) => {
       const pct = parseInt(e.target.value, 10);
       const value = pct / 100;
       CONFIG.AUDIO_MUSIC_VOLUME = value;
       if (musicVolumeValue) musicVolumeValue.textContent = pct + '%';
-      window.AudioManager.setMusicVolume(value);
+      applyAudioVolumesToManager();
       saveUserSettings();
     });
   }
@@ -6463,6 +6723,14 @@ function setupSettingsControls() {
       updateFpsCounterVisibility();
     });
   }
+
+  const verboseInfoCheckbox = document.getElementById('settingVerboseInfo');
+  if (verboseInfoCheckbox) {
+    verboseInfoCheckbox.addEventListener('change', (e) => {
+      CONFIG.VERBOSE_INFO = e.target.checked;
+      saveUserSettings();
+    });
+  }
   
   const tooltipLevelSelected = document.getElementById('settingTooltipLevelSelected');
   const tooltipLevelText = document.getElementById('settingTooltipLevelText');
@@ -6532,6 +6800,21 @@ function setupSettingsControls() {
       const on = !!e.target.checked;
       CONFIG.SIMPLIFIED_FIRE_VISUALS = on;
       gameState.simplifiedFireVisuals = on;
+      saveUserSettings();
+    });
+  }
+
+  const heroBlessingVisualsCheckbox = document.getElementById('settingHeroBlessingVisuals');
+  if (heroBlessingVisualsCheckbox) {
+    heroBlessingVisualsCheckbox.addEventListener('change', (e) => {
+      const showOn = !!e.target.checked;
+      CONFIG.DISABLE_HERO_BLESSING_VISUALS = !showOn;
+      if (!showOn) {
+        purgeAllHeroBlessingHolos();
+      }
+      invalidateHeroBlessingDomSync();
+      if (typeof window.updateInventory === 'function') window.updateInventory();
+      if (typeof window.updateUI === 'function') window.updateUI();
       saveUserSettings();
     });
   }
@@ -6671,6 +6954,24 @@ function setupSettingsControls() {
       gameState.player.currency = next;
       if (window.updateUI) window.updateUI();
       showActionToast(`Added $10,000 (${next.toLocaleString()}).`);
+    });
+  }
+
+  const debugSuperchargerBtn = document.getElementById('debugSuperchargerBtn');
+  if (debugSuperchargerBtn) {
+    const superchargeGrant = Math.max(
+      1,
+      Math.floor(Number(CONFIG.TOWER_SUPERCHARGE?.tokenCost) || 5)
+    );
+    debugSuperchargerBtn.title = `Add +${superchargeGrant} supercharger token${superchargeGrant === 1 ? '' : 's'} (one full supercharge)`;
+    debugSuperchargerBtn.innerHTML = `Supercharger<br>+${superchargeGrant}`;
+    debugSuperchargerBtn.addEventListener('click', () => {
+      if (!CONFIG.DEBUG_MODE || !gameState?.player) return;
+      const prev = Math.max(0, Math.floor(Number(gameState.player.superchargers)) || 0);
+      const next = prev + superchargeGrant;
+      gameState.player.superchargers = next;
+      if (window.updateUI) window.updateUI();
+      showActionToast(`Added ${superchargeGrant} supercharger token${superchargeGrant === 1 ? '' : 's'} (${next}).`);
     });
   }
   
@@ -6860,6 +7161,11 @@ function setupSettingsControls() {
       e.target.value = Math.max(1, Math.min(99, v));
     });
   }
+
+  wireSettingsPanelChangeSfx();
+  wireSettingsRowInteractions();
+  wireSettingSliderFills();
+  refreshAllSettingSliderFills();
 }
 
 function placeAllInventoryTowers() {
@@ -7173,10 +7479,9 @@ function placeDebugDropItems() {
   }
 
   if (waterSys) {
-    const waveGroup = gameState.waveSystem?.currentWaveGroup ?? gameState.wave?.currentGroup ?? 1;
     const waterLocs = [...waterSys.getValidSpawnLocations()].sort(() => Math.random() - 0.5);
     const waterTypeIds = Object.keys(CONFIG.WATER_TANK_TYPES || {}).filter((typeId) =>
-      isWaterTankTypeAvailableAtWaveGroup(typeId, waveGroup),
+      isWaterTankTypeAvailable(typeId, gameState),
     );
     let locIndex = 0;
     for (const typeId of waterTypeIds) {
@@ -8038,6 +8343,7 @@ function startNewGame() {
   gameState.wave.pendingGroupRewards = null;
   gameState.wave.lastStarResult = null;
   gameState.wave.dungeonsFloodedThisGroup = 0;
+  gameState.dungeonEmptyChanceReductionByLevel = {};
   gameState.groupFeatStreaks = emptyGroupFeatStreaks();
   gameState.groupFeatAwardCounts = emptyGroupFeatStreaks();
   gameState.groupFeatStreakPeaks = emptyGroupFeatStreaks();
@@ -8646,6 +8952,7 @@ function updateTutorialButtonsPosition() {
  */
 function resetGameStateForTutorial() {
   forceCloseItemReveal();
+  resetMapPresentationUiWaits(gameState);
   hideGameOverReturnButton();
 
   gameState.gameOver = false;
@@ -8755,6 +9062,7 @@ function resetGameStateForTutorial() {
   gameState.wave.forceDungeonEmpty = false;
   gameState.wave.lastStarResult = null;
   gameState.wave.dungeonsFloodedThisGroup = 0;
+  gameState.dungeonEmptyChanceReductionByLevel = {};
   gameState.groupFeatStreaks = emptyGroupFeatStreaks();
   gameState.groupFeatAwardCounts = emptyGroupFeatStreaks();
   gameState.groupFeatStreakPeaks = emptyGroupFeatStreaks();
@@ -10443,6 +10751,7 @@ function loadScenario(scenarioName) {
   gameState.wave.forceDungeonEmpty = !!scenario.forceDungeonEmpty;
   gameState.wave.lastStarResult = null;
   gameState.wave.dungeonsFloodedThisGroup = 0;
+  gameState.dungeonEmptyChanceReductionByLevel = {};
   gameState.groupFeatStreaks = emptyGroupFeatStreaks();
   gameState.groupFeatAwardCounts = emptyGroupFeatStreaks();
   gameState.groupFeatStreakPeaks = emptyGroupFeatStreaks();
@@ -11761,18 +12070,26 @@ function updateUI() {
     overlayWaveExtinguishPar.textContent = getWaveExtinguishPar(waveNumber).toLocaleString();
   }
 
-  const overlayPlacedTowers = document.getElementById('overlayPlacedTowers');
+  const overlayDungeonsFloodedThisGroup = document.getElementById('overlayDungeonsFloodedThisGroup');
   const overlayPlacedItems = document.getElementById('overlayPlacedItems');
-  if (overlayPlacedTowers || overlayPlacedItems) {
-    const towersCount = gameState.towerSystem?.getAllTowers?.().length || 0;
+  const mapTowersHeaderLabel = document.getElementById('mapTowersHeaderLabel');
+  const towersCount = gameState.towerSystem?.getAllTowers?.().length || 0;
+  if (overlayDungeonsFloodedThisGroup || overlayPlacedItems || mapTowersHeaderLabel) {
     const waterTanksCount = gameState.waterTankSystem?.getAllWaterTanks?.().length || 0;
     const suppressionBombsCount = gameState.suppressionBombSystem?.getAllSuppressionBombs?.().length || 0;
     const tempItemsCount = gameState.tempPowerUpItemSystem?.getAllItems?.().length || 0;
     const itemsCount = waterTanksCount + suppressionBombsCount + tempItemsCount;
-    if (overlayPlacedTowers) {
-      overlayPlacedTowers.textContent = `${towersCount}`;
-      // Set color to white if 0, yellow if > 0
-      overlayPlacedTowers.style.color = towersCount === 0 ? '#FFFFFF' : '#FFD700';
+    const dungeonsFlooded = Math.max(0, Math.floor(Number(gameState.wave?.dungeonsFloodedThisGroup) || 0));
+    if (overlayDungeonsFloodedThisGroup) {
+      overlayDungeonsFloodedThisGroup.textContent = `${dungeonsFlooded}`;
+      overlayDungeonsFloodedThisGroup.style.color = dungeonsFlooded === 0 ? '#FFFFFF' : '#FFD700';
+    }
+    if (mapTowersHeaderLabel) {
+      mapTowersHeaderLabel.textContent = `Map Towers (${towersCount})`;
+    }
+    const towerStatsHeaderBtn = document.getElementById('towerStatsHeaderBtn');
+    if (towerStatsHeaderBtn) {
+      towerStatsHeaderBtn.setAttribute('aria-label', `Map Towers (${towersCount})`);
     }
     if (overlayPlacedItems) {
       overlayPlacedItems.textContent = `${itemsCount}`;
@@ -12579,6 +12896,9 @@ async function runShopBundlePurchases(qty, buyOne) {
   if (!n) return;
 
   const waveActive = !!gameState.wave?.isActive && !gameState.gameOver;
+  if (waveActive && isMapPresentationActive(gameState)) {
+    await new Promise((resolve) => deferAfterMapPresentation(gameState, resolve));
+  }
   if (waveActive) {
     gameState.isBundleReceiptMode = true;
     pauseGameWithAudio({ loop: 'upgrade' });
@@ -14068,6 +14388,7 @@ function updateInventoryItemsSubTab() {
       const bombDiv = createInventoryItemWithTooltip(suppressionBombIcon, `Suppression Bomb Level ${level}`, stats, fullTooltipContent || '', borderColor, null, 'item', fullTooltipContent);
       applyHeroBlessingInventoryMark(bombDiv, 'item:suppression-bomb', blessingTargets);
       bombDiv.id = `suppression-bomb-to-place-level-${level}`;
+      attachAutoSuppressionButton(bombDiv, gameState, level);
       
       if (gameState.isUpgradeSelectionMode || gameState.isRepairSelectionMode || gameState.isPartsRecycleMode || gameState.isTowerSellbackMode || gameState.inputHandler?.selectedShieldForPlacement) {
         bombDiv.classList.add('upgrade-mode-dimmed');
@@ -16136,6 +16457,7 @@ function hideGameOverModalToMap() {
 // Handle game over
 function handleGameOver() {
   gameState.gameOver = true;
+  gameState.inputHandler?.releaseHeldInventoryOnGameplayInterrupt?.();
   window.gameLoop?.pause();
   
   // Audio: loop the game over track, stop wave music/ambient, stop alarm loop
@@ -16278,6 +16600,7 @@ function handleGameOver() {
         modalInner.classList.add('modal-upgrade-token', 'modal-no-frame');
       }
       statsDiv.innerHTML = statsHtml;
+      wirePlacementNewMapItemTooltips(statsDiv);
       modal.classList.add('game-over-slow-enter');
       openModalOverlay(modal, { extraAdd: ['upgrade-token-mask'] });
     }

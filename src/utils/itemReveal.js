@@ -2,6 +2,12 @@
 // Shows every time the item is granted. Simultaneous grants queue as separate screens.
 
 import { assetUrl } from './assetUrl.js';
+import {
+  cancelMapPresentationDefers,
+  deferAfterMapPresentation,
+  isMapPresentationActive,
+  isMapPresentationDeferPending,
+} from './mapPresentationDefer.js';
 
 /** @typedef {{ name: string, description: string, image: string, glow: string, ray: string, sparks: string[] }} ItemRevealDef */
 
@@ -75,7 +81,7 @@ export const ITEM_REVEALS = {
 
 const TITLE = 'A Powerful Boon...';
 
-/** @type {string[]} */
+/** @type {Array<{ id: string, count?: number }>} */
 const queue = [];
 /** @type {string|null} */
 let openId = null;
@@ -140,6 +146,7 @@ function prefersReducedMotion() {
  * @returns {boolean}
  */
 export function isScreenBlockingPostRevealTips(gameState) {
+  if (isItemRevealOpen()) return true;
   if (document.querySelector('.modal-overlay.active')) return true;
   if (document.querySelector('.dungeon-reward-overlay, .dungeon-empty-overlay')) return true;
   if (!gameState) return false;
@@ -153,6 +160,7 @@ export function isScreenBlockingPostRevealTips(gameState) {
     return true;
   }
   if (gameState.progressionSystem?.isComboLevelUpRevealPending?.()) return true;
+  if (isMapPresentationDeferPending()) return true;
   if (gameState.progressionSystem?.inLevelUpFlow) return true;
   if (gameState.waveSystem?._artifactTraderMidWaveSession) return true;
   return false;
@@ -164,8 +172,9 @@ function anotherScreenHoldsPause() {
 
 function holdGameForReveal() {
   const loop = window.gameLoop;
-  if (loop && !loop.isPaused) {
-    pausedByReveal = true;
+  if (!loop) return;
+  pausedByReveal = true;
+  if (!loop.isPaused) {
     window.pauseGameWithAudio?.({ loop: 'upgrade' });
   }
 }
@@ -518,10 +527,27 @@ function ensureOverlay() {
 }
 
 /**
+ * @param {string} name
+ * @param {number} [quantity]
+ */
+function setItemRevealName(name, quantity = 1) {
+  if (!nameEl) return;
+  const qty = Math.max(1, Math.floor(Number(quantity)) || 1);
+  nameEl.textContent = name;
+  if (qty > 1) {
+    const badge = document.createElement('span');
+    badge.className = 'item-reveal-name-qty';
+    badge.textContent = ` x${qty}`;
+    nameEl.appendChild(badge);
+  }
+}
+
+/**
  * @param {object} gameState
  * @param {string} itemId
+ * @param {{ count?: number }} [options]
  */
-function presentItemReveal(gameState, itemId) {
+function presentItemReveal(gameState, itemId, options = {}) {
   const def = ITEM_REVEALS[itemId];
   if (!def) return;
   ensureOverlay();
@@ -535,7 +561,11 @@ function presentItemReveal(gameState, itemId) {
   sprite.alt = def.name;
   shimmer.style.webkitMaskImage = `url("${src}")`;
   shimmer.style.maskImage = `url("${src}")`;
-  nameEl.textContent = def.name;
+  const count =
+    itemId === 'specialty_plans'
+      ? Math.max(1, Math.floor(Number(options.count)) || 1)
+      : 1;
+  setItemRevealName(def.name, count);
   descEl.textContent = def.description;
 
   document.body.appendChild(overlay);
@@ -563,14 +593,23 @@ function presentItemReveal(gameState, itemId) {
  * If another intro is already open, this one waits until that one closes.
  * @param {object|null|undefined} gameState
  * @param {string} itemId
+ * @param {{ count?: number }} [options]
  */
-export function maybeRevealItem(gameState, itemId) {
+export function maybeRevealItem(gameState, itemId, options = {}) {
   if (!gameState?.player || !ITEM_REVEALS[itemId]) return;
-  if (openId) {
-    queue.push(itemId);
+  const entry = { id: itemId, count: options.count };
+  const tryPresent = () => {
+    if (openId) {
+      queue.push(entry);
+      return;
+    }
+    presentItemReveal(gameState, itemId, options);
+  };
+  if (isMapPresentationActive(gameState)) {
+    deferAfterMapPresentation(gameState, tryPresent);
     return;
   }
-  presentItemReveal(gameState, itemId);
+  tryPresent();
 }
 
 function notifyInventoryHintAfterReveal(itemId) {
@@ -587,7 +626,7 @@ function dismissItemReveal({ playSound = true } = {}) {
   const next = queue.shift();
   if (next && gameStateRef) {
     notifyInventoryHintAfterReveal(dismissedId);
-    presentItemReveal(gameStateRef, next);
+    presentItemReveal(gameStateRef, next.id, { count: next.count });
     return;
   }
   hideItemReveal(true);
@@ -614,6 +653,7 @@ function hideItemReveal(resumeIfHeld) {
 export function forceCloseItemReveal() {
   queue.length = 0;
   hideItemReveal(false);
+  cancelMapPresentationDefers();
 }
 
 /**

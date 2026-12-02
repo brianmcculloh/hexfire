@@ -3,7 +3,7 @@
 // Crates, chests, and vaults share this system (same hex flag, zaps, and sounds).
 // Each kind rolls its own reward pool.
 
-import { CONFIG, getFireTypeConfig, getPowerUpMultiplier, addPlayerScore, getPowerUpGraphicFilename, getWaterTankTypeConfig, resolveWaterTankTypeIdFromPoolRow, getHeroPowerFireDamageResistanceMultiplier, clampSuppressionBombLevel, clampShieldLevel, getShieldItemSpriteFilename, getSuppressionBombMaxLevel, isWaterTankTypeAvailableAtWaveGroup, getBurningContainerConfig, getBurningContainerZapDps, normalizeBurningContainerKind } from '../config.js';
+import { CONFIG, getFireTypeConfig, getPowerUpMultiplier, addPlayerScore, getPowerUpGraphicFilename, getWaterTankTypeConfig, resolveWaterTankTypeIdFromPoolRow, getHeroPowerFireDamageResistanceMultiplier, clampSuppressionBombLevel, clampShieldLevel, getShieldItemSpriteFilename, getSuppressionBombMaxLevel, isWaterTankTypeAvailable, getBurningContainerConfig, getBurningContainerZapDps, normalizeBurningContainerKind } from '../config.js';
 import { isMetaItemUnlocked } from '../utils/metaProgression.js';
 import { filterWeightedRewardPool, resolveRewardPoolTowerType, rollRandomTowerUpgradeLevels } from '../utils/rewardPoolUnlocks.js';
 import { getHexesInRing, hexDistance, hexKey, isInBounds } from '../utils/hexMath.js';
@@ -166,7 +166,7 @@ export class BurningVaultSystem {
   }
 
   /**
-   * Prefer hexes nearer a fire spawner (rings 1–3 only). Ring 1 weighs the most;
+   * Prefer hexes nearer a fire spawner (rings 1–2 only). Ring 1 weighs the most;
    * each ring farther out is less likely. Spawner hex (distance 0) is never valid.
    * @param {{ q: number, r: number }[]} locs
    * @param {{ q: number, r: number }[]} spawners
@@ -564,9 +564,8 @@ export class BurningVaultSystem {
    * so a vat is as likely as a bucket once both can appear.
    */
   _pickVaultWaterType() {
-    const wg = this.gameState?.waveSystem?.currentWaveGroup || 1;
     const ids = Object.keys(CONFIG.WATER_TANK_TYPES || {}).filter((id) =>
-      isWaterTankTypeAvailableAtWaveGroup(id, wg)
+      isWaterTankTypeAvailable(id, this.gameState),
     );
     if (ids.length === 0) return 'water_bucket';
     return rngLoot().pick(ids);
@@ -983,9 +982,9 @@ export class BurningVaultSystem {
 /**
  * Max hex distance from the nearest fire spawner for random crate/chest/vault spawns.
  * Distance 1 = first ring around the spawner (spawner itself is 0 and never valid).
- * Matches fire spread spawner influence (rings 1–3).
+ * Ring 1 = adjacent hexes; ring 2 = the next ring out (no third ring).
  */
-const MAX_BURNING_CONTAINER_SPAWN_DISTANCE_FROM_SPAWNER = 3;
+const MAX_BURNING_CONTAINER_SPAWN_DISTANCE_FROM_SPAWNER = 2;
 
 /**
  * Center grove hex is ring 1. The grove cluster is rings 1–2, and the two rings

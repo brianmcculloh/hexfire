@@ -30,6 +30,8 @@ function vaultThrowSpecFromOptions(spec) {
 /** Damped hops after a hero toss lands. Amplitudes are world pixels. */
 const HERO_TOSS_BOUNCE_MS = [200, 160, 120];
 const HERO_TOSS_BOUNCE_AMPS = [28, 13, 5];
+/** Total ms of post-land bounces for {@link heroThrowSpecFromOptions} arcs. */
+export const HERO_TOSS_BOUNCE_TOTAL_MS = HERO_TOSS_BOUNCE_MS.reduce((sum, ms) => sum + ms, 0);
 
 /**
  * Arc from a screen-fixed hero portrait (stored as world pixels) onto a hex.
@@ -56,6 +58,40 @@ export function isHeroThrowInFlight(item, now = typeof performance !== 'undefine
   const bounceMs = (flight.bounceDurationsMs || []).reduce((sum, ms) => sum + ms, 0);
   const delayMs = Math.max(0, Number(flight.delayMs) || 0);
   return now < flight.startMs + delayMs + (Number(flight.durationMs) || 0) + bounceMs;
+}
+
+/** Auto-shield / auto-suppression toss settles: dense layering without hammering identical timestamps. */
+export const AUTO_TOSS_SETTLE_SFX_OPTIONS = Object.freeze({
+  dedupeMs: 8,
+  maxConcurrent: 40,
+});
+
+/**
+ * When a hero toss finishes (arc + bounces), matching map/inventory toss visuals.
+ * @param {string} sfxId - AudioManager key
+ * @param {{ heroThrow?: object }} throwHost
+ * @param {object} [soundOptions]
+ * @param {number} [extraDelayMs=0] - Spreads simultaneous lands (e.g. stagger index × 6).
+ */
+export function scheduleHeroThrowSettledSfx(sfxId, throwHost, soundOptions = {}, extraDelayMs = 0) {
+  const flight = throwHost?.heroThrow;
+  if (!flight || !Number.isFinite(flight.startMs)) return;
+  const delayMs = Math.max(0, Number(flight.delayMs) || 0);
+  const durationMs = Math.max(520, Number(flight.durationMs) || 900);
+  const bounceMs = (flight.bounceDurationsMs || []).reduce((sum, ms) => sum + ms, 0);
+  const settleAt = flight.startMs + delayMs + durationMs + bounceMs;
+  const jitter = Math.max(0, Number(extraDelayMs) || 0);
+  const wait =
+    Math.max(0, settleAt - (typeof performance !== 'undefined' ? performance.now() : 0)) + jitter;
+
+  const play = () => {
+    if (typeof window !== 'undefined' && window.AudioManager) {
+      window.AudioManager.playSFX(sfxId, soundOptions);
+    }
+  };
+
+  if (wait <= 0) play();
+  else setTimeout(play, wait);
 }
 
 /**

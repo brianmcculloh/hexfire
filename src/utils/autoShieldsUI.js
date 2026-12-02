@@ -1,5 +1,11 @@
 import { CONFIG, getShieldItemSpriteFilename, clampShieldLevel } from '../config.js';
+
+const SHIELD_PANEL_TITLE_ICON = () => `assets/images/items/${getShieldItemSpriteFilename()}`;
 import { showConfirmModal } from './modal.js';
+import {
+  hasPendingAutoShieldTosses,
+  scheduleAutoShieldApplications,
+} from './autoShieldToss.js';
 
 let activeOverlay = null;
 
@@ -30,6 +36,7 @@ export function isAutoShieldsPickerOpen() {
 /** @param {import('../main.js').GameState} gameState */
 export function isAutoShieldsPickerBlocked(gameState) {
   return !!(
+    hasPendingAutoShieldTosses(gameState) ||
     gameState?.isUpgradeSelectionMode ||
     gameState?.isDungeonRewardMode ||
     gameState?.isBundleReceiptMode ||
@@ -232,55 +239,6 @@ function getShieldApplyOrderIndices(shields) {
 }
 
 /**
- * @param {import('../main.js').GameState} gameState
- * @param {AutoShieldMode} mode
- * @returns {{ applied: number, remaining: number }}
- */
-function applyAutoShields(gameState, mode) {
-  const inventory = gameState?.player?.inventory;
-  const shields = inventory?.purchasedShields;
-  if (!Array.isArray(shields) || shields.length === 0) {
-    return { applied: 0, remaining: 0 };
-  }
-
-  const order = getShieldApplyOrderIndices(shields);
-  const planned = order.map((index) => ({
-    level: Math.max(1, Math.floor(Number(shields[index]?.level) || 1)),
-  }));
-
-  let applied = 0;
-  for (const { level } of planned) {
-    const pool = getAutoShieldTargetPool(gameState, mode);
-    const target = pickLeastShieldedTower(pool);
-    if (!target) break;
-
-    const shieldIndex = shields.findIndex((s) => Math.max(1, Math.floor(Number(s?.level) || 1)) === level);
-    if (shieldIndex < 0) continue;
-
-    const { tower, location, kind, index } = target;
-    const success =
-      location === 'inventory'
-        ? gameState.shieldSystem?.applyShieldToInventoryTower?.(kind, index, level)
-        : gameState.shieldSystem?.applyShieldToTower?.(tower.id, level);
-    if (!success) break;
-
-    shields.splice(shieldIndex, 1);
-    gameState.runStats?.recordItemPlacedOnMap?.('shield', {
-      level,
-      q: tower.q,
-      r: tower.r,
-      targetTowerId: tower.id,
-      ...(location === 'inventory' ? { inventoryKind: kind, inventoryIndex: index } : {}),
-      autoShield: true,
-      autoShieldMode: mode,
-    });
-    applied += 1;
-  }
-
-  return { applied, remaining: shields.length };
-}
-
-/**
  * Group owned inventory shields by level (strongest first) for confirm UI.
  * @param {import('../main.js').GameState} gameState
  * @returns {Array<{ level: number, count: number }>}
@@ -386,6 +344,9 @@ export function showAutoShieldsModal(gameState, anchorEl = null) {
   if (typeof window !== 'undefined' && window.hideMovementTokenSellbackPicker) {
     window.hideMovementTokenSellbackPicker();
   }
+  if (typeof window !== 'undefined' && window.hideAutoSuppressionPicker) {
+    window.hideAutoSuppressionPicker();
+  }
   hideAutoShieldsPicker();
 
   if (gameState?.inputHandler?.selectedShieldForPlacement) {
@@ -405,7 +366,7 @@ export function showAutoShieldsModal(gameState, anchorEl = null) {
   const title = document.createElement('div');
   title.className = 'token-voucher-sellback-title';
   const titleIcon = document.createElement('img');
-  titleIcon.src = 'assets/images/misc/autoshields.png';
+  titleIcon.src = SHIELD_PANEL_TITLE_ICON();
   titleIcon.alt = '';
   titleIcon.draggable = false;
   titleIcon.className = 'auto-shields-panel-title-icon';
@@ -458,24 +419,36 @@ export function showAutoShieldsModal(gameState, anchorEl = null) {
         return;
       }
 
-      const { applied } = applyAutoShields(gameState, option.mode);
+      const { scheduled, appliedNow, total } = scheduleAutoShieldApplications(gameState, option.mode, {
+        getAutoShieldTargetPool,
+        getShieldApplyOrderIndices,
+        getTowerShieldAmount,
+      });
 
-      if (applied > 0 && typeof window !== 'undefined' && window.AudioManager) {
-        window.AudioManager.playSFX('shield_applied');
+      if (total > 0 && typeof window !== 'undefined' && window.AudioManager) {
+        window.AudioManager.playSFX('button1');
       }
 
-      if (applied <= 0) {
+      if (total <= 0) {
         gameState.notificationSystem?.showToast?.('No matching towers to shield.', 3000, 'neutral', { critical: true });
+      } else if (scheduled > 0) {
+        gameState.notificationSystem?.showToast?.(
+          `Applying ${total} shield${total === 1 ? '' : 's'}…`,
+          3500,
+          'positive'
+        );
       } else {
         gameState.notificationSystem?.showToast?.(
-          `Applied ${applied} shield${applied === 1 ? '' : 's'} automatically.`,
+          `Applied ${appliedNow} shield${appliedNow === 1 ? '' : 's'} automatically.`,
           3500,
           'positive'
         );
       }
 
-      if (window.updateInventory) window.updateInventory();
-      if (window.updateUI) window.updateUI();
+      if (appliedNow > 0 || scheduled === 0) {
+        if (window.updateInventory) window.updateInventory();
+        if (window.updateUI) window.updateUI();
+      }
     });
 
     buttonsWrap.appendChild(btn);

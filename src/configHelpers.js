@@ -646,7 +646,7 @@ export function getSentinelPower(level) {
 }
 
 /**
- * HP on one sentinel bomb before splash multipliers and water power-ups.
+ * HP applied to each hex in one bomb’s 7-hex splash (volley ÷ target count; matches powerPerBomb on detonation).
  * @param {number} totalVolleyPower
  * @param {number} targetCount
  */
@@ -655,11 +655,15 @@ export function getSentinelPowerPerBomb(totalVolleyPower, targetCount) {
   return totalVolleyPower / n;
 }
 
-/** HP per hex in one bomb’s splash (total attack budget ÷ 7 impact hexes). Used for tooltips and tower stats comparison. */
-export function getSentinelBaselinePowerPerImpactHex(level) {
-  const volley = getSentinelPower(level);
+/** Total HP from one sentinel bomb (one target): per-target hex HP × 7 impact hexes. */
+export function getSentinelBombSplashTotalHp(volleyPower, targetCount) {
   const hexCount = Math.max(1, getSentinelImpactZone(0, 0).length);
-  return volley / hexCount;
+  return getSentinelPowerPerBomb(volleyPower, targetCount) * hexCount;
+}
+
+/** HP/hex on one bomb when the volley only has a single target (shop / upgrade preview). */
+export function getSentinelBaselinePowerPerImpactHex(level) {
+  return getSentinelPower(level);
 }
 
 export function getPerimeterShotIntervalMs(level) {
@@ -932,11 +936,7 @@ export function getTowerDisplayName(towerType) {
 
 /** Map retired sentinel mode ids onto the current options. */
 export function normalizeSentinelMode(modeId) {
-  let id = String(modeId || CONFIG.SENTINEL_MODE_DEFAULT || 'grove').toLowerCase();
-  if (id === CONFIG.SENTINEL_MODE_DIG_SITES || id === 'dig_sites') id = CONFIG.SENTINEL_MODE_SPAWNERS;
-  if (id === CONFIG.SENTINEL_MODE_BURNING_VAULTS || id === 'burning_vaults') {
-    id = CONFIG.SENTINEL_MODE_DEFAULT || 'grove';
-  }
+  const id = String(modeId || CONFIG.SENTINEL_MODE_DEFAULT || 'grove').toLowerCase();
   const valid = (CONFIG.SENTINEL_MODES || []).some((m) => m.id === id);
   return valid ? id : (CONFIG.SENTINEL_MODE_DEFAULT || 'grove');
 }
@@ -1670,6 +1670,12 @@ export function getHeroBossWaveSpeech(heroPattern, gameState) {
   return heroPattern?.bossWaveSpeech || '';
 }
 
+/** Wave groups where the hero portrait uses Grove Incarnate's Ancient Blessing. */
+export function isGroveAncientBlessingWaveGroup(waveGroup) {
+  const g = Math.max(1, Math.floor(Number(waveGroup)) || 1);
+  return g >= 22 && g <= 29;
+}
+
 /** True when hero powers are mechanically active (boss wave or survival rotation, not placement). */
 export function isHeroPowerMechanicallyActive(gameState) {
   const wave = gameState?.wave;
@@ -1690,6 +1696,26 @@ export function isHeroPowerMechanicallyActive(gameState) {
  * @param {import('./main.js').GameState | null | undefined} gameState
  * @returns {object|null}
  */
+/**
+ * Between-wave placement before Start Wave (`isPlacementPhase` && !`isActive`).
+ * Combat sim is paused; visual paths should not run full combat FX.
+ * @param {import('./main.js').GameState | null | undefined} gameState
+ * @returns {boolean}
+ */
+export function isPreWavePlacementIdle(gameState) {
+  const wave = gameState?.wave;
+  return !!(wave?.isPlacementPhase && !wave?.isActive);
+}
+
+/**
+ * Hero blessing hologram / foil enabled (settings kill-switch for A/B perf tests).
+ * @returns {boolean}
+ */
+export function areHeroBlessingVisualsEnabled() {
+  const v = CONFIG.DISABLE_HERO_BLESSING_VISUALS;
+  return !(v === true || v === 1 || v === 'true');
+}
+
 export function getHeroBlessingVisualPattern(gameState) {
   if (isHeroPowerMechanicallyActive(gameState)) {
     return getActiveHeroPowerPattern(gameState);
@@ -2485,6 +2511,7 @@ export function getPlacementBossAbilityDescription(ability) {
 /**
  * Fires that must be extinguished this wave for a Perfect rating (on top of 3 stars).
  * Waves past the table reuse the last par so the requirement never drops.
+ * Rounded down to {@link CONFIG.WAVE_EXTINGUISH_PAR_ROUND_STEP} (includes overrides).
  * @param {number} waveNumber
  * @returns {number}
  */
@@ -2496,6 +2523,15 @@ export function getFinalSurvivalWaveNumber() {
 }
 
 let _jaggedWaveExtinguishParCache = null;
+
+/** @param {number} raw */
+function roundWaveExtinguishParDown(raw) {
+  const n = Math.max(0, Math.floor(Number(raw) || 0));
+  if (n === 0) return 0;
+  const step = Math.floor(Number(CONFIG.WAVE_EXTINGUISH_PAR_ROUND_STEP) || 0);
+  if (!Number.isFinite(step) || step < 2) return n;
+  return Math.floor(n / step) * step;
+}
 
 function getJaggedWaveExtinguishParTable() {
   if (_jaggedWaveExtinguishParCache) return _jaggedWaveExtinguishParCache;
@@ -2514,13 +2550,12 @@ export function getWaveExtinguishPar(waveNumber) {
   if (wave >= getFinalSurvivalWaveNumber()) return 0;
   const override = CONFIG.WAVE_EXTINGUISH_PAR_OVERRIDE?.[wave];
   if (override != null && Number.isFinite(Number(override))) {
-    return Math.max(0, Math.floor(Number(override)));
+    return roundWaveExtinguishParDown(override);
   }
   const table = getJaggedWaveExtinguishParTable();
   if (table.length === 0) return 0;
   const idx = Math.max(0, Math.min(wave - 1, table.length - 1));
-  const par = Math.floor(Number(table[idx]) || 0);
-  return Math.max(0, par);
+  return roundWaveExtinguishParDown(table[idx]);
 }
 
 export function getFireSpawnProbabilities(waveNumber) {
@@ -3683,6 +3718,39 @@ export function getTempPowerUpDescription(powerUp) {
   return getPowerUpDescription(powerUp, { perUnitLabel: 'pickup' });
 }
 
+/** One-line effect summary for map temp power-up pickup tooltips (e.g. "Water tower power +25% for 20s"). */
+export function formatTempPowerUpMapPickupSummary(effectType, effectConfig, durationSec) {
+  const dur = formatDurationSeconds(durationSec);
+  if (!effectConfig || !effectType) return dur;
+
+  if (effectType === 'towerRangeHexBonus') {
+    const n = Math.round(Number(effectConfig.value) || 0);
+    const hexWord = Math.abs(n) === 1 ? 'hex' : 'hexes';
+    return `Tower range +${n} ${hexWord} for ${dur}`;
+  }
+
+  const delta = getPowerUpPerStackFraction(effectConfig);
+  const labels = {
+    waterTowerPower: 'Water tower power',
+    xpGain: 'XP gained',
+    fireSpread: 'Fire spread rate',
+    fireDamage: 'Fire damage',
+    towerAttackInterval: 'Tower speed',
+    rareChanceBonus: 'Rare spawn chance',
+    towerHealth: 'Tower health',
+    tempPowerUpSpawnChance: 'Temp power-up spawns',
+  };
+  const label = labels[effectType] || 'Effect';
+
+  if (effectType === 'towerAttackInterval') {
+    const pct = formatPowerUpEffectPercent(delta, { intervalMode: true });
+    return `${label} ${pct} for ${dur}`;
+  }
+
+  if (delta === 0) return `${label} for ${dur}`;
+  return `${label} ${formatPowerUpEffectPercent(delta)} for ${dur}`;
+}
+
 /**
  * Get power-up multiplier for a specific effect
  * @param {string} effectType - Effect type (e.g., 'waterTowerPower', 'towerRange', etc.)
@@ -4020,12 +4088,88 @@ export function getDungeonEmptyChance(level) {
 }
 
 /**
+ * @param {object|null|undefined} raw
+ * @returns {Record<string, number>}
+ */
+export function normalizeDungeonEmptyChanceReductionByLevel(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const key of Object.keys(raw)) {
+    const level = Math.max(1, Math.floor(Number(key) || 0));
+    if (level < 1) continue;
+    const val = Number(raw[key]);
+    if (!Number.isFinite(val) || val <= 0) continue;
+    out[String(level)] = Math.min(1, val);
+  }
+  return out;
+}
+
+/**
+ * Run-scoped reduction (0–1) from prior floods for this dungeon level (1% per flood).
+ * @param {object|null|undefined} gameState
+ * @param {number} level
+ * @returns {number}
+ */
+export function getDungeonEmptyChanceReduction(gameState, level) {
+  const lvl = Math.max(1, Math.floor(Number(level) || 1));
+  const map = normalizeDungeonEmptyChanceReductionByLevel(gameState?.dungeonEmptyChanceReductionByLevel);
+  const raw = Number(map[String(lvl)]);
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
+  const base = getDungeonEmptyChance(lvl);
+  return Math.min(base, Math.max(0, raw));
+}
+
+/**
+ * Empty chance after persistence rewards (-1% per dungeon flooded earlier this run, same level band).
+ * @param {object|null|undefined} gameState
+ * @param {number} level
+ * @returns {number}
+ */
+export function getEffectiveDungeonEmptyChance(gameState, level) {
+  const base = getDungeonEmptyChance(level);
+  const reduction = getDungeonEmptyChanceReduction(gameState, level);
+  return Math.max(0, base - reduction);
+}
+
+/**
  * Whole-number percent for UI copy, e.g. 40 for a 0.4 empty chance.
  * @param {number} level
  * @returns {number}
  */
 export function getDungeonEmptyChancePercent(level) {
   return Math.round(getDungeonEmptyChance(level) * 100);
+}
+
+/**
+ * @param {object|null|undefined} gameState
+ * @param {number} level
+ * @returns {number}
+ */
+export function getEffectiveDungeonEmptyChancePercent(gameState, level) {
+  return Math.round(getEffectiveDungeonEmptyChance(gameState, level) * 100);
+}
+
+/**
+ * Lower empty chance by 1% per flooded entrance (call after rolling for that flood).
+ * @param {object} gameState
+ * @param {number} level
+ * @param {number} [floods]
+ */
+export function applyDungeonEmptyChanceReductionForFlood(gameState, level, floods = 1) {
+  const n = Math.max(0, Math.floor(Number(floods) || 0));
+  if (n <= 0 || !gameState) return;
+
+  const lvl = Math.max(1, Math.floor(Number(level) || 1));
+  const base = getDungeonEmptyChance(lvl);
+  if (base <= 0) return;
+
+  const key = String(lvl);
+  const prior = normalizeDungeonEmptyChanceReductionByLevel(gameState.dungeonEmptyChanceReductionByLevel);
+  const cur = Math.max(0, Number(prior[key]) || 0);
+  const next = Math.min(base, cur + n * 0.01);
+  if (next <= cur) return;
+
+  gameState.dungeonEmptyChanceReductionByLevel = { ...prior, [key]: next };
 }
 
 /**
@@ -4104,15 +4248,54 @@ export function getRareVortexLevelForWaveGroup(waveGroup) {
 }
 
 /**
- * Map-wide per-second spawn probability for a rare vortex (Fire Abyss).
- * The caller still has to be inside that level's wave-group band.
- * Fast rare vortexes multiply this by {@link CONFIG.VORTEX.fastSpawnChanceMultiplier}.
+ * Base map-wide P(Fire Abyss) per 1s tick (before survival time ramp and hero multipliers).
  * @returns {number}
  */
 export function getRareVortexSpawnChancePerTick() {
   const chance = Number(CONFIG.VORTEX?.rareSpawnChancePerSecond);
   if (!Number.isFinite(chance) || chance <= 0) return 0;
   return chance;
+}
+
+/**
+ * Time ramp for Fire Abyss on wave group 30 (1 at delay end → {@link CONFIG.VORTEX.rareSpawnRampEndMultiplier}).
+ * @param {number} survivalElapsedSec
+ * @returns {number}
+ */
+/**
+ * Wave 30 survival: regular/fast vortex spawn chance multiplier (0 → 1, capped at {@link CONFIG.VORTEX.vortexSpawnSurvivalCapSeconds}).
+ * @param {object|null|undefined} gameState
+ * @returns {number}
+ */
+export function getVortexSpawnSurvivalTimeMultiplier(gameState) {
+  if (!isFinalSurvivalBossWave(gameState)) return 1;
+  const capSec = Math.max(1, Number(CONFIG.VORTEX?.vortexSpawnSurvivalCapSeconds) || 1200);
+  const elapsed = Math.max(0, Number(gameState?.wave?.survivalElapsed) || 0);
+  return Math.min(1, elapsed / capSec);
+}
+
+export function getRareVortexSpawnTimeRampMultiplier(survivalElapsedSec) {
+  const delay = Math.max(0, Number(CONFIG.VORTEX?.rareSpawnDelaySeconds) || 0);
+  const rampDur = Math.max(1, Number(CONFIG.VORTEX?.rareSpawnRampDurationSeconds) || 1);
+  const endMult = Math.max(1, Number(CONFIG.VORTEX?.rareSpawnRampEndMultiplier) || 1);
+  const elapsed = Math.max(0, Number(survivalElapsedSec) || 0);
+  if (elapsed < delay) return 0;
+  const t = Math.min(1, (elapsed - delay) / rampDur);
+  return 1 + t * (endMult - 1);
+}
+
+/**
+ * Effective P(Fire Abyss) per 1s tick during wave 30 survival (0 before delay).
+ * @param {object|null|undefined} gameState
+ * @returns {number}
+ */
+export function getEffectiveRareVortexSpawnChancePerTick(gameState) {
+  const base = getRareVortexSpawnChancePerTick();
+  if (!(base > 0)) return 0;
+  const elapsed = Math.max(0, Number(gameState?.wave?.survivalElapsed) || 0);
+  const ramp = getRareVortexSpawnTimeRampMultiplier(elapsed);
+  if (!(ramp > 0)) return 0;
+  return base * ramp;
 }
 
 /**
@@ -4151,6 +4334,18 @@ export function getVortexSpawnChancePerTick(waveGroup) {
     if (Number.isFinite(v) && v > 0) last = v;
   }
   return last != null ? last : 1 / 60;
+}
+
+/**
+ * Effective regular vortex P(spawn) per 1s tick (table × survival cap ramp on wave 30).
+ * @param {number} waveGroup
+ * @param {object|null|undefined} [gameState]
+ * @returns {number}
+ */
+export function getEffectiveVortexSpawnChancePerTick(waveGroup, gameState) {
+  const base = getVortexSpawnChancePerTick(waveGroup);
+  if (!(base > 0)) return 0;
+  return base * getVortexSpawnSurvivalTimeMultiplier(gameState);
 }
 
 /**
@@ -4309,27 +4504,124 @@ export function getWaterTankTypeConfig(typeId = 'water_bucket') {
   };
 }
 
+/** Placement / UI: spawn percentages and other extra numeric detail. */
+export function isVerboseInfoEnabled() {
+  return CONFIG.VERBOSE_INFO === true;
+}
+
+/** @param {object|null|undefined} gameState */
+export function getWaveProgressFromGameState(gameState) {
+  const waveGroup = Math.max(
+    1,
+    Math.floor(Number(gameState?.waveSystem?.currentWaveGroup ?? gameState?.wave?.currentGroup)) || 1,
+  );
+  const waveInGroup = Math.max(
+    1,
+    Math.floor(Number(gameState?.waveSystem?.waveInGroup ?? gameState?.wave?.waveInGroup)) || 1,
+  );
+  return { waveGroup, waveInGroup };
+}
+
+/**
+ * First in-group wave when a map item unlocks (staggered intros within wave group 1).
+ * @param {number} unlockWaveGroup
+ * @param {number} unlockWaveInGroup
+ */
+export function resolveMapItemUnlockWaveInGroup(unlockWaveGroup, unlockWaveInGroup) {
+  const uwg = Math.max(1, Math.floor(Number(unlockWaveGroup)) || 1);
+  const uwig = Math.max(1, Math.floor(Number(unlockWaveInGroup)) || 1);
+  return uwg === 1 ? uwig : 1;
+}
+
+/** @param {{ minWaveGroup?: number, minWaveInGroup?: number }} cfg */
+export function getWaterTankUnlockWaveInGroup(cfg) {
+  const minWg = Math.max(1, Math.floor(Number(cfg?.minWaveGroup)) || 1);
+  return resolveMapItemUnlockWaveInGroup(minWg, cfg?.minWaveInGroup);
+}
+
+/** @param {{ startWaveGroup?: number, startWaveInGroup?: number }} siteConfig */
+export function getDigSiteUnlockWaveInGroup(siteConfig) {
+  const startWg = Math.max(1, Math.floor(Number(siteConfig?.startWaveGroup)) || 1);
+  return resolveMapItemUnlockWaveInGroup(startWg, siteConfig?.startWaveInGroup);
+}
+
+/** @param {{ startWaveGroup?: number, startWaveInGroup?: number }} siteConfig @param {object|null|undefined} gameState */
+export function isDigSiteTypeAvailableAtWave(siteConfig, gameState) {
+  const { waveGroup, waveInGroup } = getWaveProgressFromGameState(gameState);
+  const startWg = Math.max(1, Math.floor(Number(siteConfig?.startWaveGroup)) || 0);
+  if (waveGroup < startWg) return false;
+  if (waveGroup === 1 && startWg === 1 && waveInGroup < getDigSiteUnlockWaveInGroup(siteConfig)) return false;
+  return true;
+}
+
+/** @param {{ availableAtWaveGroup?: number, availableAtWaveInGroup?: number }} item */
+export function getMysteryItemUnlockWaveInGroup(item) {
+  const unlockWg = Math.max(1, Math.floor(Number(item?.availableAtWaveGroup)) || 999);
+  return resolveMapItemUnlockWaveInGroup(unlockWg, item?.availableAtWaveInGroup);
+}
+
+/**
+ * Placement modal: show the one-time map-item intro card on this placement phase.
+ * @param {number} waveGroup
+ * @param {number} waveInGroup
+ * @param {number} unlockWaveGroup
+ * @param {number} unlockWaveInGroup
+ */
+export function isMapItemPlacementIntroMoment(
+  waveGroup,
+  waveInGroup,
+  unlockWaveGroup,
+  unlockWaveInGroup = 1,
+) {
+  const wg = Math.max(1, Math.floor(Number(waveGroup)) || 1);
+  const wig = Math.max(1, Math.floor(Number(waveInGroup)) || 1);
+  const uwg = Math.max(1, Math.floor(Number(unlockWaveGroup)) || 1);
+  const uwig = resolveMapItemUnlockWaveInGroup(uwg, unlockWaveInGroup);
+  if (wg !== uwg) return false;
+  if (uwg === 1 && uwig > 1) return wig === uwig;
+  return wig === 1;
+}
+
 /**
  * Per-tick spawn chance for a water item type during an active wave (increases with wave number).
  * @param {string} typeId
  * @param {object|null} gameState
  * @returns {number} 0 if below min wave group
  */
-/** @param {string} typeId @param {number} waveGroup */
-export function isWaterTankTypeAvailableAtWaveGroup(typeId, waveGroup) {
+/** @param {string} typeId @param {number} waveGroup @param {number} [waveInGroup] */
+export function isWaterTankTypeAvailableAtWaveGroup(typeId, waveGroup, waveInGroup = 1) {
   const cfg = getWaterTankTypeConfig(typeId);
   const wg = Math.max(1, Math.floor(Number(waveGroup)) || 1);
-  return wg >= cfg.minWaveGroup;
+  const wig = Math.max(1, Math.floor(Number(waveInGroup)) || 1);
+  if (wg < cfg.minWaveGroup) return false;
+  if (wg === 1 && cfg.minWaveGroup === 1 && wig < getWaterTankUnlockWaveInGroup(cfg)) return false;
+  return true;
+}
+
+/** @param {string} typeId @param {object|null|undefined} gameState */
+export function isWaterTankTypeAvailable(typeId, gameState) {
+  const { waveGroup, waveInGroup } = getWaveProgressFromGameState(gameState);
+  return isWaterTankTypeAvailableAtWaveGroup(typeId, waveGroup, waveInGroup);
+}
+
+/** @param {{ availableAtWaveGroup?: number, availableAtWaveInGroup?: number }} item @param {object|null|undefined} gameState */
+export function isMysteryItemAvailableAtWave(item, gameState) {
+  const { waveGroup, waveInGroup } = getWaveProgressFromGameState(gameState);
+  const unlockWg = Math.max(1, Math.floor(Number(item?.availableAtWaveGroup)) || 999);
+  if (waveGroup < unlockWg) return false;
+  if (waveGroup === 1 && unlockWg === 1 && waveInGroup < getMysteryItemUnlockWaveInGroup(item)) return false;
+  return true;
 }
 
 export function getWaterTankScaledSpawnChance(typeId, gameState) {
-  const currentWaveGroup = gameState?.waveSystem?.currentWaveGroup || 1;
-  if (!isWaterTankTypeAvailableAtWaveGroup(typeId, currentWaveGroup)) return 0;
+  const { waveGroup: currentWaveGroup, waveInGroup } = getWaveProgressFromGameState(gameState);
+  if (!isWaterTankTypeAvailableAtWaveGroup(typeId, currentWaveGroup, waveInGroup)) return 0;
   const cfg = getWaterTankTypeConfig(typeId);
 
   const currentWave = gameState?.wave?.number || 1;
   const wavesPerGroup = CONFIG.WAVES_PER_GROUP || 5;
-  const minWaveNumber = (cfg.minWaveGroup - 1) * wavesPerGroup + 1;
+  const minWaveInGroup = getWaterTankUnlockWaveInGroup(cfg);
+  const minWaveNumber = (cfg.minWaveGroup - 1) * wavesPerGroup + minWaveInGroup;
   const wavesSinceMin = Math.max(0, currentWave - minWaveNumber + 1);
   const baseChance = cfg.spawnChance * (1 + wavesSinceMin * cfg.spawnScaling);
   return baseChance * getHeroPowerWaterItemSpawnMultiplier(gameState);

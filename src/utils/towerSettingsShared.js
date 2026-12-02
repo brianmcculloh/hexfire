@@ -283,10 +283,11 @@ export function createSetAllToggle(color, options = {}) {
   input.type = 'checkbox';
   input.id = inputId;
   input.checked = !!options.checked;
-  const slider = document.createElement('span');
-  slider.className = 'toggle-slider';
+  const checkVisual = document.createElement('span');
+  checkVisual.className = 'hexfire-check';
+  checkVisual.setAttribute('aria-hidden', 'true');
   toggle.appendChild(input);
-  toggle.appendChild(slider);
+  toggle.appendChild(checkVisual);
 
   row.appendChild(label);
   row.appendChild(toggle);

@@ -1,6 +1,7 @@
 // Suppression Bomb System - Manages suppression bomb placement, detection, and explosions
 
 import { CONFIG, getSuppressionBombRadius, getSuppressionBombCost, getSuppressionBombImpactZone, getSuppressionBombTotalUses, getEffectiveSuppressionBombPower, getSuppressionBombMaxLevel, clampSuppressionBombLevel, normalizeSuppressionBombStoredUses } from '../config.js';
+import { heroThrowSpecFromOptions } from './currencyItemSystem.js';
 import { getNeighbors } from '../utils/hexMath.js';
 import { beginWaterHitPass, endWaterHitPass } from '../utils/waterHitPass.js';
 
@@ -46,6 +47,7 @@ export class SuppressionBombSystem {
       isActive: true,
       triggered: false,
       explosionTime: 0,
+      heroThrow: heroThrowSpecFromOptions(options.heroThrow),
     };
     
     this.suppressionBombs.set(bombId, bomb);
@@ -265,6 +267,14 @@ export class SuppressionBombSystem {
     }
 
     const finalPower = getEffectiveSuppressionBombPower(this.gameState, bomb.level);
+
+    const hitsVortexInBlast = impactHexes.some((impactHex) => {
+      const h = this.gridSystem.getHex(impactHex.q, impactHex.r);
+      return !!h?.hasVortex;
+    });
+    if (hitsVortexInBlast) {
+      this.gameState.comboSystem?.beginVortexResolutionHold?.();
+    }
 
     // Fires + anything tower water can hit (same idea as bomber explosion / jet spray)
     impactHexes.forEach(impactHex => {

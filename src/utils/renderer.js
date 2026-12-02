@@ -1,6 +1,6 @@
 // Renderer - Handles all canvas drawing operations
 
-import { CONFIG, formatWaterDamageRate, getFireTypeConfig, getFireTypeDisplayColor, getShieldColorRgba, getHealthBarFillColor, getTowerRange, getSpreadTowerRange, getSuppressionBombImpactZone, getRainRange, getPowerUpGraphicFilename, getArtifactById, getBomberMinDistance, getBossPatternForWaveGroup, getBossPatternForSpeech, getHeroPatternForWaveGroup, getWaterTankTypeConfig, getWaterTankExplosionHexes, getWaterTankMapSpriteSize, getArtifactMapSpriteSize, getBurningVaultMapSpriteSize, getBurningContainerMapSpriteSize, getMapCollectibleSpriteBaseSize, isWaterTankSpriteFilename, isArtifactSpriteFilename, getCampaignEndWaveGroup, getGroveIncarnateHeroSpriteGroup, getGroveIncarnateHeroPatternGroup, isGroveIncarnateHeroPatternGroup, getBackgroundWaveGroupIndex, getSentinelTurretSizeMultiplier, getPerimeterTurretSizeMultiplier, getPerimeterTurretOffsetPx, getChargeTurretHeightMultiplier, getChargeTurretOffsetPx, clampPerimeterRing, getChargeImpactZone, clampChargeTargetDistance, normalizeChargeMode, clampSuppressionBombLevel, getShieldItemSpriteFilename, clampShieldLevel, getTowerBaseHealth, getVortexLevelConfig, getPowerUpMultiplier, getHeroPowerFireDamageResistanceMultiplier, getTowerReachedSuperchargeLevelAttrs, getTowerSuperchargeRangeBonus, canTowerBeUpgraded, getTowerSpriteUpgradeLevel, isFinalSurvivalBossWaveGroup, isTowerHeroBlessedVisually, isItemHeroBlessedVisually, getHeroBlessingVisualTargets } from '../config.js';
+import { CONFIG, formatWaterDamageRate, getFireTypeConfig, getFireTypeDisplayColor, getShieldColorRgba, getHealthBarFillColor, getTowerRange, getSpreadTowerRange, getSuppressionBombImpactZone, getRainRange, getPowerUpGraphicFilename, getArtifactById, getBomberMinDistance, getBomberImpactZone, getBossPatternForWaveGroup, getBossPatternForSpeech, getHeroPatternForWaveGroup, getWaterTankTypeConfig, getWaterTankExplosionHexes, getWaterTankMapSpriteSize, getArtifactMapSpriteSize, getBurningVaultMapSpriteSize, getBurningContainerMapSpriteSize, getMapCollectibleSpriteBaseSize, isWaterTankSpriteFilename, isArtifactSpriteFilename, getCampaignEndWaveGroup, getGroveIncarnateHeroSpriteGroup, getGroveIncarnateHeroPatternGroup, isGroveIncarnateHeroPatternGroup, getBackgroundWaveGroupIndex, getSentinelTurretSizeMultiplier, getPerimeterTurretSizeMultiplier, getPerimeterTurretOffsetPx, getChargeTurretHeightMultiplier, getChargeTurretOffsetPx, clampPerimeterRing, getChargeImpactZone, clampChargeTargetDistance, normalizeChargeMode, clampSuppressionBombLevel, getShieldItemSpriteFilename, clampShieldLevel, getTowerBaseHealth, getVortexLevelConfig, getPowerUpMultiplier, getHeroPowerFireDamageResistanceMultiplier, getTowerReachedSuperchargeLevelAttrs, getTowerSuperchargeRangeBonus, canTowerBeUpgraded, getTowerSpriteUpgradeLevel, isFinalSurvivalBossWaveGroup, isTowerHeroBlessedVisually, isItemHeroBlessedVisually, getHeroBlessingVisualTargets, areHeroBlessingVisualsEnabled, isPreWavePlacementIdle } from '../config.js';
 import { getTowerRangeHexBonusForGameState, isHealthBarDamageSimActive } from './tempPowerUpClock.js';
 import { drawTempPowerUpBorderGlow, prepareTempPowerUpBorderGlow } from './powerUpBorderGlow.js';
 import { getPerimeterModeModalTowerId, getPerimeterModePreviewRing } from './perimeterModeUI.js';
@@ -11,12 +11,14 @@ import {
   drawHeroBlessingVisuals,
   drawSpriteWithHeroBlessingHolo,
   heroBlessingPhaseFromSeed,
+  purgeMapHoloBlitCache,
 } from './heroBlessingVisual.js';
 import { lockSpeechBubbleWidth } from './textEffects.js';
 import { noteBestiarySpeech } from './bestiaryUnlocks.js';
 import { drawComboFloatNotification } from './comboFloatFx.js';
 import { createBossAbilityFloatElement, getBossAbilityFontSize } from './bossAbilityFloatFx.js';
 import { axialToPixel, pixelToAxial, getHexVertices, getDirectionAngle, getDirectionAngle12, getHexInDirection, getHexLineFromAngle, getSpreadTowerTargets, getSpreadTowerSprayEndpoints, getNeighbors, getHexesInRadius, getHexesInRing, isInBounds, parseHexKey } from './hexMath.js';
+import { getAutoShieldTossQueue, getShieldTossSpriteFilename } from './autoShieldToss.js';
 
 function getSpawnerDrawColor(hex) {
   if (hex.fireSpawnerType === CONFIG.FIRE_TYPE_BLACKFYRE) {
@@ -464,6 +466,8 @@ export class Renderer {
     this.vortexEmberPool = [];
     /** @type {Map<string, number>} fractional spawn credit per vortex id */
     this._vortexEmberSpawnAcc = new Map();
+    /** Expanding fade-out copies of the vortex icon at spawn hexes. */
+    this.vortexSpawnGhosts = [];
     /** Light upward sparks from ordinary burning hexes (full fire visuals only) */
     this.fireHexSparks = [];
     this.fireHexSparkPool = [];
@@ -2690,7 +2694,15 @@ export class Renderer {
   }
 
   _resolveHeroPowerActivationSpeeches() {
-    const ability = this.gameState?.heroAbilitySystem?.currentCastingAbility;
+    const heroAbilities = this.gameState?.heroAbilitySystem;
+    const ability = heroAbilities?.currentCastingAbility;
+    if (
+      heroAbilities?.skipNextActivationSpeechBubble &&
+      ability?.type === 'ancient-blessing'
+    ) {
+      heroAbilities.skipNextActivationSpeechBubble = false;
+      return [];
+    }
     if (ability?.activationSpeech == null) return [];
     const custom = ability.activationSpeech;
     return Array.isArray(custom) ? custom : [custom];
@@ -6337,9 +6349,12 @@ export class Renderer {
       gs?.isRepairSelectionMode ||
       gs?.isPartsRecycleMode;
 
+    const preWavePlacementIdle = isPreWavePlacementIdle(gs);
+
     // Map-selection modes pause combat and hide FX draws — skip particle simulation too.
+    // Pre-wave placement idle: skip ambient combat particle sim (fires on map are static).
     // Dungeon flood geysers always advance (even under an overlay) so burst spray stays alive.
-    if (!selectionOverlay) {
+    if (!selectionOverlay && !preWavePlacementIdle) {
       let liveWaterParticles = 0;
       this._jetStreamLiveAccum = 0;
       for (const towerId of this.waterParticles.keys()) {
@@ -6374,6 +6389,20 @@ export class Renderer {
     this.updateDungeonFloodGeysers(deltaTime);
     
     // Note: Hex flash effects are now drawn in gameLoop.js for proper z-index
+  }
+
+  /**
+   * Clear lingering combat particles/beams when entering between-wave placement.
+   * Cosmetic only — no gameplay state change.
+   */
+  clearTransientCombatVisuals() {
+    this.waterParticles.clear();
+    this.fireParticles.clear();
+    this.jetMist.length = 0;
+    this.pulseBurstFlashes.length = 0;
+    this.pulseBurstShells.length = 0;
+    this.pulseMists.length = 0;
+    purgeMapHoloBlitCache();
   }
 
 
@@ -8392,6 +8421,37 @@ export class Renderer {
     // Upper torso, toward the map, so the juice clears the portrait as it rises.
     const screenX = translateX - scaledWidth * 0.38;
     const screenY = translateY + scaledHeight * 0.2;
+    return this.screenToWorld(screenX, screenY);
+  }
+
+  /**
+   * World-pixel point at the inventory sidebar — auto-item tosses (shields, suppression bombs).
+   * @returns {{ x: number, y: number } | null}
+   */
+  getInventoryThrowOriginWorld() {
+    const canvasRect = this.canvas?.getBoundingClientRect?.();
+    if (!canvasRect) return null;
+
+    const grid = document.getElementById('inventoryGrid');
+    const sidePanel = document.getElementById('sidePanel');
+    const anchor =
+      (grid?.getBoundingClientRect?.()?.width
+        ? grid.getBoundingClientRect()
+        : null) ||
+      (sidePanel?.getBoundingClientRect?.()?.width ? sidePanel.getBoundingClientRect() : null);
+
+    let screenX;
+    let screenY;
+    if (anchor) {
+      screenX = anchor.left - canvasRect.left + Math.min(44, Math.max(12, anchor.width * 0.12));
+      screenY = anchor.top - canvasRect.top + anchor.height * 0.36;
+    } else {
+      const cw = this.canvasCssWidth ?? canvasRect.width;
+      const ch = this.canvasCssHeight ?? canvasRect.height;
+      screenX = cw * 0.92;
+      screenY = ch * 0.52;
+    }
+
     return this.screenToWorld(screenX, screenY);
   }
 
@@ -11092,9 +11152,20 @@ export class Renderer {
     this.ctx.imageSmoothingEnabled = true;
     this.ctx.imageSmoothingQuality = 'high';
     const holo = this._blessingHoloDraw;
-    if (holo && drawSpriteWithHeroBlessingHolo(this.ctx, source, dx, dy, w, h, holo.nowSec, holo.phase)) {
-      this.ctx.restore();
-      return;
+    if (holo) {
+      const sizeKey = `${Math.round(w)}x${Math.round(h)}`;
+      const cacheKey = holo.mapCachePart
+        ? `${holo.mapCachePart}:${brightness}:${sizeKey}`
+        : undefined;
+      if (
+        drawSpriteWithHeroBlessingHolo(this.ctx, source, dx, dy, w, h, holo.nowSec, holo.phase, {
+          fastHolo: true,
+          mapCacheKey: cacheKey,
+        })
+      ) {
+        this.ctx.restore();
+        return;
+      }
     }
     if (cached) {
       this.ctx.drawImage(cached, dx, dy, w, h);
@@ -11111,18 +11182,21 @@ export class Renderer {
    * Enable/disable hologram tint for subsequent `_drawSmoothTowerSprite` calls.
    * @param {object|null|undefined} tower
    * @param {{ towers?: ReadonlySet<string>, items?: ReadonlySet<string> }|null} [targets]
+   * @param {'base'|'turret'|string} [cachePart]
    */
-  _beginTowerBlessingHolo(tower, targets = null) {
+  _beginTowerBlessingHolo(tower, targets = null, cachePart = 'turret') {
     const resolved = targets || this._blessingTargetsCache || getHeroBlessingVisualTargets(this.gameState);
     this._blessingTargetsCache = resolved;
-    if (!tower || !isTowerHeroBlessedVisually(this.gameState, tower, resolved)) {
+    if (!areHeroBlessingVisualsEnabled() || !tower || !isTowerHeroBlessedVisually(this.gameState, tower, resolved)) {
       this._blessingHoloDraw = null;
       return;
     }
     const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+    const towerKey = tower.id || `${tower.q},${tower.r}`;
     this._blessingHoloDraw = {
       nowSec,
-      phase: heroBlessingPhaseFromSeed(tower.id || `${tower.q},${tower.r}`),
+      phase: heroBlessingPhaseFromSeed(towerKey),
+      mapCachePart: `${towerKey}:${cachePart}`,
     };
   }
 
@@ -11226,7 +11300,7 @@ export class Renderer {
           ? 1
           : 0;
 
-    this._beginTowerBlessingHolo(tower, this._blessingTargetsCache);
+    this._beginTowerBlessingHolo(tower, this._blessingTargetsCache, 'base');
     this._drawSmoothTowerSprite(
       baseSprite,
       -baseDrawSize / 2,
@@ -11683,6 +11757,31 @@ export class Renderer {
     const peak = 0.58;
     if (t < 0.22) return (t / 0.22) * peak;
     return peak * (1 - (t - 0.22) / 0.78);
+  }
+
+  /**
+   * Bright white rim on the last-interacted tower hex (keyboard shortcut target).
+   */
+  drawLastInteractedTowerHexBorder() {
+    const towerId = this.gameState?.lastInteractedTowerId;
+    if (!towerId || !this.gameState?.towerSystem) return;
+
+    const tower = this.gameState.towerSystem.getTower(towerId);
+    if (!tower) return;
+
+    const { x, y } = axialToPixel(tower.q, tower.r);
+    const screenX = x + this.offsetX;
+    const screenY = y + this.offsetY;
+
+    if (!this.isHexInViewport(screenX, screenY)) return;
+
+    const lineWidth = CONFIG.AOE_CLUSTER_HOVER_OUTLINE_WIDTH || 2.5;
+    const stroke = 'rgba(255, 255, 255, 0.7)';
+
+    this.ctx.save();
+    this.ctx.globalAlpha = 1;
+    this.drawHex(screenX, screenY, null, stroke, lineWidth);
+    this.ctx.restore();
   }
 
   /** White hex overlay above rotation arrows. */
@@ -12169,17 +12268,19 @@ export class Renderer {
     this.ctx.save();
     this.ctx.globalAlpha *= wVis * streamLift;
 
-    // Continuous jet/spread streams while fighting or placing. Selection overlays
-    // already returned above; between-wave idle with no placement flag skips spawn.
+    // Continuous jet/spread streams only while the wave is running, or when this
+    // tower is selected/dragged. Pre-wave placement used to treat every tower as
+    // actively spraying (full beams + particles × N towers → severe FPS loss).
     const waveActive = !!this.gameState?.wave?.isActive;
-    const allowContinuousSpray =
-      waveActive ||
-      !!this.gameState?.wave?.isPlacementPhase ||
-      isSelected ||
-      isDragging;
+    const preWavePlacement = isPreWavePlacementIdle(this.gameState);
+    const isHoveredTower = this._isTowerHexHovered(tower);
+    const allowContinuousSpray = waveActive || isSelected || isDragging;
+    // Placement idle neither simulates nor draws water particles; any spawned here would
+    // sit frozen (e.g. at a pre-rotation angle) and all flush out together on wave start.
+    const spawnSprayParticles = !preWavePlacement;
     const showRangePreview =
       !allowContinuousSpray &&
-      (isSelected || isDragging || this.gameState?.wave?.isPlacementPhase);
+      (isSelected || isDragging || (preWavePlacement && isHoveredTower));
 
     if (tower.type === CONFIG.TOWER_TYPE_SPREAD) {
       // Draw spread tower spray: 5 jets (main + 4 flanking at ±15° and ±30°)
@@ -12200,11 +12301,13 @@ export class Renderer {
           // Draw thin animated water beam underneath particles
           this.drawWaterBeam(tower, screenStartX, screenStartY, screenTargetX, screenTargetY);
           
-          // Generate main spray particles (pass index to identify center beam for special adjustments)
-          this.generateSprayParticles(tower, screenStartX, screenStartY, screenTargetX, screenTargetY, index);
-          
-          // Generate tiny filler particles for visual coverage (pass index to identify center beam)
-          this.generateFillerParticles(tower, screenStartX, screenStartY, screenTargetX, screenTargetY, index);
+          if (spawnSprayParticles) {
+            // Generate main spray particles (pass index to identify center beam for special adjustments)
+            this.generateSprayParticles(tower, screenStartX, screenStartY, screenTargetX, screenTargetY, index);
+            
+            // Generate tiny filler particles for visual coverage (pass index to identify center beam)
+            this.generateFillerParticles(tower, screenStartX, screenStartY, screenTargetX, screenTargetY, index);
+          }
         });
         }
         
@@ -12269,8 +12372,10 @@ export class Renderer {
               farScreenY
             );
             this.drawWaterBeam(tower, screenStartX, screenStartY, farScreenX, farScreenY);
-            this.generateSprayParticles(tower, screenStartX, screenStartY, farScreenX, farScreenY, 0);
-            this.generateFillerParticles(tower, screenStartX, screenStartY, farScreenX, farScreenY, 0);
+            if (spawnSprayParticles) {
+              this.generateSprayParticles(tower, screenStartX, screenStartY, farScreenX, farScreenY, 0);
+              this.generateFillerParticles(tower, screenStartX, screenStartY, farScreenX, farScreenY, 0);
+            }
           }
         }
         
@@ -12332,12 +12437,11 @@ export class Renderer {
   }
 
   /**
-   * Placement phase: redraw hovered rain/pulsing AOE at 2× opacity above other towers' AOE fills.
+   * Hovered rain/pulsing/jet/spread: placement rain/pulsing AOE at 2× opacity; all four get a white range perimeter.
    * @param {import('../systems/towerSystem.js').TowerSystem} towerSystem
    */
   drawHoveredRainPulsingAoeOverlay(towerSystem) {
     if (!towerSystem?.getAllTowers) return;
-    if (!this.gameState?.wave?.isPlacementPhase) return;
 
     const hovered = this.gameState?.inputHandler?.hoveredHex;
     if (!hovered) return;
@@ -12346,15 +12450,132 @@ export class Renderer {
       || towerSystem.getAllTowers().find((t) => t.q === hovered.q && t.r === hovered.r);
     if (!tower?.affectedHexes?.length) return;
 
-    const overlayFill =
-      tower.type === CONFIG.TOWER_TYPE_RAIN
-        ? CONFIG.AOE_HEX_OVERLAY_RAIN_HOVER
-        : tower.type === CONFIG.TOWER_TYPE_PULSING
-          ? CONFIG.AOE_HEX_OVERLAY_PULSING_HOVER
-          : null;
-    if (!overlayFill) return;
+    const isRain = tower.type === CONFIG.TOWER_TYPE_RAIN;
+    const isPulsing = tower.type === CONFIG.TOWER_TYPE_PULSING;
+    const isJet = tower.type === CONFIG.TOWER_TYPE_JET;
+    const isSpread = tower.type === CONFIG.TOWER_TYPE_SPREAD;
+    if (!isRain && !isPulsing && !isJet && !isSpread) return;
 
-    this._drawAoeHexOverlayFill(tower.affectedHexes, overlayFill);
+    const isPlacement = !!this.gameState?.wave?.isPlacementPhase;
+    if (isPlacement && (isRain || isPulsing)) {
+      const overlayFill = isRain
+        ? CONFIG.AOE_HEX_OVERLAY_RAIN_HOVER
+        : CONFIG.AOE_HEX_OVERLAY_PULSING_HOVER;
+      this._drawAoeHexOverlayFill(tower.affectedHexes, overlayFill);
+    }
+
+  }
+
+  /**
+   * Impact / range hex groups that should get the hover white rim (one or more clusters per tower).
+   * @param {object} tower
+   * @param {import('../systems/towerSystem.js').TowerSystem} towerSystem
+   * @returns {Array<Array<{q: number, r: number}>>}
+   */
+  _collectHoveredTowerAoeOutlineHexSets(tower, towerSystem) {
+    const gs = this.gameState;
+    if (!tower || !towerSystem) return [];
+    const hovered = gs?.inputHandler?.hoveredHex;
+    const isHoveredTower = !!(hovered && hovered.q === tower.q && hovered.r === tower.r);
+    const chargeModalId = getChargeModeModalTowerId();
+    const showChargePicker = tower.type === CONFIG.TOWER_TYPE_CHARGE && tower.id === chargeModalId;
+    if (!isHoveredTower && !showChargePicker) return [];
+
+    if (
+      tower.type === CONFIG.TOWER_TYPE_RAIN
+      || tower.type === CONFIG.TOWER_TYPE_PULSING
+      || tower.type === CONFIG.TOWER_TYPE_JET
+      || tower.type === CONFIG.TOWER_TYPE_SPREAD
+    ) {
+      return tower.affectedHexes?.length ? [tower.affectedHexes] : [];
+    }
+
+    if (tower.type === CONFIG.TOWER_TYPE_PERIMETER && isHoveredTower) {
+      const previewRing = getPerimeterModePreviewRing();
+      const ring = tower.id === getPerimeterModeModalTowerId() && previewRing != null
+        ? previewRing
+        : tower.perimeterRing;
+      const ringHexes = this._getPerimeterRingHexes(tower.q, tower.r, ring);
+      return ringHexes.length ? [ringHexes] : [];
+    }
+
+    if (tower.type === CONFIG.TOWER_TYPE_CHARGE) {
+      const previewDistance = getChargeModePreviewDistance();
+      const previewImpactMode = getChargeModePreviewImpactMode();
+      let distanceToDraw = null;
+      let impactModeToDraw = normalizeChargeMode(tower.chargeMode ?? CONFIG.CHARGE_MODE_DEFAULT);
+      const maxReach = towerSystem.getMaxChargeStepsInDirection(tower.q, tower.r, tower.direction);
+      if (showChargePicker) {
+        const current = clampChargeTargetDistance(
+          tower.chargeTargetDistance ?? CONFIG.CHARGE_TARGET_DEFAULT,
+          maxReach,
+        );
+        distanceToDraw = previewDistance != null
+          ? clampChargeTargetDistance(previewDistance, maxReach)
+          : current;
+        if (previewImpactMode != null) impactModeToDraw = previewImpactMode;
+      } else if (isHoveredTower) {
+        distanceToDraw = tower.chargeTargetDistance ?? CONFIG.CHARGE_TARGET_DEFAULT;
+      }
+      if (distanceToDraw == null) return [];
+      const targetHex = getHexInDirection(tower.q, tower.r, tower.direction, distanceToDraw);
+      if (!targetHex || !gs?.gridSystem?.getHex(targetHex.q, targetHex.r)) return [];
+      return [getChargeImpactZone(targetHex.q, targetHex.r, impactModeToDraw)];
+    }
+
+    if (tower.type === CONFIG.TOWER_TYPE_BOMBER && isHoveredTower) {
+      const minDetonate = Math.max(1, Math.floor(getBomberMinDistance() || 1));
+      const line = tower.affectedHexes || [];
+      const impactLevel = tower.powerLevel || 1;
+      const rangeHexBonus = getTowerRangeHexBonusForGameState(
+        gs,
+        typeof window !== 'undefined' ? window.gameLoop : null,
+      ) + getTowerSuperchargeRangeBonus(gs, CONFIG.TOWER_TYPE_BOMBER);
+      const sets = [];
+      for (let i = 1; i < line.length; i++) {
+        if (i < minDetonate) continue;
+        const hex = line[i];
+        if (!gs?.gridSystem?.getHex(hex.q, hex.r)) continue;
+        sets.push(getBomberImpactZone(hex.q, hex.r, impactLevel, rangeHexBonus));
+      }
+      return sets;
+    }
+
+    return [];
+  }
+
+  /**
+   * Top z-index pass: bright white AOe rim when hovering (or charge target picker open).
+   * @param {import('../systems/towerSystem.js').TowerSystem} towerSystem
+   */
+  drawAllHoveredTowerAoePerimeterOutlines(towerSystem) {
+    if (!towerSystem?.getAllTowers) return;
+    const gs = this.gameState;
+    const hovered = gs?.inputHandler?.hoveredHex;
+    let tower = null;
+    if (hovered) {
+      tower = towerSystem.getTowerAt?.(hovered.q, hovered.r)
+        || towerSystem.getAllTowers().find((t) => t.q === hovered.q && t.r === hovered.r);
+    }
+    const chargeModalId = getChargeModeModalTowerId();
+    if (!tower && chargeModalId) {
+      tower = towerSystem.getTower?.(chargeModalId);
+    }
+    if (!tower) return;
+
+    const hexSets = this._collectHoveredTowerAoeOutlineHexSets(tower, towerSystem);
+    if (!hexSets.length) return;
+
+    const stroke = CONFIG.AOE_CLUSTER_HOVER_OUTLINE || 'rgba(255, 255, 255, 1)';
+    const lineWidth = CONFIG.AOE_CLUSTER_HOVER_OUTLINE_WIDTH || 2.5;
+
+    this.ctx.save();
+    this.ctx.globalAlpha = 1;
+    this.ctx.globalCompositeOperation = 'source-over';
+    for (let s = 0; s < hexSets.length; s++) {
+      this._drawAoeClusterPerimeterOutline(hexSets[s], stroke, lineWidth);
+    }
+    this.ctx.restore();
   }
 
   /**
@@ -12373,7 +12594,7 @@ export class Renderer {
    * Deep royal-blue tint on a perimeter target ring.
    * @param {Array<{q: number, r: number}>} ringHexes
    * @param {{ hover?: boolean, idle?: boolean }} [options]
-   *   hover = 25% stronger than the base tint; idle = half the base tint
+   *   hover = 25% stronger than the base tint; idle = half the base tint (rim is a late pass)
    */
   _drawPerimeterRingOverlay(ringHexes, options = {}) {
     if (!ringHexes?.length) return;
@@ -12497,17 +12718,142 @@ export class Renderer {
   }
 
   /**
+   * @param {number} q
+   * @param {number} r
+   * @returns {string}
+   */
+  _aoeClusterHexKey(q, r) {
+    return `${q},${r}`;
+  }
+
+  /**
+   * Edge bitmask for the outer rim of a hex set (not internal edges).
+   * @param {Set<string>} hexKeys
+   * @param {number} q
+   * @param {number} r
+   * @returns {number}
+   */
+  _aoeClusterPerimeterEdgeMask(hexKeys, q, r) {
+    const neighbors = getNeighbors(q, r);
+    let mask = 0;
+    for (let e = 0; e < 6; e++) {
+      const n = neighbors[STATUS_EDGE_TO_NEIGHBOR[e]];
+      if (!hexKeys.has(this._aoeClusterHexKey(n.q, n.r))) mask |= 1 << e;
+    }
+    return mask;
+  }
+
+  /**
+   * Solid outline around the union of impact hexes (perimeter only).
+   * @param {Array<{q: number, r: number}>} impactHexes
+   * @param {string} strokeStyle
+   * @param {number} lineWidth
+   */
+  _drawAoeClusterPerimeterOutline(impactHexes, strokeStyle, lineWidth) {
+    if (!impactHexes?.length || !strokeStyle) return;
+    const hexKeys = new Set();
+    const valid = [];
+    for (let i = 0; i < impactHexes.length; i++) {
+      const hex = impactHexes[i];
+      if (!this.gameState?.gridSystem?.getHex(hex.q, hex.r)) continue;
+      const key = this._aoeClusterHexKey(hex.q, hex.r);
+      if (hexKeys.has(key)) continue;
+      hexKeys.add(key);
+      valid.push(hex);
+    }
+    if (!valid.length) return;
+
+    this.ctx.save();
+    this.ctx.strokeStyle = strokeStyle;
+    this.ctx.lineWidth = lineWidth;
+    this.ctx.lineJoin = 'round';
+    this.ctx.lineCap = 'round';
+    this.ctx.beginPath();
+
+    for (let h = 0; h < valid.length; h++) {
+      const hex = valid[h];
+      const edgeMask = this._aoeClusterPerimeterEdgeMask(hexKeys, hex.q, hex.r);
+      if (!edgeMask) continue;
+      const { x, y } = axialToPixel(hex.q, hex.r);
+      const vertices = getHexVertices(x + this.offsetX, y + this.offsetY);
+      for (let e = 0; e < 6; e++) {
+        if ((edgeMask & (1 << e)) === 0) continue;
+        const j = (e + 1) % 6;
+        this.ctx.moveTo(vertices[e].x, vertices[e].y);
+        this.ctx.lineTo(vertices[j].x, vertices[j].y);
+      }
+    }
+    this.ctx.stroke();
+    this.ctx.restore();
+  }
+
+  /**
+   * Bomber / charge impact cluster fill. Placement idle = 50% opacity; hover adds a white perimeter rim.
+   * @param {Array<{q: number, r: number}>} impactHexes
+   * @param {{ fill: string, stroke?: string|null, strokeWidth?: number, idle?: boolean, hover?: boolean, drawOutline?: boolean }} [options]
+   */
+  _drawBombFamilyImpactClusterOverlay(impactHexes, options = {}) {
+    if (!impactHexes?.length || !options.fill) return;
+    const stroke = options.stroke ?? null;
+    const strokeWidth = options.strokeWidth ?? 1.5;
+    const usePerHexStroke = !options.hover && stroke;
+    const valid = impactHexes.filter((hex) => this.gameState?.gridSystem?.getHex(hex.q, hex.r));
+    if (!valid.length) return;
+
+    if (options.idle) this.ctx.save();
+    if (options.idle) this.ctx.globalAlpha *= 0.5;
+
+    for (let i = 0; i < valid.length; i++) {
+      const hex = valid[i];
+      const { x, y } = axialToPixel(hex.q, hex.r);
+      this.drawHex(
+        x + this.offsetX,
+        y + this.offsetY,
+        options.fill,
+        usePerHexStroke ? stroke : null,
+        usePerHexStroke ? strokeWidth : 1,
+      );
+    }
+
+    if (options.idle) this.ctx.restore();
+
+    if (options.hover && options.drawOutline === true) {
+      this._drawAoeClusterPerimeterOutline(
+        valid,
+        CONFIG.AOE_CLUSTER_HOVER_OUTLINE || 'rgba(255, 255, 255, 1)',
+        CONFIG.AOE_CLUSTER_HOVER_OUTLINE_WIDTH || 2.5,
+      );
+    }
+  }
+
+  /**
    * 7-hex impact cluster at the charge tower's selected target hex.
    * @param {Array<{q: number, r: number}>} impactHexes
+   * @param {{ idle?: boolean, hover?: boolean, drawOutline?: boolean }} [options]
    */
-  _drawChargeImpactOverlay(impactHexes) {
-    if (!impactHexes?.length) return;
-    const fill = CONFIG.AOE_HEX_OVERLAY_CHARGE_IMPACT;
-    const stroke = CONFIG.AOE_HEX_OVERLAY_CHARGE_IMPACT_STROKE;
-    impactHexes.forEach((hex) => {
-      if (!this.gameState?.gridSystem?.getHex(hex.q, hex.r)) return;
-      const { x, y } = axialToPixel(hex.q, hex.r);
-      this.drawHex(x + this.offsetX, y + this.offsetY, fill, stroke, 1.5);
+  _drawChargeImpactOverlay(impactHexes, options = {}) {
+    this._drawBombFamilyImpactClusterOverlay(impactHexes, {
+      fill: CONFIG.AOE_HEX_OVERLAY_CHARGE_IMPACT,
+      stroke: CONFIG.AOE_HEX_OVERLAY_CHARGE_IMPACT_STROKE,
+      strokeWidth: 1.5,
+      idle: options.idle === true,
+      hover: options.hover === true,
+      drawOutline: options.drawOutline === true,
+    });
+  }
+
+  /**
+   * @param {Array<{q: number, r: number}>} impactHexes
+   * @param {{ idle?: boolean, hover?: boolean, drawOutline?: boolean }} [options]
+   */
+  _drawBomberImpactOverlay(impactHexes, options = {}) {
+    this._drawBombFamilyImpactClusterOverlay(impactHexes, {
+      fill: CONFIG.AOE_HEX_OVERLAY_BOMBER_IMPACT,
+      stroke: CONFIG.AOE_HEX_OVERLAY_BOMBER_IMPACT_STROKE,
+      strokeWidth: 1.5,
+      idle: options.idle === true,
+      hover: options.hover === true,
+      drawOutline: options.drawOutline === true,
     });
   }
 
@@ -12552,10 +12898,58 @@ export class Renderer {
 
       if (distanceToDraw == null) continue;
 
+      const isHoveredTower = hovered && hovered.q === tower.q && hovered.r === tower.r;
+      const emphasize = isHoveredTower || tower.id === modalTowerId;
+      const idlePlacement = isPlacement && !emphasize;
+
       const targetHex = getHexInDirection(tower.q, tower.r, tower.direction, distanceToDraw);
       if (!targetHex || !this.gameState?.gridSystem?.getHex(targetHex.q, targetHex.r)) continue;
       const impactHexes = getChargeImpactZone(targetHex.q, targetHex.r, impactModeToDraw);
-      this._drawChargeImpactOverlay(impactHexes);
+      this._drawChargeImpactOverlay(impactHexes, {
+        idle: idlePlacement,
+        hover: emphasize,
+      });
+    }
+  }
+
+  /**
+   * Bomber splash preview at each detonation hex along the aim line.
+   * @param {import('../systems/towerSystem.js').TowerSystem} towerSystem
+   */
+  drawAllBomberImpactOverlays(towerSystem) {
+    if (!towerSystem?.getAllTowers) return;
+    const gs = this.gameState;
+    const isPlacement = !!gs?.wave?.isPlacementPhase;
+    const isWaveActive = !!gs?.wave?.isActive && !isPlacement;
+    const hovered = gs?.inputHandler?.hoveredHex;
+    const minDetonate = Math.max(1, Math.floor(getBomberMinDistance() || 1));
+
+    const rangeHexBonus = getTowerRangeHexBonusForGameState(
+      gs,
+      typeof window !== 'undefined' ? window.gameLoop : null,
+    );
+
+    for (const tower of towerSystem.getAllTowers()) {
+      if (tower.type !== CONFIG.TOWER_TYPE_BOMBER) continue;
+
+      const isHoveredTower = hovered && hovered.q === tower.q && hovered.r === tower.r;
+      if (!isPlacement && !(isWaveActive && isHoveredTower)) continue;
+
+      const idlePlacement = isPlacement && !isHoveredTower;
+      const line = tower.affectedHexes || [];
+      const impactLevel = tower.powerLevel || 1;
+      const rangeBonus = rangeHexBonus + getTowerSuperchargeRangeBonus(gs, CONFIG.TOWER_TYPE_BOMBER);
+
+      for (let i = 1; i < line.length; i++) {
+        if (i < minDetonate) continue;
+        const hex = line[i];
+        if (!gs?.gridSystem?.getHex(hex.q, hex.r)) continue;
+        const zone = getBomberImpactZone(hex.q, hex.r, impactLevel, rangeBonus);
+        this._drawBomberImpactOverlay(zone, {
+          idle: idlePlacement,
+          hover: isHoveredTower,
+        });
+      }
     }
   }
 
@@ -13427,6 +13821,17 @@ export class Renderer {
         // Outer glow (red)
         const glowAlpha = intensity * pulse * 0.4;
         this.drawHex(screenX, screenY, `rgba(255, 50, 0, ${glowAlpha})`, null);
+      } else if (flash.color === 'vortex-super') {
+        const opacityScale = flash.opacityScale ?? 1;
+        const ringPulse = 0.65 + 0.35 * Math.sin(elapsed * 0.022);
+        const purpleAlpha = intensity * pulse * 0.42 * opacityScale;
+        this.drawHex(screenX, screenY, `rgba(130, 70, 220, ${purpleAlpha})`, null);
+        const whiteAlpha = intensity * ringPulse * 0.82 * opacityScale;
+        this.drawHex(screenX, screenY, `rgba(255, 255, 255, ${whiteAlpha})`, null);
+        const coreAlpha = intensity * ringPulse * 0.92 * opacityScale;
+        this.drawHex(screenX, screenY, `rgba(255, 255, 255, ${coreAlpha})`, null);
+        const outerAlpha = intensity * (0.35 + ringPulse * 0.2) * 0.35 * opacityScale;
+        this.drawHex(screenX, screenY, `rgba(80, 24, 140, ${outerAlpha})`, null);
       }
     });
     
@@ -13675,6 +14080,56 @@ export class Renderer {
   }
 
   /**
+   * Boss-vortex bolt impact rings (radial only — glow follows the bolt strokes, not a sky box).
+   */
+  _drawSuperLightningBeacon(strike, targetX, targetY, _startX, _startY, elapsed, boltAlpha) {
+    const ctx = this.ctx;
+    const hexR = CONFIG.HEX_RADIUS || 28;
+    const thickness = strike.lineScale || 1;
+    const boltDuration = strike.boltDuration || 450;
+    const boltLife = Math.min(elapsed / boltDuration, 1);
+    const pop = elapsed < 220 ? 1 - (elapsed / 220) * 0.35 : Math.max(0, 1 - (boltLife - 0.15) / 0.85) * 0.55;
+    if (pop <= 0) return;
+    const p = this.getVortexSuperBoltPalette();
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    if (elapsed < 200) {
+      const u = elapsed / 200;
+      const popAlpha = (1 - u * u) * boltAlpha;
+      const popR = hexR * (2.4 + u * 1.8);
+      const g = ctx.createRadialGradient(targetX, targetY, 0, targetX, targetY, popR);
+      g.addColorStop(0, `rgba(255, 255, 255, ${popAlpha * 0.95})`);
+      g.addColorStop(0.4, `rgba(${p.vortex.join(',')}, ${popAlpha * 0.35})`);
+      g.addColorStop(0.75, `rgba(${p.vortexDeep.join(',')}, ${popAlpha * 0.12})`);
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(targetX, targetY, popR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const pulse = 0.72 + 0.28 * Math.sin(elapsed * 0.028);
+    for (let ring = 0; ring < 2; ring++) {
+      const phase = ((elapsed * 0.0018) + ring * 0.38) % 1;
+      const radius = hexR * (1.1 + phase * 3.4);
+      const ringAlpha = pop * boltAlpha * pulse * (1 - phase) * (ring === 0 ? 0.85 : 0.42);
+      ctx.beginPath();
+      ctx.arc(targetX, targetY, radius, 0, Math.PI * 2);
+      ctx.lineWidth = (ring === 0 ? 3.8 : 2) * thickness;
+      ctx.strokeStyle = `rgba(${p.vortex.join(',')}, ${ringAlpha})`;
+      ctx.stroke();
+      ctx.lineWidth = (ring === 0 ? 6 : 3.5) * thickness;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${ringAlpha * 0.38})`;
+      ctx.stroke();
+    }
+
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
+  }
+
+  /**
    * Draw the lingering half of a super bolt: ghost already drawn with the bolt,
    * plus shock rings, scorch cracks, and the spark / ember / ash burst.
    * @param {object} strike
@@ -13684,7 +14139,14 @@ export class Renderer {
     const { x, y } = axialToPixel(strike.hexQ, strike.hexR);
     const targetX = x + this.offsetX;
     const targetY = y + this.offsetY;
-    const colors = this.getLightningColors(strike.fireType || CONFIG.FIRE_TYPE_CINDER);
+    const vortex = strike.super ? this.getVortexSuperBoltPalette() : null;
+    const colors = strike.super
+      ? {
+        outerGlow: vortex.vortexDeep,
+        main: vortex.vortex,
+        core: [255, 255, 255],
+      }
+      : this.getLightningColors(strike.fireType || CONFIG.FIRE_TYPE_CINDER);
     const ctx = this.ctx;
 
     ctx.save();
@@ -13699,7 +14161,8 @@ export class Renderer {
         : Math.max(0, 1 - (crackT - 0.12) / 0.88);
     if (crackAlpha > 0 && strike.cracks) {
       ctx.lineWidth = 3.2 * (strike.lineScale || 1);
-      ctx.strokeStyle = `rgba(${colors.outerGlow[0]}, ${colors.outerGlow[1]}, ${colors.outerGlow[2]}, ${crackAlpha * 0.45})`;
+      const crackOuter = strike.super ? vortex.vortexDeep : colors.outerGlow;
+      ctx.strokeStyle = `rgba(${crackOuter[0]}, ${crackOuter[1]}, ${crackOuter[2]}, ${crackAlpha * 0.45})`;
       for (const segs of strike.cracks) {
         ctx.beginPath();
         const first = segs[0];
@@ -13724,12 +14187,15 @@ export class Renderer {
         if (u <= 0 || u >= 1) return;
         const ease = 1 - (1 - u) * (1 - u);
         const radius = ring.maxR * (0.25 + 0.75 * ease);
-        const alpha = (1 - u) * (1 - u) * 0.85;
+        const alpha = (1 - u) * (1 - u) * 1.05;
         ctx.beginPath();
         ctx.arc(targetX, targetY, radius, 0, Math.PI * 2);
         ctx.setLineDash(index === 0 ? [] : [4, 8]);
-        ctx.lineWidth = (index === 0 ? 2.6 : 1.6) * (strike.lineScale || 1);
+        ctx.lineWidth = (index === 0 ? 3.4 : 2.1) * (strike.lineScale || 1);
         ctx.strokeStyle = `rgba(${colors.main[0]}, ${colors.main[1]}, ${colors.main[2]}, ${alpha})`;
+        ctx.stroke();
+        ctx.lineWidth = (index === 0 ? 5.5 : 3.2) * (strike.lineScale || 1);
+        ctx.strokeStyle = `rgba(255, 255, 255, ${alpha * 0.35})`;
         ctx.stroke();
         ctx.setLineDash([]);
       });
@@ -13778,8 +14244,8 @@ export class Renderer {
 
   /**
    * Spawn a lightning strike effect when a fire spawns.
-   * `options.super` is the boss-vortex bolt: more jagged, 50% longer, 25% thicker,
-   * with a second fork, scorch cracks, shock rings, and a spark burst.
+   * `options.super` is the boss-vortex bolt: same geometry as a normal strike, held 3× longer,
+   * white/purple styling, scorch cracks, shock rings, and a spark burst.
    * @param {number} q - Hex q coordinate
    * @param {number} r - Hex r coordinate
    * @param {string} fireType - Type of fire (for color matching)
@@ -13795,46 +14261,37 @@ export class Renderer {
     const hexQ = q;
     const hexR = r;
     
-    // Boss-vortex bolts stay up 50% longer (450ms vs 300ms) and throw a wilder fork.
+    // Boss-vortex bolts stay visible 2× normal (900ms vs 300ms) with standard-ish geometry.
     const isSuper = options?.super === true;
-    const boltDuration = isSuper ? 450 : 300;
+    const boltDuration = isSuper ? 900 : 300;
 
     // Calculate starting point from top of screen (above viewport)
     // Start from y=0 (top of canvas) or slightly above for better visual
     const startY = -50; // Start above the visible area
-    const startX = targetX + (Math.random() - 0.5) * (isSuper ? 150 : 60);
+    const startX = targetX + (Math.random() - 0.5) * 60;
     
     // Store start position relative to target (for recalculation)
     const startOffsetX = startX - targetX;
     const startOffsetY = startY - targetY;
     
-    // Standard bolts: 8-12 segments, peak jag 40px. Super bolts: far more breaks and a mid-step kink.
+    // Standard bolts: 8-12 segments, peak jag 40px. Super uses the same silhouette (white/purple styling only).
     const segments = this._buildLightningBolt(
       targetX,
       targetY,
       startX,
       startY,
-      isSuper ? 18 + Math.floor(Math.random() * 8) : 8 + Math.floor(Math.random() * 5),
-      isSuper ? 112 : 40,
-      isSuper ? 0.95 : 0,
+      8 + Math.floor(Math.random() * 5),
+      isSuper ? 44 : 40,
+      0,
     );
-    const ghostSegments = isSuper
-      ? this._buildLightningBolt(
-        targetX,
-        targetY,
-        targetX + (Math.random() - 0.5) * 220,
-        startY,
-        16 + Math.floor(Math.random() * 6),
-        150,
-        1.2,
-      )
-      : null;
+    const ghostSegments = null;
     
     // Generate random branches (fingers) off the main bolt
     // 1-10 branches per bolt, each branching from a random point along the main path
     // Doubled from 1-5 to 1-10 for overkill effect (can dial back if needed)
     const branches = [];
-    const numBranches = isSuper ? 8 + Math.floor(Math.random() * 8) : 1 + Math.floor(Math.random() * 10);
+    // Super bolts skip branches — short forks read as stray gray arms beside the main beam.
+    const numBranches = isSuper ? 0 : 1 + Math.floor(Math.random() * 10);
     
     for (let b = 0; b < numBranches; b++) {
       // Choose a random segment to branch from (skip first and last segments)
@@ -13861,14 +14318,14 @@ export class Renderer {
       const downwardAngle = verticalAngle + horizontalVariation; // Always points down with some horizontal spread
       
       // Branch length (shorter than main bolt). Super forks reach farther.
-      const branchLength = isSuper ? 55 + Math.random() * 100 : 30 + Math.random() * 50;
+      const branchLength = 30 + Math.random() * 50;
       const branchEndOffsetX = branchStartOffsetX + Math.cos(downwardAngle) * branchLength;
       const branchEndOffsetY = branchStartOffsetY + Math.sin(downwardAngle) * branchLength;
       
       // Create 2-4 segments for the branch (shorter than main bolt)
       // Store as relative offsets from target hex
       const branchSegments = [];
-      const branchNumSegments = isSuper ? 4 + Math.floor(Math.random() * 3) : 2 + Math.floor(Math.random() * 3);
+      const branchNumSegments = 2 + Math.floor(Math.random() * 3);
       let branchCurrentOffsetX = branchStartOffsetX;
       let branchCurrentOffsetY = branchStartOffsetY;
       
@@ -13880,7 +14337,7 @@ export class Renderer {
         const branchTargetOffsetY = branchStartOffsetY + (branchEndOffsetY - branchStartOffsetY) * branchNextProgress;
         
         // Add some randomness to branch segments
-        const branchRandomness = isSuper ? 32 + Math.random() * 24 : 15 + Math.random() * 10;
+        const branchRandomness = 15 + Math.random() * 10;
         const branchSegmentAngle = Math.atan2(branchTargetOffsetY - branchCurrentOffsetY, branchTargetOffsetX - branchCurrentOffsetX);
         const branchPerpAngle = branchSegmentAngle + Math.PI / 2;
         const branchOffset = (Math.random() - 0.5) * branchRandomness;
@@ -13920,64 +14377,24 @@ export class Renderer {
       });
     }
 
-    // Super bolts grow short twigs off the forks so the silhouette stays broken.
-    if (isSuper && branches.length > 0) {
-      const twigs = [];
-      for (const branch of branches) {
-        if (Math.random() > 0.6 || !branch.segments?.length) continue;
-        const from = branch.segments[Math.floor(Math.random() * branch.segments.length)];
-        const ang = Math.atan2(from.endOffsetY - from.startOffsetY, from.endOffsetX - from.startOffsetX);
-        const twigAngle = ang + (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 0.7);
-        const len = 18 + Math.random() * 36;
-        const mid = 0.45 + Math.random() * 0.2;
-        const startX = from.startOffsetX + (from.endOffsetX - from.startOffsetX) * mid;
-        const startY = from.startOffsetY + (from.endOffsetY - from.startOffsetY) * mid;
-        const kink = (Math.random() - 0.5) * 16;
-        const endX = startX + Math.cos(twigAngle) * len;
-        const endY = startY + Math.sin(twigAngle) * len;
-        const perp = twigAngle + Math.PI / 2;
-        twigs.push({
-          segments: [
-            {
-              startOffsetX: startX,
-              startOffsetY: startY,
-              endOffsetX: startX + Math.cos(twigAngle) * len * 0.5 + Math.cos(perp) * kink,
-              endOffsetY: startY + Math.sin(twigAngle) * len * 0.5 + Math.sin(perp) * kink,
-            },
-            {
-              startOffsetX: startX + Math.cos(twigAngle) * len * 0.5 + Math.cos(perp) * kink,
-              startOffsetY: startY + Math.sin(twigAngle) * len * 0.5 + Math.sin(perp) * kink,
-              endOffsetX: endX,
-              endOffsetY: endY,
-            },
-          ],
-          strobeTimings: branch.strobeTimings,
-        });
-      }
-      branches.push(...twigs);
-    }
     
-    // Generate random flash cycles (0-3 flashes) for realistic lightning strobe effect
-    // 0 flashes = smooth fade, 1-3 = rapid on/off flashes during the bolt duration
-    const numFlashes = isSuper ? 2 + Math.floor(Math.random() * 4) : Math.floor(Math.random() * 4);
+    // Random flash cycles (0-3) for standard bolts. Super bolts skip off-periods so they
+    // stay readable when dozens of normal strikes crowd the map (e.g. Purify triple).
     const flashCycles = [];
-    
-    if (numFlashes > 0) {
-      // Rapid sequential flashes early in the duration
-      // Each flash: appears briefly (on), then disappears briefly (off)
-      const flashOnDuration = 15 + Math.random() * 10; // 15-25ms visible
-      const flashOffDuration = 20 + Math.random() * 15; // 20-35ms invisible
-      let currentTime = 10; // Start first flash at 10ms
-      
-      for (let i = 0; i < numFlashes; i++) {
-        flashCycles.push({
-          onStart: currentTime,
-          onDuration: flashOnDuration,
-          offDuration: flashOffDuration
-        });
-        
-        // Next flash starts after this one's on + off period
-        currentTime += flashOnDuration + flashOffDuration;
+    if (!isSuper) {
+      const numFlashes = Math.floor(Math.random() * 4);
+      if (numFlashes > 0) {
+        const flashOnDuration = 15 + Math.random() * 10;
+        const flashOffDuration = 20 + Math.random() * 15;
+        let currentTime = 10;
+        for (let i = 0; i < numFlashes; i++) {
+          flashCycles.push({
+            onStart: currentTime,
+            onDuration: flashOnDuration,
+            offDuration: flashOffDuration,
+          });
+          currentTime += flashOnDuration + flashOffDuration;
+        }
       }
     }
     
@@ -13987,10 +14404,10 @@ export class Renderer {
     // Store hex coordinates and offsets so we can recalculate positions on scroll
     this.lightningStrikes.set(hexKey, {
       startTime: performance.now(),
-      duration: isSuper ? 1100 : boltDuration,
+      duration: isSuper ? 2200 : boltDuration,
       boltDuration,
       super: isSuper,
-      lineScale: isSuper ? 1.25 : 1,
+      lineScale: isSuper ? 1.4 : 1,
       hexQ: hexQ,
       hexR: hexR,
       startOffsetX: startOffsetX,
@@ -14090,6 +14507,65 @@ export class Renderer {
       core: [Math.min(255, rgb.r + 100), Math.min(255, rgb.g + 100), Math.min(255, rgb.b + 100)],
       flash: [Math.min(255, rgb.r + 100), Math.min(255, rgb.g + 100), Math.min(255, rgb.b + 100)]
     };
+  }
+
+  /** White vortex super-bolt colors (Purify path-end / Hell Stoke fast vortex). */
+  getVortexSuperBoltPalette() {
+    return {
+      outerWhite: [255, 255, 255],
+      vortex: [162, 98, 255],
+      vortexDeep: [92, 38, 168],
+      shadow: [4, 2, 10],
+      shadowPurple: [32, 8, 56],
+    };
+  }
+
+  /**
+   * Layered stroke along bolt segments: soft white halo → purple edge → dark shadow → white core.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {Array} segments
+   * @param {number} targetX
+   * @param {number} targetY
+   * @param {number} alpha
+   * @param {number} thickness
+   * @param {number} [intensityScale]
+   */
+  _drawVortexSuperBoltLayers(ctx, segments, targetX, targetY, alpha, thickness, intensityScale = 1) {
+    if (!segments?.length || alpha <= 0) return;
+    const p = this.getVortexSuperBoltPalette();
+    const a = alpha * intensityScale;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // One polyline per layer — per-segment strokes with thick round caps were leaving
+    // gray "capsule" stubs (the horizontal arms on sharp zig-zags).
+    const strokePolyline = (rgba, width, glowBlur = 0) => {
+      ctx.strokeStyle = rgba;
+      ctx.lineWidth = width * thickness;
+      ctx.shadowBlur = glowBlur;
+      ctx.shadowColor = glowBlur > 0 ? `rgba(255, 255, 255, ${Math.min(1, a * 0.7)})` : 'transparent';
+      ctx.beginPath();
+      const first = segments[0];
+      ctx.moveTo(targetX + first.startOffsetX, targetY + first.startOffsetY);
+      for (let i = 0; i < segments.length; i++) {
+        const seg = segments[i];
+        ctx.lineTo(targetX + seg.endOffsetX, targetY + seg.endOffsetY);
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    };
+
+    const blur = 18 * thickness;
+    strokePolyline(`rgba(255, 255, 255, ${a * 0.16})`, 54, blur * 1.35);
+    strokePolyline(`rgba(255, 255, 255, ${a * 0.38})`, 38, blur);
+    strokePolyline(`rgba(${p.vortex.join(',')}, ${a * 0.32})`, 24, blur * 0.45);
+    strokePolyline(`rgba(${p.vortexDeep.join(',')}, ${a * 0.24})`, 16);
+    strokePolyline(`rgba(${p.shadowPurple.join(',')}, ${a * 0.85})`, 12.4);
+    strokePolyline(`rgba(${p.shadow.join(',')}, ${a * 0.9})`, 9.6);
+    strokePolyline(`rgba(255, 255, 255, ${a})`, 6.75);
+    strokePolyline(`rgba(255, 255, 255, ${a * 0.98})`, 3.26);
+    ctx.restore();
   }
 
   /**
@@ -14504,7 +14980,7 @@ export class Renderer {
         return;
       }
 
-      // Bolt fade uses boltDuration (300ms normally, 450ms for boss-vortex super bolts).
+      // Bolt fade uses boltDuration (300ms normally, 900ms for boss-vortex super bolts).
       // Super strikes keep their cracks and embers alive after the bolt itself is gone.
       const progress = Math.min(elapsed / boltDuration, 1);
       const baseAlpha = Math.max(0, 1 - (progress * progress * progress));
@@ -14562,6 +15038,10 @@ export class Renderer {
       this.ctx.lineCap = 'round';
       this.ctx.lineJoin = 'round';
 
+      if (strike.super) {
+        this._drawSuperLightningBeacon(strike, targetX, targetY, startX, startY, elapsed, alpha);
+      }
+
       const strokeBolt = (boltSegments) => {
         boltSegments.forEach(segment => {
           this.ctx.beginPath();
@@ -14571,72 +15051,58 @@ export class Renderer {
         });
       };
 
-      // Second, wilder fork behind a super bolt. Flickers out of step with the main strike.
-      if (strike.ghostSegments) {
-        const flicker = 0.4 + 0.6 * Math.abs(Math.sin(elapsed * 0.05));
-        this.ctx.strokeStyle = `rgba(${colors.outerGlow[0]}, ${colors.outerGlow[1]}, ${colors.outerGlow[2]}, ${alpha * 0.28 * flicker})`;
-        this.ctx.lineWidth = 5 * thickness;
-        strokeBolt(strike.ghostSegments);
-        this.ctx.strokeStyle = `rgba(${colors.core[0]}, ${colors.core[1]}, ${colors.core[2]}, ${alpha * 0.7 * flicker})`;
-        this.ctx.lineWidth = 1.7 * thickness;
-        strokeBolt(strike.ghostSegments);
-      }
-
-      // Scorched edge so a super bolt reads heavier than a normal fire strike.
       if (strike.super) {
-        this.ctx.strokeStyle = `rgba(16, 0, 8, ${alpha * 0.72})`;
-        this.ctx.lineWidth = 9 * thickness;
-        strokeBolt(strike.segments);
+        if (strike.ghostSegments) {
+          const flicker = 0.45 + 0.55 * Math.abs(Math.sin(elapsed * 0.05));
+          this._drawVortexSuperBoltLayers(
+            this.ctx,
+            strike.ghostSegments,
+            targetX,
+            targetY,
+            alpha,
+            thickness,
+            0.3 * flicker,
+          );
+        }
+        this._drawVortexSuperBoltLayers(this.ctx, strike.segments, targetX, targetY, alpha, thickness, 1);
+      } else {
+        if (strike.ghostSegments) {
+          const flicker = 0.4 + 0.6 * Math.abs(Math.sin(elapsed * 0.05));
+          this.ctx.strokeStyle = `rgba(${colors.outerGlow[0]}, ${colors.outerGlow[1]}, ${colors.outerGlow[2]}, ${alpha * 0.28 * flicker})`;
+          this.ctx.lineWidth = 5 * thickness;
+          strokeBolt(strike.ghostSegments);
+          this.ctx.strokeStyle = `rgba(${colors.core[0]}, ${colors.core[1]}, ${colors.core[2]}, ${alpha * 0.7 * flicker})`;
+          this.ctx.lineWidth = 1.7 * thickness;
+          strokeBolt(strike.ghostSegments);
+        }
+
+        this.ctx.strokeStyle = `rgba(${colors.outerGlow[0]}, ${colors.outerGlow[1]}, ${colors.outerGlow[2]}, ${alpha * 0.3})`;
+        this.ctx.lineWidth = 6 * thickness;
+        strike.segments.forEach((segment) => {
+          this.ctx.beginPath();
+          this.ctx.moveTo(targetX + segment.startOffsetX, targetY + segment.startOffsetY);
+          this.ctx.lineTo(targetX + segment.endOffsetX, targetY + segment.endOffsetY);
+          this.ctx.stroke();
+        });
+
+        this.ctx.strokeStyle = `rgba(${colors.main[0]}, ${colors.main[1]}, ${colors.main[2]}, ${alpha})`;
+        this.ctx.lineWidth = 3 * thickness;
+        strike.segments.forEach((segment) => {
+          this.ctx.beginPath();
+          this.ctx.moveTo(targetX + segment.startOffsetX, targetY + segment.startOffsetY);
+          this.ctx.lineTo(targetX + segment.endOffsetX, targetY + segment.endOffsetY);
+          this.ctx.stroke();
+        });
+
+        this.ctx.strokeStyle = `rgba(${colors.core[0]}, ${colors.core[1]}, ${colors.core[2]}, ${alpha * 0.9})`;
+        this.ctx.lineWidth = 1.5 * thickness;
+        strike.segments.forEach((segment) => {
+          this.ctx.beginPath();
+          this.ctx.moveTo(targetX + segment.startOffsetX, targetY + segment.startOffsetY);
+          this.ctx.lineTo(targetX + segment.endOffsetX, targetY + segment.endOffsetY);
+          this.ctx.stroke();
+        });
       }
-      
-      // Draw outer glow (wider, more transparent) - use fire color
-      this.ctx.strokeStyle = `rgba(${colors.outerGlow[0]}, ${colors.outerGlow[1]}, ${colors.outerGlow[2]}, ${alpha * 0.3})`;
-      this.ctx.lineWidth = 6 * thickness;
-      
-      strike.segments.forEach(segment => {
-        const segStartX = targetX + segment.startOffsetX;
-        const segStartY = targetY + segment.startOffsetY;
-        const segEndX = targetX + segment.endOffsetX;
-        const segEndY = targetY + segment.endOffsetY;
-        
-        this.ctx.beginPath();
-        this.ctx.moveTo(segStartX, segStartY);
-        this.ctx.lineTo(segEndX, segEndY);
-        this.ctx.stroke();
-      });
-      
-      // Draw main lightning bolt with fire color
-      this.ctx.strokeStyle = `rgba(${colors.main[0]}, ${colors.main[1]}, ${colors.main[2]}, ${alpha})`;
-      this.ctx.lineWidth = 3 * thickness;
-      
-      // Draw each segment
-      strike.segments.forEach(segment => {
-        const segStartX = targetX + segment.startOffsetX;
-        const segStartY = targetY + segment.startOffsetY;
-        const segEndX = targetX + segment.endOffsetX;
-        const segEndY = targetY + segment.endOffsetY;
-        
-        this.ctx.beginPath();
-        this.ctx.moveTo(segStartX, segStartY);
-        this.ctx.lineTo(segEndX, segEndY);
-        this.ctx.stroke();
-      });
-      
-      // Draw brighter core (thinner, brighter line) - use fire color
-      this.ctx.strokeStyle = `rgba(${colors.core[0]}, ${colors.core[1]}, ${colors.core[2]}, ${alpha * 0.9})`;
-      this.ctx.lineWidth = 1.5 * thickness;
-      
-      strike.segments.forEach(segment => {
-        const segStartX = targetX + segment.startOffsetX;
-        const segStartY = targetY + segment.startOffsetY;
-        const segEndX = targetX + segment.endOffsetX;
-        const segEndY = targetY + segment.endOffsetY;
-        
-        this.ctx.beginPath();
-        this.ctx.moveTo(segStartX, segStartY);
-        this.ctx.lineTo(segEndX, segEndY);
-        this.ctx.stroke();
-      });
       
       // Draw branches (fingers) - thinner and slightly less bright, with strobe effect
       if (strike.branches && strike.branches.length > 0) {
@@ -14663,86 +15129,98 @@ export class Renderer {
             }
           }
           
-          // Base branch alpha (slightly dimmer than main bolt)
           const branchAlpha = alpha * 0.7;
           const strobeMultiplier = isStrobing ? strobeIntensity : 1.0;
-          
-          // Outer glow for branch - use fire color
-          this.ctx.strokeStyle = `rgba(${colors.outerGlow[0]}, ${colors.outerGlow[1]}, ${colors.outerGlow[2]}, ${branchAlpha * 0.2 * strobeMultiplier})`;
-          this.ctx.lineWidth = 4 * thickness;
-          
-          branchSegments.forEach(segment => {
-            const branchStartX = targetX + segment.startOffsetX;
-            const branchStartY = targetY + segment.startOffsetY;
-            const branchEndX = targetX + segment.endOffsetX;
-            const branchEndY = targetY + segment.endOffsetY;
-            
-            this.ctx.beginPath();
-            this.ctx.moveTo(branchStartX, branchStartY);
-            this.ctx.lineTo(branchEndX, branchEndY);
-            this.ctx.stroke();
-          });
-          
-          // Main branch line (brighter during strobe) - use fire color
-          this.ctx.strokeStyle = `rgba(${colors.main[0]}, ${colors.main[1]}, ${colors.main[2]}, ${branchAlpha * strobeMultiplier})`;
-          this.ctx.lineWidth = 2 * thickness;
-          
-          branchSegments.forEach(segment => {
-            const branchStartX = targetX + segment.startOffsetX;
-            const branchStartY = targetY + segment.startOffsetY;
-            const branchEndX = targetX + segment.endOffsetX;
-            const branchEndY = targetY + segment.endOffsetY;
-            
-            this.ctx.beginPath();
-            this.ctx.moveTo(branchStartX, branchStartY);
-            this.ctx.lineTo(branchEndX, branchEndY);
-            this.ctx.stroke();
-          });
-          
-          // Branch core (brighter during strobe) - use fire color
-          this.ctx.strokeStyle = `rgba(${colors.core[0]}, ${colors.core[1]}, ${colors.core[2]}, ${branchAlpha * 0.8 * strobeMultiplier})`;
-          this.ctx.lineWidth = 1 * thickness;
-          
-          branchSegments.forEach(segment => {
-            const branchStartX = targetX + segment.startOffsetX;
-            const branchStartY = targetY + segment.startOffsetY;
-            const branchEndX = targetX + segment.endOffsetX;
-            const branchEndY = targetY + segment.endOffsetY;
-            
-            this.ctx.beginPath();
-            this.ctx.moveTo(branchStartX, branchStartY);
-            this.ctx.lineTo(branchEndX, branchEndY);
-            this.ctx.stroke();
-          });
+
+          if (strike.super) {
+            this._drawVortexSuperBoltLayers(
+              this.ctx,
+              branchSegments,
+              targetX,
+              targetY,
+              branchAlpha,
+              thickness,
+              0.55 * strobeMultiplier,
+            );
+          } else {
+            this.ctx.strokeStyle = `rgba(${colors.outerGlow[0]}, ${colors.outerGlow[1]}, ${colors.outerGlow[2]}, ${branchAlpha * 0.2 * strobeMultiplier})`;
+            this.ctx.lineWidth = 4 * thickness;
+            branchSegments.forEach((segment) => {
+              this.ctx.beginPath();
+              this.ctx.moveTo(targetX + segment.startOffsetX, targetY + segment.startOffsetY);
+              this.ctx.lineTo(targetX + segment.endOffsetX, targetY + segment.endOffsetY);
+              this.ctx.stroke();
+            });
+            this.ctx.strokeStyle = `rgba(${colors.main[0]}, ${colors.main[1]}, ${colors.main[2]}, ${branchAlpha * strobeMultiplier})`;
+            this.ctx.lineWidth = 2 * thickness;
+            branchSegments.forEach((segment) => {
+              this.ctx.beginPath();
+              this.ctx.moveTo(targetX + segment.startOffsetX, targetY + segment.startOffsetY);
+              this.ctx.lineTo(targetX + segment.endOffsetX, targetY + segment.endOffsetY);
+              this.ctx.stroke();
+            });
+            this.ctx.strokeStyle = `rgba(${colors.core[0]}, ${colors.core[1]}, ${colors.core[2]}, ${branchAlpha * 0.8 * strobeMultiplier})`;
+            this.ctx.lineWidth = 1 * thickness;
+            branchSegments.forEach((segment) => {
+              this.ctx.beginPath();
+              this.ctx.moveTo(targetX + segment.startOffsetX, targetY + segment.startOffsetY);
+              this.ctx.lineTo(targetX + segment.endOffsetX, targetY + segment.endOffsetY);
+              this.ctx.stroke();
+            });
+          }
         });
       }
       
       // Draw impact flash at the target hex (using recalculated position)
-      const flashReach = strike.super ? 2.35 : 1.5;
-      const flashSize = CONFIG.HEX_RADIUS * (flashReach - progress * 0.5);
-      const flashAlpha = alpha * (strike.super ? 0.8 : 0.6);
+      const flashReach = strike.super ? 4.2 : 1.5;
+      const flashSize = CONFIG.HEX_RADIUS * (flashReach - progress * (strike.super ? 0.35 : 0.5));
+      const flashAlpha = alpha * (strike.super ? 1.25 : 0.6);
       
       // Outer flash - use fire color
       const flashGradient = this.ctx.createRadialGradient(
         targetX, targetY, 0,
         targetX, targetY, flashSize
       );
-      flashGradient.addColorStop(0, `rgba(${colors.flash[0]}, ${colors.flash[1]}, ${colors.flash[2]}, ${flashAlpha})`);
-      flashGradient.addColorStop(0.5, `rgba(${colors.main[0]}, ${colors.main[1]}, ${colors.main[2]}, ${flashAlpha * 0.5})`);
-      flashGradient.addColorStop(1, `rgba(${colors.outerGlow[0]}, ${colors.outerGlow[1]}, ${colors.outerGlow[2]}, 0)`);
+      const vortexPal = strike.super ? this.getVortexSuperBoltPalette() : null;
+      const flashCoreRgb = strike.super ? [255, 255, 255] : colors.flash;
+      flashGradient.addColorStop(0, `rgba(${flashCoreRgb[0]}, ${flashCoreRgb[1]}, ${flashCoreRgb[2]}, ${flashAlpha})`);
+      if (strike.super && vortexPal) {
+        flashGradient.addColorStop(0.45, `rgba(${vortexPal.vortex.join(',')}, ${flashAlpha * 0.38})`);
+        flashGradient.addColorStop(0.78, `rgba(${vortexPal.vortexDeep.join(',')}, ${flashAlpha * 0.15})`);
+      } else {
+        flashGradient.addColorStop(0.5, `rgba(${colors.main[0]}, ${colors.main[1]}, ${colors.main[2]}, ${flashAlpha * 0.5})`);
+      }
+      flashGradient.addColorStop(1, strike.super && vortexPal
+        ? `rgba(${vortexPal.shadowPurple.join(',')}, 0)`
+        : `rgba(${colors.outerGlow[0]}, ${colors.outerGlow[1]}, ${colors.outerGlow[2]}, 0)`);
       
       this.ctx.fillStyle = flashGradient;
       this.ctx.beginPath();
       this.ctx.arc(targetX, targetY, flashSize, 0, Math.PI * 2);
       this.ctx.fill();
+
+      if (strike.super) {
+        this.ctx.globalCompositeOperation = 'lighter';
+        const whiteBurst = this.ctx.createRadialGradient(
+          targetX, targetY, 0,
+          targetX, targetY, flashSize * 0.55,
+        );
+        whiteBurst.addColorStop(0, `rgba(255, 255, 255, ${flashAlpha * 0.95})`);
+        whiteBurst.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        this.ctx.fillStyle = whiteBurst;
+        this.ctx.beginPath();
+        this.ctx.arc(targetX, targetY, flashSize * 0.55, 0, Math.PI * 2);
+        this.ctx.fill();
+        this.ctx.globalCompositeOperation = 'source-over';
+      }
       
       // Inner bright core - use fire color
       const coreGradient = this.ctx.createRadialGradient(
         targetX, targetY, 0,
         targetX, targetY, flashSize * 0.4
       );
-      coreGradient.addColorStop(0, `rgba(${colors.flash[0]}, ${colors.flash[1]}, ${colors.flash[2]}, ${flashAlpha * 1.2})`);
-      coreGradient.addColorStop(1, `rgba(${colors.flash[0]}, ${colors.flash[1]}, ${colors.flash[2]}, 0)`);
+      coreGradient.addColorStop(0, `rgba(${flashCoreRgb[0]}, ${flashCoreRgb[1]}, ${flashCoreRgb[2]}, ${flashAlpha * 1.2})`);
+      coreGradient.addColorStop(1, `rgba(${flashCoreRgb[0]}, ${flashCoreRgb[1]}, ${flashCoreRgb[2]}, 0)`);
       
       this.ctx.fillStyle = coreGradient;
       this.ctx.beginPath();
@@ -15177,7 +15655,10 @@ export class Renderer {
           }
           const targetHex = getHexInDirection(q, r, previewDirection, distance);
           if (targetHex && this.gameState?.gridSystem?.getHex(targetHex.q, targetHex.r)) {
-            this._drawChargeImpactOverlay(getChargeImpactZone(targetHex.q, targetHex.r, chargeMode));
+            this._drawChargeImpactOverlay(getChargeImpactZone(targetHex.q, targetHex.r, chargeMode), {
+              hover: true,
+              drawOutline: true,
+            });
           }
         }
       }
@@ -16422,18 +16903,28 @@ export class Renderer {
   /**
    * Draw all suppression bombs
    * @param {SuppressionBombSystem} suppressionBombSystem - The suppression bomb system
+   * @param {{ pass?: 'all' | 'overlays' | 'sprites' }} [options] - Sprites render in a late pass above vortexes/items
    */
-  drawSuppressionBombs(suppressionBombSystem) {
+  drawSuppressionBombs(suppressionBombSystem, options = {}) {
+    const pass = options.pass ?? 'all';
+    const drawOverlays = pass === 'all' || pass === 'overlays';
+    const drawSprites = pass === 'all' || pass === 'sprites';
+
     const suppressionBombs = suppressionBombSystem.getAllSuppressionBombs();
     const explodingBombs = suppressionBombSystem.getAllExplodingSuppressionBombs();
     
     suppressionBombs.forEach(bomb => {
-      const { x, y } = axialToPixel(bomb.q, bomb.r);
-      const screenX = x + this.offsetX;
-      const screenY = y + this.offsetY;
+      const pose = this._heroThrowPose(bomb);
+      if (pose?.heroToss && pose.airborne) return;
+
+      const dest = axialToPixel(bomb.q, bomb.r);
+      const worldX = pose ? pose.x : dest.x;
+      const worldY = pose ? pose.y : dest.y;
+      const screenX = worldX + this.offsetX;
+      const screenY = worldY + this.offsetY;
       
       // Viewport culling: skip bombs outside viewport
-      if (!this.isHexInViewport(screenX, screenY)) {
+      if (!this.isHexInViewport(screenX, screenY, pose?.airborne ? CONFIG.HEX_RADIUS * 3 : 0)) {
         return;
       }
       
@@ -16448,7 +16939,7 @@ export class Renderer {
       const isPlacementPhase = this.gameState?.wave?.isPlacementPhase;
       
       // Draw impact zone if in placement phase (always) or if hovered during waves
-      if (isPlacementPhase || isHovered) {
+      if (drawOverlays && (isPlacementPhase || isHovered)) {
         const impactHexes = getSuppressionBombImpactZone(bomb.q, bomb.r, bomb.level);
         const aoeFill = isHovered
           ? CONFIG.AOE_HEX_OVERLAY_SUPPRESSION
@@ -16461,12 +16952,18 @@ export class Renderer {
           this.drawHex(screenHexX, screenHexY, aoeFill, null);
         });
       }
+
+      if (!drawSprites) return;
       
       const bombSprite = this.getItemSprite(`suppression_${bomb.level}.png`);
       
       // Draw suppression bomb sprite (no hex background/border)
       this.ctx.save();
       this.ctx.translate(screenX, screenY);
+      if (pose?.rotation) this.ctx.rotate(pose.rotation);
+      const poseScaleX = (pose?.scale ?? 1) * (pose?.scaleX ?? 1);
+      const poseScaleY = (pose?.scale ?? 1) * (pose?.scaleY ?? 1);
+      if (poseScaleX !== 1 || poseScaleY !== 1) this.ctx.scale(poseScaleX, poseScaleY);
       
       // Draw suppression bomb graphic if loaded
       if (bombSprite.complete && bombSprite.naturalWidth > 0) {
@@ -16482,6 +16979,8 @@ export class Renderer {
           'suppression-bomb',
           this._blessingTargetsCache || getHeroBlessingVisualTargets(this.gameState)
         );
+        const bombKey = bomb.id || `bomb-${bomb.q},${bomb.r}`;
+        const sizeKey = `${Math.round(spriteWidth)}x${Math.round(spriteHeight)}`;
         const drewHolo = bombBlessed && drawSpriteWithHeroBlessingHolo(
           this.ctx,
           bombSprite,
@@ -16490,7 +16989,11 @@ export class Renderer {
           spriteWidth,
           spriteHeight,
           (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000,
-          heroBlessingPhaseFromSeed(bomb.id || `bomb-${bomb.q},${bomb.r}`)
+          heroBlessingPhaseFromSeed(bombKey),
+          {
+            fastHolo: true,
+            mapCacheKey: `${bombKey}:${sizeKey}`,
+          }
         );
         if (!drewHolo) {
           this.ctx.drawImage(bombSprite, -spriteWidth / 2, -spriteHeight / 2, spriteWidth, spriteHeight);
@@ -17174,7 +17677,7 @@ export class Renderer {
             drawX -= vis.dx * (turretWidth / turretSprite.naturalWidth);
             drawY -= vis.dy * (turretHeight / turretSprite.naturalHeight);
           }
-          this._beginTowerBlessingHolo(tower, this._blessingTargetsCache);
+          this._beginTowerBlessingHolo(tower, this._blessingTargetsCache, 'turret');
           this._drawSmoothTowerSprite(
             turretSprite,
             drawX,
@@ -19241,6 +19744,115 @@ export class Renderer {
   }
 
   /**
+   * One-shot expanding ghost of the vortex icon at a spawn hex.
+   * @param {number} q
+   * @param {number} r
+   * @param {{ spriteKey?: string, isFast?: boolean, spinRps?: number, phaseSeed?: string }} [options]
+   */
+  triggerVortexSpawnGhost(q, r, options = {}) {
+    const cfg = CONFIG.VORTEX?.spawnMapGhostFx || {};
+    const durationMs = Math.max(200, Math.round(Number(cfg.durationMs) || 2000));
+    if (this.vortexSpawnGhosts.length >= 32) {
+      this.vortexSpawnGhosts.shift();
+    }
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.vortexSpawnGhosts.push({
+      q,
+      r,
+      spriteKey: options.spriteKey || 'vortex_squall.png',
+      isFast: !!options.isFast,
+      spinRps: Math.max(0, Number(options.spinRps) || 0.35),
+      phaseSeed: options.phaseSeed || '',
+      startMs: nowMs,
+      durationMs,
+      endScale: Math.max(1.05, Number(cfg.endScale) || 3.1),
+      startAlpha: Math.max(0.08, Math.min(1, Number(cfg.startAlpha) || 1)),
+    });
+  }
+
+  /**
+   * Draw spawn-ghost vortex sprites (expand + fade). Call immediately after drawVortexes.
+   */
+  drawVortexSpawnGhosts() {
+    if (!this.vortexSpawnGhosts.length) return;
+
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const nowSec = nowMs / 1000;
+    const baseSpriteSize = CONFIG.HEX_RADIUS * 1.782 * (CONFIG.MAP_VORTEX_SPRITE_SCALE ?? 1);
+
+    for (let i = this.vortexSpawnGhosts.length - 1; i >= 0; i--) {
+      const g = this.vortexSpawnGhosts[i];
+      const elapsed = nowMs - g.startMs;
+      if (elapsed >= g.durationMs) {
+        this.vortexSpawnGhosts.splice(i, 1);
+        continue;
+      }
+
+      const t = Math.max(0, Math.min(1, elapsed / g.durationMs));
+      const easeOut = 1 - (1 - t) * (1 - t);
+      const scale = 1 + (g.endScale - 1) * easeOut;
+      // Opacity: full at spawn, ease-out to transparent (decelerates into 0).
+      const fadeOut = 1 - (1 - t) * (1 - t);
+      const alpha = g.startAlpha * (1 - fadeOut);
+
+      const { x, y } = axialToPixel(g.q, g.r);
+      const screenX = x + this.offsetX;
+      const screenY = y + this.offsetY;
+      if (!this.isHexInViewport(screenX, screenY, CONFIG.HEX_RADIUS * g.endScale * 1.2)) {
+        continue;
+      }
+
+      const vortexSprite = this.getItemSprite(g.spriteKey);
+      if (!vortexSprite.complete || vortexSprite.naturalWidth <= 0) continue;
+
+      let phase = 0;
+      if (g.phaseSeed) {
+        let h = 0;
+        for (let c = 0; c < g.phaseSeed.length; c++) {
+          h = (h * 31 + g.phaseSeed.charCodeAt(c)) | 0;
+        }
+        phase = ((h >>> 0) % 1000) / 1000 * Math.PI * 2;
+      }
+
+      const jitterScale = g.isFast ? 1.22 * 0.75 : 0;
+      const jitterAmp = (CONFIG.MAP_VORTEX_JITTER_PX ?? 2.4) * jitterScale;
+      const jitterRot = (CONFIG.MAP_VORTEX_JITTER_ROT ?? 0.042) * jitterScale;
+      const jx =
+        Math.sin(nowSec * 138.2 + phase) * jitterAmp +
+        Math.sin(nowSec * 197.7 + phase * 1.9) * jitterAmp * 0.42;
+      const jy =
+        Math.cos(nowSec * 121.4 + phase * 1.3) * jitterAmp +
+        Math.sin(nowSec * 211.6 + phase * 2.1) * jitterAmp * 0.42;
+
+      this.ctx.save();
+      this.ctx.translate(screenX, screenY);
+      this.ctx.translate(jx, jy);
+      this.ctx.rotate(
+        nowSec * g.spinRps * Math.PI * 2 +
+        phase +
+        Math.sin(nowSec * 164.8 + phase * 0.7) * jitterRot
+      );
+      this.ctx.scale(scale, scale);
+      this.ctx.globalAlpha = alpha;
+
+      const spriteWidth = baseSpriteSize;
+      const spriteHeight = (vortexSprite.naturalHeight / vortexSprite.naturalWidth) * spriteWidth;
+      this.ctx.imageSmoothingEnabled = true;
+      this.ctx.imageSmoothingQuality = 'medium';
+      this.ctx.drawImage(
+        vortexSprite,
+        -spriteWidth / 2,
+        -spriteHeight / 2,
+        spriteWidth,
+        spriteHeight
+      );
+      this.ctx.imageSmoothingEnabled = false;
+      this.ctx.imageSmoothingQuality = 'low';
+      this.ctx.restore();
+    }
+  }
+
+  /**
    * Palette for vortex ember FX by level (RGB + accent).
    * @param {number} level
    * @returns {{ core: [number,number,number], mid: [number,number,number], tip: [number,number,number], spark: [number,number,number] }}
@@ -21116,10 +21728,156 @@ export class Renderer {
   }
 
   /**
-   * Airborne Gifts of the Grove tossed by a hero ability. Same screen-space pass as water gifts.
-   * Landing hops are drawn with the map gifts once the arc finishes.
-   * @param {import('../systems/mysteryItemSystem.js').MysteryItemSystem} mysteryItemSystem
+   * In-flight auto-shields arcing toward map towers (landing hops until apply).
+   * @param {import('../main.js').GameState} gameState
    */
+  drawAutoShieldTossLandings(gameState) {
+    const queue = getAutoShieldTossQueue(gameState);
+    if (!queue.length) return;
+
+    const spriteScale = Number(CONFIG.MAP_SHIELD_SPRITE_SCALE) || 1.7;
+    const spriteSize = CONFIG.HEX_RADIUS * spriteScale;
+
+    for (const entry of queue) {
+      if (entry.resolved) continue;
+      const pose = this._heroThrowPose(entry);
+      if (!pose || pose.airborne) continue;
+
+      const sprite = this.getItemSprite(getShieldTossSpriteFilename(entry.level));
+      if (!(sprite?.complete && sprite.naturalWidth > 0)) continue;
+
+      const dest = axialToPixel(entry.q, entry.r);
+      const worldX = pose.x ?? dest.x;
+      const worldY = pose.y ?? dest.y;
+      const screenX = worldX + this.offsetX;
+      const screenY = worldY + this.offsetY;
+      if (!this.isHexInViewport(screenX, screenY)) continue;
+
+      const spriteWidth = spriteSize;
+      const spriteHeight = sprite.naturalHeight * (spriteWidth / sprite.naturalWidth);
+
+      this.ctx.save();
+      this.ctx.translate(screenX, screenY);
+      if (pose.rotation) this.ctx.rotate(pose.rotation);
+      const poseScaleX = (pose.scale ?? 1) * (pose.scaleX ?? 1);
+      const poseScaleY = (pose.scale ?? 1) * (pose.scaleY ?? 1);
+      if (poseScaleX !== 1 || poseScaleY !== 1) this.ctx.scale(poseScaleX, poseScaleY);
+      this.ctx.globalAlpha = pose.alpha ?? 1;
+      this.ctx.imageSmoothingEnabled = true;
+      this.ctx.imageSmoothingQuality = 'high';
+      this.ctx.drawImage(sprite, -spriteWidth / 2, -spriteHeight / 2, spriteWidth, spriteHeight);
+      this.ctx.restore();
+    }
+  }
+
+  /**
+   * Airborne auto-shields from the hero portrait (screen-space pass).
+   * @param {import('../main.js').GameState} gameState
+   */
+  drawHeroTossedAutoShields(gameState) {
+    const queue = getAutoShieldTossQueue(gameState);
+    if (!queue.length) return;
+
+    const zoom = this.getMapZoom() || 1;
+    const spriteScale = Number(CONFIG.MAP_SHIELD_SPRITE_SCALE) || 1.7;
+    const spriteSize = CONFIG.HEX_RADIUS * spriteScale;
+
+    for (const entry of queue) {
+      if (entry.resolved) continue;
+      const pose = this._heroThrowPose(entry);
+      if (!pose?.airborne || (pose.alpha ?? 1) <= 0) continue;
+
+      const sprite = this.getItemSprite(getShieldTossSpriteFilename(entry.level));
+      if (!(sprite?.complete && sprite.naturalWidth > 0)) continue;
+      const aspect = sprite.naturalHeight / sprite.naturalWidth;
+
+      const dest = axialToPixel(entry.q, entry.r);
+      const shadow = this.worldToScreen(dest.x, dest.y);
+      const u = pose.flightU ?? 0;
+      this.ctx.save();
+      this.ctx.translate(shadow.x, shadow.y + 6 * zoom);
+      this.ctx.scale(zoom, zoom * 0.42);
+      this.ctx.globalAlpha = 0.12 + 0.22 * u;
+      this.ctx.fillStyle = '#280a38';
+      this.ctx.beginPath();
+      this.ctx.arc(0, 0, 10 + 14 * u, 0, Math.PI * 2);
+      this.ctx.fill();
+      this.ctx.restore();
+
+      const drawSprite = (pt, alpha) => {
+        const screen = this.worldToScreen(pt.x, pt.y);
+        const scale = (pt.scale ?? 1) * zoom;
+        const w = spriteSize * scale;
+        const h = w * aspect;
+        this.ctx.save();
+        this.ctx.translate(screen.x, screen.y);
+        if (pt.rotation) this.ctx.rotate(pt.rotation);
+        this.ctx.globalAlpha = alpha;
+        this.ctx.imageSmoothingEnabled = true;
+        this.ctx.imageSmoothingQuality = 'high';
+        this.ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
+        this.ctx.restore();
+      };
+
+      if (pose.ghosts?.length) {
+        for (const ghost of pose.ghosts) drawSprite(ghost, ghost.alpha ?? 0.2);
+      }
+      drawSprite(pose, pose.alpha ?? 1);
+    }
+  }
+
+  /**
+   * Airborne suppression bombs from auto-formation tosses.
+   * @param {import('../systems/suppressionBombSystem.js').SuppressionBombSystem} suppressionBombSystem
+   */
+  drawHeroTossedSuppressionBombs(suppressionBombSystem) {
+    if (!suppressionBombSystem?.getAllSuppressionBombs) return;
+    const zoom = this.getMapZoom() || 1;
+    const spriteSize = CONFIG.HEX_RADIUS * (Number(CONFIG.MAP_SUPPRESSION_BOMB_SPRITE_SCALE) || 1.2);
+
+    for (const bomb of suppressionBombSystem.getAllSuppressionBombs()) {
+      const pose = this._heroThrowPose(bomb);
+      if (!pose?.airborne || (pose.alpha ?? 1) <= 0) continue;
+
+      const sprite = this.getItemSprite(`suppression_${bomb.level}.png`);
+      if (!(sprite?.complete && sprite.naturalWidth > 0)) continue;
+      const aspect = sprite.naturalHeight / sprite.naturalWidth;
+
+      const dest = axialToPixel(bomb.q, bomb.r);
+      const shadow = this.worldToScreen(dest.x, dest.y);
+      const u = pose.flightU ?? 0;
+      this.ctx.save();
+      this.ctx.translate(shadow.x, shadow.y + 6 * zoom);
+      this.ctx.scale(zoom, zoom * 0.42);
+      this.ctx.globalAlpha = 0.12 + 0.22 * u;
+      this.ctx.fillStyle = '#1a0a24';
+      this.ctx.beginPath();
+      this.ctx.arc(0, 0, 10 + 14 * u, 0, Math.PI * 2);
+      this.ctx.fill();
+      this.ctx.restore();
+
+      const drawSprite = (pt, alpha) => {
+        const screen = this.worldToScreen(pt.x, pt.y);
+        const scale = (pt.scale ?? 1) * zoom;
+        const w = spriteSize * scale;
+        const h = w * aspect;
+        this.ctx.save();
+        this.ctx.translate(screen.x, screen.y);
+        if (pt.rotation) this.ctx.rotate(pt.rotation);
+        this.ctx.globalAlpha = alpha;
+        this.ctx.imageSmoothingEnabled = true;
+        this.ctx.imageSmoothingQuality = 'high';
+        this.ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
+        this.ctx.restore();
+      };
+
+      if (pose.ghosts?.length) {
+        for (const ghost of pose.ghosts) drawSprite(ghost, ghost.alpha ?? 0.2);
+      }
+      drawSprite(pose, pose.alpha ?? 1);
+    }
+  }
+
   drawHeroTossedMysteryItems(mysteryItemSystem) {
     if (!mysteryItemSystem?.getAllItems) return;
     const zoom = this.getMapZoom() || 1;
@@ -21555,14 +22313,8 @@ export class Renderer {
 
     const nowMs = performance.now();
     const burningContainerActive = (this.gameState.burningVaultSystem?.getAllItems?.()?.length ?? 0) > 0;
-    const digSitePulseActive = (this.gameState.digSiteSystem?.getAllDigSites?.()?.length ?? 0) > 0;
-    const dungeonPulseActive = (this.gameState.dungeonEntranceSystem?.getAllItems?.()?.length ?? 0) > 0;
-    const hexalonSamplePulseActive =
-      (this.gameState.hexalonSampleSystem?.getAllItems?.()?.length ?? 0) > 0
-      || !!this.gameState.hexalonSampleSystem?.getDigFx?.();
-    // Throttle the canvas redraw — 5 Hz when static; ~15 Hz while any pulsing minimap markers exist.
-    const minimapPulseActive =
-      burningContainerActive || digSitePulseActive || dungeonPulseActive || hexalonSamplePulseActive;
+    // Throttle the canvas redraw — 5 Hz when static; ~15 Hz while burning containers pulse.
+    const minimapPulseActive = burningContainerActive;
     const minimapRedrawMs = minimapPulseActive ? 66 : 200;
     if (this._minimapLastDrawAt !== undefined && nowMs - this._minimapLastDrawAt < minimapRedrawMs) {
       return;
@@ -21631,19 +22383,12 @@ export class Renderer {
     
     // Get all hexes
     const hexes = this.gameState.gridSystem.getAllHexes();
-    const towers = this.gameState.towerSystem?.towers || [];
     const waterTanks = this.gameState.waterTankSystem?.getAllWaterTanks() || [];
     const tempPowerUpItems = this.gameState.tempPowerUpItemSystem?.getAllItems() || [];
     const artifactItems = this.gameState.artifactSystem?.getAllItems() || [];
     const digSites = this.gameState.digSiteSystem?.getAllDigSites() || [];
     
     // Create lookup maps for quick access
-    const towerMap = new Map();
-    towers.forEach(tower => {
-      const key = `${tower.q},${tower.r}`;
-      towerMap.set(key, tower);
-    });
-    
     const waterTankMap = new Map();
     waterTanks.forEach(tank => {
       const key = `${tank.q},${tank.r}`;
@@ -21704,20 +22449,14 @@ export class Renderer {
     // Palette: CONFIG.MINIMAP (tweak colors there)
     const mm = CONFIG.MINIMAP || {};
     const mmVortexDot = mm.VORTEX_DOT || 'hsl(0, 0%, 0%)';
-    const mmSpawner = mm.SPAWNER || 'hsl(0, 100%, 50%)';
     const mmTemp = mm.TEMP_POWER_UP || 'hsl(205, 100%, 56%)';
     const mmWater = mm.WATER || 'hsl(228, 100%, 32%)';
     const mmDig = mm.DIG_SITE || 'hsl(30, 100%, 58%)';
-    const mmBurningBase = mm.BURNING_CONTAINER || 'hsl(22, 100%, 52%)';
+    const mmBurningBase = mm.BURNING_CONTAINER || 'hsl(0, 100%, 50%)';
     const mmBurningPulseCps = Number(mm.BURNING_CONTAINER_PULSE_CHANGES_PER_SECOND) || 4;
-    const mmDigDungeonPulseRaw = Number(mm.DIG_SITE_AND_DUNGEON_PULSE_CHANGES_PER_SECOND);
-    const mmDigDungeonPulseCps = mmDigDungeonPulseRaw > 0
-      ? mmDigDungeonPulseRaw
-      : mmBurningPulseCps / 3;
     const mmGift = mm.GIFT || 'hsl(330, 100%, 64%)';
     const mmDungeon = mm.DUNGEON || 'hsl(275, 100%, 66%)';
-    const mmSample = mm.HEXALON_SAMPLE || 'hsl(0, 0%, 96%)';
-    const mmTowerDot = mm.TOWER_DOT || 'hsl(0, 0%, 100%)';
+    const mmSample = mm.HEXALON_SAMPLE || 'hsl(48, 100%, 55%)';
     const mmSixagon = mm.SIXAGON || 'hsl(0, 0%, 100%)';
     const mmSixagonDot = mm.SIXAGON_DOT || 'hsl(195, 100%, 72%)';
     const mmSixagonDotFrac = Number(mm.SIXAGON_DOT_RADIUS_FRACTION) > 0
@@ -21738,13 +22477,10 @@ export class Renderer {
       
       // Determine color based on hex state
       let fillColor = darkenedBackground; // Use darkened background color for empty hexes
-      let isTower = false;
       const isVortex = !!hex.hasVortex;
       
-      // Burning hexes keep their underlying fill. Vortexes do not override fill either.
-      if (hex.hasFireSpawner) {
-        fillColor = mmSpawner;
-      } else if (hex.isTown) {
+      // Burning hexes keep their underlying fill. Vortexes / spawners do not override fill either.
+      if (hex.isTown) {
         // Town hex
         fillColor = CONFIG.COLOR_TOWN; // Use same color for all town hexes including center
       } else if (hex.isPath) {
@@ -21754,21 +22490,19 @@ export class Renderer {
           || CONFIG.COLOR_PATH;
       }
       
-      // Towers / sites / items (towers & vortexes keep underlying hex fill — center-dot markers only)
+      // Sites / items (vortexes keep underlying hex fill — center-dot markers only)
       const hexKey = `${hex.q},${hex.r}`;
       const isSixagon = sixagonMap.has(hexKey) || !!hex.hasSixagon;
-      if (isSixagon && !hex.isTown && !hex.hasFireSpawner) {
+      if (isSixagon && !hex.isTown) {
         fillColor = mmSixagon;
       }
-      if (!hex.hasFireSpawner && !hex.hasVortex) {
-        if (towerMap.has(hexKey)) {
-          isTower = true;
-        } else if (digSiteMap.has(hexKey) || hex.hasDigSite) {
-          fillColor = getMinimapWhitePulseColor(mmDig, nowMs, mmDigDungeonPulseCps);
+      if (!hex.hasVortex) {
+        if (digSiteMap.has(hexKey) || hex.hasDigSite) {
+          fillColor = mmDig;
         } else if (hex.hasBurningVault) {
           fillColor = getMinimapWhitePulseColor(mmBurningBase, nowMs, mmBurningPulseCps);
         } else if (hex.hasDungeonEntrance) {
-          fillColor = getMinimapWhitePulseColor(mmDungeon, nowMs, mmDigDungeonPulseCps);
+          fillColor = mmDungeon;
         } else if (waterTankMap.has(hexKey) || hex.hasWaterTank) {
           fillColor = mmWater;
         } else if (tempPowerUpMap.has(hexKey) || hex.hasTempPowerUpItem) {
@@ -21781,7 +22515,7 @@ export class Renderer {
         ) {
           fillColor = mmGift;
         } else if (hex.hasHexalonSample || hex.pendingHexalonSample) {
-          fillColor = getMinimapWhitePulseColor(mmSample, nowMs, mmBurningPulseCps);
+          fillColor = mmSample;
         }
       }
       
@@ -21795,14 +22529,6 @@ export class Renderer {
       minimapCtx.closePath();
       minimapCtx.fillStyle = fillColor;
       minimapCtx.fill();
-
-      // Tower: white center dot only (hex fill stays path/empty/town underneath)
-      if (isTower) {
-        minimapCtx.beginPath();
-        minimapCtx.arc(minimapX, minimapY, mmDotRadius, 0, Math.PI * 2);
-        minimapCtx.fillStyle = mmTowerDot;
-        minimapCtx.fill();
-      }
 
       // Vortex: black center dot only (hex fill stays path/empty/town underneath)
       if (isVortex) {

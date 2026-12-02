@@ -10,9 +10,10 @@ import {
   getFireTypeDisplayColor,
   getVortexLevelForWaveGroup,
   getVortexLevelConfig,
-  getVortexSpawnChancePerTick,
+  getEffectiveVortexSpawnChancePerTick,
   getRareVortexLevelForWaveGroup,
-  getRareVortexSpawnChancePerTick,
+  getEffectiveRareVortexSpawnChancePerTick,
+  getHeroPowerRareSpawnMultiplier,
   getHeroPowerFireRegrowMultiplier,
   getHeroPowerVortexMoveSpeedMultiplier,
   getHeroPowerVortexMoveDamageMultiplier,
@@ -399,6 +400,15 @@ export class VortexSystem {
       this.gameState.hintSystem?.notify?.('vortexSpawned', { q, r, vortexId: id });
     }
 
+    if (!options.skipSpawnBounce) {
+      this.gameState?.renderer?.triggerVortexSpawnGhost?.(q, r, {
+        spriteKey: levelCfg.sprite || 'vortex_squall.png',
+        isFast,
+        spinRps: levelCfg.spinRevolutionsPerSecond,
+        phaseSeed: id,
+      });
+    }
+
     return id;
   }
 
@@ -437,7 +447,16 @@ export class VortexSystem {
     const locs = this.getValidSpawnLocations();
     if (locs.length === 0) return false;
     const loc = rngSim().pick(locs);
-    return this._spawnAtPathIndex(level, isFast, loc.pathIndex);
+    const hex = this.gridSystem.getHex(loc.q, loc.r);
+    if (!hex || hex.hasVortex) return false;
+    return !!this.spawnVortex(loc.q, loc.r, {
+      level,
+      isFast,
+      pathIndex: loc.pathIndex,
+      pathPosition: loc.pathPosition,
+      notifyAppear: true,
+      playSpawnSfx: true,
+    });
   }
 
   trySpawnRandomItem() {
@@ -452,7 +471,7 @@ export class VortexSystem {
     // One map-wide roll per tick (not per path). Table chance = P(spawn) this second;
     // expected wait ≈ 1/p seconds. On success, pick a random free path end.
     const heroSpawnMult = getHeroPowerVortexSpawnChanceMultiplier(this.gameState);
-    const chance = getVortexSpawnChancePerTick(waveGroup) * heroSpawnMult;
+    const chance = getEffectiveVortexSpawnChancePerTick(waveGroup, this.gameState) * heroSpawnMult;
     if (!(chance > 0)) return;
 
     const fastMult = Number(CONFIG.VORTEX?.fastSpawnChanceMultiplier);
@@ -474,7 +493,10 @@ export class VortexSystem {
     // Fire Abyss: own roll, only inside its wave-group band (wave group 30).
     const rareLevel = getRareVortexLevelForWaveGroup(waveGroup);
     if (rareLevel == null) return;
-    const rareChance = getRareVortexSpawnChancePerTick() * heroSpawnMult;
+    const rareChance =
+      getEffectiveRareVortexSpawnChancePerTick(this.gameState) *
+      heroSpawnMult *
+      getHeroPowerRareSpawnMultiplier(this.gameState);
     if (!(rareChance > 0)) return;
     const rareFastMult = Number.isFinite(fastMult) ? fastMult : 0.1;
     const rareFastChance = rareChance * rareFastMult;
@@ -502,6 +524,9 @@ export class VortexSystem {
 
     const cur = this.waterPowerOnVortexes.get(id) || 0;
     this.waterPowerOnVortexes.set(id, cur + strength);
+    if (strength > 0) {
+      this.gameState.comboSystem?.beginVortexResolutionHold?.();
+    }
   }
 
   /**
@@ -696,6 +721,327 @@ export class VortexSystem {
   }
 
   /**
+   * @param {object} item
+   * @returns {boolean}
+   */
+  _isFireAbyssVortex(item) {
+    if (!item) return false;
+    const levelCfg = getVortexLevelConfig(item.level, { isFast: !!item.isFast });
+    return !!levelCfg?.rare;
+  }
+
+  /**
+   * @param {number} currentPathIndex
+   * @param {number} pathCount
+   * @returns {number[]}
+   */
+  _shuffledOtherPathIndices(currentPathIndex, pathCount) {
+    const indices = [];
+    for (let i = 0; i < pathCount; i++) {
+      if (i !== currentPathIndex) indices.push(i);
+    }
+    for (let i = indices.length - 1; i > 0; i--) {
+      const j = rngSim().int(i + 1);
+      const tmp = indices[i];
+      indices[i] = indices[j];
+      indices[j] = tmp;
+    }
+    return indices;
+  }
+
+  /**
+   * Landing hex on `path` at the same grove-distance index, or short-path fallback.
+   * @param {{ q: number, r: number }[]} path
+   * @param {number} intendedPathPosition
+   * @returns {{ pos: number, coords: { q: number, r: number }, hex: object }|null}
+   */
+  _pathHexLandableForFireAbyss(path, intendedPathPosition) {
+    const L = path?.length || 0;
+    if (L === 0) return null;
+
+    const intended = Math.max(0, Math.floor(Number(intendedPathPosition) || 0));
+
+    if (intended >= L) {
+      for (let p = L - 1; p >= 0; p--) {
+        const coords = path[p];
+        const hex = this.gridSystem.getHex(coords.q, coords.r);
+        if (!hex || hex.hasVortex || hex.hasSixagon) continue;
+        return { pos: p, coords, hex };
+      }
+      return null;
+    }
+
+    const coords = path[intended];
+    const hex = this.gridSystem.getHex(coords.q, coords.r);
+    if (!hex) return null;
+    return { pos: intended, coords, hex };
+  }
+
+  _sixagonJumpCfg(isFast) {
+    const cfg = CONFIG.VORTEX?.fireAbyssSixagonJump || {};
+    if (isFast) {
+      return {
+        minAfter: Math.max(0, Number(cfg.minSecAfterBlock) || 1),
+        maxAfter: Math.max(1, Number(cfg.fastMaxSecAfterBlock) || 16),
+        chance: Number(cfg.fastChancePerSecond) > 0 ? Number(cfg.fastChancePerSecond) : 1 / 8,
+      };
+    }
+    return {
+      minAfter: Math.max(0, Number(cfg.minSecAfterBlock) || 1),
+      maxAfter: Math.max(1, Number(cfg.maxSecAfterBlock) || 32),
+      chance: Number(cfg.chancePerSecond) > 0 ? Number(cfg.chancePerSecond) : 1 / 16,
+    };
+  }
+
+  _survivalElapsedSec() {
+    return Math.max(0, Number(this.gameState?.wave?.survivalElapsed) || 0);
+  }
+
+  /**
+   * Another vortex on the same path sits between this one and the sealed hex (far → grove).
+   * @param {number} pathIndex
+   * @param {number} sixagonPathPos — path index of the Sixagon hex
+   * @param {number} itemPathPos
+   * @param {string} [excludeId]
+   * @returns {boolean}
+   */
+  _hasVortexBetweenSixagonAndItem(pathIndex, sixagonPathPos, itemPathPos, excludeId = '') {
+    const six = Math.floor(Number(sixagonPathPos) || 0);
+    const self = Math.floor(Number(itemPathPos) || 0);
+    const pIdx = Math.floor(Number(pathIndex) || 0);
+    if (self <= six) return false;
+
+    for (const other of this.items.values()) {
+      if (!other?.isActive || other.inGrove) continue;
+      if (other.id === excludeId) continue;
+      if (Math.floor(Number(other.pathIndex) || 0) !== pIdx) continue;
+      const p = Math.floor(Number(other.pathPosition) || 0);
+      if (p > six && p < self) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Nearest Sixagon on this path toward the grove from `item`.
+   * @param {object} item
+   * @returns {number|null}
+   */
+  _findSixagonPathIndexAhead(item) {
+    const paths = this.gameState.pathSystem?.currentPaths || [];
+    const path = paths[Math.floor(Number(item.pathIndex) || 0)];
+    if (!path?.length) return null;
+
+    const self = Math.floor(Number(item.pathPosition) || 0);
+    for (let pos = self - 1; pos >= 0; pos--) {
+      const coords = path[pos];
+      const hex = this.gridSystem.getHex(coords.q, coords.r);
+      if (hex?.hasSixagon) return pos;
+    }
+    return null;
+  }
+
+  /**
+   * Earliest block time among Fire Abysses on the same path waiting on the same Sixagon.
+   * Fast back-of-queue jumps roll on the same clock as the vortex at the front.
+   * @param {number} pathIndex
+   * @param {number} sixagonPathPos
+   * @returns {number}
+   */
+  _earliestSixagonJumpBlockedAtOnPath(pathIndex, sixagonPathPos) {
+    const now = this._survivalElapsedSec();
+    const pIdx = Math.floor(Number(pathIndex) || 0);
+    const six = Math.floor(Number(sixagonPathPos) || 0);
+    let earliest = now;
+
+    for (const other of this.items.values()) {
+      if (!other?.isActive || other.inGrove) continue;
+      if (!other.sixagonJumpPending) continue;
+      if (Math.floor(Number(other.pathIndex) || 0) !== pIdx) continue;
+      if (Math.floor(Number(other.sixagonJumpPending.intendedPathPosition) || 0) !== six) continue;
+      earliest = Math.min(earliest, Number(other.sixagonJumpPending.blockedAtSec) || now);
+    }
+    return earliest;
+  }
+
+  /**
+   * Regular Fire Abyss: only when next step / leap targets the Sixagon and nothing sits between.
+   * Fast Fire Abyss: same at the front, or anywhere in a Sixagon traffic jam on that path.
+   * @param {object} item
+   * @param {number} [sixagonPathPos]
+   * @returns {boolean}
+   */
+  _fireAbyssSixagonJumpEligible(item, sixagonPathPos) {
+    if (!item || !this._isFireAbyssVortex(item)) return false;
+
+    const six =
+      sixagonPathPos != null
+        ? Math.max(0, Math.floor(Number(sixagonPathPos) || 0))
+        : this._findSixagonPathIndexAhead(item);
+    if (six == null) return false;
+
+    const selfPos = Math.floor(Number(item.pathPosition) || 0);
+    if (selfPos <= six) return false;
+
+    const nextStep = selfPos - 1;
+    const leapLand = selfPos - 2;
+    const frontLine =
+      (nextStep === six || (item.isFast && leapLand === six)) &&
+      !this._hasVortexBetweenSixagonAndItem(item.pathIndex, six, selfPos, item.id);
+
+    if (frontLine) return true;
+
+    if (!item.isFast) return false;
+
+    const paths = this.gameState.pathSystem?.currentPaths || [];
+    const path = paths[Math.floor(Number(item.pathIndex) || 0)];
+    const nextHex = path?.[nextStep];
+    const nextBlocked =
+      nextStep >= six &&
+      nextHex &&
+      !!this.gridSystem.getHex(nextHex.q, nextHex.r)?.hasVortex;
+
+    return (
+      nextStep >= six &&
+      (this._hasVortexBetweenSixagonAndItem(item.pathIndex, six, selfPos, item.id) || nextBlocked)
+    );
+  }
+
+  /**
+   * @param {object} item
+   * @param {number} [knownSixagonPathPos]
+   */
+  _maintainFireAbyssSixagonJumpPending(item, knownSixagonPathPos) {
+    if (!this._isFireAbyssVortex(item)) {
+      item.sixagonJumpPending = null;
+      return;
+    }
+
+    const six =
+      knownSixagonPathPos != null
+        ? Math.max(0, Math.floor(Number(knownSixagonPathPos) || 0))
+        : item.sixagonJumpPending != null
+          ? Math.floor(Number(item.sixagonJumpPending.intendedPathPosition) || 0)
+          : this._findSixagonPathIndexAhead(item);
+    if (six == null) {
+      item.sixagonJumpPending = null;
+      return;
+    }
+
+    if (!this._fireAbyssSixagonJumpEligible(item, six)) {
+      item.sixagonJumpPending = null;
+      return;
+    }
+
+    if (!item.sixagonJumpPending) {
+      this._beginFireAbyssSixagonJump(item, six);
+    } else {
+      if (Math.floor(Number(item.sixagonJumpPending.intendedPathPosition) || 0) !== six) {
+        item.sixagonJumpPending.intendedPathPosition = six;
+      }
+      if (item.isFast) {
+        const earliest = this._earliestSixagonJumpBlockedAtOnPath(item.pathIndex, six);
+        const cur = Number(item.sixagonJumpPending.blockedAtSec) || earliest;
+        item.sixagonJumpPending.blockedAtSec = Math.min(cur, earliest);
+      }
+    }
+  }
+
+  /**
+   * @param {object} item
+   * @param {number} intendedPathPosition
+   */
+  _beginFireAbyssSixagonJump(item, intendedPathPosition) {
+    const sixagonPathPos = Math.max(0, Math.floor(Number(intendedPathPosition) || 0));
+    if (!this._fireAbyssSixagonJumpEligible(item, sixagonPathPos)) {
+      item.sixagonJumpPending = null;
+      return;
+    }
+
+    const blockedAtSec = item.isFast
+      ? this._earliestSixagonJumpBlockedAtOnPath(item.pathIndex, sixagonPathPos)
+      : this._survivalElapsedSec();
+
+    item.sixagonJumpPending = {
+      intendedPathPosition: sixagonPathPos,
+      blockedAtSec,
+    };
+  }
+
+  /**
+   * Once per 1s game tick while blocked by a Sixagon — geometric jump chance, hard cap.
+   * @param {object} item
+   */
+  _tickFireAbyssSixagonJump(item) {
+    const pending = item.sixagonJumpPending;
+    if (!pending || !this._isFireAbyssVortex(item)) return;
+
+    if (!this._fireAbyssSixagonJumpEligible(item, pending.intendedPathPosition)) {
+      item.sixagonJumpPending = null;
+      return;
+    }
+
+    const elapsed = this._survivalElapsedSec();
+    const blockedAt = Number(pending.blockedAtSec) || 0;
+    const sinceBlock = elapsed - blockedAt;
+    const { minAfter, maxAfter, chance } = this._sixagonJumpCfg(!!item.isFast);
+
+    if (sinceBlock < minAfter) return;
+
+    const force = sinceBlock >= maxAfter;
+    const rollHit = !force && rngSim().nextFloat() < chance;
+    if (!force && !rollHit) return;
+
+    if (this._tryFireAbyssTeleportFromSixagon(item, pending.intendedPathPosition)) {
+      item.sixagonJumpPending = null;
+    }
+  }
+
+  /**
+   * Fire Abyss / Fast Fire Abyss: Sixagons on the next step redirect to another path
+   * at the same path index (toward the grove), with random-path fallbacks.
+   * @param {object} item
+   * @param {number} intendedPathPosition — path index the vortex would have entered
+   * @returns {boolean}
+   */
+  _tryFireAbyssTeleportFromSixagon(item, intendedPathPosition) {
+    const paths = this.gameState.pathSystem?.currentPaths || [];
+    const current = Math.floor(Number(item.pathIndex) || 0);
+    if (paths.length <= 1) return false;
+
+    const shuffled = this._shuffledOtherPathIndices(current, paths.length);
+    for (const pathIndex of shuffled) {
+      const path = paths[pathIndex];
+      const landing = this._pathHexLandableForFireAbyss(path, intendedPathPosition);
+      if (!landing) continue;
+      if (landing.hex.hasSixagon) continue;
+      if (landing.hex.hasVortex) continue;
+
+      item.pathIndex = pathIndex;
+      this._commitMove(item, landing.coords, landing.pos, { inGrove: false });
+      return true;
+    }
+
+    /** @type {{ pathIndex: number, pos: number, coords: { q: number, r: number } }[]} */
+    const openOnOtherPaths = [];
+    for (const pathIndex of shuffled) {
+      const path = paths[pathIndex];
+      if (!path?.length) continue;
+      for (let pos = path.length - 1; pos >= 0; pos--) {
+        const coords = path[pos];
+        const hex = this.gridSystem.getHex(coords.q, coords.r);
+        if (!hex || hex.hasVortex || hex.hasSixagon) continue;
+        openOnOtherPaths.push({ pathIndex, pos, coords });
+      }
+    }
+    if (!openOnOtherPaths.length) return false;
+
+    const pick = rngSim().pick(openOnOtherPaths);
+    item.pathIndex = pick.pathIndex;
+    this._commitMove(item, pick.coords, pick.pos, { inGrove: false });
+    return true;
+  }
+
+  /**
    * Step toward / into / around the grove.
    * @param {object} item
    * @returns {boolean}
@@ -723,9 +1069,13 @@ export class VortexSystem {
     const dest = this.gridSystem.getHex(nextHex.q, nextHex.r);
     if (!dest) return false;
 
-    // Sixagons seal the hex. Vortexes cannot step onto one or leap through it,
-    // so a seal on the grove ring stops that path short of the Ancient Grove.
-    if (dest.hasSixagon) return false;
+    // Sixagons seal the hex. Fire Abyss rolls each second to path-jump after a grace period.
+    if (dest.hasSixagon) {
+      if (this._isFireAbyssVortex(item)) {
+        this._maintainFireAbyssSixagonJumpPending(item, nextPos);
+      }
+      return false;
+    }
 
     // Towers / map items do not block movement — only other vortexes do
     if (!dest.hasVortex) {
@@ -734,10 +1084,20 @@ export class VortexSystem {
     }
 
     // Occupied — only fast vortexes may leap over a *standard* blocker
-    if (!item.isFast) return false;
+    if (!item.isFast) {
+      if (this._isFireAbyssVortex(item)) {
+        this._maintainFireAbyssSixagonJumpPending(item);
+      }
+      return false;
+    }
 
     const blocker = this.getItemAt(nextHex.q, nextHex.r);
-    if (!blocker || blocker.isFast) return false;
+    if (!blocker || blocker.isFast) {
+      if (this._isFireAbyssVortex(item)) {
+        this._maintainFireAbyssSixagonJumpPending(item);
+      }
+      return false;
+    }
 
     const leapPos = item.pathPosition - 2;
     if (leapPos < 0 || leapPos >= path.length) {
@@ -747,15 +1107,33 @@ export class VortexSystem {
         // If next is path[0] occupied by standard, leap into grove from path perspective
         const start = path[0];
         if (nextHex.q === start.q && nextHex.r === start.r) {
-          return this._tryLeapIntoGroveOverPathEnd(item, start);
+          const leaped = this._tryLeapIntoGroveOverPathEnd(item, start);
+          if (!leaped && this._isFireAbyssVortex(item)) {
+            this._maintainFireAbyssSixagonJumpPending(item);
+          }
+          return leaped;
         }
+      }
+      if (this._isFireAbyssVortex(item)) {
+        this._maintainFireAbyssSixagonJumpPending(item);
       }
       return false;
     }
 
     const leapHex = path[leapPos];
     const leapDest = this.gridSystem.getHex(leapHex.q, leapHex.r);
-    if (!leapDest || leapDest.hasVortex || leapDest.hasSixagon) return false;
+    if (!leapDest || leapDest.hasVortex) {
+      if (this._isFireAbyssVortex(item)) {
+        this._maintainFireAbyssSixagonJumpPending(item);
+      }
+      return false;
+    }
+    if (leapDest.hasSixagon) {
+      if (this._isFireAbyssVortex(item)) {
+        this._maintainFireAbyssSixagonJumpPending(item, leapPos);
+      }
+      return false;
+    }
 
     this._commitMove(item, leapHex, leapPos, { inGrove: false });
     return true;
@@ -978,6 +1356,16 @@ export class VortexSystem {
       }
 
       if (item.health <= 0) return;
+
+      if (item.sixagonJumpPending) {
+        this._tickFireAbyssSixagonJump(item);
+        if (item.sixagonJumpPending) {
+          item.moveTimer = 1;
+        } else {
+          item.moveTimer = item.moveIntervalSeconds || 10;
+        }
+        return;
+      }
 
       const moveSpeedMult = getHeroPowerVortexMoveSpeedMultiplier(this.gameState);
       item.moveTimer = Math.max(0, (item.moveTimer || 0) - deltaTime * moveSpeedMult);

@@ -73,6 +73,19 @@ export class ComboSystem {
     /** @type {Array<{ q: number, r: number, time: number }>} */
     this.vortexPending = [];
     this.vortexLastEventTime = 0;
+    /** performance.now() bound — fires/XP before vortex extinguishs settle must not open the modal. */
+    this._vortexResolutionHoldUntil = 0;
+  }
+
+  /**
+   * Bomb/tower water can extinguish fires (sync XP) before vortex HP resolves (next regrowth tick).
+   * Keep level-up presentation paused until the vortex combo window can finish.
+   */
+  beginVortexResolutionHold() {
+    const idleMs = CONFIG.VORTEX_COMBO_WINDOW_MS ?? 250;
+    const bufferMs = 150;
+    const until = performance.now() + idleMs + bufferMs;
+    this._vortexResolutionHoldUntil = Math.max(this._vortexResolutionHoldUntil || 0, until);
   }
 
   /**
@@ -101,12 +114,36 @@ export class ComboSystem {
   }
 
   /**
+   * True while vortex extinguishes are still batching into a combo (per-extinguish XP must not
+   * open the level-up modal until the batch resolves).
+   * @returns {boolean}
+   */
+  isVortexComboBatchInProgress() {
+    if (this.vortexPending.length > 0) return true;
+    return (this._vortexResolutionHoldUntil || 0) > performance.now();
+  }
+
+  /**
    * Called each render frame; flushes batches once idle (or fire max-span) is reached.
    * @param {number} _deltaTime - Unused; timing uses performance.now()
    */
   updateFrame(_deltaTime) {
     this.updateFireCombos();
     this.updateVortexCombos();
+    this._maybeFinalizeLevelUpAfterVortexHold();
+  }
+
+  /**
+   * Vortexes never landed in vortexPending (e.g. survived the blast) — release a deferred level-up.
+   */
+  _maybeFinalizeLevelUpAfterVortexHold() {
+    if (this.vortexPending.length > 0) return;
+    if ((this._vortexResolutionHoldUntil || 0) > performance.now()) return;
+    this._vortexResolutionHoldUntil = 0;
+    const ps = this.gameState?.progressionSystem;
+    if (!ps?._vortexLevelUpPresentationDeferred) return;
+    if (ps.inLevelUpFlow || ps._isComboLevelUpRevealActive?.()) return;
+    ps.finalizeVortexComboLevelUpPresentation({ fromCombo: false });
   }
 
   updateFireCombos() {
@@ -181,11 +218,18 @@ export class ComboSystem {
     this.vortexPending = [];
     this.vortexLastEventTime = 0;
 
+    this._vortexResolutionHoldUntil = 0;
     const count = events.length;
     const tier = getVortexComboTierForCount(count);
-    if (!tier) return;
-
-    this.triggerVortexCombo(tier, events);
+    const center = getComponentCenter(events);
+    if (tier) {
+      this.triggerVortexCombo(tier, events);
+    }
+    // Per-vortex XP may have leveled the player while the modal was held for the combo window.
+    this.gameState?.progressionSystem?.finalizeVortexComboLevelUpPresentation?.({
+      fromCombo: !!tier,
+      focusHex: tier ? center : null,
+    });
   }
 
   /**
@@ -305,5 +349,6 @@ export class ComboSystem {
     this.batchStartTime = 0;
     this.vortexPending = [];
     this.vortexLastEventTime = 0;
+    this._vortexResolutionHoldUntil = 0;
   }
 }

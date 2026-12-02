@@ -120,6 +120,9 @@ export function showSentinelModeModal(gameState, tower, clientX, clientY, option
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'sentinel-mode-btn';
+    if (mode.id === CONFIG.SENTINEL_MODE_RANDOM) {
+      btn.classList.add('sentinel-mode-btn--full-width');
+    }
     btn.dataset.mode = mode.id;
     btn.setAttribute('aria-label', mode.label);
     if (mode.id === selectedMode) {

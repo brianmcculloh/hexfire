@@ -289,8 +289,7 @@ function maxDungeonEntranceLevel() {
 }
 
 /**
- * Hunter Award flood requirement: inverse of this group's dungeon entrance level.
- * Level 1 → 6 floods, level 5 → 2 (maxLevel + 2 − level).
+ * Hunter Award flood requirement from {@link CONFIG.HUNTER_AWARD_MIN_FLOODS_BY_DUNGEON_LEVEL} for the group's dungeon level.
  * @param {number} [waveGroup]
  * @returns {number}
  */
@@ -298,7 +297,12 @@ export function getHunterMinFloodsForWaveGroup(waveGroup) {
   const wg = Math.max(1, Math.floor(Number(waveGroup) || 1));
   const cap = maxDungeonEntranceLevel();
   const level = Math.min(cap, Math.max(1, Math.floor(Number(getDungeonLevelForWaveGroup(wg)) || 1)));
-  return Math.max(1, cap + 2 - level);
+  const byLevel = CONFIG.HUNTER_AWARD_MIN_FLOODS_BY_DUNGEON_LEVEL || {};
+  const raw = byLevel[level] ?? byLevel[String(level)];
+  const n = Math.floor(Number(raw));
+  if (Number.isFinite(n) && n >= 1) return n;
+  const fallback = Math.floor(Number(byLevel[cap] ?? byLevel[String(cap)]));
+  return Math.max(1, Number.isFinite(fallback) ? fallback : 1);
 }
 
 export const GROUP_FEAT_REQUIREMENTS = {

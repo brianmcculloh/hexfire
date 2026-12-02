@@ -74,6 +74,11 @@ function rgba({ r, g, b }, a) {
   return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${a})`;
 }
 
+/** @param {{ r: number, g: number, b: number }} rgb */
+function colorLuminance(rgb) {
+  return (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) / 255;
+}
+
 function prefersReducedMotion() {
   return typeof window !== 'undefined'
     && !!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
@@ -169,9 +174,11 @@ function fillSpaced(ctx, text, x, y, tracking) {
 function paintArcadeWord(ctx, text, fontSize, colorHex) {
   const tracking = fontSize * 0.08;
   const rgb = parseHexColor(colorHex);
-  const highlight = toHex(mixRgb(rgb, { r: 255, g: 255, b: 255 }, 0.42));
-  const mid = toHex(mixRgb(rgb, { r: 0, g: 0, b: 0 }, 0.28));
-  const deep = toHex(mixRgb(rgb, { r: 0, g: 0, b: 0 }, 0.58));
+  const lum = colorLuminance(rgb);
+  const lightFace = lum > 0.7;
+  const highlight = toHex(mixRgb(rgb, { r: 255, g: 255, b: 255 }, lightFace ? 0.12 : 0.42));
+  const mid = toHex(mixRgb(rgb, { r: 0, g: 0, b: 0 }, lightFace ? 0.55 : 0.28));
+  const deep = toHex(mixRgb(rgb, { r: 0, g: 0, b: 0 }, lightFace ? 0.78 : 0.58));
   ctx.font = `400 ${fontSize}px ${COMBO_FONT}`;
 
   const stamp = (dx, dy, fill, blur = 0, glow = null) => {
@@ -186,10 +193,15 @@ function paintArcadeWord(ctx, text, fontSize, colorHex) {
     ctx.restore();
   };
 
-  stamp(0, fontSize * 0.16, 'rgba(0, 0, 0, 0.45)', 16, 'rgba(0, 0, 0, 0.4)');
-  stamp(0, fontSize * 0.1, deep);
-  stamp(0, fontSize * 0.055, mid);
-  stamp(0, 0, highlight, fontSize * 0.28, rgba(rgb, 0.95));
+  const legibilitySteps = lightFace ? 5 : 4;
+  for (let i = legibilitySteps; i >= 1; i -= 1) {
+    const t = i / legibilitySteps;
+    stamp(0, fontSize * (0.05 + 0.035 * i), `rgba(0, 0, 0, ${0.55 + t * 0.4})`);
+  }
+  stamp(0, fontSize * 0.2, 'rgba(0, 0, 0, 0.88)', lightFace ? 6 : 14, 'rgba(0, 0, 0, 0.92)');
+  stamp(0, fontSize * 0.12, deep);
+  stamp(0, fontSize * 0.06, mid);
+  stamp(0, 0, highlight, lightFace ? fontSize * 0.12 : fontSize * 0.28, rgba(rgb, 0.95));
   stamp(0, 0, highlight);
 }
 

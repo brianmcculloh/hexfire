@@ -25,6 +25,8 @@ export class HeroAbilitySystem {
     this.currentCastingAbility = null;
     this.syncKey = '';
     this.needsInit = true;
+    /** When true, the next cast skips the activation speech bubble (merged into wave-start intro). */
+    this.skipNextActivationSpeechBubble = false;
   }
 
   /** Retry / jump / between-wave load: next active wave starts the interval from zero. */
@@ -465,7 +467,7 @@ export class HeroAbilitySystem {
   }
 
   /**
-   * Toss an equally weighted count of water buckets (3 through 8).
+   * Toss an equally weighted count of water buckets (3 through 6).
    * Each bucket uses the Ancient Blessing landing order: open unburned hexes first,
    * then open burning hexes, then hexes that already hold something.
    */
@@ -474,7 +476,7 @@ export class HeroAbilitySystem {
     const water = this.gameState?.waterTankSystem;
     if (!grid?.getAllHexes || !water?.spawnWaterTank) return;
 
-    const count = rngSim().intRange(3, 8);
+    const count = rngSim().intRange(3, 6);
     let thrown = 0;
 
     for (let i = 0; i < count; i++) {

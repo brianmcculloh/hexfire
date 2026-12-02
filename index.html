@@ -148,9 +148,9 @@
                             <span class="overlay-label overlay-label-compact"><img src="assets/images/items/mystery_common.png" class="overlay-map-stat-icon" alt="" /></span>
                             <span class="overlay-value" id="overlayPlacedItems" style="color: #FFFFFF;">0</span>
                         </span>
-                        <span class="overlay-resource-pair overlay-row-tooltip" data-tooltip="Map Towers — towers currently placed on the map.">
-                            <span class="overlay-label overlay-label-compact"><img src="assets/images/towers/jet_range_4.png?v=4" class="overlay-map-stat-icon overlay-map-stat-icon-tower" alt="" /></span>
-                            <span class="overlay-value" id="overlayPlacedTowers" style="color: #FFFFFF;">0</span>
+                        <span class="overlay-resource-pair overlay-row-tooltip" id="overlayDungeonsFloodedThisGroupTip">
+                            <span class="overlay-label overlay-label-compact"><img src="assets/images/items/dungeon_1.png" class="overlay-map-stat-icon" alt="" /></span>
+                            <span class="overlay-value" id="overlayDungeonsFloodedThisGroup" style="color: #FFFFFF;">0</span>
                         </span>
                     </div>
                     <div class="overlay-row overlay-row-resource-combined overlay-map-stats-row">
@@ -172,7 +172,7 @@
                 <div class="overlay-row overlay-row-right tower-status-header-row">
                     <button type="button" id="towerStatsHeaderBtn" class="tower-stats-header-trigger label label-white" aria-label="Tower Statistics">
                         <span class="label-middle-bg"></span>
-                        <span class="label-text">Map Towers</span>
+                        <span class="label-text" id="mapTowersHeaderLabel">Map Towers (0)</span>
                     </button>
                 </div>
                 <div class="tower-status-scroll-area">
@@ -222,6 +222,7 @@
                         <button id="debugGameOverBtn" class="debug-btn debug-btn-red debug-btn-wrap">Game Over</button>
                         <button id="debugGroveHealthBtn" class="debug-btn debug-btn-green debug-btn-wrap" title="Add +1000 current and max HP to the Ancient Grove">Grove +1000</button>
                         <button id="debugCurrencyBtn" class="debug-btn debug-btn-yellow debug-btn-wrap" title="Add +$10,000 currency">Money<br>+ $10,000</button>
+                        <button type="button" id="debugSuperchargerBtn" class="debug-btn debug-btn-yellow debug-btn-wrap" title="Add supercharger tokens (one full supercharge worth)">Supercharger<br>+5</button>
                     </div>
                     <div class="overlay-row debug-row-inline">
                         <button id="debugPlaceBoxesBtn" class="debug-btn debug-btn-blue debug-btn-wrap" title="Spawns up to 5 Gifts of the Grove, 5 burning crates, 5 burning chests, and 5 burning vaults">Place Boxes</button>
@@ -513,7 +514,7 @@
                         HEXFIRE
                     </h1>
                     <p class="splash-description">
-                        A tile-based tower defense game set in a distant world. Defend the Ancient Grove from burning down as long as you can—towers, bombs, and every fire-extinguishing tool at your disposal.
+                        A tower defense hexagon adventure set in a distant world.
                     </p>
                     <div class="splash-buttons">
                             <button class="choice-btn splash-btn cta-button cta-purple" id="splashNewGameBtn"><img src="assets/images/ui/icon-new-game.png" alt="" class="splash-btn-icon"> New Game</button>
@@ -541,209 +542,202 @@
             <div class="modal-frame-content screen-hotkey-host">
                 <kbd class="hotkey screen-hotkey">F10</kbd>
                 <h2>Settings</h2>
+                <div class="settings-scroll-outer">
                 <div class="settings-scroll-wrap">
-                <div id="settingsContent" class="settings-grid">
-                <!-- Player name (leaderboards / multiplayer) -->
-                <div class="setting-item setting-item-display-name">
-                    <div class="setting-display-name-heading">
-                        <label for="settingDisplayName">Player name</label>
-                        <span class="setting-display-name-hint">Used on leaderboards and in multiplayer.</span>
+                <div id="settingsContent" class="settings-list">
+                <section class="settings-section" aria-labelledby="settingsSectionProfile">
+                    <h3 class="settings-section-title" id="settingsSectionProfile">Profile &amp; game</h3>
+                    <div class="settings-section-rule" role="presentation"></div>
+                    <div class="setting-row setting-row--stacked">
+                        <div class="setting-row-heading">
+                            <label for="settingDisplayName">Player name</label>
+                            <span class="setting-row-hint">Used on leaderboards and in multiplayer.</span>
+                        </div>
+                        <input type="text" id="settingDisplayName" class="rename-input" placeholder="Your name" maxlength="24" autocomplete="nickname">
                     </div>
-                    <input type="text" id="settingDisplayName" class="rename-input" placeholder="Your name" maxlength="24" autocomplete="nickname">
-                </div>
-                <!-- Game Difficulty -->
-                <div class="setting-item">
-                    <label style="display: block; color: #fff; margin-bottom: 8px; font-weight: bold;">Game Difficulty</label>
-                    <div class="scenario-dropdown-container">
-                        <div class="scenario-dropdown" id="settingGameDifficultyDropdown">
-                            <div class="scenario-dropdown-selected" id="settingGameDifficultySelected">
-                                <span id="settingGameDifficultyText">Easy</span>
-                                <span class="scenario-dropdown-arrow">▼</span>
-                            </div>
-                            <div class="scenario-dropdown-menu" id="settingGameDifficultyMenu">
-                                <div class="scenario-dropdown-option" data-value="easy">Easy</div>
-                                <div class="scenario-dropdown-option" data-value="medium">Medium</div>
-                                <div class="scenario-dropdown-option" data-value="hard">Hard</div>
-                                <div class="scenario-dropdown-option" data-value="expert">Expert</div>
-                                <div class="scenario-dropdown-option" data-value="hellfire">Hellfire</div>
+                    <div class="setting-row setting-row--dropdown">
+                        <span class="setting-row-title">Game difficulty</span>
+                        <div class="scenario-dropdown-container setting-row-dropdown">
+                            <div class="scenario-dropdown" id="settingGameDifficultyDropdown">
+                                <div class="scenario-dropdown-selected" id="settingGameDifficultySelected">
+                                    <span id="settingGameDifficultyText">Easy</span>
+                                    <span class="scenario-dropdown-arrow" aria-hidden="true"></span>
+                                </div>
+                                <div class="scenario-dropdown-menu settings-dropdown-menu" id="settingGameDifficultyMenu">
+                                    <div class="scenario-dropdown-option" data-value="easy">Easy</div>
+                                    <div class="scenario-dropdown-option" data-value="medium">Medium</div>
+                                    <div class="scenario-dropdown-option" data-value="hard">Hard</div>
+                                    <div class="scenario-dropdown-option" data-value="expert">Expert</div>
+                                    <div class="scenario-dropdown-option" data-value="hellfire">Hellfire</div>
+                                </div>
                             </div>
                         </div>
                     </div>
-                </div>
-                
-                <!-- Sound Effects -->
-                <div class="setting-item">
-                    <label style="display: flex; align-items: center; justify-content: space-between; color: #fff; cursor: var(--cursor-default); margin-bottom: 6px;">
-                        <span style="font-weight: bold;">Enable SFX</span>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="settingEnableSfx" checked>
-                            <span class="toggle-slider"></span>
-                        </label>
-                    </label>
-                    <label for="settingSfxVolume" style="display: block; color: #fff; margin-bottom: 4px; font-weight: normal;">
-                        Volume: <span id="settingSfxVolumeValue">70%</span>
-                    </label>
-                    <input type="range" id="settingSfxVolume" class="setting-slider" min="0" max="100" value="70" step="5">
-                </div>
-                
-                <!-- Music -->
-                <div class="setting-item">
-                    <label style="display: flex; align-items: center; justify-content: space-between; color: #fff; cursor: var(--cursor-default); margin-bottom: 6px;">
-                        <span style="font-weight: bold;">Enable Music</span>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="settingEnableMusic" checked>
-                            <span class="toggle-slider"></span>
-                        </label>
-                    </label>
-                    <label for="settingMusicVolume" style="display: block; color: #fff; margin-bottom: 4px; font-weight: normal;">
-                        Volume: <span id="settingMusicVolumeValue">50%</span>
-                    </label>
-                    <input type="range" id="settingMusicVolume" class="setting-slider" min="0" max="100" value="50" step="5">
-                </div>
-
-                <!-- Looping alarms that can be silenced individually -->
-                <div class="setting-item setting-item-alarms">
-                    <div class="setting-alarms-heading">
-                        <span>Alarms</span>
-                        <span class="setting-alarms-hint">Turn off looping alerts that can get repetitive.</span>
-                    </div>
-                    <div class="setting-alarms-grid">
-                        <label>
-                            <span>Tower alarms</span>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="settingAlarmTower" checked>
-                                <span class="toggle-slider"></span>
-                            </label>
-                        </label>
-                        <label>
-                            <span>Dig Site alarms</span>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="settingAlarmDigSite" checked>
-                                <span class="toggle-slider"></span>
-                            </label>
-                        </label>
-                        <label>
-                            <span>Ancient Grove alarm</span>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="settingAlarmGrove" checked>
-                                <span class="toggle-slider"></span>
-                            </label>
-                        </label>
-                        <label>
-                            <span>Vortex Proximity alarms</span>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="settingAlarmVortex" checked>
-                                <span class="toggle-slider"></span>
-                            </label>
-                        </label>
-                    </div>
-                </div>
-
-                <!-- Water opacity preference (visual only — does not thin particles) -->
-                <div class="setting-item" id="settingWaterVisibilityRow">
-                    <label for="settingWaterVisibility" style="display: block; color: #fff; margin-bottom: 4px; font-weight: bold; cursor: var(--cursor-default);">
-                        Water visibility: <span id="settingWaterVisibilityValue" style="font-weight: normal;">max</span>
-                    </label>
-                    <input type="range" id="settingWaterVisibility" class="setting-slider" min="20" max="80" value="80" step="5">
-                </div>
-
-                <!-- Performance: fewer particles / skip mist & bloom -->
-                <div class="setting-item" id="settingSimpleWaterRow">
-                    <div style="display: flex; align-items: center; justify-content: space-between; color: #fff;">
-                        <label for="settingSimplifiedWaterVisuals" style="font-weight: bold; cursor: var(--cursor-default);">Simple water</label>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="settingSimplifiedWaterVisuals">
-                            <span class="toggle-slider"></span>
-                        </label>
-                    </div>
-                </div>
-
-                <!-- Performance: solid fire hexes (skip organic edge warble / hot core) -->
-                <div class="setting-item">
-                    <div style="display: flex; align-items: center; justify-content: space-between; color: #fff;">
-                        <label for="settingSimplifiedFireVisuals" style="font-weight: bold; cursor: var(--cursor-default);">Simple fire</label>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="settingSimplifiedFireVisuals">
-                            <span class="toggle-slider"></span>
-                        </label>
-                    </div>
-                </div>
-                
-                <!-- Hover tooltips: all, HUD/menus only, or none -->
-                <div class="setting-item">
-                    <label style="display: block; color: #fff; margin-bottom: 8px; font-weight: bold;">Tooltips</label>
-                    <div class="scenario-dropdown-container">
-                        <div class="scenario-dropdown" id="settingTooltipLevelDropdown">
-                            <div class="scenario-dropdown-selected" id="settingTooltipLevelSelected">
-                                <span id="settingTooltipLevelText">All</span>
-                                <span class="scenario-dropdown-arrow">▼</span>
-                            </div>
-                            <div class="scenario-dropdown-menu" id="settingTooltipLevelMenu">
-                                <div class="scenario-dropdown-option" data-value="all">All</div>
-                                <div class="scenario-dropdown-option" data-value="hud">HUD only</div>
-                                <div class="scenario-dropdown-option" data-value="none">None</div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Tower select mode: hover vs click for rotation arrows -->
-                <div class="setting-item">
-                    <label style="display: block; color: #fff; margin-bottom: 8px; font-weight: bold;">Tower select mode</label>
-                    <div class="scenario-dropdown-container">
-                        <div class="scenario-dropdown" id="settingTowerSelectModeDropdown">
-                            <div class="scenario-dropdown-selected" id="settingTowerSelectModeSelected">
-                                <span id="settingTowerSelectModeText">Click</span>
-                                <span class="scenario-dropdown-arrow">▼</span>
-                            </div>
-                            <div class="scenario-dropdown-menu" id="settingTowerSelectModeMenu">
-                                <div class="scenario-dropdown-option" data-value="hover">Hover</div>
-                                <div class="scenario-dropdown-option" data-value="click">Click</div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Endless mode (locked until campaign complete; debug mode bypasses lock) -->
-                <div class="setting-item" id="settingEndlessModeRow">
-                    <label style="display: flex; align-items: center; justify-content: space-between; color: #fff; cursor: var(--cursor-default);">
-                        <span style="font-weight: bold;">Endless mode</span>
+                    <div class="setting-row setting-row--toggle" id="settingEndlessModeRow">
+                        <span class="setting-row-title">Endless mode</span>
                         <label class="toggle-switch">
                             <input type="checkbox" id="settingEndlessMode">
-                            <span class="toggle-slider"></span>
+                            <span class="hexfire-check" aria-hidden="true"></span>
                         </label>
-                    </label>
-                </div>
-                
-                <!-- Notifications: all toasts, errors/blocked actions only, or none -->
-                <div class="setting-item">
-                    <label style="display: block; color: #fff; margin-bottom: 8px; font-weight: bold;">Notifications</label>
-                    <div class="scenario-dropdown-container">
-                        <div class="scenario-dropdown" id="settingNotificationLevelDropdown">
-                            <div class="scenario-dropdown-selected" id="settingNotificationLevelSelected">
-                                <span id="settingNotificationLevelText">All</span>
-                                <span class="scenario-dropdown-arrow">▼</span>
-                            </div>
-                            <div class="scenario-dropdown-menu" id="settingNotificationLevelMenu">
-                                <div class="scenario-dropdown-option" data-value="all">All</div>
-                                <div class="scenario-dropdown-option" data-value="critical">Critical</div>
-                                <div class="scenario-dropdown-option" data-value="none">None</div>
+                    </div>
+                </section>
+
+                <section class="settings-section" aria-labelledby="settingsSectionSound">
+                    <h3 class="settings-section-title" id="settingsSectionSound">Sound</h3>
+                    <div class="settings-section-rule" role="presentation"></div>
+                    <div class="setting-row setting-row--slider">
+                        <label for="settingSfxVolume" class="setting-row-slider-label">
+                            <span class="setting-row-slider-name">SFX volume:</span>
+                            <span id="settingSfxVolumeValue" class="setting-row-slider-value">70%</span>
+                        </label>
+                        <input type="range" id="settingSfxVolume" class="setting-slider" min="0" max="100" value="70" step="5">
+                    </div>
+                    <div class="setting-row setting-row--slider">
+                        <label for="settingMusicVolume" class="setting-row-slider-label">
+                            <span class="setting-row-slider-name">Music volume:</span>
+                            <span id="settingMusicVolumeValue" class="setting-row-slider-value">50%</span>
+                        </label>
+                        <input type="range" id="settingMusicVolume" class="setting-slider" min="0" max="100" value="50" step="5">
+                    </div>
+                    <div class="settings-alarms-header">
+                        <span class="settings-subsection-label">Alarms</span>
+                        <span class="setting-row-hint settings-alarms-intro">Turn off looping alerts that can get repetitive.</span>
+                    </div>
+                    <div class="setting-row setting-row--toggle">
+                        <span class="setting-row-title">Tower alarms</span>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="settingAlarmTower" checked>
+                            <span class="hexfire-check" aria-hidden="true"></span>
+                        </label>
+                    </div>
+                    <div class="setting-row setting-row--toggle">
+                        <span class="setting-row-title">Dig Site alarms</span>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="settingAlarmDigSite" checked>
+                            <span class="hexfire-check" aria-hidden="true"></span>
+                        </label>
+                    </div>
+                    <div class="setting-row setting-row--toggle">
+                        <span class="setting-row-title">Ancient Grove alarm</span>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="settingAlarmGrove" checked>
+                            <span class="hexfire-check" aria-hidden="true"></span>
+                        </label>
+                    </div>
+                    <div class="setting-row setting-row--toggle">
+                        <span class="setting-row-title">Vortex proximity alarms</span>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="settingAlarmVortex" checked>
+                            <span class="hexfire-check" aria-hidden="true"></span>
+                        </label>
+                    </div>
+                </section>
+
+                <section class="settings-section" aria-labelledby="settingsSectionVisuals">
+                    <h3 class="settings-section-title" id="settingsSectionVisuals">Water &amp; visuals</h3>
+                    <div class="settings-section-rule" role="presentation"></div>
+                    <div class="setting-row setting-row--slider" id="settingWaterVisibilityRow">
+                        <label for="settingWaterVisibility" class="setting-row-slider-label">
+                            <span class="setting-row-slider-name">Water visibility:</span>
+                            <span id="settingWaterVisibilityValue" class="setting-row-slider-value">Maximum</span>
+                        </label>
+                        <input type="range" id="settingWaterVisibility" class="setting-slider" min="20" max="80" value="80" step="5">
+                    </div>
+                    <div class="setting-row setting-row--toggle" id="settingSimpleWaterRow">
+                        <label for="settingSimplifiedWaterVisuals" class="setting-row-title">Simple water</label>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="settingSimplifiedWaterVisuals">
+                            <span class="hexfire-check" aria-hidden="true"></span>
+                        </label>
+                    </div>
+                    <div class="setting-row setting-row--toggle">
+                        <label for="settingSimplifiedFireVisuals" class="setting-row-title">Simple fire</label>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="settingSimplifiedFireVisuals">
+                            <span class="hexfire-check" aria-hidden="true"></span>
+                        </label>
+                    </div>
+                    <div class="setting-row setting-row--toggle">
+                        <label for="settingHeroBlessingVisuals" class="setting-row-title">Hero blessing visuals</label>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="settingHeroBlessingVisuals" checked>
+                            <span class="hexfire-check" aria-hidden="true"></span>
+                        </label>
+                    </div>
+                </section>
+
+                <section class="settings-section" aria-labelledby="settingsSectionInterface">
+                    <h3 class="settings-section-title" id="settingsSectionInterface">Interface</h3>
+                    <div class="settings-section-rule" role="presentation"></div>
+                    <div class="setting-row setting-row--dropdown">
+                        <span class="setting-row-title">Tooltips</span>
+                        <div class="scenario-dropdown-container setting-row-dropdown">
+                            <div class="scenario-dropdown" id="settingTooltipLevelDropdown">
+                                <div class="scenario-dropdown-selected" id="settingTooltipLevelSelected">
+                                    <span id="settingTooltipLevelText">All</span>
+                                    <span class="scenario-dropdown-arrow" aria-hidden="true"></span>
+                                </div>
+                                <div class="scenario-dropdown-menu settings-dropdown-menu" id="settingTooltipLevelMenu">
+                                    <div class="scenario-dropdown-option" data-value="all">All</div>
+                                    <div class="scenario-dropdown-option" data-value="hud">HUD only</div>
+                                    <div class="scenario-dropdown-option" data-value="none">None</div>
+                                </div>
                             </div>
                         </div>
                     </div>
-                </div>
-                
-                <!-- Gameplay tips (on by default) -->
-                <div class="setting-item">
-                    <label style="display: flex; align-items: center; justify-content: space-between; color: #fff; cursor: var(--cursor-default);">
-                        <span style="font-weight: bold;">Enable Tips</span>
+                    <div class="setting-row setting-row--dropdown">
+                        <span class="setting-row-title">Tower select mode</span>
+                        <div class="scenario-dropdown-container setting-row-dropdown">
+                            <div class="scenario-dropdown" id="settingTowerSelectModeDropdown">
+                                <div class="scenario-dropdown-selected" id="settingTowerSelectModeSelected">
+                                    <span id="settingTowerSelectModeText">Click</span>
+                                    <span class="scenario-dropdown-arrow" aria-hidden="true"></span>
+                                </div>
+                                <div class="scenario-dropdown-menu settings-dropdown-menu" id="settingTowerSelectModeMenu">
+                                    <div class="scenario-dropdown-option" data-value="hover">Hover</div>
+                                    <div class="scenario-dropdown-option" data-value="click">Click</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="setting-row setting-row--dropdown">
+                        <span class="setting-row-title">Notifications</span>
+                        <div class="scenario-dropdown-container setting-row-dropdown">
+                            <div class="scenario-dropdown" id="settingNotificationLevelDropdown">
+                                <div class="scenario-dropdown-selected" id="settingNotificationLevelSelected">
+                                    <span id="settingNotificationLevelText">All</span>
+                                    <span class="scenario-dropdown-arrow" aria-hidden="true"></span>
+                                </div>
+                                <div class="scenario-dropdown-menu settings-dropdown-menu" id="settingNotificationLevelMenu">
+                                    <div class="scenario-dropdown-option" data-value="all">All</div>
+                                    <div class="scenario-dropdown-option" data-value="critical">Critical</div>
+                                    <div class="scenario-dropdown-option" data-value="none">None</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="settings-section" aria-labelledby="settingsSectionUtility">
+                    <h3 class="settings-section-title" id="settingsSectionUtility">Tips &amp; utility</h3>
+                    <div class="settings-section-rule" role="presentation"></div>
+                    <div class="setting-row setting-row--toggle">
+                        <span class="setting-row-title">Enable tips</span>
                         <label class="toggle-switch">
                             <input type="checkbox" id="settingEnableHints" checked>
-                            <span class="toggle-slider"></span>
+                            <span class="hexfire-check" aria-hidden="true"></span>
                         </label>
-                    </label>
-                </div>
+                    </div>
+                    <div class="setting-row setting-row--toggle">
+                        <span class="setting-row-title">Verbose info</span>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="settingVerboseInfo">
+                            <span class="hexfire-check" aria-hidden="true"></span>
+                        </label>
+                    </div>
+                </section>
 
+                </div>
                 </div>
                 </div>
                 <div class="modal-choices modal-choices-settings-footer">
@@ -752,7 +746,6 @@
                         <button type="button" class="choice-btn cta-button cta-lime" id="openMetaProgressionBtn">Unlocks</button>
                         <button type="button" class="choice-btn cta-button cta-green" id="openLoreBtn">Bestiary</button>
                         <button type="button" class="choice-btn cta-button cta-yellow" id="openRunHistoryBtn">Run history</button>
-                        <button type="button" class="choice-btn cta-button cta-orange" id="openUpdateLogBtn">Update log</button>
                     </div>
                     <div class="modal-choices-settings-footer-row">
                         <button class="choice-btn cta-button" id="closeSettingsModalBtn">Done</button>
@@ -765,119 +758,96 @@
     
     <!-- Advanced Settings Modal -->
     <div id="advancedSettingsModal" class="modal-overlay">
-        <div class="modal modal-frame-9patch" style="max-width: 900px; max-height: 90vh;">
+        <div class="modal modal-frame-9patch settings-modal-panel">
             <div class="modal-frame-content">
                 <h2>Advanced Settings</h2>
-                <div class="settings-grid">
-                <!-- Screen Shake -->
-                <div class="setting-item">
-                    <label style="display: flex; align-items: center; justify-content: space-between; color: #fff; cursor: var(--cursor-default);">
-                        <span style="font-weight: bold;">Screen Shake</span>
+                <div class="settings-scroll-outer">
+                <div class="settings-scroll-wrap">
+                <div id="advancedSettingsContent" class="settings-list">
+                    <div class="setting-row setting-row--toggle">
+                        <span class="setting-row-title">Debug mode</span>
+                        <label class="toggle-switch toggle-switch--debug">
+                            <input type="checkbox" id="settingDebugMode">
+                            <span class="hexfire-check" aria-hidden="true"></span>
+                        </label>
+                    </div>
+                    <div class="setting-row setting-row--toggle">
+                        <span class="setting-row-title">Screen shake</span>
                         <label class="toggle-switch">
                             <input type="checkbox" id="settingEnableScreenShake" checked>
-                            <span class="toggle-slider"></span>
+                            <span class="hexfire-check" aria-hidden="true"></span>
                         </label>
-                    </label>
-                </div>
-
-                <!-- Master water draw toggle (when off, hide dependent water settings on the main panel) -->
-                <div class="setting-item">
-                    <label style="display: flex; align-items: center; justify-content: space-between; color: #fff; cursor: var(--cursor-default);">
-                        <span style="font-weight: bold;">Show water</span>
+                    </div>
+                    <div class="setting-row setting-row--toggle">
+                        <span class="setting-row-title">Show water</span>
                         <label class="toggle-switch">
                             <input type="checkbox" id="settingDisableWaterEffects" checked>
-                            <span class="toggle-slider"></span>
+                            <span class="hexfire-check" aria-hidden="true"></span>
                         </label>
-                    </label>
-                </div>
-
-                <!-- Debug Mode -->
-                <div class="setting-item">
-                    <label style="display: flex; align-items: center; justify-content: space-between; color: #fff; cursor: var(--cursor-default);">
-                        <span style="font-weight: bold;">Debug Mode</span>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="settingDebugMode">
-                            <span class="toggle-slider"></span>
-                        </label>
-                    </label>
-                </div>
-
-                <!-- Click to Scroll (drag map to pan) -->
-                <div class="setting-item">
-                    <label style="display: flex; align-items: center; justify-content: space-between; color: #fff; cursor: var(--cursor-default);">
-                        <span style="font-weight: bold;">Click to Scroll</span>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="settingEnableClickToScroll" checked>
-                            <span class="toggle-slider"></span>
-                        </label>
-                    </label>
-                </div>
-
-                <!-- Enable Edge Scrolling -->
-                <div class="setting-item">
-                    <label style="display: flex; align-items: center; justify-content: space-between; color: #fff; cursor: var(--cursor-default);">
-                        <span style="font-weight: bold;">Edge Scrolling</span>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="settingEnableEdgeScrolling">
-                            <span class="toggle-slider"></span>
-                        </label>
-                    </label>
-                </div>
-                
-                <!-- Scroll Zone Size -->
-                <div class="setting-item">
-                    <label for="settingScrollZoneSize" style="display: block; color: #fff; margin-bottom: 8px; font-weight: bold;">
-                        Scroll Zone Size: <span id="settingScrollZoneSizeValue">60</span>
-                    </label>
-                    <input type="range" id="settingScrollZoneSize" class="setting-slider" min="20" max="150" value="60" step="5">
-                </div>
-                
-                <!-- Scroll Max Speed -->
-                <div class="setting-item">
-                    <label for="settingScrollMaxSpeed" style="display: block; color: #fff; margin-bottom: 8px; font-weight: bold;">
-                        Scroll Max Speed: <span id="settingScrollMaxSpeedValue">32</span>
-                    </label>
-                    <input type="range" id="settingScrollMaxSpeed" class="setting-slider" min="10" max="100" value="32" step="2">
-                </div>
-                
-                <!-- Scroll Acceleration -->
-                <div class="setting-item">
-                    <label for="settingScrollAcceleration" style="display: block; color: #fff; margin-bottom: 8px; font-weight: bold;">
-                        Scroll Acceleration: <span id="settingScrollAccelerationValue">0.15</span>
-                    </label>
-                    <input type="range" id="settingScrollAcceleration" class="setting-slider" min="0.05" max="0.5" value="0.15" step="0.05">
-                </div>
-                
-                <!-- Scroll Smoothing -->
-                <div class="setting-item">
-                    <label for="settingScrollSmoothing" style="display: block; color: #fff; margin-bottom: 8px; font-weight: bold;">
-                        Scroll Smoothing: <span id="settingScrollSmoothingValue">0.85</span>
-                    </label>
-                    <input type="range" id="settingScrollSmoothing" class="setting-slider" min="0.5" max="0.99" value="0.85" step="0.01">
-                </div>
-                
-                <!-- Wheel Scroll Speed -->
-                <div class="setting-item">
-                    <label for="settingWheelScrollSpeed" style="display: block; color: #fff; margin-bottom: 8px; font-weight: bold;">
-                        Wheel Scroll Speed: <span id="settingWheelScrollSpeedValue">1</span>
-                    </label>
-                    <input type="range" id="settingWheelScrollSpeed" class="setting-slider" min="0.5" max="5" value="1" step="0.5">
-                </div>
-
-                <!-- FPS counter (below top-left HUD) -->
-                <div class="setting-item">
-                    <label style="display: flex; align-items: center; justify-content: space-between; color: #fff; cursor: var(--cursor-default);">
-                        <span style="font-weight: bold;">FPS counter</span>
+                    </div>
+                    <div class="setting-row setting-row--toggle">
+                        <span class="setting-row-title">FPS counter</span>
                         <label class="toggle-switch">
                             <input type="checkbox" id="settingShowFpsCounter">
-                            <span class="toggle-slider"></span>
+                            <span class="hexfire-check" aria-hidden="true"></span>
                         </label>
-                    </label>
+                    </div>
+                    <div class="setting-row setting-row--toggle">
+                        <span class="setting-row-title">Click to scroll</span>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="settingEnableClickToScroll" checked>
+                            <span class="hexfire-check" aria-hidden="true"></span>
+                        </label>
+                    </div>
+                    <div class="setting-row setting-row--toggle">
+                        <span class="setting-row-title">Edge scrolling</span>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="settingEnableEdgeScrolling">
+                            <span class="hexfire-check" aria-hidden="true"></span>
+                        </label>
+                    </div>
+                    <div class="setting-row setting-row--slider">
+                        <label for="settingScrollZoneSize" class="setting-row-slider-label">
+                            <span class="setting-row-slider-name">Scroll zone size:</span>
+                            <span id="settingScrollZoneSizeValue" class="setting-row-slider-value">60</span>
+                        </label>
+                        <input type="range" id="settingScrollZoneSize" class="setting-slider" min="20" max="150" value="60" step="5">
+                    </div>
+                    <div class="setting-row setting-row--slider">
+                        <label for="settingScrollMaxSpeed" class="setting-row-slider-label">
+                            <span class="setting-row-slider-name">Scroll max speed:</span>
+                            <span id="settingScrollMaxSpeedValue" class="setting-row-slider-value">32</span>
+                        </label>
+                        <input type="range" id="settingScrollMaxSpeed" class="setting-slider" min="10" max="100" value="32" step="2">
+                    </div>
+                    <div class="setting-row setting-row--slider">
+                        <label for="settingScrollAcceleration" class="setting-row-slider-label">
+                            <span class="setting-row-slider-name">Scroll acceleration:</span>
+                            <span id="settingScrollAccelerationValue" class="setting-row-slider-value">0.15</span>
+                        </label>
+                        <input type="range" id="settingScrollAcceleration" class="setting-slider" min="0.05" max="0.5" value="0.15" step="0.05">
+                    </div>
+                    <div class="setting-row setting-row--slider">
+                        <label for="settingScrollSmoothing" class="setting-row-slider-label">
+                            <span class="setting-row-slider-name">Scroll smoothing:</span>
+                            <span id="settingScrollSmoothingValue" class="setting-row-slider-value">0.85</span>
+                        </label>
+                        <input type="range" id="settingScrollSmoothing" class="setting-slider" min="0.5" max="0.99" value="0.85" step="0.01">
+                    </div>
+                    <div class="setting-row setting-row--slider">
+                        <label for="settingWheelScrollSpeed" class="setting-row-slider-label">
+                            <span class="setting-row-slider-name">Wheel scroll speed:</span>
+                            <span id="settingWheelScrollSpeedValue" class="setting-row-slider-value">1</span>
+                        </label>
+                        <input type="range" id="settingWheelScrollSpeed" class="setting-slider" min="0.5" max="5" value="1" step="0.5">
+                    </div>
+                </div>
                 </div>
                 </div>
                 <div class="modal-choices modal-choices-advanced-footer">
                     <button type="button" class="choice-btn cta-button cta-blue" id="closeAdvancedSettingsBtn">Done</button>
                     <button type="button" class="choice-btn cta-button cta-red" id="resetHintsBtn">Reset Tips</button>
+                    <button type="button" class="choice-btn cta-button cta-yellow" id="openUpdateLogBtn">Update log</button>
                     <button type="button" class="choice-btn cta-button cta-orange" id="openBetaTestingBtn">Beta Testing</button>
                 </div>
             </div>
@@ -1050,7 +1020,7 @@
         </div>
     </div>
 
-    <!-- Update log modal (opened from Settings) -->
+    <!-- Update log modal (opened from Advanced Settings) -->
     <div id="updateLogModal" class="modal-overlay">
         <div class="modal modal-frame-9patch update-log-modal-panel">
             <div class="modal-frame-content">
@@ -1132,9 +1102,8 @@
                     <div class="story-text-frame modal modal-frame-9patch">
                         <div class="modal-frame-content">
                             <div class="story-text">
-                                <h2 class="story-panel-header">Welcome to Hexalon...</h2>
-                                <p class="story-paragraph">...an exotic world full of magical creatures, some lovers of trees and greenery, but most worshippers of <span class="text-fire text-jitter text-glow">fire</span>. You are a powerful <span class="text-wave text-water text-cycle-water">water wielder</span>, skilled in subduing flame.</p>
-                                <p class="story-paragraph">The innocent beings of Hexalon live in mighty clusters of trees called <span class="text-glow-pulse text-grove">Ancient Groves</span>. Most of this planet is desolate rocky waste, but there are some <span class="text-gradient-grove">paths of green</span> that meander outwards from the groves.</p>
+                                <h2 class="story-panel-header">Welcome to Hexalon.</h2>
+                                <p class="story-paragraph">The innocent beings of Hexalon live in mighty clusters of trees called <span class="text-glow-pulse text-grove">Ancient Groves</span>. Most of this planet is desolate rocky waste, but there are some <span class="text-gradient-grove">paths of green</span> that meander here and there, in need of protection.</p>
                                 <div class="story-nav-buttons">
                                     <button type="button" class="story-next-btn cta-button">Next <img src="assets/images/ui/arrow.png" alt="" class="story-arrow-icon" /></button>
                                 </div>
@@ -1160,8 +1129,8 @@
                         <div class="modal-frame-content">
                             <div class="story-text">
                                 <h2 class="story-panel-header">It's a dangerous world out there.</h2>
-                                <p class="story-paragraph">Hexalon has one thing in common with Earth: <span class="text-jitter-fast text-fire-cinder text-uppercase">lightning</span>. It strikes randomly and without warning. Even worse: <span class="text-cycle-fire">Fire Spawners</span>. Seemingly wired to Hexalon's core, they're indestructible and spread fire in every direction.</p>
-                                <p class="story-paragraph">And then there are <span class="text-fire-blaze text-pulse-fast">Fire Vortexes</span>&mdash;very strong swirling storms of fire with one objective: destroy the grove.</p>
+                                <p class="story-paragraph"><span class="text-jitter-fast text-fire-cinder text-uppercase">Lightning</span> strikes randomly and without warning. Even worse: <span class="text-cycle-fire">Fire Spawners</span>, wired to Hexalon's core, they spread fire in every direction.</p>
+                                <p class="story-paragraph">And then there are <span class="text-fire-blaze text-pulse-fast">Fire Vortexes</span>. Be careful, they move along green paths hunting for Ancient Groves.</p>
                                 <div class="story-nav-buttons">
                                     <button type="button" class="story-back-btn cta-button"><img src="assets/images/ui/arrow.png" alt="" class="story-arrow-icon story-arrow-back" /> Back</button>
                                     <button type="button" class="story-next-btn cta-button">Next <img src="assets/images/ui/arrow.png" alt="" class="story-arrow-icon" /></button>
@@ -1217,7 +1186,7 @@
                         <div class="modal-frame-content">
                             <div class="story-text">
                                 <h2 class="story-panel-header">You have the power to fight back.</h2>
-                                <p class="story-paragraph">As an expert <span class="text-wave text-cycle-water">water wielder</span> you've got plenty of fire-fighting tools at your disposal. Earn money to buy items from the <span class="text-gradient-grove text-grow-pulse">shop</span>. Gain experience to earn <span class="text-gradient-upgrade">upgrade plans</span>, which let you upgrade the power, range, and speed of your towers.</p>
+                                <p class="story-paragraph">As an expert <span class="text-wave text-cycle-water">water wielder</span> you've got lots of fire-fighting tools. Earn money to buy items from the <span class="text-gradient-grove text-grow-pulse">shop</span>. Gain experience to earn <span class="text-gradient-upgrade">upgrade plans</span>, which make your water towers stronger.</p>
                                 <div class="story-nav-buttons">
                                     <button type="button" class="story-back-btn cta-button"><img src="assets/images/ui/arrow.png" alt="" class="story-arrow-icon story-arrow-back" /> Back</button>
                                     <button type="button" class="story-next-btn cta-button">Next <img src="assets/images/ui/arrow.png" alt="" class="story-arrow-icon" /></button>
@@ -1262,9 +1231,8 @@
                     <div class="story-text-frame modal modal-frame-9patch">
                         <div class="modal-frame-content">
                             <div class="story-text">
-                                <h2 class="story-panel-header">Use water to collect bonuses.</h2>
-                                <p class="story-paragraph">Hexalon has always been a strange place. Spray open <span class="text-glow text-cycle-grove">Gifts of the Grove</span>, flood <span class="text-fire-blaze text-grow-pulse">dungeon entrances</span>, claim <span class="text-wave text-cycle-water">power-ups</span>, and collect <span class="text-shimmer text-fire-firestorm">Artifacts</span> with your water powers.</p>
-                                <p class="story-paragraph">Some items are easy to collect, while others take quite a bit of water power (like dungeon entrances.) Persistence is key!</p>
+                                <h2 class="story-panel-header">Collect bonuses with water.</h2>
+                                <p class="story-paragraph">Spray open <span class="text-glow text-cycle-grove">gifts,</span> flood <span class="text-fire-blaze text-grow-pulse">dungeon entrances,</span> claim <span class="text-wave text-cycle-water">power-ups,</span> and collect <span class="text-shimmer text-fire-firestorm">artifacts</span> with your water powers.</p>
                                 <div class="story-nav-buttons">
                                     <button type="button" class="story-back-btn cta-button"><img src="assets/images/ui/arrow.png" alt="" class="story-arrow-icon story-arrow-back" /> Back</button>
                                     <button type="button" class="story-next-btn cta-button">Next <img src="assets/images/ui/arrow.png" alt="" class="story-arrow-icon" /></button>
@@ -1284,8 +1252,7 @@
                         <div class="modal-frame-content">
                             <div class="story-text">
                                 <h2 class="story-panel-header">Watch out for the denizens of fire!</h2>
-                                <p class="story-paragraph">We need to talk about the <span class="text-jitter-fast text-fire text-uppercase">bosses</span> of Hexalon. You haven't discovered where they live or much about them yet—but you do know they seem provoked by the end of each wave group.</p>
-                                <p class="story-paragraph">These fire-loving magical enemies each have a unique summoning power they use to inflict damage to your towers and the Grove.</p>
+                                <p class="story-paragraph">Some call them <span class="text-jitter-fast text-fire text-uppercase">fire lords</span>. They are easily provoked and have magical powers to destroy with fire.</p>
                                 <p class="story-paragraph">Can you defeat them all?</p>
                                 <div class="story-nav-buttons">
                                     <button type="button" class="story-back-btn cta-button"><img src="assets/images/ui/arrow.png" alt="" class="story-arrow-icon story-arrow-back" /> Back</button>
@@ -1296,7 +1263,7 @@
                                                 <span class="story-tutorial-toggle-label">Show quick tutorial</span>
                                                 <label class="toggle-switch">
                                                     <input type="checkbox" id="storyShowTutorialToggle" checked>
-                                                    <span class="toggle-slider"></span>
+                                                    <span class="hexfire-check" aria-hidden="true"></span>
                                                 </label>
                                             </label>
                                             <div class="story-tutorial-flourish">

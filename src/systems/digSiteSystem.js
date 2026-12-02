@@ -1,6 +1,15 @@
 // Dig Site System - Manages dig site spawning, health, and water vs fire damage
 
-import { CONFIG, getFireTypeConfig, getPowerUpMultiplier, getHeroPowerRareSpawnMultiplier, getHeroPowerFireDamageResistanceMultiplier } from '../config.js';
+import {
+  CONFIG,
+  getFireTypeConfig,
+  getPowerUpMultiplier,
+  getHeroPowerRareSpawnMultiplier,
+  getHeroPowerFireDamageResistanceMultiplier,
+  getDigSiteUnlockWaveInGroup,
+  isDigSiteTypeAvailableAtWave,
+  isMapItemPlacementIntroMoment,
+} from '../config.js';
 import { hexDistance } from '../utils/hexMath.js';
 import { rngLayout } from '../utils/rng.js';
 
@@ -124,8 +133,8 @@ export class DigSiteSystem {
     Object.keys(CONFIG.DIG_SITE_TYPES).forEach((siteTypeKey) => {
       const siteType = parseInt(siteTypeKey, 10);
       const siteConfig = CONFIG.DIG_SITE_TYPES[siteType];
+      if (!isDigSiteTypeAvailableAtWave(siteConfig, this.gameState)) return;
       const start = Math.max(1, Math.floor(Number(siteConfig?.startWaveGroup) || 0));
-      if (waveGroup < start) return;
       if (start < bestStart || (start === bestStart && (bestType == null || siteType < bestType))) {
         bestStart = start;
         bestType = siteType;
@@ -160,29 +169,31 @@ export class DigSiteSystem {
     const rareChanceMult = getPowerUpMultiplier('rareChanceBonus', powerUps, tempPowerUps, this.gameState)
       * getHeroPowerRareSpawnMultiplier(this.gameState);
 
-    const wig = Math.max(0, Math.floor(Number(
-      this.gameState?.waveSystem?.waveInGroup ?? this.gameState?.wave?.waveInGroup ?? 1
-    ) || 0));
-    const isFirstWaveOfGroup = wig <= 1;
+    const wig = Math.max(1, Math.floor(Number(
+      this.gameState?.waveSystem?.waveInGroup ?? this.gameState?.wave?.waveInGroup ?? 1,
+    ) || 1));
 
-    // One dig site at the start of every wave group (before per-type intro/chance rolls).
-    if (isFirstWaveOfGroup && this.getAllDigSites().length === 0) {
-      const groupStartType = this._getEarliestAvailableDigSiteType(wg);
-      if (groupStartType != null) {
-        this._spawnDigSiteAtRandomLocation(validLocations, groupStartType);
-      }
+    const groupStartType = this._getEarliestAvailableDigSiteType(wg);
+    const groupStartUnlockWig =
+      groupStartType != null
+        ? getDigSiteUnlockWaveInGroup(CONFIG.DIG_SITE_TYPES[groupStartType])
+        : 1;
+    const isGroupStartWave =
+      wg === 1 ? wig === groupStartUnlockWig : wig === 1;
+
+    // One dig site when a wave group’s dig sites first become available (before per-type chance rolls).
+    if (isGroupStartWave && this.getAllDigSites().length === 0 && groupStartType != null) {
+      this._spawnDigSiteAtRandomLocation(validLocations, groupStartType);
     }
 
-    let earliestStartWaveGroup = Infinity;
     Object.keys(CONFIG.DIG_SITE_TYPES).forEach((siteTypeKey) => {
       const siteType = parseInt(siteTypeKey, 10);
       const siteConfig = CONFIG.DIG_SITE_TYPES[siteType];
       const start = Math.max(1, Math.floor(Number(siteConfig?.startWaveGroup) || 0));
-      if (start < earliestStartWaveGroup) earliestStartWaveGroup = start;
+      if (!isDigSiteTypeAvailableAtWave(siteConfig, this.gameState)) return;
 
-      if (wg < start) return;
-
-      const isIntroWave = isFirstWaveOfGroup && wg === start;
+      const unlockWig = getDigSiteUnlockWaveInGroup(siteConfig);
+      const isIntroWave = isMapItemPlacementIntroMoment(wg, wig, start, unlockWig);
       if (isIntroWave) {
         const alreadyHasType = this.getAllDigSites().some((site) => site.type === siteType && site.isActive);
         if (!alreadyHasType) this._spawnDigSiteAtRandomLocation(validLocations, siteType);
@@ -201,7 +212,10 @@ export class DigSiteSystem {
     });
 
     // After dig sites can appear at all, every wave needs at least one (backfill if chance failed / all burned).
-    if (wg >= earliestStartWaveGroup && this.getAllDigSites().length === 0) {
+    const anyTypeAvailable = Object.values(CONFIG.DIG_SITE_TYPES || {}).some((cfg) =>
+      isDigSiteTypeAvailableAtWave(cfg, this.gameState),
+    );
+    if (anyTypeAvailable && this.getAllDigSites().length === 0) {
       const fallbackType = this._getEarliestAvailableDigSiteType(wg);
       if (fallbackType != null) this._spawnDigSiteAtRandomLocation(validLocations, fallbackType);
     }

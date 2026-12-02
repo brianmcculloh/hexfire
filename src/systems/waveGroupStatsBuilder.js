@@ -110,10 +110,23 @@ export function currencyRewardTooltipHtml(title, prelude, baseAmount, gameState)
   return `<div style="font-size:13px;line-height:1.4;max-width:280px;">${rows.join('')}</div>`;
 }
 
+export function escapeHtmlAttribute(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;');
+}
+
+/** @param {string} name @param {string} description */
+export function placementMapItemTooltipHtml(name, description) {
+  const title = escapeTooltipHtml(name);
+  const body = escapeTooltipHtml(description);
+  return `<div style="font-size:13px;line-height:1.4;max-width:280px;"><div style="font-weight:bold;color:#FFFFFF;margin-bottom:6px;">${title}</div><div style="color:#DDDDDD;font-size:12px;line-height:1.4;">${body}</div></div>`;
+}
+
 /** @param {HTMLElement|null|undefined} el @param {string} html */
-export function attachCurrencyRewardTooltip(el, html) {
+function attachHoverTooltip(el, html) {
   if (!el || !html) return;
-  el.style.width = 'fit-content';
   const tooltipOf = () => el.ownerDocument?.defaultView?.gameState?.inputHandler?.tooltipSystem
     || (typeof window !== 'undefined' ? window.gameState?.inputHandler?.tooltipSystem : null);
   el.addEventListener('mouseenter', (e) => {
@@ -124,6 +137,30 @@ export function attachCurrencyRewardTooltip(el, html) {
   });
   el.addEventListener('mouseleave', () => {
     tooltipOf()?.hide();
+  });
+}
+
+/** @param {HTMLElement|null|undefined} el @param {string} html */
+export function attachCurrencyRewardTooltip(el, html) {
+  if (!el || !html) return;
+  el.style.width = 'fit-content';
+  attachHoverTooltip(el, html);
+}
+
+/**
+ * Placement / unlock map-item cards: description lives in data-map-item-tooltip, not on the card.
+ * @param {ParentNode|null|undefined} root
+ */
+export function wirePlacementNewMapItemTooltips(root) {
+  if (!root?.querySelectorAll) return;
+  root.querySelectorAll('.placement-new-item-frame[data-map-item-tooltip]').forEach((frame) => {
+    if (frame.dataset.mapItemTooltipWired === '1') return;
+    const description = frame.getAttribute('data-map-item-tooltip') || '';
+    if (!description) return;
+    const nameEl = frame.querySelector('.placement-new-item-name');
+    const name = nameEl ? nameEl.innerText.replace(/\s+/g, ' ').trim() : '';
+    attachHoverTooltip(frame, placementMapItemTooltipHtml(name, description));
+    frame.dataset.mapItemTooltipWired = '1';
   });
 }
 

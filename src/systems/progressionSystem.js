@@ -5,9 +5,10 @@ import { assetUrl } from '../utils/assetUrl.js';
 import { isMetaItemUnlocked } from '../utils/metaProgression.js';
 import { isShopItemSeen } from '../utils/shopSeenItems.js';
 import { awardSpecialtyPlansForLevels } from '../utils/specialtyUI.js';
-import { maybeRevealItem } from '../utils/itemReveal.js';
+import { isItemRevealOpen, maybeRevealItem } from '../utils/itemReveal.js';
 import { pixelToAxial, axialToPixel } from '../utils/hexMath.js';
 import { createModalFloatingText, closeModalOverlay, openModalOverlay, crossfadeModalShellContent, clearModalShellSwapAnimationState, prefersReducedModalMotion, MODAL_CONTENT_FADE_OUT_MS, MODAL_CONTENT_FADE_IN_MS } from '../utils/modal.js';
+import { deferAfterMapPresentation, isMapPresentationActive } from '../utils/mapPresentationDefer.js';
 
 /** Human-readable bomber impact for upgrade modals (outer-ring strength, not blast size). */
 function getBomberImpactHexDisplayLabel(impactLevel) {
@@ -101,6 +102,16 @@ export class ProgressionSystem {
     this.lastUpgradePlansGained = 1;
     /** Unlock modals deferred while wave-complete / placement overlay is on top. */
     this._deferredUnlockModals = [];
+    /** True while waiting for E.M.P. (etc.) before the level-up modal opens. */
+    this._levelUpPresentationDeferActive = false;
+    /** Level-up modal held until a vortex combo batch finishes (per-extinguish XP). */
+    this._vortexLevelUpPresentationDeferred = false;
+    /** Player level before a deferred vortex batch (for unlock span + modal rewards). */
+    this._vortexBatchStartLevel = null;
+    /** Item reveal ids to show after the level-up modal closes (specialty plans, etc.). */
+    this._deferredItemReveals = [];
+    /** Specialty plans earned across deferred level-ups (one boon screen with xN). */
+    this._deferredSpecialtyPlansRevealCount = 0;
   }
 
   /**
@@ -393,7 +404,85 @@ export class ProgressionSystem {
    * @returns {boolean}
    */
   isComboLevelUpRevealPending() {
-    return this._comboLevelUpModalTimer != null;
+    return (
+      this._comboLevelUpModalTimer != null
+      || this._levelUpPresentationDeferActive
+      || this._vortexLevelUpPresentationDeferred
+    );
+  }
+
+  /**
+   * Combo timer / map defer only (not batched vortex XP waiting to present).
+   * @returns {boolean}
+   */
+  _isComboLevelUpRevealActive() {
+    return (
+      this._comboLevelUpModalTimer != null
+      || this._levelUpPresentationDeferActive
+    );
+  }
+
+  /** Resume must stay blocked during combo pan/hold or an open level-up modal. */
+  shouldHoldWaveForLevelUpReveal() {
+    return this.inLevelUpFlow || this._isComboLevelUpRevealActive();
+  }
+
+  /** Cancel combo / E.M.P. defer timers (run abandon, timepiece rewind). */
+  cancelLevelUpPresentationDefer() {
+    this._levelUpPresentationDeferActive = false;
+    this._vortexLevelUpPresentationDeferred = false;
+    this._vortexBatchStartLevel = null;
+    this._deferredItemReveals = [];
+    this._deferredSpecialtyPlansRevealCount = 0;
+    if (this._comboLevelUpModalTimer != null) {
+      clearTimeout(this._comboLevelUpModalTimer);
+      this._comboLevelUpModalTimer = null;
+    }
+  }
+
+  /**
+   * Queue an item-reveal splash until the level-up modal is dismissed (combo / vortex batch flow).
+   * @param {string} itemId
+   */
+  _deferItemRevealUntilLevelUpDismissed(itemId) {
+    if (!itemId || this._deferredItemReveals.includes(itemId)) return;
+    this._deferredItemReveals.push(itemId);
+  }
+
+  /** Show item reveals that were held during a batched vortex level-up. */
+  _flushDeferredItemReveals() {
+    if (!this._deferredItemReveals.length) return;
+    const ids = [...this._deferredItemReveals];
+    this._deferredItemReveals = [];
+    for (const id of ids) {
+      if (id === 'specialty_plans') {
+        const count = Math.max(1, Math.floor(Number(this._deferredSpecialtyPlansRevealCount) || 1));
+        this._deferredSpecialtyPlansRevealCount = 0;
+        maybeRevealItem(this.gameState, id, { count });
+      } else {
+        maybeRevealItem(this.gameState, id);
+      }
+    }
+  }
+
+  /**
+   * Present a level-up modal that was deferred while vortex extinguishes were batching.
+   * @param {{ fromCombo?: boolean, focusHex?: { q: number, r: number } | null }} [options]
+   */
+  finalizeVortexComboLevelUpPresentation(options = {}) {
+    if (!this._vortexLevelUpPresentationDeferred) return;
+    if (this.inLevelUpFlow || this._isComboLevelUpRevealActive()) return;
+    this._vortexLevelUpPresentationDeferred = false;
+    const newLevel = Math.max(1, Math.floor(Number(this.gameState.player.level) || 1));
+    if (this.pendingUnlockCheck && this._vortexBatchStartLevel != null) {
+      this.pendingUnlockCheck.previousLevel = Math.min(
+        this.pendingUnlockCheck.previousLevel,
+        this._vortexBatchStartLevel,
+      );
+      this.pendingUnlockCheck.newLevel = newLevel;
+    }
+    this._vortexBatchStartLevel = null;
+    this._presentLevelUp(newLevel, options.fromCombo === true, options.focusHex ?? null);
   }
 
   /**
@@ -406,10 +495,18 @@ export class ProgressionSystem {
    * @private
    */
   _presentLevelUp(newLevel, fromCombo, focusHex) {
+    this._vortexLevelUpPresentationDeferred = false;
+    this._vortexBatchStartLevel = null;
+    if (typeof window !== 'undefined' && window.pauseGameWithAudio) {
+      window.pauseGameWithAudio({ loop: 'upgrade' });
+    }
+    this.updatePauseButtonState();
     const present = () => {
       this._comboLevelUpModalTimer = null;
+      this._levelUpPresentationDeferActive = false;
       const level = this._pendingPresentedLevel ?? newLevel;
       this._pendingPresentedLevel = null;
+      this.lastLevelShownInModal = Math.max(this.lastLevelShownInModal, level);
       if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('level_up');
       this.inLevelUpFlow = true;
       this.showLevelUpModal();
@@ -418,19 +515,28 @@ export class ProgressionSystem {
       }
     };
 
+    const openAfterMapClear = () => {
+      if (isMapPresentationActive(this.gameState)) {
+        this._levelUpPresentationDeferActive = true;
+        deferAfterMapPresentation(this.gameState, present);
+        return;
+      }
+      present();
+    };
+
     if (!fromCombo) {
       // A vortex-combo reveal is already holding the modal. Keep that timer.
-      if (this._comboLevelUpModalTimer) {
+      if (this._comboLevelUpModalTimer != null || this._levelUpPresentationDeferActive) {
         this._pendingPresentedLevel = Math.max(this._pendingPresentedLevel ?? newLevel, newLevel);
         return;
       }
       this._pendingPresentedLevel = newLevel;
-      present();
+      openAfterMapClear();
       return;
     }
 
     this._pendingPresentedLevel = newLevel;
-    if (this._comboLevelUpModalTimer) return;
+    if (this._comboLevelUpModalTimer != null || this._levelUpPresentationDeferActive) return;
 
     const delaySec = Number(CONFIG.COMBO_LEVEL_UP_MODAL_DELAY_SEC);
     let delayMs = (Number.isFinite(delaySec) ? delaySec : 1.5) * 1000;
@@ -448,7 +554,8 @@ export class ProgressionSystem {
     }
     this._comboLevelUpModalTimer = setTimeout(() => {
       if (this.gameState?.progressionSystem !== this) return;
-      present();
+      this._comboLevelUpModalTimer = null;
+      openAfterMapClear();
     }, delayMs);
   }
 
@@ -478,7 +585,13 @@ export class ProgressionSystem {
       this.gameState.player.upgradePlans = 0;
     }
     this.gameState.player.upgradePlans += levelsGained;
-    if (this.isComboLevelUpRevealPending()) {
+
+    const vortexBatchActive =
+      !options.fromCombo && this.gameState.comboSystem?.isVortexComboBatchInProgress?.();
+    const deferPresentation =
+      vortexBatchActive || this._vortexLevelUpPresentationDeferred || this.isComboLevelUpRevealPending();
+
+    if (deferPresentation || this.isComboLevelUpRevealPending()) {
       this.lastUpgradePlansGained = (Number(this.lastUpgradePlansGained) || 0) + levelsGained;
     } else {
       this.lastUpgradePlansGained = levelsGained;
@@ -487,41 +600,55 @@ export class ProgressionSystem {
     const specialtyPlansGained = awardSpecialtyPlansForLevels(currentLevel, newLevel);
     if (specialtyPlansGained > 0) {
       this.gameState.player.specialtyPlans = (this.gameState.player.specialtyPlans || 0) + specialtyPlansGained;
-      maybeRevealItem(this.gameState, 'specialty_plans');
+      const deferItemReveal = vortexBatchActive || options.fromCombo === true;
+      if (deferItemReveal) {
+        this._deferItemRevealUntilLevelUpDismissed('specialty_plans');
+        this._deferredSpecialtyPlansRevealCount =
+          (this._deferredSpecialtyPlansRevealCount || 0) + specialtyPlansGained;
+      } else {
+        maybeRevealItem(this.gameState, 'specialty_plans', { count: specialtyPlansGained });
+      }
     }
 
     // Update player level
     this.gameState.player.level = newLevel;
-
-    // Track that we've shown the modal for this level
-    this.lastLevelShownInModal = newLevel;
 
     // Update UI to reflect new token count
     if (window.updateUI) {
       window.updateUI();
     }
 
-    // Pause game IMMEDIATELY when level up happens (before any other checks)
-    // This ensures the game is paused even if a wave is active
-    if (typeof window !== 'undefined' && window.pauseGameWithAudio) {
+    // Keep sim running while vortex combo batching finishes; pause when the modal (or combo hold) starts.
+    if (!vortexBatchActive && typeof window !== 'undefined' && window.pauseGameWithAudio) {
       window.pauseGameWithAudio({ loop: 'upgrade' });
+      this.updatePauseButtonState();
     }
-
-    // Update pause button to show correct state
-    this.updatePauseButtonState();
 
     // Check for new tower unlocks IMMEDIATELY when leveling up
     // Store unlock info to show in the level up modal
     // This ensures unlock modals show right away, even during waves
-    const previousLevel = this.isComboLevelUpRevealPending() && this.pendingUnlockCheck
-      ? this.pendingUnlockCheck.previousLevel
-      : currentLevel;
+    const batchStartLevel =
+      this._vortexBatchStartLevel ??
+      (vortexBatchActive ? currentLevel : null);
+    if (vortexBatchActive && this._vortexBatchStartLevel == null) {
+      this._vortexBatchStartLevel = currentLevel;
+    }
+    if (vortexBatchActive) {
+      this._vortexLevelUpPresentationDeferred = true;
+    }
+    const previousLevel =
+      vortexBatchActive || this._vortexLevelUpPresentationDeferred
+        ? (this.pendingUnlockCheck?.previousLevel ?? batchStartLevel ?? currentLevel)
+        : this.isComboLevelUpRevealPending() && this.pendingUnlockCheck
+          ? this.pendingUnlockCheck.previousLevel
+          : currentLevel;
     this.pendingUnlockCheck = { previousLevel, newLevel };
     this.unlocksCheckedDuringLevelUp = true; // Mark that unlocks will be checked from level up
 
-    // Combo level-ups pause now and open the modal after a short beat so the
-    // combo text can play. Every other level-up opens the modal immediately.
-    this._presentLevelUp(newLevel, options.fromCombo === true, options.focusHex);
+    // Hold level-up UI until the vortex combo batch finishes; combo awards pan + delay first.
+    if (!vortexBatchActive) {
+      this._presentLevelUp(newLevel, options.fromCombo === true, options.focusHex);
+    }
   }
 
   /**
@@ -1536,6 +1663,7 @@ export class ProgressionSystem {
    * Enable tower selection mode on the map
    */
   enableTowerSelectionMode() {
+    this.gameState.inputHandler?.releaseHeldInventoryOnGameplayInterrupt?.();
     // Set a flag to indicate we're in upgrade selection mode
     this.gameState.isUpgradeSelectionMode = true;
     document.body.classList.add('upgrade-selection-mode');
@@ -3114,6 +3242,7 @@ export class ProgressionSystem {
     // If we were in level up flow, fire callback before resuming (e.g. for provoked burn)
     if (this.inLevelUpFlow) {
       this.inLevelUpFlow = false;
+      this._flushDeferredItemReveals();
       if (this.callbacks.onResumeAfterLevelUp) {
         this.callbacks.onResumeAfterLevelUp();
       }
@@ -3122,14 +3251,14 @@ export class ProgressionSystem {
     // Tutorial keeps the wave paused so the resume step can still ask for the click.
     if (this.gameState.tutorialMode) {
       if (window.syncPauseButton) window.syncPauseButton();
-    } else if (isWaveActive || !hasPendingUnlocks) {
+    } else if ((isWaveActive || !hasPendingUnlocks) && !isItemRevealOpen()) {
       if (window.resumeGameAfterModalClose) {
         window.resumeGameAfterModalClose({ withAudio: false });
       } else if (window.gameLoop?.isPaused) {
         if (window.resumeGameSilently) window.resumeGameSilently();
         else if (window.resumeGameWithAudio) window.resumeGameWithAudio();
       }
-      
+
       // Hide sidebar when wave resumes after upgrading (only if mouse is not hovering)
       if (isWaveActive && window.toggleSidebar && window.checkMouseOverSidebar) {
         if (!window.checkMouseOverSidebar()) {
@@ -3137,7 +3266,7 @@ export class ProgressionSystem {
         }
       }
     }
-    
+
     // Sync pause button state
     if (window.syncPauseButton) {
       window.syncPauseButton();
@@ -3145,7 +3274,11 @@ export class ProgressionSystem {
 
     // Upgrade session is over. If the game is still paused, ask for ambient.
     // A playing upgrade_loop is left alone. A resume into wave music already replaced it.
-    if (window.gameLoop?.isPaused && window.AudioManager?.playAmbient) {
+    if (
+      !isItemRevealOpen()
+      && window.gameLoop?.isPaused
+      && window.AudioManager?.playAmbient
+    ) {
       window.AudioManager.setPauseLoop?.('ambient_loop');
       window.AudioManager.playAmbient();
     }

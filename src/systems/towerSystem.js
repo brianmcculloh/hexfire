@@ -283,6 +283,12 @@ export class TowerSystem {
     this.gridSystem.removeTower(tower.q, tower.r);
     this.towers.delete(towerId);
     this.gameState?.renderer?.clearTowerFocusPulse?.(towerId);
+    if (this.gameState?.lastInteractedTowerId === towerId) {
+      this.gameState.lastInteractedTowerId = null;
+    }
+    if (this.gameState?.selectedTowerId === towerId) {
+      this.gameState.selectedTowerId = null;
+    }
   }
 
   /**
@@ -1912,10 +1918,38 @@ export class TowerSystem {
     if (mode === CONFIG.SENTINEL_MODE_SPAWNERS) {
       const hexes = this.gridSystem.getAllHexes?.() || [];
       hexes.forEach((hex) => {
-        if (hex.hasFireSpawner || hex.hasDigSite) add(hex.q, hex.r);
+        if (hex.hasFireSpawner) add(hex.q, hex.r);
+      });
+      return targets;
+    }
+
+    if (mode === CONFIG.SENTINEL_MODE_DIG_SITES) {
+      const hexes = this.gridSystem.getAllHexes?.() || [];
+      hexes.forEach((hex) => {
+        if (hex.hasDigSite) add(hex.q, hex.r);
       });
       const sites = this.gameState.digSiteSystem?.getAllDigSites?.() || [];
       sites.forEach((site) => add(site.q, site.r));
+      return targets;
+    }
+
+    if (mode === CONFIG.SENTINEL_MODE_BURNING_VAULTS) {
+      const hexes = this.gridSystem.getAllHexes?.() || [];
+      hexes.forEach((hex) => {
+        if (hex.hasBurningVault) add(hex.q, hex.r);
+      });
+      const vaults = this.gameState.burningVaultSystem?.getAllItems?.() || [];
+      vaults.forEach((vault) => add(vault.q, vault.r));
+      return targets;
+    }
+
+    if (mode === CONFIG.SENTINEL_MODE_DUNGEON_ENTRANCES) {
+      const hexes = this.gridSystem.getAllHexes?.() || [];
+      hexes.forEach((hex) => {
+        if (hex.hasDungeonEntrance) add(hex.q, hex.r);
+      });
+      const dungeons = this.gameState.dungeonEntranceSystem?.getAllItems?.() || [];
+      dungeons.forEach((dungeon) => add(dungeon.q, dungeon.r));
       return targets;
     }
 

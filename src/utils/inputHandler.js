@@ -8,6 +8,7 @@ import { TooltipSystem, getTooltipLevel } from './tooltip.js';
 import { showConfirmModal } from './modal.js';
 import { assetUrl } from './assetUrl.js';
 import { isHexUnderSentinelModeModal } from './sentinelModeUI.js';
+import { sortTowersForMapTowersPanel } from './towerStatusPanel.js';
 import { isHexUnderPerimeterModeModal } from './perimeterModeUI.js';
 import { isHexUnderChargeModeModal } from './chargeModeUI.js';
 import {
@@ -161,6 +162,10 @@ export class InputHandler {
     // Map zoom shortcuts: `-` / `=`/`+` / `0`
     this._onMapZoomKeyDown = (e) => this.handleMapZoomKeyDown(e);
     document.addEventListener('keydown', this._onMapZoomKeyDown);
+
+    // Tower keyboard: Tab cycle, ← / → rotate
+    this._onTowerKeyboardShortcutsKeyDown = (e) => this.handleTowerKeyboardShortcutsKeyDown(e);
+    document.addEventListener('keydown', this._onTowerKeyboardShortcutsKeyDown);
   }
 
   /**
@@ -195,6 +200,134 @@ export class InputHandler {
     if (e.key === '0') {
       if (apply) apply({ zoom: CONFIG.MAP_ZOOM_DEFAULT ?? 1 });
       else this.renderer.setMapZoom(CONFIG.MAP_ZOOM_DEFAULT ?? 1);
+      e.preventDefault();
+    }
+  }
+
+  /**
+   * Remember the last map tower the player interacted with (click, drag, or rotate).
+   * @param {string|{ id: string }} towerOrId
+   */
+  rememberLastInteractedTower(towerOrId) {
+    const id = typeof towerOrId === 'string' ? towerOrId : towerOrId?.id;
+    if (!id) return;
+    if (!this.gameState.towerSystem?.getTower(id)) return;
+    this.gameState.lastInteractedTowerId = id;
+  }
+
+  /**
+   * Next (+1) or previous (−1) tower in Map Towers panel order (wraps).
+   * @param {1|-1} direction
+   * @returns {Object|null}
+   */
+  getCycledActiveTower(direction = 1) {
+    const towerSystem = this.gameState.towerSystem;
+    if (!towerSystem?.getAllTowers) return null;
+    const towers = towerSystem.getAllTowers();
+    if (!towers.length) return null;
+
+    const ordered = sortTowersForMapTowersPanel(towers);
+    if (ordered.length === 1) return ordered[0];
+
+    const step = direction < 0 ? -1 : 1;
+    const currentId = this.gameState.lastInteractedTowerId;
+    const idx = currentId ? ordered.findIndex((t) => t.id === currentId) : -1;
+    const len = ordered.length;
+    const nextIdx = idx >= 0 ? (idx + step + len) % len : step > 0 ? 0 : len - 1;
+    return ordered[nextIdx];
+  }
+
+  /**
+   * @returns {boolean} True when tower Tab / arrow shortcuts should be ignored.
+   */
+  _isTowerKeyboardShortcutBlocked() {
+    if (this.gameState.gameOver) return true;
+    if (this.gameState.progressionSystem?.isComboLevelUpRevealPending?.()) return true;
+    if (this.gameState.tutorialMode && !this.gameState.tutorialCanvasInteractionAllowed?.()) {
+      return true;
+    }
+    if (this.isDragging || this.isPlacingTowerFromInventory()) return true;
+    if (
+      this.gameState.isUpgradeSelectionMode ||
+      this.gameState.isTowerSellbackMode ||
+      this.gameState.isPartsRecycleMode
+    ) {
+      return true;
+    }
+    const active = document.activeElement;
+    if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) {
+      return true;
+    }
+    if (document.querySelector('.modal-overlay.active')) return true;
+    return false;
+  }
+
+  /**
+   * Rotate a directional tower to a facing index and play rotation feedback.
+   * @param {string} towerId
+   * @param {number} newDirection 0–5
+   * @returns {boolean}
+   */
+  applyTowerRotation(towerId, newDirection) {
+    const tower = this.gameState.towerSystem?.getTower(towerId);
+    if (!tower || !this.isDirectionalRotatableTower(tower)) return false;
+
+    const normalized = ((newDirection % 6) + 6) % 6;
+    this.gameState.towerSystem.rotateTower(towerId, normalized);
+    this.gameState.runStats?.recordRotation?.();
+    if (typeof window !== 'undefined' && window.AudioManager) {
+      window.AudioManager.playSFX('rotate', { volume: 0.3125 * 0.75 * 0.75 * 0.5 });
+    }
+    this.gameState.checkTutorialRotationAdvance?.(towerId);
+    this.rememberLastInteractedTower(towerId);
+    return true;
+  }
+
+  /**
+   * @param {KeyboardEvent} e
+   * @param {1|-1} direction
+   * @returns {boolean}
+   */
+  _tryCycleActiveTowerKey(e, direction) {
+    if (this._isTowerKeyboardShortcutBlocked()) return false;
+    const target = this.getCycledActiveTower(direction);
+    if (!target) return false;
+    this.selectTowerForRotationArrows(target, { playSound: true });
+    e.preventDefault();
+    return true;
+  }
+
+  /**
+   * Keyboard: Tab / ↓ next tower, ↑ previous; ← CCW / → CW rotate active tower.
+   * @param {KeyboardEvent} e
+   */
+  handleTowerKeyboardShortcutsKeyDown(e) {
+    if (e.key === 'Tab') {
+      this._tryCycleActiveTowerKey(e, 1);
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      this._tryCycleActiveTowerKey(e, 1);
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      this._tryCycleActiveTowerKey(e, -1);
+      return;
+    }
+
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if (this._isTowerKeyboardShortcutBlocked()) return;
+
+    const towerId = this.gameState.lastInteractedTowerId;
+    if (!towerId) return;
+    const tower = this.gameState.towerSystem?.getTower(towerId);
+    if (!tower || !this.isDirectionalRotatableTower(tower)) return;
+
+    // +1 direction index = CCW on map (see getDirectionAngle); ← CCW, → CW
+    const delta = e.key === 'ArrowLeft' ? 1 : -1;
+    const newDirection = (tower.direction + delta + 6) % 6;
+
+    if (this.applyTowerRotation(towerId, newDirection)) {
       e.preventDefault();
     }
   }
@@ -289,10 +422,19 @@ export class InputHandler {
     this._destroyTowerDragGhost();
     setBodyCursor(CURSOR_DEFAULT);
     this.setPlacingItemMode(false);
-    if (refreshInventory && hadShield && typeof window !== 'undefined' && window.updateInventory) {
+    if (refreshInventory && typeof window !== 'undefined' && window.updateInventory) {
       window.updateInventory();
     }
     return true;
+  }
+
+  /**
+   * Return a held inventory placeable when the wave ends or a pause modal opens.
+   * @returns {boolean}
+   */
+  releaseHeldInventoryOnGameplayInterrupt() {
+    if (this._isTutorialShieldApplyLocked()) return false;
+    return this.releaseHeldInventoryItem({ playCancelSound: false, refreshInventory: true });
   }
 
   /** Cancel inventory suppression-bomb placement (right-click, UI chrome, or another inventory item). */
@@ -1141,6 +1283,7 @@ export class InputHandler {
       direction: tower.direction,
     };
     if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('tower_select');
+    this.rememberLastInteractedTower(towerId);
     setBodyCursor(CURSOR_DRAG);
     this.setPlacingItemMode(true);
     hideAllTowerSettingsModals();
@@ -1890,6 +2033,7 @@ export class InputHandler {
     }
 
     if (this.gameState.isPartsRecycleMode) {
+      this.clearActiveTower();
       return;
     }
 
@@ -1905,6 +2049,7 @@ export class InputHandler {
         const sourceTower = this.gameState.towerSystem?.getTowerAt(q, r);
         if (sourceTower && sourceTower.q === from.q && sourceTower.r === from.r) {
           this.gameState.selectedTowerId = sourceTower.id;
+          this.rememberLastInteractedTower(sourceTower.id);
           this.startDraggingExistingTower(sourceTower.id);
         }
         return;
@@ -1915,15 +2060,18 @@ export class InputHandler {
       const tower = this.gameState.towerSystem?.getTowerAt(q, r);
       if (tower) {
         this.gameState.selectedTowerId = tower.id;
+        this.rememberLastInteractedTower(tower.id);
         this.startDraggingExistingTower(tower.id);
         return;
       }
       // Empty hex / non-tower: pan the map
+      this.clearActiveTower();
       this.tryStartMapPan(e);
       return;
     }
     
     if (!this.hoveredHex) {
+      this.clearActiveTower();
       this.tryStartMapPan(e);
       return;
     }
@@ -1982,6 +2130,7 @@ export class InputHandler {
     // Check if clicking on an existing suppression bomb
     const suppressionBomb = this.gameState.suppressionBombSystem?.getSuppressionBombAt(q, r);
     if (suppressionBomb) {
+      this.clearActiveTower();
       // Movement token mode: towers only. Otherwise allow dragging based on movement rules.
       if (isTowerMovementAllowed(this.gameState) && !this.gameState.isMovementTokenMode) {
         this.startDraggingExistingSuppressionBomb(suppressionBomb.id);
@@ -1995,6 +2144,7 @@ export class InputHandler {
     if (CONFIG.DEBUG_MODE) {
       const waterTank = this.gameState.waterTankSystem?.getWaterTankAt(q, r);
       if (waterTank) {
+        this.clearActiveTower();
         // Movement token mode: towers only. Otherwise allow dragging in debug mode.
         if (isTowerMovementAllowed(this.gameState) && !this.gameState.isMovementTokenMode) {
           this.startDraggingExistingWaterTank(waterTank.id);
@@ -2021,6 +2171,7 @@ export class InputHandler {
             this.gameState.player.inventory.purchasedTowers.splice(towerIndex, 1);
           }
           this.gameState.selectedTowerId = towerId;
+          this.rememberLastInteractedTower(towerId);
           this.gameState.checkTutorialPlacementAdvance?.(q, r);
           if (window.updateInventory) window.updateInventory();
           if (window.updateUI) window.updateUI();
@@ -2032,9 +2183,9 @@ export class InputHandler {
       return;
     }
     
-    // Deselect if clicking empty hex
-    this.gameState.selectedTowerId = null;
-    
+    // Empty hex or other map pickup (dungeon, currency, etc.)
+    this.clearActiveTower();
+
     // Clear shield selection if clicking empty space (block in tutorial step 24)
     if (this.selectedShieldForPlacement) {
       if (this.gameState.tutorialShieldApplyOnlyPathTower) return; // No cancel - must apply to path tower
@@ -2130,6 +2281,7 @@ export class InputHandler {
       } else if (this.gameState.selectedTowerId !== tower.id) {
         this.clearTowerPierceDwell();
         this.gameState.selectedTowerId = tower.id;
+        this.rememberLastInteractedTower(tower.id);
         this.updateArrowHoverForTower(tower, mouseX, mouseY, hexCoords);
         if (typeof window !== 'undefined' && window.AudioManager) {
           window.AudioManager.playSFX('tower_select');
@@ -2243,6 +2395,7 @@ export class InputHandler {
             this.gameState.player.inventory.purchasedTowers.splice(towerIndex, 1);
           }
           this.gameState.selectedTowerId = towerId;
+          this.rememberLastInteractedTower(towerId);
           if (window.updateInventory) window.updateInventory();
           if (window.updateUI) window.updateUI();
           if (this.gameState.waveSystem) this.gameState.waveSystem.updateClearAllButtonVisibility();
@@ -2277,6 +2430,7 @@ export class InputHandler {
             this.gameState.checkTutorialPlacementAdvance?.(q, r);
             this.gameState.towerSystem?.updateTowerAffectedHexes(towerId);
             this.gameState.selectedTowerId = towerId;
+            this.rememberLastInteractedTower(towerId);
             if (window.updateInventory) window.updateInventory();
             if (window.updateUI) window.updateUI();
             if (this.gameState.waveSystem) this.gameState.waveSystem.updateClearAllButtonVisibility();
@@ -2305,6 +2459,7 @@ export class InputHandler {
           if (moved) {
             placed = true;
             this.gameState.selectedTowerId = this.dragData.towerId;
+            this.rememberLastInteractedTower(this.dragData.towerId);
             this.gameState.checkTutorialTowerMoveAdvance?.(fromQ, fromR, q, r);
             if (this.gameState.isMovementTokenMode) {
               this.gameState.onMovementTokenSessionChanged?.();
@@ -2406,7 +2561,10 @@ export class InputHandler {
       }
     }
     
-    if (placed && typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('tower_place', { volume: 0.625 });
+    if (placed && typeof window !== 'undefined' && window.AudioManager) {
+      const placeSfx = this.dragType === 'suppression-bomb-new' ? 'suppression_place' : 'tower_place';
+      window.AudioManager.playSFX(placeSfx, { volume: 0.625 });
+    }
 
     if (this.dragType === 'suppression-bomb-new' || this.dragType === 'emp-new' || this.dragType === 'hexelixir-new') {
       if (placed) {
@@ -2512,8 +2670,8 @@ export class InputHandler {
           this.gameState.progressionSystem.selectTowerForUpgrade(tower.id);
         }
       }
-    } else if (this.isTowerSelectClickMode()) {
-      this.clearTowerRotationSelection();
+    } else {
+      this.clearActiveTower();
     }
   }
 
@@ -2522,6 +2680,7 @@ export class InputHandler {
   }
 
   enterTowerSellbackMode() {
+    this.releaseHeldInventoryOnGameplayInterrupt();
     this.gameState.isTowerSellbackMode = true;
     document.body.classList.add('tower-sellback-selection-mode');
     this.clearTowerRotationSelection();
@@ -3796,6 +3955,7 @@ export class InputHandler {
     const playSound = options.playSound !== false;
     this.clearTowerPierceDwell();
     this.gameState.selectedTowerId = tower.id;
+    this.rememberLastInteractedTower(tower.id);
     const tip = this._lastCanvasTooltipState;
     if (tip) {
       this.updateArrowHoverForTower(
@@ -3815,6 +3975,12 @@ export class InputHandler {
     this.clearTowerPierceDwell();
     this.gameState.selectedTowerId = null;
     this.renderer?.arrowHoverState?.clear?.();
+  }
+
+  /** Clear keyboard/mouse "active" tower (last interacted + rotation UI). Not used for sidebar/inventory. */
+  clearActiveTower() {
+    this.gameState.lastInteractedTowerId = null;
+    this.clearTowerRotationSelection();
   }
 
   /**
@@ -3843,7 +4009,7 @@ export class InputHandler {
     if (!hexCoords) return;
     this.pinnedInspectHex = { q: hexCoords.q, r: hexCoords.r };
     this.hoveredHex = hexCoords;
-    this.clearTowerRotationSelection();
+    this.clearActiveTower();
     this._lastCanvasTooltipState = {
       clientX,
       clientY,
@@ -4079,6 +4245,7 @@ export class InputHandler {
     }
     if (elapsed >= CONFIG.TOWER_PIERCE_DWELL_MS) {
       this.gameState.selectedTowerId = targetTower.id;
+      this.rememberLastInteractedTower(targetTower.id);
       this.clearTowerPierceDwell();
       return true;
     }
@@ -4286,13 +4453,7 @@ export class InputHandler {
       this.resetTowerPierceDwell(tower, pierce.target, pierce.dwellHex);
     }
     this.gameState.selectedTowerId = towerId;
-    this.gameState.towerSystem.rotateTower(towerId, clickedDirection);
-    this.gameState.runStats?.recordRotation?.();
-    if (typeof window !== 'undefined' && window.AudioManager) {
-      window.AudioManager.playSFX('rotate', { volume: 0.3125 * 0.75 * 0.75 * 0.5 });
-    }
-    this.gameState.checkTutorialRotationAdvance?.(towerId);
-    return true;
+    return this.applyTowerRotation(towerId, clickedDirection);
   }
 
   /**

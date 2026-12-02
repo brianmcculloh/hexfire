@@ -80,6 +80,53 @@ function pluralizeTowerDisplayName(name) {
   return `${name}s`;
 }
 
+function capitalizeSuperchargeLine(text) {
+  const s = String(text ?? '').trim();
+  if (!s) return s;
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** Supercharge picker cards: single-line name + Luckiest Guy via CSS. */
+function formatSuperchargeCardTowerName(vitalsRoot) {
+  const nameEl = vitalsRoot?.querySelector('.tower-tooltip-name');
+  if (!nameEl) return;
+  nameEl.classList.add('supercharge-tower-name');
+}
+
+/** Icon column left; tower name + stats stacked on the right. */
+function layoutSuperchargeTowerCard(vitalsRoot) {
+  const header = vitalsRoot?.querySelector('.tooltip-tower-header');
+  const details = vitalsRoot?.querySelector('.tower-tooltip-details');
+  const nameEl = vitalsRoot?.querySelector('.tower-tooltip-name');
+  const iconEl = vitalsRoot?.querySelector('.tooltip-tower-icon');
+  if (!vitalsRoot || !details) return;
+
+  const iconCol = document.createElement('div');
+  iconCol.className = 'supercharge-tower-icon-col';
+  if (iconEl) iconCol.appendChild(iconEl);
+  header?.remove();
+
+  const statsCol = document.createElement('div');
+  statsCol.className = 'supercharge-tower-stats-col';
+  if (nameEl) statsCol.appendChild(nameEl);
+  statsCol.appendChild(details);
+
+  vitalsRoot.replaceChildren(iconCol, statsCol);
+}
+
+function capitalizeSuperchargeStatValues(vitalsRoot) {
+  vitalsRoot?.querySelectorAll('.supercharge-stat-value').forEach((el) => {
+    el.childNodes.forEach((node) => {
+      if (node.nodeType !== Node.TEXT_NODE) return;
+      const raw = node.textContent ?? '';
+      const trimmed = raw.trimStart();
+      if (!trimmed || !/^[a-z]/.test(trimmed)) return;
+      const lead = raw.length - trimmed.length;
+      node.textContent = `${raw.slice(0, lead)}${capitalizeSuperchargeLine(trimmed)}`;
+    });
+  });
+}
+
 function isTowerFullyUnlocked(gameState, towerType) {
   if (!isMetaItemUnlocked(gameState, towerType)) return false;
   const playerLevel = gameState?.player?.level ?? getPlayerLevel(gameState?.player?.xp ?? 0);
@@ -106,10 +153,47 @@ function isTowerFullySupercharged(gameState, towerType) {
   return options.every((id) => isTowerAttrSupercharged(gameState, towerType, id));
 }
 
+/** Match Speed/Range rows: label | metrics (bolts + value + track slot). */
+function normalizeSuperchargePowerGrid(vitalsRoot) {
+  const details = vitalsRoot.querySelector('.tower-tooltip-details');
+  if (!details) return;
+  const grid = details.querySelector('.tower-tooltip-sentinel-power');
+  if (!grid) return;
+
+  grid.querySelector('.tower-tooltip-sentinel-power__impact')?.remove();
+
+  const label = grid.querySelector('.tower-tooltip-sentinel-power__label');
+  if (label) label.classList.add('supercharge-stat-label');
+
+  const bolts = grid.querySelector('.tower-tooltip-sentinel-power__bolts');
+  const values = grid.querySelector('.tower-tooltip-sentinel-power__values');
+  if (!bolts) return;
+
+  bolts.classList.add('supercharge-stat-bolts');
+  values?.querySelector('.tower-tooltip-sentinel-power__base')?.remove();
+
+  const main = values?.querySelector('.tower-tooltip-sentinel-power__main');
+  const valueEl = main || values;
+  if (valueEl) valueEl.classList.add('supercharge-stat-value');
+
+  const metrics = document.createElement('span');
+  metrics.className = 'supercharge-stat-metrics';
+  metrics.appendChild(bolts);
+  if (valueEl) metrics.appendChild(valueEl);
+  const slot = document.createElement('span');
+  slot.className = 'supercharge-track-slot';
+  metrics.appendChild(slot);
+
+  grid.replaceChildren();
+  if (label) grid.appendChild(label);
+  grid.appendChild(metrics);
+}
+
 function structureSuperchargeVitalsRows(root) {
   const details = root.querySelector('.tower-tooltip-details');
   if (!details) return;
   for (const row of details.children) {
+    if (row.classList.contains('tower-tooltip-sentinel-power')) continue;
     if (row.querySelector('.supercharge-stat-label')) continue;
     const first = row.firstChild;
     if (first && first.nodeType === Node.TEXT_NODE) {
@@ -180,7 +264,7 @@ function getTowerVitalsHtml(gameState, towerType) {
       powerLevel: powerCharged ? SUPER_LEVEL : MAX_LEVEL,
     },
     gameState,
-    { vitalsOnly: true }
+    { vitalsOnly: true, showBasePowerOnly: true }
   );
 }
 
@@ -221,7 +305,11 @@ export function renderSuperchargeModal(gameState) {
     const vitals = document.createElement('div');
     vitals.className = 'supercharge-tower-vitals';
     vitals.innerHTML = getTowerVitalsHtml(gs, towerType);
+    formatSuperchargeCardTowerName(vitals);
+    layoutSuperchargeTowerCard(vitals);
     structureSuperchargeVitalsRows(vitals);
+    normalizeSuperchargePowerGrid(vitals);
+    capitalizeSuperchargeStatValues(vitals);
     appendTrackSuperchargerIcons(vitals, chargedAttrs);
 
     row.appendChild(vitals);
@@ -444,22 +532,15 @@ export function renderSuperchargeOptionsModal(gameState, towerType) {
     nameRow.style.color = def.color;
     nameRow.textContent = label;
 
-    const summary = document.createElement('div');
-    summary.className = 'supercharge-option-summary';
-    summary.textContent = towerType === 'bomber' && attrId === 'power'
-      ? 'Unlocks a 5th Impact level (extra splash ring).'
-      : def.summary;
-
     const values = document.createElement('div');
     values.className = 'supercharge-option-values';
     if (already) {
       values.textContent = `Level 5 unlocked · spend ${getUpgradePlanCostForStep(MAX_LEVEL)} upgrade plans`;
     } else {
-      values.innerHTML = `Unlocks level 5: ${escapeHtml(preview.currentText)} <span class="supercharge-option-arrow">→</span> ${escapeHtml(preview.nextText)}`;
+      values.innerHTML = `${escapeHtml(capitalizeSuperchargeLine(preview.currentText))} <span class="supercharge-option-arrow">→</span> ${escapeHtml(capitalizeSuperchargeLine(preview.nextText))}`;
     }
 
     body.appendChild(nameRow);
-    body.appendChild(summary);
     body.appendChild(values);
 
     card.appendChild(icon);

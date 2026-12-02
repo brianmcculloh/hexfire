@@ -4,10 +4,118 @@ import { CONFIG, getPathCountForWave } from '../config.js';
 import { getNeighbors, hexKey, hexDistance, isInBounds } from '../utils/hexMath.js';
 import { rngLayout } from '../utils/rng.js';
 
+/** @type {{ key: string, weights: number[] } | null} */
+let pathLengthWeightCache = null;
+
 /**
- * Roll a target path length. The midpoint of [minLength, maxLength] is the most
- * common outcome. Both ends are rarer, and lengths below the midpoint are slightly
- * more likely than the longer length the same distance above it.
+ * @param {number} lo
+ * @param {number[]} weights
+ * @returns {number}
+ */
+function meanPathLengthWeight(lo, weights) {
+  let total = 0;
+  let sum = 0;
+  for (let i = 0; i < weights.length; i++) {
+    total += weights[i];
+    sum += (lo + i) * weights[i];
+  }
+  return total <= 0 ? lo : sum / total;
+}
+
+/**
+ * @param {number} lo
+ * @param {number} hi
+ * @returns {{ weights: number[], peakAt: number, trimFrom: number }}
+ */
+function buildPathLengthWeights(lo, hi) {
+  const peakVsMax = Math.max(1, Number(CONFIG.PATH_LENGTH_PEAK_VS_MAX) || 2);
+  const minVsMax = Number(CONFIG.PATH_LENGTH_MIN_VS_MAX);
+  const maxWeight = 1;
+  const peakWeight = peakVsMax;
+  const minWeight = Math.min(
+    peakWeight,
+    Math.max(maxWeight, Number.isFinite(minVsMax) ? minVsMax : 1.125)
+  );
+
+  const center = (lo + hi) / 2;
+  const peakOffset = Number(CONFIG.PATH_LENGTH_PEAK_OFFSET_FROM_MID);
+  const peakAt = Math.min(hi, Math.max(lo, center + (Number.isFinite(peakOffset) ? peakOffset : 0)));
+
+  const weights = [];
+  for (let len = lo; len <= hi; len++) {
+    let weight;
+    if (len <= peakAt) {
+      const span = peakAt - lo;
+      const t = span <= 0 ? 1 : (len - lo) / span;
+      weight = minWeight + (peakWeight - minWeight) * t;
+    } else {
+      const span = hi - peakAt;
+      const t = span <= 0 ? 1 : (hi - len) / span;
+      weight = maxWeight + (peakWeight - maxWeight) * t;
+    }
+    weights.push(weight);
+  }
+
+  const configuredTrimFrom = Number(CONFIG.PATH_LENGTH_TAIL_TRIM_FROM);
+  const trimFrom = Number.isFinite(configuredTrimFrom)
+    ? Math.min(hi - 1, Math.max(lo + 1, Math.floor(configuredTrimFrom)))
+    : Math.min(hi - 1, Math.max(lo + 1, Math.ceil(peakAt) + 1));
+
+  const targetMean = Number(CONFIG.PATH_LENGTH_TARGET_MEAN);
+  if (Number.isFinite(targetMean) && trimFrom < hi) {
+    let trimLo = 0.001;
+    let trimHi = 1;
+    for (let iter = 0; iter < 48; iter++) {
+      const trimFactor = (trimLo + trimHi) / 2;
+      const trial = weights.slice();
+      for (let i = 0; i < trial.length; i++) {
+        const len = lo + i;
+        if (len >= trimFrom && len < hi) trial[i] *= trimFactor;
+      }
+      trial[trial.length - 1] = maxWeight;
+      const mean = meanPathLengthWeight(lo, trial);
+      if (mean > targetMean) trimHi = trimFactor;
+      else trimLo = trimFactor;
+    }
+    const trimFactor = (trimLo + trimHi) / 2;
+    for (let i = 0; i < weights.length; i++) {
+      const len = lo + i;
+      if (len >= trimFrom && len < hi) weights[i] *= trimFactor;
+    }
+  }
+
+  weights[weights.length - 1] = maxWeight;
+  return { weights, peakAt, trimFrom };
+}
+
+/**
+ * @param {number} lo
+ * @param {number} hi
+ * @returns {number[]}
+ */
+function getPathLengthWeights(lo, hi) {
+  const cacheKey = [
+    lo,
+    hi,
+    CONFIG.PATH_LENGTH_PEAK_VS_MAX,
+    CONFIG.PATH_LENGTH_MIN_VS_MAX,
+    CONFIG.PATH_LENGTH_PEAK_OFFSET_FROM_MID,
+    CONFIG.PATH_LENGTH_TARGET_MEAN,
+    CONFIG.PATH_LENGTH_TAIL_TRIM_FROM,
+  ].join('|');
+  if (pathLengthWeightCache?.key === cacheKey) return pathLengthWeightCache.weights;
+
+  const { weights } = buildPathLengthWeights(lo, hi);
+  pathLengthWeightCache = { key: cacheKey, weights };
+  return weights;
+}
+
+/**
+ * Roll a target path length. The weight peak inside [minLength, maxLength] is the most
+ * common outcome (peak position is CONFIG.PATH_LENGTH_PEAK_OFFSET_FROM_MID from the
+ * midpoint). Both ends are rarer, and lengths below the peak are slightly more likely
+ * than the longer length the same distance above it. Optional tail trim (for
+ * PATH_LENGTH_TARGET_MEAN) keeps PATH_MAX_LENGTH at the same relative weight as before.
  * @param {number} minLength
  * @param {number} maxLength
  * @returns {number}
@@ -18,34 +126,9 @@ function rollPathTargetLength(minLength, maxLength) {
   if (!Number.isFinite(lo) || !Number.isFinite(hi)) return 1;
   if (hi <= lo) return Math.max(lo, 1);
 
-  const peakVsMax = Math.max(1, Number(CONFIG.PATH_LENGTH_PEAK_VS_MAX) || 2);
-  const minVsMax = Number(CONFIG.PATH_LENGTH_MIN_VS_MAX);
-  const maxWeight = 1;
-  const peakWeight = peakVsMax;
-  // Stay at or under the peak so the midpoint remains the most common length.
-  const minWeight = Math.min(
-    peakWeight,
-    Math.max(maxWeight, Number.isFinite(minVsMax) ? minVsMax : 1.125)
-  );
-
-  const center = (lo + hi) / 2;
-  const weights = [];
+  const weights = getPathLengthWeights(lo, hi);
   let total = 0;
-
-  for (let len = lo; len <= hi; len++) {
-    let weight;
-    if (len <= center) {
-      const span = center - lo;
-      const t = span <= 0 ? 1 : (len - lo) / span;
-      weight = minWeight + (peakWeight - minWeight) * t;
-    } else {
-      const span = hi - center;
-      const t = span <= 0 ? 1 : (hi - len) / span;
-      weight = maxWeight + (peakWeight - maxWeight) * t;
-    }
-    weights.push(weight);
-    total += weight;
-  }
+  for (const weight of weights) total += weight;
 
   let roll = rngLayout().next() * total;
   for (let i = 0; i < weights.length; i++) {

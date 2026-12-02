@@ -415,7 +415,7 @@ export function grantSpecialtyMilestoneReward(gameState, specialtyId, milestoneL
   }
 
   playRewardBundleFloatAnimation(preview || milestoneCardEl);
-  applyRewardBundleToPlayer(gameState, bundle);
+  applyRewardBundleToPlayer(gameState, bundle, { ignoreRunUnlockGates: true });
 
   if (typeof window !== 'undefined' && window.AudioManager?.playSFX) {
     window.AudioManager.playSFX('purchase');

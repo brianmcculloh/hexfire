@@ -7,6 +7,7 @@
 import { CONFIG, getEffectiveIgnitionChance, isFinalSurvivalBossWaveGroup } from '../config.js';
 import { restoreRngState } from './rng.js';
 import { getSerializedGameStateSnapshot } from './saveLoad.js';
+import { resetMapPresentationUiWaits } from './mapPresentationDefer.js';
 
 /**
  * @param {object} gameState
@@ -104,6 +105,8 @@ export function mergeLiveDungeonEntrancesIntoRewindSnapshot(gameState, snap) {
  */
 export function applyWaveRewindMapState(gameState, snap, options = {}) {
   if (!gameState || !snap) return;
+
+  resetMapPresentationUiWaits(gameState);
 
   gameState.empSystem?.resetPendingExplosions?.();
   gameState.empSystem?.flushRingJobs?.();

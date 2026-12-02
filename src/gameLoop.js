@@ -1,11 +1,13 @@
 // Game Loop - Manages rendering and game ticks
 
-import { CONFIG, formatActiveWaveTimerText, formatWaterDamageRate, getTowerDisplayName } from './config.js';
+import { CONFIG, formatActiveWaveTimerText, formatWaterDamageRate, getTowerDisplayName, isPreWavePlacementIdle } from './config.js';
 import { waterPowerOverlayRgba } from './utils/renderer.js';
 import { beginWaterHitPass, endWaterHitPass } from './utils/waterHitPass.js';
 import { isStarCinematicActive } from './systems/starSystem.js';
 import { AudioManager } from './utils/audioManager.js';
 import { updateTowerStatusPanel } from './utils/towerStatusPanel.js';
+import { isEmpSimulationActive } from './utils/mapPresentationDefer.js';
+import { updateAutoShieldTosses } from './utils/autoShieldToss.js';
 
 function _hexToRgb(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -331,6 +333,7 @@ export class GameLoop {
       if (this.gameState.notificationSystem) {
         this.gameState.notificationSystem.updateFrame(frameDelta);
       }
+      updateAutoShieldTosses(this.gameState);
       if (this.gameState.comboSystem) {
         this.gameState.comboSystem.updateFrame(frameDelta);
       }
@@ -354,7 +357,8 @@ export class GameLoop {
       }
 
       const wavePhaseActive = this.gameState.wave?.isActive || this.gameState.wave?.isPlacementPhase;
-      if (wavePhaseActive && !isEffectivelyPaused) {
+      const empPresentationActive = isEmpSimulationActive(this.gameState.empSystem);
+      if (wavePhaseActive && (!isEffectivelyPaused || empPresentationActive)) {
         this.gameState.empSystem?.update?.(frameDelta);
         this.gameState.hexelixirSystem?.update?.(frameDelta);
       }
@@ -653,7 +657,13 @@ export class GameLoop {
         this.gameState.fireSystem.updateRegrowth(frameDelta);
       }
 
-      if (this.gameState.vortexSystem && this.gameState.wave.isActive && !isEffectivelyPaused) {
+      const vortexResolutionInFlight =
+        !!this.gameState.comboSystem?.isVortexComboBatchInProgress?.();
+      if (
+        this.gameState.vortexSystem
+        && this.gameState.wave.isActive
+        && (!isEffectivelyPaused || vortexResolutionInFlight)
+      ) {
         this.gameState.vortexSystem.updateRegrowth(frameDelta);
       }
       // Keep grove-adjacent vortex alarm in sync (also stops on pause / wave end / clear).
@@ -743,6 +753,7 @@ export class GameLoop {
       if (isPlacementPhase) {
         // Shaded aim overlays under bases during placement (wave phase keeps late-pass order)
         this.renderer.drawAllBomberTrajectoryOverlays(this.gameState.towerSystem);
+        this.renderer.drawAllBomberImpactOverlays(this.gameState.towerSystem);
         this.renderer.drawAllChargeTrajectoryOverlays(this.gameState.towerSystem);
         this.renderer.drawAllPerimeterRingOverlays(this.gameState.towerSystem);
         this.renderer.drawAllChargeImpactOverlays(this.gameState.towerSystem);
@@ -755,10 +766,11 @@ export class GameLoop {
       this.renderer.drawWaterBombs(waterBombs);
     }
     
-    // Draw suppression bombs
+    // Suppression bomb blast overlays (sprites are drawn after vortexes)
     if (this.gameState.suppressionBombSystem) {
-      this.renderer.drawSuppressionBombs(this.gameState.suppressionBombSystem);
+      this.renderer.drawSuppressionBombs(this.gameState.suppressionBombSystem, { pass: 'overlays' });
     }
+    this.renderer.drawAutoShieldTossLandings?.(this.gameState);
 
     if (this.gameState.empSystem) {
       this.renderer.drawEmps(this.gameState.empSystem);
@@ -821,6 +833,8 @@ export class GameLoop {
       this.gameState.isTowerSellbackMode ||
       this.gameState.isRepairSelectionMode ||
       this.gameState.isPartsRecycleMode;
+    const skipAmbientCombatFx =
+      skipCombatFxForSelection || isPreWavePlacementIdle(this.gameState);
     
     // Path hex borders are drawn in drawGrid() before towers to ensure path borders are above regular hex borders,
     // but towers (bases and turrets) are drawn after the grid to ensure they appear above path borders
@@ -849,7 +863,7 @@ export class GameLoop {
     // Skip during upgrade/sellback/etc. — combat is paused and rings are the focus;
     // avoiding N-tower spray draw calls keeps upgrade-mode FPS near the vsync cap.
     // Do NOT skip for dungeon flood/reward — geyser spray must stay visible while paused.
-    if (!skipCombatFxForSelection) {
+    if (!skipAmbientCombatFx) {
       this.renderer.drawAllWaterParticles();
       // Soft mist / shear spray peeling off jet & spread streams (full visuals only)
       this.renderer.drawJetMist();
@@ -880,9 +894,10 @@ export class GameLoop {
     if (this.gameState.vortexSystem) {
       this.renderer.drawVortexes(this.gameState.vortexSystem);
     }
+    this.renderer.drawVortexSpawnGhosts();
 
     // Draw all fire particles (after water particles, before notifications)
-    if (!skipCombatFxForSelection) {
+    if (!skipAmbientCombatFx) {
       this.renderer.drawAllFireParticles();
 
       // Light sparks rising from ordinary burning hexes (under vortex/dungeon drama)
@@ -898,10 +913,16 @@ export class GameLoop {
       // Soft bubbles rising from water buckets / tanks / vats
       this.renderer.drawWaterTankBubbles();
     }
+
+    // Suppression bomb sprites above vortexes, pickups, and other shared-hex occupants.
+    if (this.gameState.suppressionBombSystem) {
+      this.renderer.drawSuppressionBombs(this.gameState.suppressionBombSystem, { pass: 'sprites' });
+    }
     // Bomber/charge/perimeter aim overlays — late pass during waves (above turrets).
     // Placement already drew these under tower bases above.
     if (this.gameState.towerSystem && !isPlacementPhase) {
       this.renderer.drawAllBomberTrajectoryOverlays(this.gameState.towerSystem);
+      this.renderer.drawAllBomberImpactOverlays(this.gameState.towerSystem);
       this.renderer.drawAllChargeTrajectoryOverlays(this.gameState.towerSystem);
       this.renderer.drawAllPerimeterRingOverlays(this.gameState.towerSystem);
       this.renderer.drawAllChargeImpactOverlays(this.gameState.towerSystem);
@@ -959,6 +980,11 @@ export class GameLoop {
     
     // Draw hex flash effects (high z-index)
     this.renderer.updateAndDrawHexFlashes();
+
+    // Tower hover AOe rims above map tints, particles, and combat FX (world space).
+    if (this.gameState.towerSystem) {
+      this.renderer.drawAllHoveredTowerAoePerimeterOutlines(this.gameState.towerSystem);
+    }
     
     // Draw large center-screen power-up notifications (high z-index, on top of most things)
     if (this.renderer) {
@@ -966,6 +992,8 @@ export class GameLoop {
       // this.renderer.drawLargePowerUpNotifications();
     }
     
+    this.renderer.drawLastInteractedTowerHexBorder();
+
     // Draw rotation arrows for selected tower (high z-index)
     if (
       this.gameState.towerSystem &&
@@ -1005,6 +1033,12 @@ export class GameLoop {
       this.gameState.towerSystem.rebuildWaterPowerCoverage();
       this.renderer.drawWaterPowerOverlay(this.gameState.towerSystem, waterPowerOverlayOpacityNow);
     }
+    // Re-draw hover rims above the screen-space water-power map so they stay bright.
+    if (this.gameState.towerSystem) {
+      this.renderer.beginWorldZoomTransform();
+      this.renderer.drawAllHoveredTowerAoePerimeterOutlines(this.gameState.towerSystem);
+      this.renderer.endWorldZoomTransform();
+    }
     syncWaterPowerOverlayLegend(this.gameState, waterPowerOverlayOpacityNow);
     if (!waterPowerMapVisible) {
       const labelRoot = document.getElementById('waterPowerHexLabels');
@@ -1023,6 +1057,10 @@ export class GameLoop {
     // Gifts tossed by a hero ability — screen space so they leave the portrait, then land on the map
     this.renderer.drawHeroTossedTreeJuice(this.gameState.currencyItemSystem);
     this.renderer.drawHeroTossedWaterTanks(this.gameState.waterTankSystem);
+    if (this.gameState.suppressionBombSystem) {
+      this.renderer.drawHeroTossedSuppressionBombs(this.gameState.suppressionBombSystem);
+    }
+    this.renderer.drawHeroTossedAutoShields?.(this.gameState);
     this.renderer.drawHeroTossedMysteryItems(this.gameState.mysteryItemSystem);
     this.renderer.drawHeroTossedTempPowerUps(this.gameState.tempPowerUpItemSystem);
 

@@ -1,7 +1,7 @@
 // Save/Load System - Serializes game state to localStorage
 
 import { getScenarioByName } from '../scenarios.js';
-import { CONFIG, getExpectedTownMaxHealth, getPlayerLevel, normalizeWaveGroupIndex, clampPerimeterRing, clampChargeTargetDistance, normalizeChargeMode, normalizeSentinelMode, isFinalSurvivalBossWaveGroup, normalizeTowerPurchasesByType, normalizeTowerPriceLocks, clampShieldLevel, clampSuppressionBombLevel, normalizePurchasedSuppressionBombs, normalizeSuppressionBombStoredUses } from '../config.js';
+import { CONFIG, getExpectedTownMaxHealth, getPlayerLevel, normalizeWaveGroupIndex, clampPerimeterRing, clampChargeTargetDistance, normalizeChargeMode, normalizeSentinelMode, isFinalSurvivalBossWaveGroup, normalizeTowerPurchasesByType, normalizeTowerPriceLocks, clampShieldLevel, clampSuppressionBombLevel, normalizePurchasedSuppressionBombs, normalizeSuppressionBombStoredUses, normalizeDungeonEmptyChanceReductionByLevel, applyDungeonEmptyChanceReductionForFlood, getDungeonLevelForWaveGroup } from '../config.js';
 import { RunStatsTracker, getTotalRunFiresExtinguished } from '../systems/runStatsSystem.js';
 import { normalizeMetaProgression, snapshotLoadedSaveMetaProgression } from './metaProgression.js';
 import { migrateSeenShopItems, syncNewlyUnlockedFromSeen, seedAnnouncedUnlocksFromPlayerLevel } from './shopSeenItems.js';
@@ -18,6 +18,10 @@ import { areHexalonSamplesUnlocked } from '../systems/hexalonSampleSystem.js';
 import { restoreRngState, initRunRng, serializeRngState } from './rng.js';
 import { emptyGroupFeatStreaks, migratePendingGroupRewards } from '../systems/groupFeatSystem.js';
 import { serializeSetAllEnabledByType, restoreSetAllEnabledByType } from './towerSettingsShared.js';
+import {
+  serializeAutoSuppressionUseAllBombLevels,
+  restoreAutoSuppressionUseAllBombLevels,
+} from './autoSuppressionUI.js';
 
 const SAVE_KEY_PREFIX = 'hexfire_save_';
 const AUTOSAVE_KEY = 'hexfire_autosave';
@@ -230,7 +234,11 @@ export async function loadGame(slot = null) {
     }
 
     const saveData = await parseSaveFromStorageString(saveDataStr);
+    const strippedDungeons = migrateSaveStripDungeonEntrancesOnFinalSurvival(saveData);
     const gameState = deserializeGameState(saveData);
+    if (strippedDungeons) {
+      gameState._dungeonEntrancesStrippedOnLoad = true;
+    }
 
     return gameState;
   } catch (error) {
@@ -789,8 +797,12 @@ function serializeGameState(gameState) {
     groupFeatStreaks: emptyGroupFeatStreaks(gameState.groupFeatStreaks),
     groupFeatAwardCounts: emptyGroupFeatStreaks(gameState.groupFeatAwardCounts),
     groupFeatStreakPeaks: emptyGroupFeatStreaks(gameState.groupFeatStreakPeaks),
+    dungeonEmptyChanceReductionByLevel: normalizeDungeonEmptyChanceReductionByLevel(
+      gameState.dungeonEmptyChanceReductionByLevel,
+    ),
 
     towerSettingsSetAll: serializeSetAllEnabledByType(),
+    autoSuppressionUseAllBombLevels: serializeAutoSuppressionUseAllBombLevels(),
 
     waveRewindSnapshot: gameState.waveRewindSnapshot ?? null,
   };
@@ -893,6 +905,66 @@ export function repairSaveDataTownHealth(saveData) {
 }
 
 /**
+ * Final survival (wave group 30+): dungeons do not spawn — drop any stale serialized entrances.
+ * @param {Object} saveData
+ * @returns {boolean} Whether save data was modified
+ */
+function migrateSaveStripDungeonEntrancesOnFinalSurvival(saveData) {
+  if (!saveData) return false;
+
+  const survivalGroup = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP) || 30));
+  const wg = Math.max(
+    1,
+    Math.floor(Number(saveData.wave?.currentGroup ?? saveData.waveSystem?.currentWaveGroup) || 0)
+  );
+  if (wg < survivalGroup) return false;
+
+  let changed = false;
+
+  if (Array.isArray(saveData.dungeonEntrances) && saveData.dungeonEntrances.length > 0) {
+    saveData.dungeonEntrances = [];
+    changed = true;
+  }
+
+  const midRaw = saveData.dungeonMidWaveSpawns;
+  const hadMidWave =
+    (Array.isArray(midRaw) && midRaw.length > 0) ||
+    (midRaw && typeof midRaw === 'object' && !Array.isArray(midRaw) &&
+      ((Array.isArray(midRaw.delayed) && midRaw.delayed.length > 0) ||
+        (Array.isArray(midRaw.staggered) && midRaw.staggered.length > 0))) ||
+    (Number.isFinite(Number(saveData.dungeonMidWaveSpawnRemainingSec)) &&
+      Number(saveData.dungeonMidWaveSpawnRemainingSec) > 0);
+
+  if (hadMidWave) {
+    saveData.dungeonMidWaveSpawns = { delayed: [], staggered: [] };
+    if (Object.prototype.hasOwnProperty.call(saveData, 'dungeonMidWaveSpawnRemainingSec')) {
+      delete saveData.dungeonMidWaveSpawnRemainingSec;
+    }
+    changed = true;
+  }
+
+  const snap = saveData.waveRewindSnapshot;
+  if (snap && typeof snap === 'object') {
+    if (Array.isArray(snap.dungeonEntrances) && snap.dungeonEntrances.length > 0) {
+      snap.dungeonEntrances = [];
+      changed = true;
+    }
+    const snapMid = snap.dungeonMidWaveSpawns;
+    const hadSnapMid =
+      (Array.isArray(snapMid) && snapMid.length > 0) ||
+      (snapMid && typeof snapMid === 'object' && !Array.isArray(snapMid) &&
+        ((Array.isArray(snapMid.delayed) && snapMid.delayed.length > 0) ||
+          (Array.isArray(snapMid.staggered) && snapMid.staggered.length > 0)));
+    if (hadSnapMid) {
+      snap.dungeonMidWaveSpawns = { delayed: [], staggered: [] };
+      changed = true;
+    }
+  }
+
+  return changed;
+}
+
+/**
  * Patch grove HP in a localStorage save (autosave or manual slot) and write it back.
  * @param {number|null} slot - null = autosave, 0-9 = manual slot
  * @returns {Promise<{ ok: boolean, repaired: boolean, message: string }>}
@@ -942,6 +1014,59 @@ export async function repairStoredSave(slot = null) {
   } catch (e) {
     console.error('repairStoredSave failed:', e);
     return { ok: false, repaired: false, message: String(e?.message || e) };
+  }
+}
+
+/**
+ * Remove dungeon entrance data from a stored save on wave group 30+ (autosave or manual slot).
+ * @param {number|null} slot
+ * @returns {Promise<{ ok: boolean, stripped: boolean, message: string }>}
+ */
+export async function stripDungeonEntrancesFromStoredSave(slot = null) {
+  const isAutosave = slot === null;
+  const storageKey = isAutosave ? AUTOSAVE_KEY : `${SAVE_KEY_PREFIX}${slot}`;
+
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) {
+      return { ok: false, stripped: false, message: 'No save data found for that slot.' };
+    }
+
+    const saveData = await parseSaveFromStorageString(raw);
+    const stripped = migrateSaveStripDungeonEntrancesOnFinalSurvival(saveData);
+
+    if (!stripped) {
+      return {
+        ok: true,
+        stripped: false,
+        message: 'No dungeon entrances in this save (or not on wave group 30).',
+      };
+    }
+
+    const jsonPlain = JSON.stringify(saveData);
+    let toStore = jsonPlain;
+    if (supportsSaveGzip()) {
+      try {
+        toStore = await gzipEncodeJsonString(jsonPlain);
+      } catch {
+        toStore = jsonPlain;
+      }
+    }
+    const writeResult = setLocalStorageItemWithRetry(storageKey, toStore, {
+      keepManualSlot: isAutosave ? null : slot,
+    });
+    if (!writeResult.ok) {
+      return { ok: false, stripped: false, message: 'Storage quota exceeded; could not write save.' };
+    }
+
+    return {
+      ok: true,
+      stripped: true,
+      message: 'Removed dungeon entrances from stored save. Reload the page or load the slot.',
+    };
+  } catch (e) {
+    console.error('stripDungeonEntrancesFromStoredSave failed:', e);
+    return { ok: false, stripped: false, message: String(e?.message || e) };
   }
 }
 
@@ -1271,6 +1396,12 @@ function serializeVortexes(vortexSystem) {
     pathIndex: item.pathIndex,
     pathPosition: item.pathPosition,
     moveTimer: item.moveTimer,
+    sixagonJumpPending: item.sixagonJumpPending
+      ? {
+          intendedPathPosition: item.sixagonJumpPending.intendedPathPosition,
+          blockedAtSec: item.sixagonJumpPending.blockedAtSec,
+        }
+      : null,
   }));
 }
 
@@ -1902,6 +2033,30 @@ export function applyLoadedState(gameState, loadedData) {
   gameState.groupFeatStreaks = emptyGroupFeatStreaks(loadedData.groupFeatStreaks);
   gameState.groupFeatAwardCounts = emptyGroupFeatStreaks(loadedData.groupFeatAwardCounts);
   gameState.groupFeatStreakPeaks = emptyGroupFeatStreaks(loadedData.groupFeatStreakPeaks);
+  gameState.dungeonEmptyChanceReductionByLevel = normalizeDungeonEmptyChanceReductionByLevel(
+    loadedData.dungeonEmptyChanceReductionByLevel,
+  );
+  const backfillDungeonEmptyReduction = () => {
+    const prior = normalizeDungeonEmptyChanceReductionByLevel(gameState.dungeonEmptyChanceReductionByLevel);
+    if (Object.keys(prior).length > 0) return;
+    const floodedThisGroup = Math.max(
+      0,
+      Math.floor(Number(gameState.wave.dungeonsFloodedThisGroup) || 0),
+    );
+    if (floodedThisGroup <= 0) return;
+    const wg = Math.max(
+      1,
+      Math.floor(
+        Number(gameState.waveSystem?.currentWaveGroup ?? gameState.wave?.currentGroup) || 1,
+      ),
+    );
+    applyDungeonEmptyChanceReductionForFlood(
+      gameState,
+      getDungeonLevelForWaveGroup(wg),
+      floodedThisGroup,
+    );
+  };
+  backfillDungeonEmptyReduction();
   if (loadedData.groupFeatAwardCounts == null) {
     for (const id of ['defender', 'hunter', 'protector']) {
       const streak = Math.max(0, Math.floor(Number(gameState.groupFeatStreaks[id]) || 0));
@@ -2030,6 +2185,7 @@ export function applyLoadedState(gameState, loadedData) {
   gameState.scenarioUnlockedItems = loadedData.scenarioUnlockedItems || null;
 
   restoreSetAllEnabledByType(loadedData.towerSettingsSetAll);
+  restoreAutoSuppressionUseAllBombLevels(loadedData.autoSuppressionUseAllBombLevels);
 
   if (loadedData.meta) {
     gameState.meta = gameState.meta || {};
@@ -2160,9 +2316,11 @@ export function applyLoadedState(gameState, loadedData) {
   // Dungeon entrances before paths/spawners/dig sites — they own their hex until flooded or the group ends.
   // Vacate leftover ambient flags on the target hex so restore can succeed over a prior in-memory map;
   // path/spawner/dig restore afterward yields to the entrance.
+  const survivalGroupForDungeons = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP) || 30));
+  const dungeonsDisabledThisGroup = Math.max(1, Math.floor(Number(gameState.wave?.currentGroup) || 0)) >= survivalGroupForDungeons;
   if (gameState.dungeonEntranceSystem) {
     gameState.dungeonEntranceSystem.clearAllItems();
-    if (Array.isArray(loadedData.dungeonEntrances)) {
+    if (!dungeonsDisabledThisGroup && Array.isArray(loadedData.dungeonEntrances)) {
       loadedData.dungeonEntrances.forEach((row) => {
         if (row == null || row.q == null || row.r == null) return;
         const hex = gameState.gridSystem.getHex(row.q, row.r);
@@ -2207,59 +2365,61 @@ export function applyLoadedState(gameState, loadedData) {
       });
     }
 
-    const restoredSpawns = [];
-    const restoredStaggered = [];
-    const midWaveRaw = loadedData.dungeonMidWaveSpawns;
-    const delayedList = Array.isArray(midWaveRaw)
-      ? midWaveRaw
-      : Array.isArray(midWaveRaw?.delayed)
-        ? midWaveRaw.delayed
-        : [];
-    delayedList.forEach((row) => {
-      const remaining = Number(row?.remainingSec);
-      const count = Math.max(1, Math.floor(Number(row?.count) || 2));
-      if (Number.isFinite(remaining) && remaining > 0) {
-        restoredSpawns.push({ remainingSec: remaining, count });
-      }
-    });
-    if (!Array.isArray(midWaveRaw) && Array.isArray(midWaveRaw?.staggered)) {
-      midWaveRaw.staggered.forEach((row) => {
+    if (!dungeonsDisabledThisGroup) {
+      const restoredSpawns = [];
+      const restoredStaggered = [];
+      const midWaveRaw = loadedData.dungeonMidWaveSpawns;
+      const delayedList = Array.isArray(midWaveRaw)
+        ? midWaveRaw
+        : Array.isArray(midWaveRaw?.delayed)
+          ? midWaveRaw.delayed
+          : [];
+      delayedList.forEach((row) => {
         const remaining = Number(row?.remainingSec);
-        if (Number.isFinite(remaining)) {
-          restoredStaggered.push({ remainingSec: Math.max(0, remaining) });
+        const count = Math.max(1, Math.floor(Number(row?.count) || 2));
+        if (Number.isFinite(remaining) && remaining > 0) {
+          restoredSpawns.push({ remainingSec: remaining, count });
         }
       });
-    }
-    if (delayedList.length === 0 && restoredStaggered.length === 0) {
-      const legacyRemaining = Number(loadedData.dungeonMidWaveSpawnRemainingSec);
-      if (Number.isFinite(legacyRemaining) && legacyRemaining > 0) {
-        restoredSpawns.push({ remainingSec: legacyRemaining, count: 2 });
+      if (!Array.isArray(midWaveRaw) && Array.isArray(midWaveRaw?.staggered)) {
+        midWaveRaw.staggered.forEach((row) => {
+          const remaining = Number(row?.remainingSec);
+          if (Number.isFinite(remaining)) {
+            restoredStaggered.push({ remainingSec: Math.max(0, remaining) });
+          }
+        });
       }
-    }
-    gameState.dungeonEntranceSystem.pendingMidWaveSpawns = restoredSpawns;
-    gameState.dungeonEntranceSystem.pendingStaggeredSpawns = restoredStaggered;
+      if (delayedList.length === 0 && restoredStaggered.length === 0) {
+        const legacyRemaining = Number(loadedData.dungeonMidWaveSpawnRemainingSec);
+        if (Number.isFinite(legacyRemaining) && legacyRemaining > 0) {
+          restoredSpawns.push({ remainingSec: legacyRemaining, count: 2 });
+        }
+      }
+      gameState.dungeonEntranceSystem.pendingMidWaveSpawns = restoredSpawns;
+      gameState.dungeonEntranceSystem.pendingStaggeredSpawns = restoredStaggered;
 
-    // Opening-of-group fallback: placement on wave 1 with no entrance and no queue → spawn one.
-    const wig = Math.max(
-      1,
-      Math.floor(
-        Number(loadedData.wave?.waveInGroup || gameState.waveSystem?.waveInGroup) || 1
-      )
-    );
-    if (
-      !gameState.tutorialMode &&
-      !gameState.dungeonEntranceSystem.getActiveItem() &&
-      !gameState.dungeonEntranceSystem.hasPendingMidWaveSpawns() &&
-      !loadedData.wave?.isActive &&
-      wig === 1
-    ) {
-      const wg =
-        loadedData.wave?.currentGroup ||
-        gameState.waveSystem?.currentWaveGroup ||
-        1;
-      gameState.dungeonEntranceSystem.ensureDungeonForWave(wg, {
-        skipSpawnBounce: true,
-      });
+      // Opening-of-group fallback: placement on wave 1 with no entrance and no queue → spawn one.
+      const wig = Math.max(
+        1,
+        Math.floor(
+          Number(loadedData.wave?.waveInGroup || gameState.waveSystem?.waveInGroup) || 1
+        )
+      );
+      if (
+        !gameState.tutorialMode &&
+        !gameState.dungeonEntranceSystem.getActiveItem() &&
+        !gameState.dungeonEntranceSystem.hasPendingMidWaveSpawns() &&
+        !loadedData.wave?.isActive &&
+        wig === 1
+      ) {
+        const wg =
+          loadedData.wave?.currentGroup ||
+          gameState.waveSystem?.currentWaveGroup ||
+          1;
+        gameState.dungeonEntranceSystem.ensureDungeonForWave(wg, {
+          skipSpawnBounce: true,
+        });
+      }
     }
   }
   
@@ -2459,6 +2619,15 @@ export function applyLoadedState(gameState, loadedData) {
             item.isFast = !!row.isFast;
             item.inGrove = !!row.inGrove || !!item.inGrove;
             if (row.moveTimer != null) item.moveTimer = row.moveTimer;
+            if (row.sixagonJumpPending && typeof row.sixagonJumpPending === 'object') {
+              item.sixagonJumpPending = {
+                intendedPathPosition: Math.max(
+                  0,
+                  Math.floor(Number(row.sixagonJumpPending.intendedPathPosition) || 0)
+                ),
+                blockedAtSec: Math.max(0, Number(row.sixagonJumpPending.blockedAtSec) || 0),
+              };
+            }
           }
         }
       });
@@ -2606,6 +2775,11 @@ export function applyLoadedState(gameState, loadedData) {
   if (gameState._townSaveRepairedOnLoad) {
     void saveGame(gameState, null);
     delete gameState._townSaveRepairedOnLoad;
+  }
+
+  if (gameState._dungeonEntrancesStrippedOnLoad) {
+    void saveGame(gameState, null);
+    delete gameState._dungeonEntrancesStrippedOnLoad;
   }
 
   // Mid-wave saves stay paused until the player clicks Resume.
