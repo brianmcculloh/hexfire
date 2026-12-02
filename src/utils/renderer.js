@@ -16331,16 +16331,27 @@ export class Renderer {
    */
   drawNotifications(notificationSystem) {
     const notifications = notificationSystem.getNotifications();
-    
-    notifications.forEach(notif => {
+    if (notifications.length === 0) return;
+
+    // One save/restore for the whole pass: per-popup save/restore made every popup re-parse
+    // its font string. Each popup starts from the base transform and alpha instead.
+    const ctx = this.ctx;
+    ctx.save();
+    const baseTransform = ctx.getTransform();
+    const baseAlpha = ctx.globalAlpha;
+    let textStateSet = false;
+    let currentFont = '';
+
+    for (let n = 0; n < notifications.length; n++) {
+      const notif = notifications[n];
       // Skip boss ability notifications - they're handled separately in drawBossAbilityTexts
       if (notif.isBossAbility) {
-        return;
+        continue;
       }
       
       // Use hex coordinates (for XP notifications)
       if (notif.q === null || notif.q === undefined || notif.r === null || notif.r === undefined) {
-        return; // Skip invalid notifications
+        continue; // Skip invalid notifications
       }
       
       const { x, y } = axialToPixel(notif.q, notif.r);
@@ -16349,17 +16360,22 @@ export class Renderer {
 
       if (notif.isCombo) {
         if (!this.isHexInViewport(screenX, screenY, 320)) {
-          return;
+          continue;
         }
-        drawComboFloatNotification(this.ctx, notif, screenX, screenY, this.getMapZoom());
-        return;
+        ctx.setTransform(baseTransform);
+        ctx.globalAlpha = baseAlpha;
+        ctx.save();
+        drawComboFloatNotification(ctx, notif, screenX, screenY, this.getMapZoom());
+        ctx.restore();
+        continue;
       }
 
       // Viewport culling — stroked/filled canvas text is expensive to rasterize and
       // late waves can have dozens of live XP popups scattered across the whole map.
       if (!this.isHexInViewport(screenX, screenY, CONFIG.PARTICLE_CULL_MARGIN)) {
-        return;
+        continue;
       }
+      ctx.setTransform(baseTransform);
       
       // Calculate animation values
       const progress = notif.life / notif.maxLife; // 0 to 1
@@ -16456,39 +16472,40 @@ export class Renderer {
         }
 
         this.ctx.restore();
-        return;
+        continue;
       }
       
-      // Draw the text with scale transform
-      this.ctx.save();
-      this.ctx.globalAlpha = opacity;
-      
-      // Apply scale transform (1.0 = 50% of the previous 2.0 scale)
-      this.ctx.translate(screenX, screenY - floatHeight);
-      this.ctx.scale(1.0, 1.0);
+      ctx.globalAlpha = opacity;
+      ctx.translate(screenX, screenY - floatHeight);
       
       const isSeal = notif.isGroveSeal === true;
-      this.ctx.fillStyle = notif.color;
-      this.ctx.font = isSeal
+      if (!textStateSet) {
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        ctx.miterLimit = 2;
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.9)';
+        textStateSet = true;
+      }
+      const font = isSeal
         ? '400 20px "Luckiest Guy", Impact, sans-serif'
         : '400 26px "Luckiest Guy", Impact, sans-serif';
-      this.ctx.textAlign = 'center';
-      this.ctx.textBaseline = 'middle';
-      this.ctx.lineJoin = 'round';
-      this.ctx.miterLimit = 2;
-      this.ctx.strokeStyle = 'rgba(0, 0, 0, 0.9)';
-      this.ctx.lineWidth = isSeal ? 2.25 : 3;
+      if (font !== currentFont) {
+        ctx.font = font;
+        currentFont = font;
+      }
+      ctx.fillStyle = notif.color;
+      ctx.lineWidth = isSeal ? 2.25 : 3;
       const lines = notif.lines?.length ? notif.lines : [notif.text];
       const lineH = isSeal ? 22 : 32;
       const top = -((lines.length - 1) * lineH) / 2;
       for (let i = 0; i < lines.length; i++) {
         const ly = top + i * lineH;
-        this.ctx.strokeText(lines[i], 0, ly);
-        this.ctx.fillText(lines[i], 0, ly);
+        ctx.strokeText(lines[i], 0, ly);
+        ctx.fillText(lines[i], 0, ly);
       }
-      
-      this.ctx.restore();
-    });
+    }
+    ctx.restore();
   }
 
   /**

@@ -408,11 +408,16 @@ export class GlSpriteLayer {
 
   _composite(ctx, mode, alpha, rects) {
     const src = this.canvas;
-    ctx.save();
+    // Only these fields change; restoring them by hand is cheaper than save()/restore().
+    const prevTransform = ctx.getTransform();
+    const prevAlpha = ctx.globalAlpha;
+    const prevOp = ctx.globalCompositeOperation;
+    const prevSmoothing = ctx.imageSmoothingEnabled;
+    const prevFilter = ctx.filter;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = alpha;
     ctx.globalCompositeOperation = mode;
-    if (ctx.filter !== 'none') ctx.filter = 'none';
+    if (prevFilter !== 'none') ctx.filter = 'none';
     ctx.imageSmoothingEnabled = false;
     if (rects) {
       for (let i = 0; i + 3 < rects.length; i += 4) {
@@ -423,7 +428,11 @@ export class GlSpriteLayer {
     } else {
       ctx.drawImage(src, 0, 0);
     }
-    ctx.restore();
+    ctx.setTransform(prevTransform);
+    ctx.globalAlpha = prevAlpha;
+    ctx.globalCompositeOperation = prevOp;
+    ctx.imageSmoothingEnabled = prevSmoothing;
+    if (prevFilter !== 'none') ctx.filter = prevFilter;
   }
 
   /**

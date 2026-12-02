@@ -359,9 +359,9 @@ function paintGlow(state, stops, angle, solidRgb) {
   ctx.globalCompositeOperation = 'source-over';
 }
 
-// Same edge falloff and conic wheel as the 2D path, computed per pixel on the GPU. The 2D
-// path repaints an offscreen canvas every frame, and copying that canvas into the frame
-// cost ~1 ms of main thread per frame.
+// Same edge falloff and conic wheel (or solid color) as the 2D path, computed per pixel on
+// the GPU. The 2D path's four masked band blits cost 1-1.5 ms of main thread per frame
+// under load, more when the rotating wheel repaints the glow canvas every frame.
 const GLOW_FRAG = `#version 300 es
 precision highp float;
 in vec2 vDevice;
@@ -510,6 +510,7 @@ export function drawTempPowerUpBorderGlow(renderer) {
   const pulse = Math.sin(renderer.backgroundPulseTime * Math.PI * 2 * 1.875) * 0.18 + 0.48;
 
   if (rgbs.length === 1) {
+    if (drawGlowGl(renderer, state, rgbs, pulse)) return;
     const key = rgbKey(rgbs[0]);
     if (state.solidKey !== key) {
       paintGlow(state, null, 0, rgbs[0]);
