@@ -49,6 +49,8 @@ void main() {
   outColor = texture(uAtlas, vUv) * vAlpha;
 }`;
 
+const IDENTITY = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+
 const RECT_VERT = `#version 300 es
 layout(location = 0) in vec2 aPos;
 uniform vec2 uViewport;
@@ -79,23 +81,13 @@ export class GlSpriteLayer {
       stencil: false,
       preserveDrawingBuffer: false,
     };
-    // Compositing a WebGL <canvas> into a 2D canvas makes Chrome snapshot it (~0.3 ms of
-    // main thread per composite under load); an OffscreenCanvas hands its frame over as an
-    // ImageBitmap for a fraction of that.
+    // A plain <canvas>, not an OffscreenCanvas: transferToImageBitmap costs less main-thread
+    // time per composite but measured several FPS lower under a heavy wave.
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = 1;
+    this.canvas.height = 1;
     /** @type {WebGL2RenderingContext|null} */
-    let gl = null;
-    if (typeof OffscreenCanvas !== 'undefined' && typeof OffscreenCanvas.prototype.transferToImageBitmap === 'function') {
-      this.canvas = new OffscreenCanvas(1, 1);
-      gl = this.canvas.getContext('webgl2', attrs);
-      this._offscreen = !!gl;
-    }
-    if (!gl) {
-      this.canvas = document.createElement('canvas');
-      this.canvas.width = 1;
-      this.canvas.height = 1;
-      gl = this.canvas.getContext('webgl2', attrs);
-      this._offscreen = false;
-    }
+    const gl = this.canvas.getContext('webgl2', attrs);
     this.gl = gl;
     this.lost = false;
     if (!gl) return;
@@ -204,6 +196,13 @@ export class GlSpriteLayer {
    */
   begin(width, height, transform, mode = 'source-over') {
     const gl = this.gl;
+    if (this._run) {
+      if (mode !== this._mode) this.compositePending(this._runCtx);
+      else this._flushDraw();
+      this._mode = mode;
+      this._setTransform(transform);
+      return;
+    }
     this._mode = mode;
     if (this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width;
@@ -211,17 +210,52 @@ export class GlSpriteLayer {
     }
     this._width = width;
     this._height = height;
+    this._setTransform(transform);
+    this._count = 0;
+    this._drawnThisFrame = false;
+    gl.viewport(0, 0, width, height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+
+  _setTransform(transform) {
     this._row0[0] = transform.a;
     this._row0[1] = transform.c;
     this._row0[2] = transform.e;
     this._row1[0] = transform.b;
     this._row1[1] = transform.d;
     this._row1[2] = transform.f;
-    this._count = 0;
-    this._drawnThisFrame = false;
-    gl.viewport(0, 0, width, height);
+  }
+
+  /**
+   * Hold the layer open across several begin()/end() batches so consecutive batches with the
+   * same mode share one composite (source-over is associative, lighter is order-independent).
+   * A batch with a different mode composites what's pending first; closeRun() composites the
+   * rest. Anything drawn with 2D in the middle of a run must call compositePending() first.
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  openRun(ctx) {
+    this._run = false;
+    this.begin(ctx.canvas.width, ctx.canvas.height, IDENTITY, 'source-over');
+    this._runCtx = ctx;
+    this._run = true;
+  }
+
+  closeRun(ctx) {
+    this.compositePending(ctx);
+    this._run = false;
+    this._runCtx = null;
+  }
+
+  /** Composite what's been drawn so far and clear the layer, keeping the current batch state. */
+  compositePending(ctx) {
+    this._flushDraw();
+    if (!this._drawnThisFrame) return;
+    this._composite(ctx, this._mode, 1, null);
+    const gl = this.gl;
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
+    this._drawnThisFrame = false;
   }
 
   /**
@@ -363,15 +397,18 @@ export class GlSpriteLayer {
    */
   end(ctx, opts) {
     this._flushDraw();
-    if (!this._drawnThisFrame) return;
-    const src = this._offscreen ? this.canvas.transferToImageBitmap() : this.canvas;
+    if (this._run || !this._drawnThisFrame) return;
+    this._composite(ctx, opts?.mode || this._mode, opts?.alpha ?? 1, opts?.rects || null);
+  }
+
+  _composite(ctx, mode, alpha, rects) {
+    const src = this.canvas;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalAlpha = opts?.alpha ?? 1;
-    ctx.globalCompositeOperation = opts?.mode || this._mode;
+    ctx.globalAlpha = alpha;
+    ctx.globalCompositeOperation = mode;
     if (ctx.filter !== 'none') ctx.filter = 'none';
     ctx.imageSmoothingEnabled = false;
-    const rects = opts?.rects;
     if (rects) {
       for (let i = 0; i + 3 < rects.length; i += 4) {
         const w = rects[i + 2];
@@ -382,7 +419,6 @@ export class GlSpriteLayer {
       ctx.drawImage(src, 0, 0);
     }
     ctx.restore();
-    if (src !== this.canvas) src.close();
   }
 
   /**

@@ -17972,15 +17972,14 @@ export class Renderer {
         layer.pushRotated(slot, tx, ty, cos, sin, x, y, w, h, alpha);
         return;
       }
-      // Too big for an atlas cell: composite what's queued so draw order holds, then resume.
-      layer.end(ctx);
+      // Doesn't fit the atlas: composite what's queued so draw order holds, then resume.
+      layer.compositePending(ctx);
       ctx.save();
       ctx.globalCompositeOperation = this._spriteBatchMode;
       ctx.globalAlpha = alpha;
       ctx.transform(cos, sin, -sin, cos, tx, ty);
       ctx.drawImage(canvas, x, y, w, h);
       ctx.restore();
-      layer.begin(ctx.canvas.width, ctx.canvas.height, ctx.getTransform(), this._spriteBatchMode);
       return;
     }
     ctx.globalAlpha = alpha;
@@ -17999,6 +17998,28 @@ export class Renderer {
     if (layer) layer.end(this.ctx);
     else this.ctx.restore();
     this._spriteBatch = null;
+  }
+
+  /**
+   * Share one GL composite across consecutive sprite-batch draws (see GlSpriteLayer.openRun).
+   * Draw functions called inside a run must call _flushGlRun() before any 2D drawing.
+   */
+  beginGlRun() {
+    const layer = this._getGlSpriteLayer();
+    if (!layer) return;
+    layer.openRun(this.ctx);
+    this._glRun = layer;
+  }
+
+  _flushGlRun() {
+    if (this._glRun) this._glRun.compositePending(this.ctx);
+  }
+
+  endGlRun() {
+    const layer = this._glRun;
+    if (!layer) return;
+    this._glRun = null;
+    layer.closeRun(this.ctx);
   }
 
   /**
@@ -19362,6 +19383,7 @@ export class Renderer {
     const crateZap = Number(CONFIG.BURNING_CRATE?.targetingTowerDamagePerSecond) || 0;
     if (vaultZap <= 0 && chestZap <= 0 && crateZap <= 0) return;
 
+    this._flushGlRun();
     const ctx = this.ctx;
     const hexR = CONFIG.HEX_RADIUS || 40;
     const simplified = this.isSimplifiedFireVisualsEnabled();

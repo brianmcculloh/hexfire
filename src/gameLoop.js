@@ -900,16 +900,21 @@ export class GameLoop {
     if (!skipAmbientCombatFx) {
       this.renderer.drawAllFireParticles();
 
-      // Light sparks rising from ordinary burning hexes (under vortex/dungeon drama)
-      this.renderer.drawFireHexSparks();
-      // Vortex sparks / flame wisps (on top of vortex sprites + fire FX)
-      this.renderer.drawVortexEmbers();
-      // Burning vault / dungeon entrance smoulder sparks
-      this.renderer.drawSmoulderSparks();
-      // Burning vault tesla zaps (vault → targeting towers); above sprites/turrets, under HP bars
-      this.renderer.drawBurningVaultZaps();
-      // Fire spawner vent jets / flame tongues (volatile burn, after smoulder)
-      this.renderer.drawSpawnerEmbers();
+      this.renderer.beginGlRun();
+      try {
+        // Light sparks rising from ordinary burning hexes (under vortex/dungeon drama)
+        this.renderer.drawFireHexSparks();
+        // Vortex sparks / flame wisps (on top of vortex sprites + fire FX)
+        this.renderer.drawVortexEmbers();
+        // Burning vault / dungeon entrance smoulder sparks
+        this.renderer.drawSmoulderSparks();
+        // Burning vault tesla zaps (vault → targeting towers); above sprites/turrets, under HP bars
+        this.renderer.drawBurningVaultZaps();
+        // Fire spawner vent jets / flame tongues (volatile burn, after smoulder)
+        this.renderer.drawSpawnerEmbers();
+      } finally {
+        this.renderer.endGlRun();
+      }
       // Soft bubbles rising from water buckets / tanks / vats
       this.renderer.drawWaterTankBubbles();
     }
