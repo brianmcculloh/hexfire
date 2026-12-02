@@ -2,6 +2,7 @@
 
 import { CONFIG, getWaveExtinguishPar, getFireTypeConfig, getSuppressionBombCost, getSuppressionBombTotalUses, getSuppressionBombMaxLevel, clampSuppressionBombLevel, normalizePurchasedSuppressionBombs, getEffectiveSuppressionBombPower, getShieldCost, getShieldHealth, getShieldItemSpriteFilename, clampShieldLevel, getSuppressionBundleItemSpritePath, getLevelThreshold, getLevelTierSpritePath, getTowerUnlockStatus, getPlayerLevel, getTowerPower, getPulsingPower, getPulsingAttackInterval, getRainPower, getBomberPower, getBomberAttackInterval, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, addPlayerScore, getPowerUpGraphicFilename, getPermanentPowerUpShopPurchaseCost, getPermanentPowerUpShopCostIncrease, getPowerUpShopPurchases, getMovementTokenShopCost, getPartsVoucherShopCost, getUpgradePlanShopCost, getTownUpgradeShopCost, getTowerRepairShopCost, getTowerSellbackShopCost, getEscalatingShopBulkCost, getShieldShopCost, getSuppressionBombShopCost, getEmpShopCost, getHexelixirShopCost, getSuppressionBundleShopCost, pickRandomSuppressionBundleLevel, getShieldPurchasesForLevel, getSuppressionBombPurchasesForLevel, getEmpPurchasesForRun, getHexelixirPurchasesForRun, getTimepiecePurchasesForRun, getTimepieceShopCost, getTotalSuppressionBombUnitsPurchased, getTowerShopCost, getTowerPurchasesForType, getTowerBaseShopCost, getArtifactById, isTowerRepairShopUnlocked, getWaveGroupName, formatActiveWaveTimerText, formatClockMinutesSeconds, formatWaveGroupSlotDisplay, formatPowerUpStackEffectSummary, getPermanentPowerUpDescription, getTempPowerUpDescription, resolveWaterTankTypeIdFromPoolRow, isWaterTankTypeAvailable, getSentinelTurretSizeMultiplier, getPerimeterTurretSizeMultiplier, getPerimeterTurretOffsetPx, getChargeTurretHeightMultiplier, getChargeTurretAspectRatio, getChargeTurretOffsetPx, getHealthBarFillColor, applyCurrencyGainBonuses, formatWaterDamageRate, getTowerSuperchargedAttrs, getTowerReachedSuperchargeLevelAttrs, canTowerBeUpgraded, getHeroBlessingVisualTargets, isItemHeroBlessedVisually, getHeroBlessingEnhancementTooltipHtmlForItem } from './config.js';
 import { filterWeightedRewardPool } from './utils/rewardPoolUnlocks.js';
+import { setAttrIfChanged, setHiddenIfChanged, setTextIfChanged } from './utils/domWrite.js';
 import {
   showConfirmModal,
   showRenameModal,
@@ -11761,7 +11762,7 @@ function updateOverlayScoreDisplay() {
   }
 
   const shown = Math.floor(_overlayScoreDisplay);
-  overlayScore.textContent = String(shown);
+  setTextIfChanged(overlayScore, shown);
   overlayScore.classList.toggle('is-compact', String(shown).length > 6);
 }
 
@@ -11785,7 +11786,7 @@ function updateSmoothedUiBars() {
     const rawPct = Math.max(0, Math.min(1, requiredXP > 0 ? progressXP / requiredXP : 0));
     const smoothPct = smoothUiRatio('ui-xp-bar', rawPct);
 
-    playerXP.textContent = String(currentXP);
+    setTextIfChanged(playerXP, currentXP);
     xpProgress.style.width = `${smoothPct * 100}%`;
   }
 
@@ -11804,7 +11805,7 @@ function updateSmoothedUiBars() {
     const rawPct = Math.max(0, Math.min(1, requiredXP > 0 ? progressXP / requiredXP : 0));
     const smoothPct = smoothUiRatio('ui-overlay-xp', rawPct);
 
-    overlayPlayerXP.textContent = String(currentXP);
+    setTextIfChanged(overlayPlayerXP, currentXP);
     overlayXpProgress.style.width = `${smoothPct * 100}%`;
   }
 
@@ -11825,7 +11826,7 @@ function updateSmoothedUiBars() {
       const currentHealth = Math.round(healthPercent * maxHealth);
       const groveHpColor = getHealthBarFillColor(healthPercent);
 
-      overlayTownHealth.textContent = `${currentHealth} / ${maxHealth}`;
+      setTextIfChanged(overlayTownHealth, `${currentHealth} / ${maxHealth}`);
       overlayHpProgress.style.width = `${healthPercent * 100}%`;
       overlayHpContainer?.style.setProperty('--grove-hp-color', groveHpColor);
       overlayHpContainer?.classList.toggle(
@@ -11849,19 +11850,19 @@ function updateUI() {
   // Wave number (for backwards compatibility)
   const waveNumber = document.getElementById('waveNumber');
   if (waveNumber) {
-    waveNumber.textContent = gameState.wave.number;
+    setTextIfChanged(waveNumber, gameState.wave.number);
   }
   
   // Wave timer (for backwards compatibility)
   const waveTimer = document.getElementById('waveTimer');
   if (waveTimer) {
-    waveTimer.textContent = formatActiveWaveTimerText(gameState);
+    setTextIfChanged(waveTimer, formatActiveWaveTimerText(gameState));
   }
   
   // Player level (for backwards compatibility)
   const playerLevel = document.getElementById('playerLevel');
   if (playerLevel) {
-    playerLevel.textContent = gameState.player.level;
+    setTextIfChanged(playerLevel, gameState.player.level);
   }
   
   // Smoothed meters (legacy XP, overlay XP, grove HP) — shared with the per-frame
@@ -11871,34 +11872,27 @@ function updateUI() {
   // Player Currency (for backwards compatibility)
   const playerCurrency = document.getElementById('playerCurrency');
   if (playerCurrency) {
-    playerCurrency.textContent = `$${gameState.player.currency || 0}`;
+    setTextIfChanged(playerCurrency, `$${gameState.player.currency || 0}`);
   }
   
   // Upgrade Plans (for backwards compatibility)
   const upgradePlans = document.getElementById('upgradeTokens');
   if (upgradePlans) {
-    upgradePlans.textContent = gameState.player.upgradePlans || 0;
+    setTextIfChanged(upgradePlans, gameState.player.upgradePlans || 0);
     
     // Make clickable if player has at least 1 upgrade plan
     const hasPlans = (gameState.player.upgradePlans || 0) > 0;
     
-    if (hasPlans) {
-      // Plans available - make clickable
-      upgradePlans.classList.remove('disabled');
-      upgradePlans.classList.add('clickable');
-      upgradePlans.onclick = handleUpgradePlanClick;
-    } else {
-      // No plans - disable
-      upgradePlans.classList.remove('clickable');
-      upgradePlans.classList.add('disabled');
-    }
+    upgradePlans.classList.toggle('disabled', !hasPlans);
+    upgradePlans.classList.toggle('clickable', hasPlans);
+    if (hasPlans) upgradePlans.onclick = handleUpgradePlanClick;
   }
   
   // Fire count (for backwards compatibility)
   const fireCount = document.getElementById('fireCount');
   if (fireCount && gameState.gridSystem) {
     const stats = gameState.gridSystem.getStats();
-    fireCount.textContent = stats.burningHexes;
+    setTextIfChanged(fireCount, stats.burningHexes);
   }
   
   // Town status (for backwards compatibility)
@@ -11909,10 +11903,10 @@ function updateUI() {
       const healthPercent = Math.round(((townCenter.townHealth || 0) / (townCenter.maxTownHealth || 1)) * 100);
       
       if (gameState.gridSystem.isTownOnFire()) {
-        homeStatus.textContent = `${healthPercent}%`;
+        setTextIfChanged(homeStatus, `${healthPercent}%`);
         homeStatus.style.color = healthPercent > 50 ? '#FFA500' : '#ff4500';
       } else {
-        homeStatus.textContent = `${healthPercent}%`;
+        setTextIfChanged(homeStatus, `${healthPercent}%`);
         homeStatus.style.color = '#4CAF50';
       }
     }
@@ -11926,7 +11920,7 @@ function updateUI() {
   if (waveGroupNamePill) {
     waveGroupNamePill.style.display = '';
     if (gameState.wave.isScenario) {
-      waveGroupNamePill.textContent = gameState.wave.scenarioName || 'Scenario';
+      setTextIfChanged(waveGroupNamePill, gameState.wave.scenarioName || 'Scenario');
     } else {
       const ws = gameState.waveSystem;
       const groupNumber =
@@ -11935,7 +11929,7 @@ function updateUI() {
           : ws
             ? ws.currentWaveGroup || 1
             : 1;
-      waveGroupNamePill.textContent = getWaveGroupName(groupNumber);
+      setTextIfChanged(waveGroupNamePill, getWaveGroupName(groupNumber));
     }
   }
   
@@ -11946,14 +11940,14 @@ function updateUI() {
     const labelText = overlayWaveGroupCombined.querySelector('.label-text');
     if (labelText) {
       if (gameState.tutorialMode) {
-        labelText.textContent = 'Tutorial';
+        setTextIfChanged(labelText, 'Tutorial');
       } else if (gameState.wave.isScenario) {
         const scenarioName = gameState.wave.scenarioName || 'Scenario';
-        labelText.textContent = scenarioName;
+        setTextIfChanged(labelText, scenarioName);
       } else {
         const groupNumber = gameState.waveSystem ? (gameState.waveSystem.currentWaveGroup || 1) : 1;
         const waveInGroup = gameState.waveSystem ? (gameState.waveSystem.waveInGroup || 1) : 1;
-        labelText.textContent = `Wave ${formatWaveGroupSlotDisplay(groupNumber, waveInGroup)}`;
+        setTextIfChanged(labelText, `Wave ${formatWaveGroupSlotDisplay(groupNumber, waveInGroup)}`);
       }
     }
   }
@@ -11964,13 +11958,13 @@ function updateUI() {
       !gameState.tutorialMode &&
       !gameState.wave.isScenario &&
       !!gameState.meta?.endlessMode;
-    endlessBadge.hidden = !showEndless;
-    endlessBadge.setAttribute('aria-hidden', showEndless ? 'false' : 'true');
+    setHiddenIfChanged(endlessBadge, !showEndless);
+    setAttrIfChanged(endlessBadge, 'aria-hidden', showEndless ? 'false' : 'true');
   }
 
   const overlayWaveTimer = document.getElementById('overlayWaveTimer');
   if (overlayWaveTimer) {
-    overlayWaveTimer.textContent = formatActiveWaveTimerText(gameState);
+    setTextIfChanged(overlayWaveTimer, formatActiveWaveTimerText(gameState));
     const tr = gameState.wave.timeRemaining;
     const low =
       gameState.wave.isActive &&
@@ -11982,7 +11976,7 @@ function updateUI() {
   
   const overlayPlayerLevel = document.getElementById('overlayPlayerLevel');
   if (overlayPlayerLevel) {
-    overlayPlayerLevel.textContent = gameState.player.level;
+    setTextIfChanged(overlayPlayerLevel, gameState.player.level);
   }
   const overlayLevelHexImg = document.getElementById('overlayLevelHexImg');
   if (overlayLevelHexImg) {
@@ -11998,7 +11992,7 @@ function updateUI() {
   // Top Right Overlay - Currency, Tokens, Fires, Town
   const overlayCurrency = document.getElementById('overlayCurrency');
   if (overlayCurrency) {
-    overlayCurrency.textContent = `$${gameState.player.currency || 0}`;
+    setTextIfChanged(overlayCurrency, `$${gameState.player.currency || 0}`);
   }
 
   // Keep the compact floating top stats in sync (only writes when collapsed)
@@ -12006,37 +12000,29 @@ function updateUI() {
   
   const overlayUpgradePlans = document.getElementById('overlayUpgradeTokens');
   if (overlayUpgradePlans) {
-    overlayUpgradePlans.textContent = gameState.player.upgradePlans || 0;
+    setTextIfChanged(overlayUpgradePlans, gameState.player.upgradePlans || 0);
     
     // Remove clickability - plans are now clickable in inventory Items tab
-    overlayUpgradePlans.classList.remove('clickable');
+    overlayUpgradePlans.classList.toggle('clickable', false);
     overlayUpgradePlans.onclick = null;
     overlayUpgradePlans.style.cursor = 'var(--cursor-default)';
     
     // Keep disabled styling when no plans (visual only, no interaction)
     const hasPlans = (gameState.player.upgradePlans || 0) > 0;
-    if (hasPlans) {
-      overlayUpgradePlans.classList.remove('disabled');
-    } else {
-      overlayUpgradePlans.classList.add('disabled');
-    }
+    overlayUpgradePlans.classList.toggle('disabled', !hasPlans);
   }
 
   const overlayMovementTokens = document.getElementById('overlayMovementTokens');
   if (overlayMovementTokens) {
-    overlayMovementTokens.textContent = gameState.player.movementTokens || 0;
+    setTextIfChanged(overlayMovementTokens, gameState.player.movementTokens || 0);
     const hasMovementTokens = (gameState.player.movementTokens || 0) > 0;
-    if (hasMovementTokens) {
-      overlayMovementTokens.classList.remove('disabled');
-    } else {
-      overlayMovementTokens.classList.add('disabled');
-    }
+    overlayMovementTokens.classList.toggle('disabled', !hasMovementTokens);
   }
   
   const overlayVortexCount = document.getElementById('overlayVortexCount');
   if (overlayVortexCount) {
     const vortexCount = gameState.vortexSystem?.getAllItems?.().length || 0;
-    overlayVortexCount.textContent = String(vortexCount);
+    setTextIfChanged(overlayVortexCount, vortexCount);
     overlayVortexCount.style.color = vortexCount === 0 ? '#FFFFFF' : '#FFD700';
   }
   
@@ -12047,7 +12033,7 @@ function updateUI() {
   const overlayStarScore = document.getElementById('overlayStarScore');
   if (overlayStarScore) {
     const stars = getTotalStarsEarned(gameState);
-    overlayStarScore.textContent = String(stars);
+    setTextIfChanged(overlayStarScore, stars);
     overlayStarScore.style.fontSize = stars >= 1000 ? '10px' : stars >= 100 ? '12px' : '13px';
   }
 
@@ -12059,7 +12045,7 @@ function updateUI() {
     const extinguishedCount = waveActive
       ? gameState.fireSystem.getTotalFiresExtinguishedThisWave?.() || 0
       : 0;
-    overlayFiresExtinguishedThisWave.textContent = String(extinguishedCount);
+    setTextIfChanged(overlayFiresExtinguishedThisWave, extinguishedCount);
     overlayFiresExtinguishedThisWave.style.color =
       extinguishedCount === 0 ? '#FFFFFF' : '#FFD700';
   }
@@ -12067,7 +12053,7 @@ function updateUI() {
   const overlayWaveExtinguishPar = document.getElementById('overlayWaveExtinguishPar');
   if (overlayWaveExtinguishPar) {
     const waveNumber = Math.max(1, Math.floor(Number(gameState.wave?.number)) || 1);
-    overlayWaveExtinguishPar.textContent = getWaveExtinguishPar(waveNumber).toLocaleString();
+    setTextIfChanged(overlayWaveExtinguishPar, getWaveExtinguishPar(waveNumber).toLocaleString());
   }
 
   const overlayDungeonsFloodedThisGroup = document.getElementById('overlayDungeonsFloodedThisGroup');
@@ -12081,18 +12067,18 @@ function updateUI() {
     const itemsCount = waterTanksCount + suppressionBombsCount + tempItemsCount;
     const dungeonsFlooded = Math.max(0, Math.floor(Number(gameState.wave?.dungeonsFloodedThisGroup) || 0));
     if (overlayDungeonsFloodedThisGroup) {
-      overlayDungeonsFloodedThisGroup.textContent = `${dungeonsFlooded}`;
+      setTextIfChanged(overlayDungeonsFloodedThisGroup, dungeonsFlooded);
       overlayDungeonsFloodedThisGroup.style.color = dungeonsFlooded === 0 ? '#FFFFFF' : '#FFD700';
     }
     if (mapTowersHeaderLabel) {
-      mapTowersHeaderLabel.textContent = `Map Towers (${towersCount})`;
+      setTextIfChanged(mapTowersHeaderLabel, `Map Towers (${towersCount})`);
     }
     const towerStatsHeaderBtn = document.getElementById('towerStatsHeaderBtn');
     if (towerStatsHeaderBtn) {
-      towerStatsHeaderBtn.setAttribute('aria-label', `Map Towers (${towersCount})`);
+      setAttrIfChanged(towerStatsHeaderBtn, 'aria-label', `Map Towers (${towersCount})`);
     }
     if (overlayPlacedItems) {
-      overlayPlacedItems.textContent = `${itemsCount}`;
+      setTextIfChanged(overlayPlacedItems, itemsCount);
       // Set color to white if 0, yellow if > 0
       overlayPlacedItems.style.color = itemsCount === 0 ? '#FFFFFF' : '#FFD700';
     }

@@ -8,6 +8,7 @@ import { AudioManager } from './utils/audioManager.js';
 import { updateTowerStatusPanel } from './utils/towerStatusPanel.js';
 import { isEmpSimulationActive } from './utils/mapPresentationDefer.js';
 import { updateAutoShieldTosses } from './utils/autoShieldToss.js';
+import { setHiddenIfChanged, setTextIfChanged } from './utils/domWrite.js';
 
 function _hexToRgb(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -51,7 +52,7 @@ function syncWaterPowerOverlayLegend(gameState, opacity = 0) {
   if (!el) return;
   const visible = opacity > 0.004;
   el.style.opacity = visible ? String(opacity) : '0';
-  el.hidden = !visible;
+  setHiddenIfChanged(el, !visible);
   if (!visible) return;
 
   if (!waterPowerLegendGradientReady) {
@@ -73,18 +74,18 @@ function syncWaterPowerOverlayLegend(gameState, opacity = 0) {
   const maxEl = document.getElementById('waterPowerOverlayLegendMax');
   if (!minEl || !maxEl) return;
   if (!(max > 0)) {
-    minEl.textContent = 'none';
-    maxEl.textContent = '0 HP/s';
+    setTextIfChanged(minEl, 'none');
+    setTextIfChanged(maxEl, '0 HP/s');
     return;
   }
   const minLabel = `${formatWaterDamageRate(min)} HP/s`;
   const maxLabel = `${formatWaterDamageRate(max)} HP/s`;
   if (Math.abs(max - min) < 0.005) {
-    minEl.textContent = 'covered';
-    maxEl.textContent = maxLabel;
+    setTextIfChanged(minEl, 'covered');
+    setTextIfChanged(maxEl, maxLabel);
   } else {
-    minEl.textContent = minLabel;
-    maxEl.textContent = maxLabel;
+    setTextIfChanged(minEl, minLabel);
+    setTextIfChanged(maxEl, maxLabel);
   }
 }
 
@@ -378,13 +379,13 @@ export class GameLoop {
         
         const waveTimer = document.getElementById('waveTimer');
         if (waveTimer) {
-          waveTimer.textContent = timerText;
+          setTextIfChanged(waveTimer, timerText);
         }
         
         // Update overlay timer
         const overlayWaveTimer = document.getElementById('overlayWaveTimer');
         if (overlayWaveTimer) {
-          overlayWaveTimer.textContent = timerText;
+          setTextIfChanged(overlayWaveTimer, timerText);
           
           // Change color to #ff0065 when 10 seconds or less remain (countdown waves only)
           const tr = this.gameState.wave.timeRemaining;
@@ -1048,8 +1049,8 @@ export class GameLoop {
     if (!waterPowerMapVisible) {
       const labelRoot = document.getElementById('waterPowerHexLabels');
       if (labelRoot) {
-        labelRoot.hidden = true;
-        labelRoot.replaceChildren();
+        setHiddenIfChanged(labelRoot, true);
+        if (labelRoot.firstChild) labelRoot.replaceChildren();
       }
     }
 
