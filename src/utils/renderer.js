@@ -19,6 +19,7 @@ import { drawComboFloatNotification } from './comboFloatFx.js';
 import { createBossAbilityFloatElement, getBossAbilityFontSize } from './bossAbilityFloatFx.js';
 import { axialToPixel, pixelToAxial, getHexVertices, getDirectionAngle, getDirectionAngle12, getHexInDirection, getHexLineFromAngle, getSpreadTowerTargets, getSpreadTowerSprayEndpoints, getNeighbors, getHexesInRadius, getHexesInRing, isInBounds, parseHexKey } from './hexMath.js';
 import { getAutoShieldTossQueue, getShieldTossSpriteFilename } from './autoShieldToss.js';
+import { GlSpriteLayer } from './glSpriteLayer.js';
 
 function getSpawnerDrawColor(hex) {
   if (hex.fireSpawnerType === CONFIG.FIRE_TYPE_BLACKFYRE) {
@@ -204,6 +205,16 @@ for (let i = 0; i < 6; i++) {
   _FIRE_HEX_COS[i] = Math.cos(a);
   _FIRE_HEX_SIN[i] = Math.sin(a);
 }
+// Same trig as hexMath.getHexVertices, for batched outlines without per-hex arrays.
+const _HEX_OUTLINE_COS = new Float64Array(6);
+const _HEX_OUTLINE_SIN = new Float64Array(6);
+for (let i = 0; i < 6; i++) {
+  const a = (Math.PI / 180) * (60 * i - 30);
+  _HEX_OUTLINE_COS[i] = Math.cos(a);
+  _HEX_OUTLINE_SIN[i] = Math.sin(a);
+}
+/** Line segments per curved fire-hex edge when the outline is flattened for JS clipping. */
+const FIRE_HEX_FLATTEN_SEGS = 6;
 
 // Draining-fire top edge, in hex-radius units. Amplitude is tallest at the center
 // and falls off toward the sides. Each tongue has two fast clocks plus a slow gust
@@ -250,6 +261,26 @@ function _bakeStatusPalette(rgb, alpha) {
     out[i] = `rgba(${c[0]},${c[1]},${c[2]},${alpha})`;
   }
   return out;
+}
+
+/** Channel 0–255 → glow-sprite quantization step 0–16 (16-unit steps). */
+function _fxGlowQuantStep(c) {
+  const s = Math.round(Number(c) / 16);
+  return s < 0 ? 0 : s > 16 ? 16 : s;
+}
+
+/**
+ * Make room in a sprite cache by dropping its oldest entry. Clearing the whole cache
+ * instead forces every live hue to rebake (and re-upload to the GPU) on the next frame.
+ * @param {Map<any, any>} cache
+ * @param {number} max
+ */
+function _evictOldestSprite(cache, max) {
+  while (cache.size >= max) {
+    const oldest = cache.keys().next();
+    if (oldest.done) return;
+    cache.delete(oldest.value);
+  }
 }
 
 /** Samples around one lap of a status rim. Baked once so the swirl never builds strings. */
@@ -418,6 +449,18 @@ export class Renderer {
     this._fireLickCount = 0;
     this._fireLickSpanCount = 0;
     this._fireLickKey = '';
+    // Draining fires are cut to the lick edge in JS, not with ctx.clip(): every clip on a
+    // curved path makes the GPU process rasterize a mask, and that was the top fire cost.
+    this._fireHexPolyX = new Float64Array(6 * FIRE_HEX_FLATTEN_SEGS);
+    this._fireHexPolyY = new Float64Array(6 * FIRE_HEX_FLATTEN_SEGS);
+    this._fireClipQX = new Float64Array(256);
+    this._fireClipQY = new Float64Array(256);
+    this._fireClipQG = new Float64Array(256);
+    this._fireClipQSplit = new Uint8Array(256); // 1 = point only splits a straight hex segment
+    this._fireClipOX = new Float64Array(512);
+    this._fireClipOY = new Float64Array(512);
+    this._fireClipOnHex = new Uint8Array(512); // 1 = segment k→k+1 lies on the hex outline
+    this._fireCorePatternMatrix = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
     
     // Arrow hover state tracking (keyed by "q,r,dir")
     this.arrowHoverState = new Map(); // Map<"q,r,dir", boolean>
@@ -573,9 +616,11 @@ export class Renderer {
     /**
      * Soft radial glow sprites for continuous FX (vortex wisps/embers, smoulder, jet mist).
      * Baked once per quantized color trio — draw path is drawImage + globalAlpha.
-     * @type {Map<string, { canvas: HTMLCanvasElement, half: number, size: number, refRadius: number }>}
+     * @type {Map<number, { canvas: HTMLCanvasElement, half: number, size: number, refRadius: number }>}
      */
     this._fxGlowSpriteCache = new Map();
+    // Jet mist alone cycles ~230 blue tints per wave; 64×64 sprites, so 1024 is ~16 MB at most.
+    this._fxGlowSpriteCacheMax = 1024;
     /** @type {Map<string, { canvas: HTMLCanvasElement, half: number, size: number, refRadius: number }>} */
     this._fireParticleSpriteCache = new Map();
     /** @type {Map<string, { canvas: HTMLCanvasElement, half: number, size: number }>} */
@@ -6672,9 +6717,7 @@ export class Renderer {
     octx.fill();
 
     entry = { canvas: off, halfW, halfH, w, h };
-    if (this._mapFxStreakSpriteCache.size >= this._mapFxSpriteCacheMax) {
-      this._mapFxStreakSpriteCache.clear();
-    }
+    _evictOldestSprite(this._mapFxStreakSpriteCache, this._mapFxSpriteCacheMax);
     this._mapFxStreakSpriteCache.set(key, entry);
     return entry;
   }
@@ -6714,9 +6757,7 @@ export class Renderer {
     octx.fill();
 
     entry = { canvas: off, half, size };
-    if (this._mapFxSparkSpriteCache.size >= this._mapFxSpriteCacheMax) {
-      this._mapFxSparkSpriteCache.clear();
-    }
+    _evictOldestSprite(this._mapFxSparkSpriteCache, this._mapFxSpriteCacheMax);
     this._mapFxSparkSpriteCache.set(key, entry);
     return entry;
   }
@@ -6737,8 +6778,13 @@ export class Renderer {
    * @returns {{ canvas: HTMLCanvasElement, half: number, size: number, refRadius: number }}
    */
   _getFxGlowSprite(coreR, coreG, coreB, midR, midG, midB, tipR, tipG, tipB, variant = 'soft') {
-    const q = (v) => Math.max(0, Math.min(255, Math.round(Number(v) / 16) * 16));
-    const key = `${variant}:${q(coreR)},${q(coreG)},${q(coreB)}|${q(midR)},${q(midG)},${q(midB)}|${q(tipR)},${q(tipG)},${q(tipB)}`;
+    const q = _fxGlowQuantStep;
+    // Numeric key: 9 channels × 17 steps + variant fits exactly in a double, and avoids
+    // building a template string for every ember/mist particle every frame.
+    let key = variant === 'flame' ? 1 : variant === 'mist' ? 2 : 0;
+    key = key * 17 + q(coreR); key = key * 17 + q(coreG); key = key * 17 + q(coreB);
+    key = key * 17 + q(midR); key = key * 17 + q(midG); key = key * 17 + q(midB);
+    key = key * 17 + q(tipR); key = key * 17 + q(tipG); key = key * 17 + q(tipB);
     let entry = this._fxGlowSpriteCache.get(key);
     if (entry) return entry;
 
@@ -6749,9 +6795,10 @@ export class Renderer {
     off.width = size;
     off.height = size;
     const octx = off.getContext('2d');
-    const cr = q(coreR); const cg = q(coreG); const cb = q(coreB);
-    const mr = q(midR); const mg = q(midG); const mb = q(midB);
-    const tr = q(tipR); const tg = q(tipG); const tb = q(tipB);
+    const v = (c) => Math.min(255, q(c) * 16);
+    const cr = v(coreR); const cg = v(coreG); const cb = v(coreB);
+    const mr = v(midR); const mg = v(midG); const mb = v(midB);
+    const tr = v(tipR); const tg = v(tipG); const tb = v(tipB);
 
     // Bake at alpha=1; callers modulate with globalAlpha for life fade.
     if (variant === 'flame') {
@@ -6786,9 +6833,7 @@ export class Renderer {
     }
 
     entry = { canvas: off, half, size, refRadius };
-    if (this._fxGlowSpriteCache.size >= this._fxSpriteCacheMax) {
-      this._fxGlowSpriteCache.clear();
-    }
+    _evictOldestSprite(this._fxGlowSpriteCache, this._fxGlowSpriteCacheMax);
     this._fxGlowSpriteCache.set(key, entry);
     return entry;
   }
@@ -6834,9 +6879,7 @@ export class Renderer {
     octx.fill();
 
     entry = { canvas: off, refRadius: REF_RADIUS, size };
-    if (this._fireParticleSpriteCache.size >= this._fxSpriteCacheMax) {
-      this._fireParticleSpriteCache.clear();
-    }
+    _evictOldestSprite(this._fireParticleSpriteCache, this._fxSpriteCacheMax);
     this._fireParticleSpriteCache.set(key, entry);
     return entry;
   }
@@ -9655,6 +9698,12 @@ export class Renderer {
     const fireInset = CONFIG.FIRE_HEX_INSET || 5;
     const animatedValues = this.animatedValues;
     const borderColor = 'rgba(255, 255, 255, 0.125)'; // White 50% — same for every hex
+    // Outlines are stroked in three batches by (q - r) mod 3. Neighbors never share a batch,
+    // so an edge between two burning hexes is still stroked twice, as with per-hex strokes.
+    const borderBatches = this._fireBorderBatches || (this._fireBorderBatches = [[], [], []]);
+    borderBatches[0].length = 0;
+    borderBatches[1].length = 0;
+    borderBatches[2].length = 0;
 
     for (let i = 0; i < burningHexes.length; i++) {
       const hex = burningHexes[i];
@@ -9695,7 +9744,7 @@ export class Renderer {
 
       // Subtle outline on open ground fires; occupied hexes use the late-pass draining red border.
       if (!hexQualifiesForDrainingFireBorder(hex)) {
-        this.drawHex(screenX, screenY, null, borderColor, 2);
+        borderBatches[(((hex.q - hex.r) % 3) + 3) % 3].push(screenX, screenY);
       }
       
       // Organic warble + hot core replace the old solid fill (see drawDrainingFireHexWithKey)
@@ -9719,6 +9768,24 @@ export class Renderer {
         this.ctx.font = 'bold 11px Exo 2, sans-serif';
         this.ctx.fillText(countdownText, screenX, screenY + 8);
       }
+    }
+
+    const ctx = this.ctx;
+    const R = CONFIG.HEX_RADIUS;
+    for (let b = 0; b < 3; b++) {
+      const centers = borderBatches[b];
+      if (centers.length === 0) continue;
+      ctx.beginPath();
+      for (let i = 0; i < centers.length; i += 2) {
+        const cx = centers[i];
+        const cy = centers[i + 1];
+        ctx.moveTo(cx + R * _HEX_OUTLINE_COS[0], cy + R * _HEX_OUTLINE_SIN[0]);
+        for (let v = 1; v < 6; v++) ctx.lineTo(cx + R * _HEX_OUTLINE_COS[v], cy + R * _HEX_OUTLINE_SIN[v]);
+        ctx.closePath();
+      }
+      ctx.strokeStyle = borderColor;
+      ctx.lineWidth = 2;
+      ctx.stroke();
     }
   }
 
@@ -9812,6 +9879,15 @@ export class Renderer {
     // overhead. At hundreds of burning hexes per frame this is ~4 fewer canvas state ops per fire.
     const isFull = smoothFillLevel >= 0.9995;
 
+    if (!isFull && useOrganic && this._fireClipFree !== false) {
+      this._drawDrainingOrganicFireHex(
+        x, y, fireRadius, smoothFillLevel, animationKey, color, colorWithOpacity,
+        inset === 0 ? 'rgba(255, 255, 255, 0.125)' : colorWithOpacity,
+        opacity, hotCoreAlphaMult
+      );
+      return;
+    }
+
     if (!isFull) {
       const hexHeight = fireRadius * 2;
       const fillHeight = hexHeight * smoothFillLevel;
@@ -9874,9 +9950,14 @@ export class Renderer {
    * @returns {number}
    */
   _firePhaseFromKey(animationKey) {
+    const cache = this._firePhaseCache || (this._firePhaseCache = new Map());
+    let phase = cache.get(animationKey);
+    if (phase !== undefined) return phase;
     const m = /(-?\d+)\s*,\s*(-?\d+)/.exec(animationKey || '');
-    if (!m) return 0;
-    return Number(m[1]) * 2.17 + Number(m[2]) * 3.41;
+    phase = m ? Number(m[1]) * 2.17 + Number(m[2]) * 3.41 : 0;
+    if (cache.size >= 4096) cache.clear();
+    cache.set(animationKey, phase);
+    return phase;
   }
 
   /**
@@ -10063,6 +10144,387 @@ export class Renderer {
   }
 
   /**
+   * Partial organic fire with no ctx.clip(): the flattened hex is cut to the lick edge in JS,
+   * so the fill, outline, hot core and rim are all plain draws.
+   * @param {number} x
+   * @param {number} y
+   * @param {number} radius
+   * @param {number} level - smoothed fill level, below 1
+   * @param {string} animationKey
+   * @param {string} color - base fire color (hot core / rim palette)
+   * @param {string} fillColor
+   * @param {string} strokeColor
+   * @param {number} opacity
+   * @param {number} hotCoreAlphaMult
+   */
+  _drawDrainingOrganicFireHex(x, y, radius, level, animationKey, color, fillColor, strokeColor, opacity, hotCoreAlphaMult) {
+    const ctx = this.ctx;
+    const fillY = y + radius - radius * 2 * level;
+    this._buildFireLickEdge(x, radius, fillY, animationKey);
+    this._flattenOrganicFireHex(x, y, radius, animationKey);
+    const n = this._clipFireHexToLick();
+    if (n >= 3) {
+      this._traceFireClipPolygon(n);
+      ctx.fillStyle = fillColor;
+      ctx.fill();
+      // Only the hex-outline part of the cut shape is stroked; the clip used to cut the
+      // outline stroke at the lick edge too.
+      this._traceFireClipOutline(n);
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      this._traceFireClipPolygon(n);
+      this._fillFireHotCore(x, y, radius, animationKey, color, opacity, hotCoreAlphaMult);
+    }
+    this._strokeFireLickRimCut(animationKey, radius, color);
+  }
+
+  /**
+   * Index of the lick-edge segment containing X (largest i with x[i] <= X, clamped).
+   * @param {number} X
+   * @returns {number}
+   */
+  _fireLickSegAt(X) {
+    const xs = this._fireLickX;
+    let lo = 0;
+    let hi = this._fireLickCount - 2;
+    if (hi <= 0 || X <= xs[0]) return 0;
+    if (X >= xs[hi]) return hi;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (xs[mid] <= X) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  }
+
+  /**
+   * Lick-edge height at X (the edge is x-monotone).
+   * @param {number} X
+   * @returns {number}
+   */
+  _fireLickYAt(X) {
+    const xs = this._fireLickX;
+    const ys = this._fireLickY;
+    const i = this._fireLickSegAt(X);
+    const x0 = xs[i];
+    const x1 = xs[i + 1];
+    if (!(x1 > x0)) return ys[i];
+    let t = (X - x0) / (x1 - x0);
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    return ys[i] + t * (ys[i + 1] - ys[i]);
+  }
+
+  /**
+   * Cut the flattened fire hex (_fireHexPolyX/Y) to the region below the lick edge.
+   * Hex edges are split at every lick breakpoint, so the signed distance to the edge is
+   * linear on each piece and crossings are exact. Where the outline leaves the region,
+   * the result follows the lick edge back to the re-entry point.
+   * Output: _fireClipOX/OY, with _fireClipOnHex marking which segments are hex outline.
+   * @returns {number} point count (0 when nothing of the hex is below the edge)
+   */
+  _clipFireHexToLick() {
+    const px = this._fireHexPolyX;
+    const py = this._fireHexPolyY;
+    const pn = 6 * FIRE_HEX_FLATTEN_SEGS;
+    const lx = this._fireLickX;
+    const ly = this._fireLickY;
+    const ln = this._fireLickCount;
+    const qx = this._fireClipQX;
+    const qy = this._fireClipQY;
+    const qg = this._fireClipQG;
+    const qSplit = this._fireClipQSplit;
+    const qMax = qx.length;
+    let qn = 0;
+
+    for (let i = 0; i < pn && qn < qMax; i++) {
+      const ax = px[i];
+      const ay = py[i];
+      const j = i + 1 === pn ? 0 : i + 1;
+      const bx = px[j];
+      const by = py[j];
+      qx[qn] = ax;
+      qy[qn] = ay;
+      qg[qn] = ay - this._fireLickYAt(ax);
+      qSplit[qn] = 0;
+      qn++;
+      if (bx > ax) {
+        for (let k = this._fireLickSegAt(ax) + 1; k < ln && lx[k] < bx && qn < qMax; k++) {
+          if (lx[k] <= ax) continue;
+          const yy = ay + ((lx[k] - ax) / (bx - ax)) * (by - ay);
+          qx[qn] = lx[k];
+          qy[qn] = yy;
+          qg[qn] = yy - ly[k];
+          qSplit[qn] = 1;
+          qn++;
+        }
+      } else if (bx < ax) {
+        for (let k = this._fireLickSegAt(ax); k >= 0 && lx[k] > bx && qn < qMax; k--) {
+          if (lx[k] >= ax) continue;
+          const yy = ay + ((lx[k] - ax) / (bx - ax)) * (by - ay);
+          qx[qn] = lx[k];
+          qy[qn] = yy;
+          qg[qn] = yy - ly[k];
+          qSplit[qn] = 1;
+          qn++;
+        }
+      }
+    }
+
+    let s = -1;
+    for (let i = 0; i < qn; i++) {
+      if (qg[i] >= 0) {
+        s = i;
+        break;
+      }
+    }
+    if (s < 0) return 0;
+
+    const ox = this._fireClipOX;
+    const oy = this._fireClipOY;
+    const onHex = this._fireClipOnHex;
+    const oMax = ox.length - 1;
+    let n = 0;
+    ox[0] = qx[s];
+    oy[0] = qy[s];
+    n = 1;
+    let exitX = 0;
+    for (let c = 0; c < qn && n < oMax; c++) {
+      const i = (s + c) % qn;
+      const j = (i + 1) % qn;
+      const gi = qg[i];
+      const gj = qg[j];
+      if (gi >= 0) {
+        if (gj >= 0) {
+          // Split points inside the region sit on a straight segment; skipping them is exact.
+          if (j !== s && !qSplit[j]) {
+            onHex[n - 1] = 1;
+            ox[n] = qx[j];
+            oy[n] = qy[j];
+            n++;
+          }
+        } else {
+          const t = gi / (gi - gj);
+          onHex[n - 1] = 1;
+          ox[n] = qx[i] + t * (qx[j] - qx[i]);
+          oy[n] = qy[i] + t * (qy[j] - qy[i]);
+          exitX = ox[n];
+          n++;
+        }
+      } else if (gj >= 0) {
+        const t = gi / (gi - gj);
+        const bxp = qx[i] + t * (qx[j] - qx[i]);
+        const byp = qy[i] + t * (qy[j] - qy[i]);
+        if (bxp > exitX) {
+          for (let k = this._fireLickSegAt(exitX) + 1; k < ln && lx[k] < bxp && n < oMax; k++) {
+            if (lx[k] <= exitX) continue;
+            onHex[n - 1] = 0;
+            ox[n] = lx[k];
+            oy[n] = ly[k];
+            n++;
+          }
+        } else {
+          for (let k = this._fireLickSegAt(exitX); k >= 0 && lx[k] > bxp && n < oMax; k--) {
+            if (lx[k] >= exitX) continue;
+            onHex[n - 1] = 0;
+            ox[n] = lx[k];
+            oy[n] = ly[k];
+            n++;
+          }
+        }
+        onHex[n - 1] = 0;
+        ox[n] = bxp;
+        oy[n] = byp;
+        n++;
+        if (j !== s && n < oMax) {
+          onHex[n - 1] = 1;
+          ox[n] = qx[j];
+          oy[n] = qy[j];
+          n++;
+        }
+      }
+    }
+    onHex[n - 1] = 1;
+    return n;
+  }
+
+  /** @param {number} n - point count from _clipFireHexToLick */
+  _traceFireClipPolygon(n) {
+    const ctx = this.ctx;
+    const ox = this._fireClipOX;
+    const oy = this._fireClipOY;
+    ctx.beginPath();
+    ctx.moveTo(ox[0], oy[0]);
+    for (let i = 1; i < n; i++) ctx.lineTo(ox[i], oy[i]);
+    ctx.closePath();
+  }
+
+  /**
+   * Hex-outline runs of the cut shape (skips the lick-edge segments).
+   * @param {number} n - point count from _clipFireHexToLick
+   */
+  _traceFireClipOutline(n) {
+    const ctx = this.ctx;
+    const ox = this._fireClipOX;
+    const oy = this._fireClipOY;
+    const onHex = this._fireClipOnHex;
+    ctx.beginPath();
+    let start = -1;
+    for (let k = 0; k < n; k++) {
+      if (!onHex[k]) {
+        start = k;
+        break;
+      }
+    }
+    if (start < 0) {
+      ctx.moveTo(ox[0], oy[0]);
+      for (let i = 1; i < n; i++) ctx.lineTo(ox[i], oy[i]);
+      ctx.closePath();
+      return;
+    }
+    let drawing = false;
+    for (let step = 1; step <= n; step++) {
+      const k = (start + step) % n;
+      if (onHex[k]) {
+        if (!drawing) {
+          ctx.moveTo(ox[k], oy[k]);
+          drawing = true;
+        }
+        const j = k + 1 === n ? 0 : k + 1;
+        ctx.lineTo(ox[j], oy[j]);
+      } else {
+        drawing = false;
+      }
+    }
+  }
+
+  /**
+   * Even-odd test against the flattened fire hex.
+   * @param {number} X
+   * @param {number} Y
+   * @returns {boolean}
+   */
+  _insideFireHexPoly(X, Y) {
+    // Wobble keeps the outline between ~0.78r and ~1.07r from the center.
+    const dx = X - this._fireHexPolyCX;
+    const dy = Y - this._fireHexPolyCY;
+    const d2 = dx * dx + dy * dy;
+    if (d2 < this._fireHexPolyIn2) return true;
+    if (d2 > this._fireHexPolyOut2) return false;
+    const px = this._fireHexPolyX;
+    const py = this._fireHexPolyY;
+    const n = 6 * FIRE_HEX_FLATTEN_SEGS;
+    let inside = false;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const yi = py[i];
+      const yj = py[j];
+      if ((yi > Y) !== (yj > Y) && X < ((px[j] - px[i]) * (Y - yi)) / (yj - yi) + px[i]) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  /**
+   * Where segment (inside point → outside point) leaves the fire hex. Writes _fireEdgeX/Y.
+   */
+  _fireHexExitPoint(inX, inY, outX, outY) {
+    let ax = inX, ay = inY, bx = outX, by = outY;
+    for (let it = 0; it < 10; it++) {
+      const mx = (ax + bx) * 0.5;
+      const my = (ay + by) * 0.5;
+      if (this._insideFireHexPoly(mx, my)) {
+        ax = mx;
+        ay = my;
+      } else {
+        bx = mx;
+        by = my;
+      }
+    }
+    this._fireEdgeX = ax;
+    this._fireEdgeY = ay;
+  }
+
+  /**
+   * Hot rim along each flame tongue, cut to the flattened fire hex in JS (no clip).
+   * Uses the lick polyline and hex outline from the current _drawDrainingOrganicFireHex call.
+   * @param {string} animationKey
+   * @param {number} radius
+   * @param {string} color
+   */
+  _strokeFireLickRimCut(animationKey, radius, color) {
+    const nSpans = this._fireLickSpanCount;
+    if (nSpans <= 0 || this._fireLickKey !== animationKey) return;
+
+    const ctx = this.ctx;
+    const xs = this._fireLickX;
+    const ys = this._fireLickY;
+    const spans = this._fireLickSpan;
+    ctx.beginPath();
+    let any = false;
+    for (let s = 0; s < nSpans; s++) {
+      const a = spans[s * 2];
+      const b = spans[s * 2 + 1];
+      let x0 = xs[a];
+      let y0 = ys[a];
+      let in0 = this._insideFireHexPoly(x0, y0);
+      if (in0) ctx.moveTo(x0, y0);
+      for (let i = a + 1; i <= b; i++) {
+        const x1 = xs[i];
+        const y1 = ys[i];
+        const in1 = this._insideFireHexPoly(x1, y1);
+        if (in0 && in1) {
+          ctx.lineTo(x1, y1);
+          any = true;
+        } else if (in0) {
+          this._fireHexExitPoint(x0, y0, x1, y1);
+          ctx.lineTo(this._fireEdgeX, this._fireEdgeY);
+          any = true;
+        } else if (in1) {
+          this._fireHexExitPoint(x1, y1, x0, y0);
+          ctx.moveTo(this._fireEdgeX, this._fireEdgeY);
+          ctx.lineTo(x1, y1);
+          any = true;
+        } else {
+          const mx = (x0 + x1) * 0.5;
+          const my = (y0 + y1) * 0.5;
+          if (this._insideFireHexPoly(mx, my)) {
+            this._fireHexExitPoint(mx, my, x0, y0);
+            ctx.moveTo(this._fireEdgeX, this._fireEdgeY);
+            ctx.lineTo(mx, my);
+            this._fireHexExitPoint(mx, my, x1, y1);
+            ctx.lineTo(this._fireEdgeX, this._fireEdgeY);
+            any = true;
+          }
+        }
+        x0 = x1;
+        y0 = y1;
+        in0 = in1;
+      }
+    }
+    if (!any) return;
+
+    const hot = this._mixColorTowardWhite(color, 0.45);
+    const white = this._mixColorTowardWhite(color, 0.9);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineJoin = 'miter';
+    ctx.lineCap = 'butt';
+    ctx.strokeStyle = hot;
+    ctx.globalAlpha = 0.55;
+    ctx.miterLimit = 3;
+    ctx.lineWidth = Math.max(1.25, radius * 0.055);
+    ctx.stroke();
+    ctx.strokeStyle = white;
+    ctx.globalAlpha = 0.8;
+    ctx.miterLimit = 6;
+    ctx.lineWidth = Math.max(0.75, radius * 0.026);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
    * Build a warped fire hex path (radial vertex wobble + mid-edge bulges via quadratic curves).
    * Writes into scratch buffers — zero GC per call.
    * @param {number} x
@@ -10071,6 +10533,66 @@ export class Renderer {
    * @param {string} animationKey
    */
   _pathOrganicFireHex(x, y, radius, animationKey) {
+    this._computeOrganicFireHex(x, y, radius, animationKey);
+    const vx = this._fireVertX;
+    const vy = this._fireVertY;
+    const mx = this._fireMidX;
+    const my = this._fireMidY;
+    const ctx = this.ctx;
+    ctx.beginPath();
+    ctx.moveTo(vx[0], vy[0]);
+    for (let i = 0; i < 6; i++) {
+      const next = (i + 1) % 6;
+      ctx.quadraticCurveTo(mx[i], my[i], vx[next], vy[next]);
+    }
+    ctx.closePath();
+  }
+
+  /**
+   * Same outline as _pathOrganicFireHex, flattened into _fireHexPolyX/Y
+   * (FIRE_HEX_FLATTEN_SEGS points per edge, starting at each vertex).
+   * @param {number} x
+   * @param {number} y
+   * @param {number} radius
+   * @param {string} animationKey
+   */
+  _flattenOrganicFireHex(x, y, radius, animationKey) {
+    this._computeOrganicFireHex(x, y, radius, animationKey);
+    const vx = this._fireVertX;
+    const vy = this._fireVertY;
+    const mx = this._fireMidX;
+    const my = this._fireMidY;
+    const px = this._fireHexPolyX;
+    const py = this._fireHexPolyY;
+    const segs = FIRE_HEX_FLATTEN_SEGS;
+    this._fireHexPolyCX = x;
+    this._fireHexPolyCY = y;
+    this._fireHexPolyIn2 = (radius * 0.76) * (radius * 0.76);
+    this._fireHexPolyOut2 = (radius * 1.1) * (radius * 1.1);
+    let n = 0;
+    for (let i = 0; i < 6; i++) {
+      const j = (i + 1) % 6;
+      const ax = vx[i], ay = vy[i];
+      const cx = mx[i], cy = my[i];
+      const bx = vx[j], by = vy[j];
+      for (let s = 0; s < segs; s++) {
+        const t = s / segs;
+        const u = 1 - t;
+        px[n] = u * u * ax + 2 * u * t * cx + t * t * bx;
+        py[n] = u * u * ay + 2 * u * t * cy + t * t * by;
+        n++;
+      }
+    }
+  }
+
+  /**
+   * Fill _fireVertX/Y (wobbled vertices) and _fireMidX/Y (quadratic control points).
+   * @param {number} x
+   * @param {number} y
+   * @param {number} radius
+   * @param {string} animationKey
+   */
+  _computeOrganicFireHex(x, y, radius, animationKey) {
     const { t1, t2 } = this._fireOrganicClock(animationKey);
 
     const vx = this._fireVertX;
@@ -10103,15 +10625,6 @@ export class Renderer {
       mx[i] = midX + nx * bulge;
       my[i] = midY + ny * bulge;
     }
-
-    const ctx = this.ctx;
-    ctx.beginPath();
-    ctx.moveTo(vx[0], vy[0]);
-    for (let i = 0; i < 6; i++) {
-      const next = (i + 1) % 6;
-      ctx.quadraticCurveTo(mx[i], my[i], vx[next], vy[next]);
-    }
-    ctx.closePath();
   }
 
   /**
@@ -10412,27 +10925,67 @@ export class Renderer {
    * @param {number} [hotCoreAlphaMult=1] — scales hot-core draw opacity (e.g. 0.5 for blackfyre)
    */
   _drawFireHotCore(x, y, radius, animationKey, color, opacity, hotCoreAlphaMult = 1) {
+    const g = this._fireHotCoreGeom(x, y, radius, animationKey, opacity, hotCoreAlphaMult);
+    const sprite = this._getFireHotCoreSprite(color);
+    const ctx = this.ctx;
+    const prevOp = ctx.globalCompositeOperation;
+    const prevAlpha = ctx.globalAlpha;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = g.alpha;
+    ctx.drawImage(sprite.canvas, g.x, g.y, g.w, g.h);
+    ctx.globalCompositeOperation = prevOp;
+    ctx.globalAlpha = prevAlpha;
+  }
+
+  /**
+   * Hot core limited to the current path: fills it with the core sprite as a pattern, so a
+   * draining fire doesn't need a clip. Same placement and alpha as _drawFireHotCore.
+   */
+  _fillFireHotCore(x, y, radius, animationKey, color, opacity, hotCoreAlphaMult = 1) {
+    const g = this._fireHotCoreGeom(x, y, radius, animationKey, opacity, hotCoreAlphaMult);
+    const sprite = this._getFireHotCoreSprite(color);
+    const ctx = this.ctx;
+    if (!sprite.pattern) sprite.pattern = ctx.createPattern(sprite.canvas, 'no-repeat');
+    const pattern = sprite.pattern;
+    if (!pattern) return;
+    const m = this._fireCorePatternMatrix;
+    m.a = g.w / sprite.size;
+    m.d = g.h / sprite.size;
+    m.e = g.x;
+    m.f = g.y;
+    pattern.setTransform(m);
+    const prevOp = ctx.globalCompositeOperation;
+    const prevAlpha = ctx.globalAlpha;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = g.alpha;
+    ctx.fillStyle = pattern;
+    ctx.fill();
+    ctx.globalCompositeOperation = prevOp;
+    ctx.globalAlpha = prevAlpha;
+  }
+
+  /**
+   * Hot-core sprite rect + alpha for this frame. Returns a shared scratch object.
+   * @returns {{ x: number, y: number, w: number, h: number, alpha: number }}
+   */
+  _fireHotCoreGeom(x, y, radius, animationKey, opacity, hotCoreAlphaMult) {
     const phase = this._firePhaseFromKey(animationKey);
     const time = this.flashAnimationTime || 0;
     const bob = Math.sin(time * 7.5 + phase) * radius * 0.04;
     const pulse = 0.88 + 0.12 * Math.sin(time * 9.2 + phase * 0.7);
-    const cx = x;
     const cy = y + bob * 0.55 - radius * 0.04;
     const op = Math.max(0.35, Math.min(1, opacity));
     // Prior 0.55 → +50% to 0.825 → +25% to ~1.031 → +25% to ~1.289 → +50% to ~1.934
     const glowR = radius * 1.93359375 * pulse;
-
-    const sprite = this._getFireHotCoreSprite(color);
-    const ctx = this.ctx;
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
     // Sprite is baked at peak stop alphas (~1.0 / 0.67 / …); modulate to match prior 0.72*op*pulse peak.
     const mult = Number.isFinite(hotCoreAlphaMult) ? Math.max(0, hotCoreAlphaMult) : 1;
-    ctx.globalAlpha = Math.min(1, 0.72 * op * pulse * mult);
-    const drawW = glowR * 0.92 * 2;
-    const drawH = glowR * 2;
-    ctx.drawImage(sprite.canvas, cx - drawW * 0.5, cy - drawH * 0.5, drawW, drawH);
-    ctx.restore();
+    const g = this._fireHotCoreGeomScratch || (this._fireHotCoreGeomScratch = { x: 0, y: 0, w: 0, h: 0, alpha: 0 });
+    g.w = glowR * 0.92 * 2;
+    g.h = glowR * 2;
+    g.x = x - g.w * 0.5;
+    g.y = cy - g.h * 0.5;
+    g.alpha = Math.min(1, 0.72 * op * pulse * mult);
+    return g;
   }
 
   /**
@@ -10601,11 +11154,9 @@ export class Renderer {
     const particles = this.fireHexSparks;
     if (!particles.length) return;
 
-    const ctx = this.ctx;
     const hexCache = this._particleHexScreenCache;
     hexCache.clear();
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    this._beginSpriteBatch('lighter');
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
       const base = this._hexScreenCached(p.hexQ, p.hexR, hexCache);
@@ -10619,23 +11170,21 @@ export class Renderer {
       const size = Math.max(0.7, p.size * (0.55 + alpha * 0.65));
       const speed = Math.hypot(p.vx, p.vy) || 1;
       const angle = Math.atan2(p.vy, p.vx);
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
       const streak = Math.min(11, 2.2 + speed * 0.04);
       const sprite = this._getMapFxStreakSprite(p.r, p.g, p.b);
       const thick = Math.max(1.2, size);
 
-      ctx.save();
-      ctx.translate(screenX, screenY);
-      ctx.rotate(angle);
-      ctx.globalAlpha = Math.min(1, alpha * 0.9);
-      ctx.drawImage(sprite.canvas, -streak, -thick * 0.5, streak * 2, thick);
+      this._batchSpriteRot(sprite.canvas, screenX, screenY, cos, sin,
+        -streak, -thick * 0.5, streak * 2, thick, Math.min(1, alpha * 0.9));
       // Hot core — small spark sprite
       const core = this._getMapFxSparkSprite(p.coreR, p.coreG, p.coreB);
       const coreSize = size * 1.7;
-      ctx.globalAlpha = Math.min(1, alpha * 0.95);
-      ctx.drawImage(core.canvas, -coreSize * 0.5, -coreSize * 0.5, coreSize, coreSize);
-      ctx.restore();
+      this._batchSpriteRot(core.canvas, screenX, screenY, cos, sin,
+        -coreSize * 0.5, -coreSize * 0.5, coreSize, coreSize, Math.min(1, alpha * 0.95));
     }
-    ctx.restore();
+    this._endSpriteBatch();
   }
 
   /**
@@ -17237,10 +17786,7 @@ export class Renderer {
     entry = { canvas: off, refRadius: REF_RADIUS, halfSize: size * 0.5, size };
     // Safety net: bound the cache so no color source (current or future) can ever leak
     // offscreen canvases without limit and exhaust GPU memory / lose the canvas context.
-    // Sprites are cheap to regenerate, so a hard cap with a full clear is sufficient.
-    if (this._waterParticleSpriteCache.size >= this._waterParticleSpriteCacheMax) {
-      this._waterParticleSpriteCache.clear();
-    }
+    _evictOldestSprite(this._waterParticleSpriteCache, this._waterParticleSpriteCacheMax);
     this._waterParticleSpriteCache.set(cacheKey, entry);
     return entry;
   }
@@ -17294,6 +17840,11 @@ export class Renderer {
     let lastSpriteCanvas = null;
     let lastSpriteRefRadius = 0;
     let lastSpriteSize = 0;
+    let lastSlot = -1;
+
+    const layer = this._getGlSpriteLayer();
+    let layerAlpha = ctx.globalAlpha;
+    if (layer) layer.begin(ctx.canvas.width, ctx.canvas.height, ctx.getTransform());
 
     for (const [groupId, particles] of this.waterParticles) {
       // Geyser droplets draw later (drawDungeonFloodGeysers) so they sit above tower streams.
@@ -17348,6 +17899,7 @@ export class Renderer {
           lastSpriteCanvas = lastSprite.canvas;
           lastSpriteRefRadius = lastSprite.refRadius;
           lastSpriteSize = lastSprite.size;
+          if (layer) lastSlot = layer.slotFor(lastSpriteCanvas);
         }
 
         // Scale sprite so its main-blob radius (refRadius in sprite space) maps to finalSize.
@@ -17355,12 +17907,98 @@ export class Renderer {
         const drawSize = lastSpriteSize * scale;
         const half = drawSize * 0.5;
 
-        ctx.globalAlpha = baseAlpha * lifeAlpha * (particle.alphaScale ?? 1) * (particle.jetStream ? streamLift : 1);
-        ctx.drawImage(lastSpriteCanvas, screenX - half, screenY - half, drawSize, drawSize);
+        const alpha = baseAlpha * lifeAlpha * (particle.alphaScale ?? 1) * (particle.jetStream ? streamLift : 1);
+        if (layer) {
+          // Canvas ignores globalAlpha outside [0, 1], so such a particle kept the previous
+          // particle's alpha. Keep that look.
+          if (alpha >= 0 && alpha <= 1) layerAlpha = alpha;
+          layer.push(lastSlot, screenX - half, screenY - half, drawSize, drawSize, layerAlpha);
+        } else {
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(lastSpriteCanvas, screenX - half, screenY - half, drawSize, drawSize);
+        }
       }
     }
 
+    if (layer) layer.end(ctx);
     this.ctx.restore();
+  }
+
+  /**
+   * Shared WebGL2 sprite batch (see glSpriteLayer.js), or null to fall back to per-sprite
+   * drawImage (no WebGL2, context lost, or `_useGlSprites = false`).
+   * @returns {GlSpriteLayer|null}
+   */
+  _getGlSpriteLayer() {
+    if (this._useGlSprites === false) return null;
+    if (this._glSpriteLayer === undefined) this._glSpriteLayer = GlSpriteLayer.create();
+    const layer = this._glSpriteLayer;
+    return layer && layer.usable ? layer : null;
+  }
+
+  /**
+   * Start a run of sprite draws that all use `mode`. Goes through the GL batch when available,
+   * otherwise straight to the 2D canvas. Pair with _endSpriteBatch().
+   * @param {'source-over'|'lighter'} [mode='source-over']
+   */
+  _beginSpriteBatch(mode = 'source-over') {
+    const ctx = this.ctx;
+    const layer = this._getGlSpriteLayer();
+    this._spriteBatch = layer;
+    this._spriteBatchMode = mode;
+    if (layer) {
+      layer.begin(ctx.canvas.width, ctx.canvas.height, ctx.getTransform(), mode);
+    } else {
+      ctx.save();
+      ctx.globalCompositeOperation = mode;
+    }
+  }
+
+  /** Like ctx.drawImage(canvas, x, y, w, h) at globalAlpha = alpha, inside a sprite batch. */
+  _batchSprite(canvas, x, y, w, h, alpha) {
+    this._batchSpriteRot(canvas, 0, 0, 1, 0, x, y, w, h, alpha);
+  }
+
+  /**
+   * Like ctx.translate(tx, ty); ctx.rotate(a); ctx.drawImage(canvas, x, y, w, h) at
+   * globalAlpha = alpha, with cos/sin of the angle, inside a sprite batch.
+   */
+  _batchSpriteRot(canvas, tx, ty, cos, sin, x, y, w, h, alpha) {
+    const ctx = this.ctx;
+    const layer = this._spriteBatch;
+    if (layer) {
+      const slot = layer.slotFor(canvas);
+      if (slot >= 0) {
+        layer.pushRotated(slot, tx, ty, cos, sin, x, y, w, h, alpha);
+        return;
+      }
+      // Too big for an atlas cell: composite what's queued so draw order holds, then resume.
+      layer.end(ctx);
+      ctx.save();
+      ctx.globalCompositeOperation = this._spriteBatchMode;
+      ctx.globalAlpha = alpha;
+      ctx.transform(cos, sin, -sin, cos, tx, ty);
+      ctx.drawImage(canvas, x, y, w, h);
+      ctx.restore();
+      layer.begin(ctx.canvas.width, ctx.canvas.height, ctx.getTransform(), this._spriteBatchMode);
+      return;
+    }
+    ctx.globalAlpha = alpha;
+    if (cos === 1 && sin === 0 && tx === 0 && ty === 0) {
+      ctx.drawImage(canvas, x, y, w, h);
+      return;
+    }
+    ctx.save();
+    ctx.transform(cos, sin, -sin, cos, tx, ty);
+    ctx.drawImage(canvas, x, y, w, h);
+    ctx.restore();
+  }
+
+  _endSpriteBatch() {
+    const layer = this._spriteBatch;
+    if (layer) layer.end(this.ctx);
+    else this.ctx.restore();
+    this._spriteBatch = null;
   }
 
   /**
@@ -20129,12 +20767,11 @@ export class Renderer {
     const particles = this.vortexEmbers;
     if (!particles.length) return;
 
-    const ctx = this.ctx;
     const hexCache = this._particleHexScreenCache;
     hexCache.clear();
 
     // Pass 1: soft flame wisps + embers (upright — no rotation)
-    ctx.save();
+    this._beginSpriteBatch('source-over');
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
       if (p.kind === 'spark') continue;
@@ -20152,7 +20789,6 @@ export class Renderer {
 
       const size = Math.max(0.5, p.size);
       const stretch = p.stretch || 1;
-      ctx.globalAlpha = Math.min(1, alpha);
 
       if (p.kind === 'wisp') {
         const sprite = this._getFxGlowSprite(
@@ -20161,20 +20797,19 @@ export class Renderer {
         // Flame sprite is an ellipse of half-w = ref*0.5, half-h = ref; stretch via draw height.
         const drawW = size;
         const drawH = size * 2 * stretch;
-        ctx.drawImage(sprite.canvas, screenX - drawW * 0.5, screenY - drawH * 0.5, drawW, drawH);
+        this._batchSprite(sprite.canvas, screenX - drawW * 0.5, screenY - drawH * 0.5, drawW, drawH, Math.min(1, alpha));
       } else {
         const sprite = this._getFxGlowSprite(
           p.coreR, p.coreG, p.coreB, p.r, p.g, p.b, p.r, p.g, p.b, 'soft'
         );
         const draw = size * 2.9; // matches prior arc radius size*1.45
-        ctx.drawImage(sprite.canvas, screenX - draw * 0.5, screenY - draw * 0.5, draw, draw);
+        this._batchSprite(sprite.canvas, screenX - draw * 0.5, screenY - draw * 0.5, draw, draw, Math.min(1, alpha));
       }
     }
-    ctx.restore();
+    this._endSpriteBatch();
 
     // Pass 2: hot sparks with additive blending — streaked bursts in all directions
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    this._beginSpriteBatch('lighter');
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
       if (p.kind !== 'spark') continue;
@@ -20197,18 +20832,16 @@ export class Renderer {
       const thick = Math.max(1.1, size * 1.1);
       const streakSprite = this._getMapFxStreakSprite(p.r, p.g, p.b);
       const coreSprite = this._getMapFxSparkSprite(coreR, coreG, coreB);
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
 
-      ctx.save();
-      ctx.translate(screenX, screenY);
-      ctx.rotate(angle);
-      ctx.globalAlpha = Math.min(1, alpha * 0.95);
-      ctx.drawImage(streakSprite.canvas, -streak, -thick * 0.5, streak * 2, thick);
+      this._batchSpriteRot(streakSprite.canvas, screenX, screenY, cos, sin,
+        -streak, -thick * 0.5, streak * 2, thick, Math.min(1, alpha * 0.95));
       const coreSize = size * 1.8;
-      ctx.globalAlpha = Math.min(1, alpha);
-      ctx.drawImage(coreSprite.canvas, -coreSize * 0.5, -coreSize * 0.5, coreSize, coreSize);
-      ctx.restore();
+      this._batchSpriteRot(coreSprite.canvas, screenX, screenY, cos, sin,
+        -coreSize * 0.5, -coreSize * 0.5, coreSize, coreSize, Math.min(1, alpha));
     }
-    ctx.restore();
+    this._endSpriteBatch();
   }
 
   /**
@@ -20441,7 +21074,6 @@ export class Renderer {
     const sources = this._getSmoulderSources();
     if (!particles.length && !sources.length) return;
 
-    const ctx = this.ctx;
     const hexR = CONFIG.HEX_RADIUS || 40;
     const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
     const hexCache = this._particleHexScreenCache;
@@ -20449,9 +21081,10 @@ export class Renderer {
     // Shared warm halo sprite (one color); pulse via globalAlpha + draw size.
     const haloSprite = this._getFxGlowSprite(255, 120, 40, 230, 70, 25, 180, 40, 15, 'soft');
 
+    // All passes are additive: one sprite batch.
+    this._beginSpriteBatch('lighter');
+
     // Pass 0: persistent ambient heat halo under each vault / dungeon (always visible)
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < sources.length; i++) {
       const src = sources[i];
       const base = this._hexScreenCached(src.q, src.r, hexCache);
@@ -20462,22 +21095,22 @@ export class Renderer {
       const pulse = 0.55 + Math.sin(nowSec * 2.4 + src.q * 0.7 + src.r * 1.1) * 0.15;
       const heat = src.heat ?? 1;
       const radius = hexR * (1.05 + pulse * 0.12) * 1.2 * heat;
-      ctx.globalAlpha = Math.min(1, 0.34 * pulse * 1.2);
-      ctx.drawImage(
+      this._batchSprite(
         haloSprite.canvas,
         screenX - radius * 0.85,
         screenY - radius * 0.7,
         radius * 1.7,
-        radius * 1.4
+        radius * 1.4,
+        Math.min(1, 0.34 * pulse * 1.2)
       );
     }
-    ctx.restore();
 
-    if (!particles.length) return;
+    if (!particles.length) {
+      this._endSpriteBatch();
+      return;
+    }
 
     // Pass 1: rising heat-glow blobs (additive so they read on dark hexes)
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
       if (p.kind !== 'glow') continue;
@@ -20496,17 +21129,13 @@ export class Renderer {
       const sprite = this._getFxGlowSprite(
         p.coreR, p.coreG, p.coreB, p.r, p.g, p.b, p.r, p.g, p.b, 'soft'
       );
-      ctx.globalAlpha = Math.min(1, alpha);
       // Prior ellipse half-w = size*0.5, half-h = size*0.9 after scale(1,stretch)
       const drawW = size;
       const drawH = size * 1.8 * stretch;
-      ctx.drawImage(sprite.canvas, screenX - drawW * 0.5, screenY - drawH * 0.5, drawW, drawH);
+      this._batchSprite(sprite.canvas, screenX - drawW * 0.5, screenY - drawH * 0.5, drawW, drawH, Math.min(1, alpha));
     }
-    ctx.restore();
 
     // Pass 2: orange/red sparks (+10% size/noticeability; no white cores)
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
       if (p.kind === 'glow') continue;
@@ -20525,18 +21154,16 @@ export class Renderer {
       const thick = Math.max(1.0, size);
       const streakSprite = this._getMapFxStreakSprite(p.r, p.g, p.b);
       const coreSprite = this._getMapFxSparkSprite(p.coreR, p.coreG, p.coreB);
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
 
-      ctx.save();
-      ctx.translate(screenX, screenY);
-      ctx.rotate(angle);
-      ctx.globalAlpha = Math.min(1, alpha * 0.9);
-      ctx.drawImage(streakSprite.canvas, -streak, -thick * 0.5, streak * 2, thick);
+      this._batchSpriteRot(streakSprite.canvas, screenX, screenY, cos, sin,
+        -streak, -thick * 0.5, streak * 2, thick, Math.min(1, alpha * 0.9));
       const coreSize = size * 1.6;
-      ctx.globalAlpha = Math.min(1, alpha);
-      ctx.drawImage(coreSprite.canvas, -coreSize * 0.5, -coreSize * 0.5, coreSize, coreSize);
-      ctx.restore();
+      this._batchSpriteRot(coreSprite.canvas, screenX, screenY, cos, sin,
+        -coreSize * 0.5, -coreSize * 0.5, coreSize, coreSize, Math.min(1, alpha));
     }
-    ctx.restore();
+    this._endSpriteBatch();
   }
 
   /**
@@ -20754,16 +21381,16 @@ export class Renderer {
     const spawners = this.gameState?.fireSpawnerSystem?.getAllSpawners?.() || [];
     if (!particles.length && !spawners.length) return;
 
-    const ctx = this.ctx;
     const hexR = CONFIG.HEX_RADIUS || 40;
     const nowSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
     const hexCache = this._particleHexScreenCache;
     hexCache.clear();
 
+    // All passes are additive: one sprite batch.
+    this._beginSpriteBatch('lighter');
+
     // Pass 0: unstable double-pulse pressure halo (faster / more erratic than dungeon smoulder)
     if (spawners.length) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
       for (let i = 0; i < spawners.length; i++) {
         const sp = spawners[i];
         if (!sp) continue;
@@ -20780,32 +21407,32 @@ export class Renderer {
         const pulse = 0.58 + Math.sin(nowSec * 3.9 + sp.q * 0.85 + sp.r * 1.25) * 0.2;
         const flicker = 0.72 + Math.sin(nowSec * 12.5 + sp.q * 2.4 + sp.r * 1.7) * 0.28;
         const radius = hexR * (1.08 + pulse * 0.16) * (1.05 + intensity * 0.08);
-        ctx.globalAlpha = Math.min(1, 0.38 * pulse * flicker * (0.95 + intensity * 0.12));
-        ctx.drawImage(
+        this._batchSprite(
           haloSprite.canvas,
           screenX - radius * 0.88,
           screenY - radius * 0.72,
           radius * 1.76,
-          radius * 1.44
+          radius * 1.44,
+          Math.min(1, 0.38 * pulse * flicker * (0.95 + intensity * 0.12))
         );
         const innerR = radius * 0.42;
-        ctx.globalAlpha = Math.min(1, 0.28 * flicker);
-        ctx.drawImage(
+        this._batchSprite(
           haloSprite.canvas,
           screenX - innerR,
           screenY - innerR * 0.85,
           innerR * 2,
-          innerR * 1.7
+          innerR * 1.7,
+          Math.min(1, 0.28 * flicker)
         );
       }
-      ctx.restore();
     }
 
-    if (!particles.length) return;
+    if (!particles.length) {
+      this._endSpriteBatch();
+      return;
+    }
 
     // Pass 1: snapping flame tongues (upright)
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
       if (p.kind !== 'tongue') continue;
@@ -20824,16 +21451,12 @@ export class Renderer {
       const sprite = this._getFxGlowSprite(
         p.coreR, p.coreG, p.coreB, p.r, p.g, p.b, p.r, p.g, p.b, 'flame'
       );
-      ctx.globalAlpha = Math.min(1, alpha);
       const drawW = size;
       const drawH = size * 2.15 * stretch;
-      ctx.drawImage(sprite.canvas, screenX - drawW * 0.5, screenY - drawH * 0.62, drawW, drawH);
+      this._batchSprite(sprite.canvas, screenX - drawW * 0.5, screenY - drawH * 0.62, drawW, drawH, Math.min(1, alpha));
     }
-    ctx.restore();
 
     // Pass 2: directional vent jets (flame stretched along hex axis + spark streak)
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
       if (p.kind !== 'vent') continue;
@@ -20856,31 +21479,23 @@ export class Renderer {
       const speed = Math.hypot(p.vx, p.vy) || 1;
       const streak = Math.min(14, 3.2 + speed * 0.05);
 
-      ctx.save();
-      ctx.translate(screenX, screenY);
-      ctx.rotate(angle - Math.PI / 2);
-      ctx.globalAlpha = Math.min(1, alpha * 0.7);
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      // rotate(angle - π/2): (cos, sin) → (sin, -cos)
       const drawW = size * 1.15;
       const drawH = size * 2.4 * stretch;
-      ctx.drawImage(flame.canvas, -drawW * 0.5, -drawH * 0.15, drawW, drawH);
-      ctx.restore();
+      this._batchSpriteRot(flame.canvas, screenX, screenY, sin, -cos,
+        -drawW * 0.5, -drawH * 0.15, drawW, drawH, Math.min(1, alpha * 0.7));
 
-      ctx.save();
-      ctx.translate(screenX, screenY);
-      ctx.rotate(angle);
       const thick = Math.max(1.15, size * 0.95);
-      ctx.globalAlpha = Math.min(1, alpha * 0.95);
-      ctx.drawImage(streakSprite.canvas, -streak, -thick * 0.5, streak * 2, thick);
+      this._batchSpriteRot(streakSprite.canvas, screenX, screenY, cos, sin,
+        -streak, -thick * 0.5, streak * 2, thick, Math.min(1, alpha * 0.95));
       const coreSize = size * 1.65;
-      ctx.globalAlpha = Math.min(1, alpha);
-      ctx.drawImage(coreSprite.canvas, -coreSize * 0.5, -coreSize * 0.5, coreSize, coreSize);
-      ctx.restore();
+      this._batchSpriteRot(coreSprite.canvas, screenX, screenY, cos, sin,
+        -coreSize * 0.5, -coreSize * 0.5, coreSize, coreSize, Math.min(1, alpha));
     }
-    ctx.restore();
 
     // Pass 3: rim crackle sparks
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
       if (p.kind !== 'crack') continue;
@@ -20899,18 +21514,16 @@ export class Renderer {
       const thick = Math.max(1.05, size);
       const streakSprite = this._getMapFxStreakSprite(p.r, p.g, p.b);
       const coreSprite = this._getMapFxSparkSprite(p.coreR, p.coreG, p.coreB);
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
 
-      ctx.save();
-      ctx.translate(screenX, screenY);
-      ctx.rotate(angle);
-      ctx.globalAlpha = Math.min(1, alpha * 0.92);
-      ctx.drawImage(streakSprite.canvas, -streak, -thick * 0.5, streak * 2, thick);
+      this._batchSpriteRot(streakSprite.canvas, screenX, screenY, cos, sin,
+        -streak, -thick * 0.5, streak * 2, thick, Math.min(1, alpha * 0.92));
       const coreSize = size * 1.75;
-      ctx.globalAlpha = Math.min(1, alpha);
-      ctx.drawImage(coreSprite.canvas, -coreSize * 0.5, -coreSize * 0.5, coreSize, coreSize);
-      ctx.restore();
+      this._batchSpriteRot(coreSprite.canvas, screenX, screenY, cos, sin,
+        -coreSize * 0.5, -coreSize * 0.5, coreSize, coreSize, Math.min(1, alpha));
     }
-    ctx.restore();
+    this._endSpriteBatch();
   }
 
   /**
@@ -21289,99 +21902,85 @@ export class Renderer {
     const hexCache = this._particleHexScreenCache;
     hexCache.clear();
 
-    // Pass 1: soft mist blobs
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    // Everything here is additive, so mist, flecks and glint sprites share one sprite batch
+    // in any order, and the glint crosses can be stroked after it.
+    const crosses = this._jetGlintCrosses || (this._jetGlintCrosses = []);
+    crosses.length = 0;
+    this._beginSpriteBatch('lighter');
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
-      if (p.kind !== 'mist') continue;
+      const kind = p.kind;
+      if (kind !== 'mist' && kind !== 'fleck' && kind !== 'glint') continue;
 
       const base = this._hexScreenCached(p.hexQ, p.hexR, hexCache);
       const screenX = base.x + p.ox;
       const screenY = base.y + p.oy;
       if (!this.isHexInViewport(screenX, screenY)) continue;
 
-      const lifeRatio = Math.max(0, Math.min(1, p.life / p.maxLife));
-      const alpha = Math.sin(lifeRatio * Math.PI) * mistAlphaPeak * wVis;
-      if (alpha <= 0.015) continue;
+      if (kind === 'mist') {
+        // Soft mist blobs
+        const lifeRatio = Math.max(0, Math.min(1, p.life / p.maxLife));
+        const alpha = Math.sin(lifeRatio * Math.PI) * mistAlphaPeak * wVis;
+        if (alpha <= 0.015) continue;
 
-      const size = Math.max(1, p.size);
-      const stretch = p.stretch || 1.2;
-      const angle = Math.atan2(p.uy || 0, p.ux || 1) + Math.PI / 2;
-      const sprite = this._getFxGlowSprite(
-        p.coreR, p.coreG, p.coreB, p.r, p.g, p.b, p.r, p.g, p.b, 'mist'
-      );
-      // Mist sprite baked as ellipse (0.55 × 0.85); stretch + stream angle via transform.
-      ctx.save();
-      ctx.translate(screenX, screenY);
-      ctx.rotate(angle);
-      ctx.globalAlpha = Math.min(1, alpha);
-      const drawW = size * (organic ? 1.25 : 1.1);
-      const drawH = size * (organic ? 1.85 : 1.7) * stretch;
-      ctx.drawImage(sprite.canvas, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
-      ctx.restore();
+        const size = Math.max(1, p.size);
+        const stretch = p.stretch || 1.2;
+        const angle = Math.atan2(p.uy || 0, p.ux || 1) + Math.PI / 2;
+        const sprite = this._getFxGlowSprite(
+          p.coreR, p.coreG, p.coreB, p.r, p.g, p.b, p.r, p.g, p.b, 'mist'
+        );
+        // Mist sprite baked as ellipse (0.55 × 0.85); stretch + stream angle via transform.
+        const drawW = size * (organic ? 1.25 : 1.1);
+        const drawH = size * (organic ? 1.85 : 1.7) * stretch;
+        this._batchSpriteRot(sprite.canvas, screenX, screenY, Math.cos(angle), Math.sin(angle),
+          -drawW * 0.5, -drawH * 0.5, drawW, drawH, Math.min(1, alpha));
+      } else if (kind === 'fleck') {
+        // Shear flecks (streaked)
+        const alpha = Math.max(0, p.life / p.maxLife) * 0.85 * wVis;
+        if (alpha <= 0.02) continue;
+
+        const size = Math.max(0.4, p.size * (0.5 + alpha * 0.6));
+        const speed = Math.hypot(p.vx, p.vy) || 1;
+        const angle = Math.atan2(p.vy, p.vx);
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const streak = Math.min(8, 1.6 + speed * 0.03);
+        const thick = Math.max(0.9, size * 0.9);
+        const streakSprite = this._getMapFxStreakSprite(p.r, p.g, p.b);
+        const coreSprite = this._getMapFxSparkSprite(p.coreR, p.coreG, p.coreB);
+        this._batchSpriteRot(streakSprite.canvas, screenX, screenY, cos, sin,
+          -streak, -thick * 0.5, streak * 2, thick, Math.min(1, alpha * 0.85));
+        const coreSize = size * 1.4;
+        this._batchSpriteRot(coreSprite.canvas, screenX, screenY, cos, sin,
+          -coreSize * 0.5, -coreSize * 0.5, coreSize, coreSize, Math.min(1, alpha));
+      } else {
+        // Caustic glints (tiny bright pops)
+        const lifeRatio = Math.max(0, Math.min(1, p.life / p.maxLife));
+        const alpha = Math.sin(lifeRatio * Math.PI) * 0.95 * wVis;
+        if (alpha <= 0.03) continue;
+
+        const size = Math.max(0.5, p.size);
+        const sprite = this._getMapFxSparkSprite(p.coreR, p.coreG, p.coreB);
+        const draw = size * 4.4;
+        this._batchSprite(sprite.canvas, screenX - draw * 0.5, screenY - draw * 0.5, draw, draw, Math.min(1, alpha));
+        crosses.push(p, screenX, screenY, size, alpha);
+      }
     }
-    ctx.restore();
+    this._endSpriteBatch();
 
-    // Pass 2: shear flecks (streaked)
+    if (crosses.length === 0) return;
+    // Tiny cross sparkle per glint, at the glint's globalAlpha as well as the rgba alpha.
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < particles.length; i++) {
-      const p = particles[i];
-      if (p.kind !== 'fleck') continue;
-
-      const base = this._hexScreenCached(p.hexQ, p.hexR, hexCache);
-      const screenX = base.x + p.ox;
-      const screenY = base.y + p.oy;
-      if (!this.isHexInViewport(screenX, screenY)) continue;
-
-      const alpha = Math.max(0, p.life / p.maxLife) * 0.85 * wVis;
-      if (alpha <= 0.02) continue;
-
-      const size = Math.max(0.4, p.size * (0.5 + alpha * 0.6));
-      const speed = Math.hypot(p.vx, p.vy) || 1;
-      const angle = Math.atan2(p.vy, p.vx);
-      const streak = Math.min(8, 1.6 + speed * 0.03);
-      const thick = Math.max(0.9, size * 0.9);
-      const streakSprite = this._getMapFxStreakSprite(p.r, p.g, p.b);
-      const coreSprite = this._getMapFxSparkSprite(p.coreR, p.coreG, p.coreB);
-
-      ctx.save();
-      ctx.translate(screenX, screenY);
-      ctx.rotate(angle);
-      ctx.globalAlpha = Math.min(1, alpha * 0.85);
-      ctx.drawImage(streakSprite.canvas, -streak, -thick * 0.5, streak * 2, thick);
-      const coreSize = size * 1.4;
+    ctx.lineWidth = 0.8;
+    for (let i = 0; i < crosses.length; i += 5) {
+      const p = crosses[i];
+      const screenX = crosses[i + 1];
+      const screenY = crosses[i + 2];
+      const size = crosses[i + 3];
+      const alpha = crosses[i + 4];
       ctx.globalAlpha = Math.min(1, alpha);
-      ctx.drawImage(coreSprite.canvas, -coreSize * 0.5, -coreSize * 0.5, coreSize, coreSize);
-      ctx.restore();
-    }
-    ctx.restore();
-
-    // Pass 3: caustic glints (tiny bright pops) — still cheap arcs (few particles)
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < particles.length; i++) {
-      const p = particles[i];
-      if (p.kind !== 'glint') continue;
-
-      const base = this._hexScreenCached(p.hexQ, p.hexR, hexCache);
-      const screenX = base.x + p.ox;
-      const screenY = base.y + p.oy;
-      if (!this.isHexInViewport(screenX, screenY)) continue;
-
-      const lifeRatio = Math.max(0, Math.min(1, p.life / p.maxLife));
-      const alpha = Math.sin(lifeRatio * Math.PI) * 0.95 * wVis;
-      if (alpha <= 0.03) continue;
-
-      const size = Math.max(0.5, p.size);
-      const sprite = this._getMapFxSparkSprite(p.coreR, p.coreG, p.coreB);
-      const draw = size * 4.4;
-      ctx.globalAlpha = Math.min(1, alpha);
-      ctx.drawImage(sprite.canvas, screenX - draw * 0.5, screenY - draw * 0.5, draw, draw);
-      // Tiny cross sparkle
       ctx.strokeStyle = `rgba(${p.coreR},${p.coreG},${p.coreB},${alpha * 0.7})`;
-      ctx.lineWidth = 0.8;
       ctx.beginPath();
       ctx.moveTo(screenX - size * 2.2, screenY);
       ctx.lineTo(screenX + size * 2.2, screenY);
@@ -21390,6 +21989,7 @@ export class Renderer {
       ctx.stroke();
     }
     ctx.restore();
+    crosses.length = 0;
   }
 
   /**
