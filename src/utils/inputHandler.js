@@ -1427,21 +1427,22 @@ export class InputHandler {
    * @returns {boolean}
    */
   shouldDrawHeldItemOnMapCanvas() {
+    // Runs every frame. Check what's held before the DOM rect reads, which can force a layout.
+    const holding =
+      this.selectedShieldForPlacement ||
+      this.selectedTowerForPlacement ||
+      (this.isDragging &&
+        (this.dragType === 'tower-new' ||
+          this.dragType === 'tower-stored' ||
+          this.dragType === 'suppression-bomb-new' ||
+          this.dragType === 'suppression-bomb-existing' ||
+          this.dragType === 'emp-new' ||
+          this.dragType === 'hexelixir-new' ||
+          this.dragType === 'sixagon-new' ||
+          this.dragType === 'shield-new'));
+    if (!holding) return false;
     if (this.isPointerOverSidePanel()) return false;
-    if (!this._dragSnapHex()) return false;
-    if (this.selectedShieldForPlacement) return true;
-    if (this.selectedTowerForPlacement) return true;
-    if (!this.isDragging) return false;
-    return (
-      this.dragType === 'tower-new' ||
-      this.dragType === 'tower-stored' ||
-      this.dragType === 'suppression-bomb-new' ||
-      this.dragType === 'suppression-bomb-existing' ||
-      this.dragType === 'emp-new' ||
-      this.dragType === 'hexelixir-new' ||
-      this.dragType === 'sixagon-new' ||
-      this.dragType === 'shield-new'
-    );
+    return !!this._dragSnapHex();
   }
 
   _measureGhostTowerGraphicPx(ghost) {
