@@ -71,18 +71,31 @@ export class GlSpriteLayer {
   }
 
   constructor() {
-    this.canvas = document.createElement('canvas');
-    this.canvas.width = 1;
-    this.canvas.height = 1;
-    /** @type {WebGL2RenderingContext|null} */
-    const gl = this.canvas.getContext('webgl2', {
+    const attrs = {
       alpha: true,
       premultipliedAlpha: true,
       antialias: false,
       depth: false,
       stencil: false,
       preserveDrawingBuffer: false,
-    });
+    };
+    // Compositing a WebGL <canvas> into a 2D canvas makes Chrome snapshot it (~0.3 ms of
+    // main thread per composite under load); an OffscreenCanvas hands its frame over as an
+    // ImageBitmap for a fraction of that.
+    /** @type {WebGL2RenderingContext|null} */
+    let gl = null;
+    if (typeof OffscreenCanvas !== 'undefined' && typeof OffscreenCanvas.prototype.transferToImageBitmap === 'function') {
+      this.canvas = new OffscreenCanvas(1, 1);
+      gl = this.canvas.getContext('webgl2', attrs);
+      this._offscreen = !!gl;
+    }
+    if (!gl) {
+      this.canvas = document.createElement('canvas');
+      this.canvas.width = 1;
+      this.canvas.height = 1;
+      gl = this.canvas.getContext('webgl2', attrs);
+      this._offscreen = false;
+    }
     this.gl = gl;
     this.lost = false;
     if (!gl) return;
@@ -351,23 +364,25 @@ export class GlSpriteLayer {
   end(ctx, opts) {
     this._flushDraw();
     if (!this._drawnThisFrame) return;
+    const src = this._offscreen ? this.canvas.transferToImageBitmap() : this.canvas;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = opts?.alpha ?? 1;
     ctx.globalCompositeOperation = opts?.mode || this._mode;
-    ctx.filter = 'none';
+    if (ctx.filter !== 'none') ctx.filter = 'none';
     ctx.imageSmoothingEnabled = false;
     const rects = opts?.rects;
     if (rects) {
       for (let i = 0; i + 3 < rects.length; i += 4) {
         const w = rects[i + 2];
         const h = rects[i + 3];
-        if (w > 0 && h > 0) ctx.drawImage(this.canvas, rects[i], rects[i + 1], w, h, rects[i], rects[i + 1], w, h);
+        if (w > 0 && h > 0) ctx.drawImage(src, rects[i], rects[i + 1], w, h, rects[i], rects[i + 1], w, h);
       }
     } else {
-      ctx.drawImage(this.canvas, 0, 0);
+      ctx.drawImage(src, 0, 0);
     }
     ctx.restore();
+    if (src !== this.canvas) src.close();
   }
 
   /**
