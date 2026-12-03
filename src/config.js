@@ -1815,6 +1815,9 @@ export const CONFIG = {
     shakeScale: 1,
   },
 
+  /** Red pulsing screen-edge glow while the grove burns (persisted in user settings). */
+  DANGER_VIGNETTE_ENABLED: true,
+
   /** Fire-breathe (Deathwing): each cast ignites this many more hexes than the previous (added to pattern `hexCount`). */
   FIRE_BREATHE_HEX_INCREMENT_PER_CAST: 10,
 

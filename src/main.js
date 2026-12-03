@@ -5334,6 +5334,7 @@ const DEFAULT_SETTINGS = {
   WHEEL_SCROLL_SPEED: CONFIG.WHEEL_SCROLL_SPEED,
   DEBUG_MODE: CONFIG.DEBUG_MODE,
   SCREEN_SHAKE_ENABLED: CONFIG.SCREEN_SHAKE_ENABLED,
+  DANGER_VIGNETTE_ENABLED: CONFIG.DANGER_VIGNETTE_ENABLED,
   ENABLE_HINTS: CONFIG.ENABLE_HINTS,
   SHOW_FPS_COUNTER: CONFIG.SHOW_FPS_COUNTER,
   VERBOSE_INFO: CONFIG.VERBOSE_INFO,
@@ -5541,6 +5542,7 @@ function saveUserSettings() {
       WHEEL_SCROLL_SPEED: CONFIG.WHEEL_SCROLL_SPEED,
       DEBUG_MODE: CONFIG.DEBUG_MODE,
       SCREEN_SHAKE_ENABLED: CONFIG.SCREEN_SHAKE_ENABLED,
+      DANGER_VIGNETTE_ENABLED: CONFIG.DANGER_VIGNETTE_ENABLED !== false,
       ENABLE_HINTS: CONFIG.ENABLE_HINTS !== false,
       SHOW_FPS_COUNTER: CONFIG.SHOW_FPS_COUNTER === true,
       VERBOSE_INFO: CONFIG.VERBOSE_INFO === true,
@@ -5899,6 +5901,10 @@ function updateSettingsUI() {
   const enableScreenShakeCheckbox = document.getElementById('settingEnableScreenShake');
   if (enableScreenShakeCheckbox) {
     enableScreenShakeCheckbox.checked = CONFIG.SCREEN_SHAKE_ENABLED !== false;
+  }
+  const dangerVignetteCheckbox = document.getElementById('settingDangerVignette');
+  if (dangerVignetteCheckbox) {
+    dangerVignetteCheckbox.checked = CONFIG.DANGER_VIGNETTE_ENABLED !== false;
   }
 
   const showFpsCheckbox = document.getElementById('settingShowFpsCounter');
@@ -6657,6 +6663,13 @@ function setupSettingsControls() {
   if (enableScreenShakeCheckbox) {
     enableScreenShakeCheckbox.addEventListener('change', (e) => {
       CONFIG.SCREEN_SHAKE_ENABLED = e.target.checked;
+      saveUserSettings();
+    });
+  }
+  const dangerVignetteCheckbox = document.getElementById('settingDangerVignette');
+  if (dangerVignetteCheckbox) {
+    dangerVignetteCheckbox.addEventListener('change', (e) => {
+      CONFIG.DANGER_VIGNETTE_ENABLED = e.target.checked;
       saveUserSettings();
     });
   }

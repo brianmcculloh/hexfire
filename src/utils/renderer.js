@@ -6448,7 +6448,8 @@ export class Renderer {
     }
     this.updateDungeonFloodGeysers(deltaTime);
     this.impactFx.update(deltaTime);
-    
+    this.impactFx.setDanger(this._sampleGroveDanger(), deltaTime);
+
     // Note: Hex flash effects are now drawn in gameLoop.js for proper z-index
   }
 
@@ -14339,6 +14340,19 @@ export class Renderer {
       
       this.waterParticles.get(effectId).push(p);
     }
+  }
+
+  /** 0 while the grove is safe; rises from 0.3 to 1 as a burning grove loses HP. */
+  _sampleGroveDanger() {
+    const gs = this.gameState;
+    if (!gs?.wave?.isActive) return 0;
+    if (typeof window !== 'undefined' && window.gameLoop?.isPaused) return 0;
+    const grid = gs.gridSystem;
+    if (!grid?.isAnyTownHexBurning?.(gs.vortexSystem)) return 0;
+    const center = grid.getTownCenter?.();
+    const max = center?.maxTownHealth || 0;
+    const pct = max > 0 ? Math.max(0, Math.min(1, (center.townHealth || 0) / max)) : 1;
+    return 0.3 + 0.7 * (1 - pct);
   }
 
   /** Hex-shaped flash: hot center, softer body, thin bright rim. Baked per color. */

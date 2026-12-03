@@ -109,6 +109,7 @@ export class ImpactFx {
     this.flashes = [];
     this.motes = [];
     this.trauma = 0;
+    this.danger = 0;
     this._kickTime = 0;
     this._cam = { x: 0, y: 0, rot: 0 };
     this._camActive = false;
@@ -142,6 +143,7 @@ export class ImpactFx {
     this.flashes.length = 0;
     this.motes.length = 0;
     this.trauma = 0;
+    this.danger = 0;
     this._camActive = false;
   }
 
@@ -1471,8 +1473,36 @@ export class ImpactFx {
   }
 
   /** Screen pass: call after the world zoom transform ends. */
+  /**
+   * Grove-in-danger level, 0..1, sampled once per frame. Eased here so the edge glow
+   * breathes in and out instead of snapping when the last town fire goes out.
+   */
+  setDanger(target, dt) {
+    const goal = this.enabled && CONFIG.DANGER_VIGNETTE_ENABLED !== false ? clamp01(target) : 0;
+    const step = Math.max(0, Math.min(0.05, Number(dt) || 0));
+    const k = Math.min(1, step * (goal > this.danger ? 2.5 : 1.2));
+    this.danger += (goal - this.danger) * k;
+    if (this.danger < 0.003) this.danger = 0;
+  }
+
+  _dangerSprite() {
+    let c = this._sprites.danger;
+    if (c) return c;
+    const s = 256;
+    c = makeCanvas(s, s);
+    const x = c.getContext('2d');
+    const grad = x.createRadialGradient(s / 2, s / 2, s * 0.24, s / 2, s / 2, s * 0.62);
+    grad.addColorStop(0, 'rgba(255, 40, 20, 0)');
+    grad.addColorStop(0.45, 'rgba(235, 34, 16, 0.3)');
+    grad.addColorStop(1, 'rgba(180, 12, 4, 1)');
+    x.fillStyle = grad;
+    x.fillRect(0, 0, s, s);
+    this._sprites.danger = c;
+    return c;
+  }
+
   drawScreen() {
-    if (!this.flashes.length) return;
+    if (!this.flashes.length && !this.danger) return;
     const R = this.renderer;
     const ctx = R.ctx;
     const w = R.canvasCssWidth ?? 0;
@@ -1481,6 +1511,14 @@ export class ImpactFx {
     const cx = w / 2;
     const cy = h / 2;
     ctx.save();
+    if (this.danger) {
+      const t = performance.now() / 1000;
+      const rate = 0.7 + this.danger * 0.9;
+      const pulse = this._reducedMotion ? 0.85 : 0.68 + 0.32 * Math.sin(t * TAU * rate);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = Math.min(1, this.danger * 0.72 * pulse);
+      ctx.drawImage(this._dangerSprite(), 0, 0, w, h);
+    }
     for (let i = 0; i < this.flashes.length; i++) {
       const f = this.flashes[i];
       const t = f.age / f.dur;
