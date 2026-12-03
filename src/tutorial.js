@@ -404,7 +404,7 @@ export const TUTORIAL_STEPS = [
   // Step 35: Use the movement token
   {
     target: '#movement-token-inventory',
-    message: 'Click the Movement Token.',
+    message: 'Bought! It went straight into your INVENTORY. Click the Movement Token.',
     arrowSide: 'left',
     offsetX: 0
   },
@@ -486,7 +486,7 @@ export const TUTORIAL_STEPS = [
   // Step 46: Click the upgrade plan
   {
     target: '#upgrade-plan-inventory',
-    message: 'Click the Upgrade Plan.',
+    message: 'Bought! Now click the Upgrade Plan in your INVENTORY.',
     arrowSide: 'left',
     offsetX: 0
   },
@@ -572,7 +572,7 @@ export const TUTORIAL_STEPS = [
   // Step 53: Pick up the bomb (drag starts here)
   {
     target: '#suppression-bomb-to-place-level-1',
-    message: 'Click the Suppression Bomb.',
+    message: 'Bought! Now click the Suppression Bomb in your INVENTORY.',
     arrowSide: 'left',
     offsetX: 0
   },

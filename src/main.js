@@ -1993,6 +1993,22 @@ function init() {
   gameState.showTutorialBlockedNotification = showTutorialBlockedNotification;
 
   // Tutorial mode: block all clicks and mousedowns except restart, exit, or current step target
+  function jumpToTutorialStep(next) {
+    setTutorialProgress(next);
+    saveTutorialState(gameState);
+    requestAnimationFrame(() => updateTutorialArrow());
+  }
+
+  // Repeat purchases after the shield lesson skip the confirm dialog and the inventory-tab step.
+  function tutorialQuickBuy(buyFn, nextStep) {
+    const before = Number(gameState.player.currency) || 0;
+    buyFn();
+    if ((Number(gameState.player.currency) || 0) < before) {
+      if (window.AudioManager) window.AudioManager.playSFX('purchase');
+      jumpToTutorialStep(nextStep);
+    }
+  }
+
   function handleTutorialInputBlock(e) {
     if (!gameState.tutorialMode) return;
     const target = e.target;
@@ -2354,13 +2370,9 @@ function init() {
           requestAnimationFrame(() => updateTutorialArrow());
           return; // Allow through - button will pause the game
         }
-        // Step 30 (shop tab): allow click to switch to shop
-        if (step.target === '#shopTabBtn' && stepIndex === 30) {
-          setTimeout(() => {
-            setTutorialProgress(31);
-            saveTutorialState(gameState);
-            requestAnimationFrame(() => updateTutorialArrow());
-          }, 0);
+        // Repeat shop lessons (30, 41, 53, 62): open straight onto the sub-tab, skipping its click step
+        if (step.target === '#shopTabBtn' && (stepIndex === 30 || stepIndex === 41 || stepIndex === 53 || stepIndex === 62)) {
+          setTimeout(() => jumpToTutorialStep(stepIndex + 2), 0);
           return;
         }
         // Step 32 (movement token): lock the purchase to one token, then confirm
@@ -2370,30 +2382,7 @@ function init() {
             e.preventDefault();
             e.stopPropagation();
             if (e.type !== 'click') return;
-            (async () => {
-              const confirmPromise = showConfirmModal({
-                title: 'Purchase Movement Token?',
-                message: '',
-                confirmText: 'Purchase',
-                cancelText: 'Cancel',
-                itemIcon: `<img src="assets/images/items/movement_token.png" style="width: 64px; height: auto; image-rendering: pixelated;" />`,
-                cost: getMovementTokenShopCost(gameState.player.movementTokensPurchased || 0),
-                maxQuantity: 1,
-                lockQuantity: true,
-              });
-              setTutorialProgress(33);
-              saveTutorialState(gameState);
-              requestAnimationFrame(() => updateTutorialArrow());
-              const confirmed = await confirmPromise;
-              const qty = shopPurchaseQty(confirmed);
-              if (qty) {
-                buyMovementToken(qty);
-              } else {
-                setTutorialProgress(32);
-                saveTutorialState(gameState);
-                requestAnimationFrame(() => updateTutorialArrow());
-              }
-            })();
+            tutorialQuickBuy(() => buyMovementToken(1), 35);
             return;
           }
         }
@@ -2441,31 +2430,7 @@ function init() {
           if (planEl) {
             e.preventDefault();
             e.stopPropagation();
-            (async () => {
-              const purchasedCount = gameState.player.upgradePlansPurchased || 0;
-              const confirmPromise = showConfirmModal({
-                title: 'Purchase Upgrade Plans?',
-                message: '',
-                confirmText: 'Purchase',
-                cancelText: 'Cancel',
-                itemIcon: `<img src="assets/images/items/upgrade_token.png" style="width: 64px; height: auto; image-rendering: pixelated;" />`,
-                cost: getUpgradePlanShopCost(purchasedCount, gameState),
-                maxQuantity: 1,
-                lockQuantity: true,
-              });
-              setTutorialProgress(44);
-              saveTutorialState(gameState);
-              requestAnimationFrame(() => updateTutorialArrow());
-              const confirmed = await confirmPromise;
-              const qty = shopPurchaseQty(confirmed);
-              if (qty) {
-                buyUpgradePlan(qty);
-              } else {
-                setTutorialProgress(43);
-                saveTutorialState(gameState);
-                requestAnimationFrame(() => updateTutorialArrow());
-              }
-            })();
+            tutorialQuickBuy(() => buyUpgradePlan(1), 46);
             return;
           }
         }
@@ -2484,31 +2449,7 @@ function init() {
           if (bombEl) {
             e.preventDefault();
             e.stopPropagation();
-            (async () => {
-              const purchasedCount = getSuppressionBombPurchasesForLevel(gameState, 1);
-              const confirmPromise = showConfirmModal({
-                title: 'Purchase Suppression Bomb?',
-                message: '',
-                confirmText: 'Purchase',
-                cancelText: 'Cancel',
-                itemIcon: `<img src="assets/images/items/suppression_1.png" style="width: 64px; height: auto; image-rendering: pixelated;" />`,
-                cost: getSuppressionBombShopCost(1, purchasedCount, gameState),
-                maxQuantity: 1,
-                lockQuantity: true,
-              });
-              setTutorialProgress(56);
-              saveTutorialState(gameState);
-              requestAnimationFrame(() => updateTutorialArrow());
-              const confirmed = await confirmPromise;
-              const qty = shopPurchaseQty(confirmed);
-              if (qty) {
-                buyShopItemTimes(qty, () => buySuppressionBomb(1));
-              } else {
-                setTutorialProgress(55);
-                saveTutorialState(gameState);
-                requestAnimationFrame(() => updateTutorialArrow());
-              }
-            })();
+            tutorialQuickBuy(() => buyShopItemTimes(1, () => buySuppressionBomb(1)), 58);
             return;
           }
         }
@@ -2518,31 +2459,7 @@ function init() {
           if (powerUpEl) {
             e.preventDefault();
             e.stopPropagation();
-            (async () => {
-              const purchasedCount = getPowerUpShopPurchases(gameState, 'water_pressure');
-              const confirmPromise = showConfirmModal({
-                title: 'Purchase Power-Up?',
-                message: '',
-                confirmText: 'Purchase',
-                cancelText: 'Cancel',
-                itemIcon: `<img src="assets/images/power_ups/water_pressure.png" style="width: 64px; height: auto; image-rendering: pixelated;" />`,
-                cost: getPermanentPowerUpShopPurchaseCost('water_pressure', purchasedCount),
-                maxQuantity: 1,
-                lockQuantity: true,
-              });
-              setTutorialProgress(65);
-              saveTutorialState(gameState);
-              requestAnimationFrame(() => updateTutorialArrow());
-              const confirmed = await confirmPromise;
-              const qty = shopPurchaseQty(confirmed);
-              if (qty) {
-                buyPowerUp('water_pressure', qty);
-              } else {
-                setTutorialProgress(64);
-                saveTutorialState(gameState);
-                requestAnimationFrame(() => updateTutorialArrow());
-              }
-            })();
+            tutorialQuickBuy(() => buyPowerUp('water_pressure', 1), 66);
             return;
           }
         }
