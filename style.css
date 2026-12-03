@@ -13084,9 +13084,10 @@ body.hint-active .water-power-toggle * {
     left: -10%;
     right: -10%;
     bottom: -30%;
-    height: 70%;
-    background: radial-gradient(ellipse at 50% 100%, rgba(255, 110, 40, 0.42), rgba(255, 70, 20, 0.12) 45%, transparent 70%);
+    height: 85%;
+    background: radial-gradient(ellipse at 50% 100%, rgba(255, 120, 40, 0.62), rgba(255, 70, 20, 0.2) 42%, transparent 72%);
     mix-blend-mode: screen;
+    transform-origin: 50% 100%;
     animation: splashFirelight 5.5s ease-in-out infinite;
 }
 
@@ -13115,16 +13116,24 @@ body.hint-active .water-power-toggle * {
     will-change: transform, opacity;
 }
 
+.splash-ember--bokeh {
+    background: radial-gradient(circle, rgba(255, 190, 110, 0.9) 0%, rgba(255, 120, 50, 0.45) 45%, rgba(255, 90, 30, 0) 72%);
+    box-shadow: none;
+    bottom: -40px;
+}
+
 @keyframes splashKenBurns {
     from { transform: scale(1) translate3d(0, 0, 0); }
     to { transform: scale(1.08) translate3d(-1.5%, -1%, 0); }
 }
 
 @keyframes splashFirelight {
-    0%, 100% { opacity: 0.85; }
-    30% { opacity: 1; }
-    55% { opacity: 0.7; }
-    80% { opacity: 0.95; }
+    0%, 100% { opacity: 0.8; transform: scaleY(1); }
+    22% { opacity: 1; transform: scaleY(1.05); }
+    30% { opacity: 0.72; }
+    55% { opacity: 0.95; transform: scaleY(0.97); }
+    68% { opacity: 0.65; }
+    84% { opacity: 1; transform: scaleY(1.03); }
 }
 
 @keyframes splashEmberRise {
@@ -13144,10 +13153,10 @@ body.hint-active .water-power-toggle * {
 }
 
 @keyframes splashTitleFlicker {
-    0%, 100% { text-shadow: 0 0 20px rgba(255, 107, 53, 0.8), 0 0 40px rgba(255, 107, 53, 0.6); }
-    18% { text-shadow: 0 0 24px rgba(255, 130, 60, 0.95), 0 0 52px rgba(255, 100, 40, 0.7); }
-    22% { text-shadow: 0 0 16px rgba(255, 100, 50, 0.7), 0 0 34px rgba(255, 90, 40, 0.5); }
-    60% { text-shadow: 0 0 22px rgba(255, 120, 55, 0.85), 0 0 46px rgba(255, 107, 53, 0.65); }
+    0%, 100% { text-shadow: 0 0 20px rgba(255, 107, 53, 0.85), 0 0 44px rgba(255, 107, 53, 0.6), 0 0 80px rgba(255, 80, 30, 0.25); }
+    18% { text-shadow: 0 0 26px rgba(255, 140, 60, 1), 0 0 58px rgba(255, 100, 40, 0.75), 0 0 100px rgba(255, 80, 30, 0.4); }
+    22% { text-shadow: 0 0 14px rgba(255, 100, 50, 0.65), 0 0 30px rgba(255, 90, 40, 0.45), 0 0 60px rgba(255, 80, 30, 0.15); }
+    60% { text-shadow: 0 0 24px rgba(255, 125, 55, 0.9), 0 0 50px rgba(255, 107, 53, 0.68), 0 0 90px rgba(255, 80, 30, 0.3); }
 }
 
 @keyframes splashBadgeFloat {

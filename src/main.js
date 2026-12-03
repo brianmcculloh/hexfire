@@ -5262,16 +5262,20 @@ function populateSplashEmbers() {
   const host = document.querySelector('#settingsModal .splash-embers');
   if (!host || host.childElementCount) return;
   const frag = document.createDocumentFragment();
-  for (let i = 0; i < 28; i++) {
+  const total = 52;
+  const bokehCount = 8;
+  for (let i = 0; i < total; i++) {
+    const bokeh = i < bokehCount;
     const ember = document.createElement('span');
-    ember.className = 'splash-ember';
-    const dur = 7 + Math.random() * 9;
+    ember.className = bokeh ? 'splash-ember splash-ember--bokeh' : 'splash-ember';
+    const dur = bokeh ? 14 + Math.random() * 10 : 6 + Math.random() * 9;
+    const size = bokeh ? 16 + Math.random() * 22 : 2.5 + Math.random() * 4.5;
     ember.style.setProperty('--x', `${(Math.random() * 100).toFixed(1)}%`);
-    ember.style.setProperty('--s', `${(2.5 + Math.random() * 3.5).toFixed(1)}px`);
+    ember.style.setProperty('--s', `${size.toFixed(1)}px`);
     ember.style.setProperty('--d', `${dur.toFixed(2)}s`);
     ember.style.setProperty('--delay', `${(-Math.random() * dur).toFixed(2)}s`);
-    ember.style.setProperty('--dx', `${Math.round((Math.random() - 0.5) * 160)}px`);
-    ember.style.setProperty('--o', (0.45 + Math.random() * 0.5).toFixed(2));
+    ember.style.setProperty('--dx', `${Math.round((Math.random() - 0.5) * (bokeh ? 260 : 180))}px`);
+    ember.style.setProperty('--o', (bokeh ? 0.18 + Math.random() * 0.17 : 0.55 + Math.random() * 0.45).toFixed(2));
     frag.appendChild(ember);
   }
   host.appendChild(frag);
