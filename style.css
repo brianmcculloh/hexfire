@@ -6177,7 +6177,11 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 @keyframes gameModalContentFadeIn {
     from {
         opacity: 0;
-        transform: translateY(14px);
+        transform: translateY(14px) scale(0.965);
+    }
+    65% {
+        opacity: 1;
+        transform: translateY(-2px) scale(1.006);
     }
     to {
         opacity: 1;
@@ -6192,7 +6196,7 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     }
     to {
         opacity: 0;
-        transform: translateY(14px);
+        transform: translateY(10px) scale(0.98);
     }
 }
 
@@ -13045,6 +13049,141 @@ body.hint-active .water-power-toggle * {
     inset: 0;
     background: rgba(0, 0, 0, 0.85);
     pointer-events: none;
+}
+
+/* Main menu ambience: drifting art, firelight from below, rising embers, vignette.
+   Lives inside #settingsModal so it costs nothing once the menu is hidden. */
+#settingsModal {
+    background-image: none;
+    overflow: hidden;
+}
+
+#settingsModal::before {
+    display: none;
+}
+
+.splash-ambient {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+.splash-ambient-bg {
+    position: absolute;
+    inset: -4%;
+    background: #000 url('assets/images/backgrounds/group30.png') center / cover no-repeat;
+    filter: brightness(0.32) saturate(1.1);
+    animation: splashKenBurns 48s ease-in-out infinite alternate;
+    will-change: transform;
+}
+
+.splash-ambient-glow {
+    position: absolute;
+    left: -10%;
+    right: -10%;
+    bottom: -30%;
+    height: 70%;
+    background: radial-gradient(ellipse at 50% 100%, rgba(255, 110, 40, 0.42), rgba(255, 70, 20, 0.12) 45%, transparent 70%);
+    mix-blend-mode: screen;
+    animation: splashFirelight 5.5s ease-in-out infinite;
+}
+
+.splash-ambient-vignette {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at 50% 45%, rgba(0, 0, 0, 0.25) 0%, rgba(0, 0, 0, 0.6) 55%, rgba(0, 0, 0, 0.92) 100%);
+}
+
+.splash-embers {
+    position: absolute;
+    inset: 0;
+}
+
+.splash-ember {
+    position: absolute;
+    bottom: -12px;
+    left: var(--x, 50%);
+    width: var(--s, 4px);
+    height: var(--s, 4px);
+    border-radius: 50%;
+    background: radial-gradient(circle, #fff6d8 0%, #ffc060 40%, #ff7a28 75%);
+    box-shadow: 0 0 8px 2px rgba(255, 120, 40, 0.7);
+    opacity: 0;
+    animation: splashEmberRise var(--d, 9s) linear var(--delay, 0s) infinite;
+    will-change: transform, opacity;
+}
+
+@keyframes splashKenBurns {
+    from { transform: scale(1) translate3d(0, 0, 0); }
+    to { transform: scale(1.08) translate3d(-1.5%, -1%, 0); }
+}
+
+@keyframes splashFirelight {
+    0%, 100% { opacity: 0.85; }
+    30% { opacity: 1; }
+    55% { opacity: 0.7; }
+    80% { opacity: 0.95; }
+}
+
+@keyframes splashEmberRise {
+    0% { transform: translate3d(0, 0, 0) scale(1); opacity: 0; }
+    10% { opacity: var(--o, 0.9); }
+    70% { opacity: calc(var(--o, 0.9) * 0.6); }
+    100% { transform: translate3d(var(--dx, 20px), -105vh, 0) scale(0.35); opacity: 0; }
+}
+
+.splash-title {
+    animation: splashTitleFlicker 4.2s ease-in-out infinite;
+}
+
+.splash-title .hexfire-logo-icon {
+    animation: splashBadgeFloat 5s ease-in-out infinite;
+    filter: drop-shadow(0 6px 14px rgba(255, 110, 40, 0.45));
+}
+
+@keyframes splashTitleFlicker {
+    0%, 100% { text-shadow: 0 0 20px rgba(255, 107, 53, 0.8), 0 0 40px rgba(255, 107, 53, 0.6); }
+    18% { text-shadow: 0 0 24px rgba(255, 130, 60, 0.95), 0 0 52px rgba(255, 100, 40, 0.7); }
+    22% { text-shadow: 0 0 16px rgba(255, 100, 50, 0.7), 0 0 34px rgba(255, 90, 40, 0.5); }
+    60% { text-shadow: 0 0 22px rgba(255, 120, 55, 0.85), 0 0 46px rgba(255, 107, 53, 0.65); }
+}
+
+@keyframes splashBadgeFloat {
+    0%, 100% { transform: translateY(0) rotate(-2deg); }
+    50% { transform: translateY(-5px) rotate(2deg); }
+}
+
+#settingsModal.active .splash-buttons > *,
+#settingsModal.active .splash-description {
+    animation: splashItemIn 0.5s cubic-bezier(0.2, 0.8, 0.25, 1.1) backwards;
+}
+
+#settingsModal.active .splash-description { animation-delay: 0.05s; }
+#settingsModal.active .splash-buttons > *:nth-child(1) { animation-delay: 0.1s; }
+#settingsModal.active .splash-buttons > *:nth-child(2) { animation-delay: 0.15s; }
+#settingsModal.active .splash-buttons > *:nth-child(3) { animation-delay: 0.2s; }
+#settingsModal.active .splash-buttons > *:nth-child(4) { animation-delay: 0.26s; }
+#settingsModal.active .splash-buttons > *:nth-child(5) { animation-delay: 0.32s; }
+#settingsModal.active .splash-buttons > *:nth-child(6) { animation-delay: 0.38s; }
+
+@keyframes splashItemIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .splash-ambient-bg,
+    .splash-ambient-glow,
+    .splash-ember,
+    .splash-title,
+    .splash-title .hexfire-logo-icon,
+    #settingsModal.active .splash-buttons > *,
+    #settingsModal.active .splash-description {
+        animation: none;
+    }
+    .splash-ember { display: none; }
 }
 
 .story-screen-container {

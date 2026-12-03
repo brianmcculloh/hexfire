@@ -5255,6 +5255,26 @@ function syncSplashGameVersion() {
   if (el) {
     el.textContent = `v${CONFIG.GAME_VERSION}`;
   }
+  populateSplashEmbers();
+}
+
+function populateSplashEmbers() {
+  const host = document.querySelector('#settingsModal .splash-embers');
+  if (!host || host.childElementCount) return;
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < 28; i++) {
+    const ember = document.createElement('span');
+    ember.className = 'splash-ember';
+    const dur = 7 + Math.random() * 9;
+    ember.style.setProperty('--x', `${(Math.random() * 100).toFixed(1)}%`);
+    ember.style.setProperty('--s', `${(2.5 + Math.random() * 3.5).toFixed(1)}px`);
+    ember.style.setProperty('--d', `${dur.toFixed(2)}s`);
+    ember.style.setProperty('--delay', `${(-Math.random() * dur).toFixed(2)}s`);
+    ember.style.setProperty('--dx', `${Math.round((Math.random() - 0.5) * 160)}px`);
+    ember.style.setProperty('--o', (0.45 + Math.random() * 0.5).toFixed(2));
+    frag.appendChild(ember);
+  }
+  host.appendChild(frag);
 }
 
 async function loadUpdateLogIntoPanel() {
