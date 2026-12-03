@@ -99,6 +99,7 @@ import {
   getTotalRunFiresExtinguished,
   migrateRunHistoryStorage,
 } from './systems/runStatsSystem.js';
+import { buildRunHighlightsHtml, collectRunHighlights, playRunHighlightsReveal } from './utils/runHighlights.js';
 import {
   getPerfectWaveCount,
   getStarRatingHudTooltipHtml,
@@ -16501,6 +16502,7 @@ function reopenGameOverModal() {
       modalInner.style.pointerEvents = 'auto';
       modalInner.classList.add('modal-upgrade-token', 'modal-no-frame');
     }
+    playRunHighlightsReveal(modal, 0, { countUp: false });
     return;
   }
   const modal = document.getElementById('gameOverModal');
@@ -16508,6 +16510,7 @@ function reopenGameOverModal() {
   const modalInner = modal.querySelector('.modal');
   modal.classList.remove('game-over-slow-enter');
   openModalOverlay(modal, { extraAdd: ['upgrade-token-mask'] });
+  playRunHighlightsReveal(modal, 0, { countUp: false });
   if (modalInner) {
     modalInner.classList.add('modal-upgrade-token', 'modal-no-frame');
   }
@@ -16621,6 +16624,11 @@ function handleGameOver() {
   const finalScore = gameState.player.score ?? 0;
   void submitRunToLeaderboards();
   gameState.runStats?.finalizeWaveGroup30Outcome?.(gameState);
+  gameState.runStats?.noteDebugModeIfOn?.();
+  const runHighlights = collectRunHighlights(gameState, {
+    finalScore,
+    finalWave: gameState.wave?.number,
+  });
   appendRunToHistory(gameState.runStats, {
     outcome: 'game_over',
     finalScore,
@@ -16679,6 +16687,7 @@ function handleGameOver() {
             ${formatGameOverIconStatLine('Perfects', assetUrl(PERFECT_MEDAL_SRC), getPerfectWaveCount(gameState), { multiplier: true })}
             ${formatGameOverStatLine('Final Score', finalScore.toLocaleString())}
           </div>
+          ${buildRunHighlightsHtml(runHighlights)}
           <div class="modal-choices game-over-stats-actions">
             <div class="game-over-stats-actions-row">
               <button class="choice-btn cta-button cta-orange" id="gameOverViewMapBtn">VIEW MAP</button>
@@ -16704,6 +16713,7 @@ function handleGameOver() {
       modal.classList.add('game-over-slow-enter');
       openModalOverlay(modal, { extraAdd: ['upgrade-token-mask'] });
     }
+    playRunHighlightsReveal(statsDiv, 3800);
     
     // Setup overlay click handler - clicking outside modal closes it
     if (modal._gameOverOverlayClick) {

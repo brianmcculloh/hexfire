@@ -9723,7 +9723,7 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     border-color: #2196F3;
     background: rgba(255, 255, 255, 0.15);
 }
-#gameOverModal .game-over-stats-frame
+
 .rename-input::placeholder {
     color: rgba(255, 255, 255, 0.5);
 }
@@ -9837,6 +9837,206 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 #gameOverModal .game-over-stat-icon--perfect {
     width: 26px;
     height: 26px;
+}
+
+/* Run highlights strip (game over + wave 30 final stand) */
+.run-highlights {
+    --hl-delay: 0ms;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    text-align: center;
+}
+
+.run-highlights-title {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: rgba(190, 220, 255, 0.75);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.run-highlights-title::before,
+.run-highlights-title::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(120, 190, 255, 0.5), transparent);
+}
+
+.run-highlights-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    padding-top: 6px;
+}
+
+.run-highlight-card {
+    --hl-color: #28DFFF;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 13px 4px 10px;
+    border-radius: 10px;
+    background:
+        radial-gradient(120% 80% at 50% 0%, color-mix(in srgb, var(--hl-color) 22%, transparent), transparent 70%),
+        linear-gradient(180deg, rgba(14, 26, 52, 0.95), rgba(6, 12, 28, 0.95));
+    border: 1px solid color-mix(in srgb, var(--hl-color) 45%, transparent);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 14px rgba(0, 0, 0, 0.45);
+    overflow: hidden;
+}
+
+.run-highlight-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 12%;
+    right: 12%;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--hl-color);
+    box-shadow: 0 0 10px var(--hl-color);
+}
+
+.run-highlight-card--empty {
+    filter: saturate(0.35) brightness(0.8);
+}
+
+.run-highlight-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+    text-transform: uppercase;
+    color: rgba(220, 235, 255, 0.7);
+}
+
+.run-highlight-value {
+    font-size: 24px;
+    font-weight: 800;
+    line-height: 1.15;
+    color: #fff;
+    text-shadow: 0 0 12px color-mix(in srgb, var(--hl-color) 70%, transparent);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.run-highlight-value small {
+    font-size: 12px;
+    font-weight: 700;
+    margin-left: 3px;
+    opacity: 0.75;
+}
+
+.run-highlight-value--empty {
+    color: rgba(255, 255, 255, 0.45);
+    text-shadow: none;
+}
+
+.run-highlight-sub {
+    font-size: 11px;
+    line-height: 1.25;
+    color: var(--hl-color);
+    font-weight: 600;
+    min-height: 14px;
+}
+
+.run-highlight-card--empty .run-highlight-sub {
+    color: rgba(200, 215, 235, 0.6);
+    font-weight: 500;
+}
+
+.run-highlight-card--best {
+    border-color: #ffd166;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 18px rgba(255, 200, 80, 0.35), 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+
+.run-highlight-card--best {
+    overflow: visible;
+}
+
+.run-highlight-card--best::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(105deg, transparent 40%, rgba(255, 240, 200, 0.35) 50%, transparent 60%) no-repeat;
+    background-size: 300% 100%;
+    background-position: 150% 0;
+    pointer-events: none;
+}
+
+.run-highlight-best {
+    position: absolute;
+    top: -9px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1;
+    background: linear-gradient(180deg, #ffe08a, #ffb703);
+    color: #3a2000;
+    font-size: 9px;
+    font-weight: 900;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    padding: 2px 7px;
+    border-radius: 999px;
+    box-shadow: 0 0 10px rgba(255, 190, 60, 0.6), 0 2px 4px rgba(0, 0, 0, 0.5);
+}
+
+.run-highlights--reveal .run-highlights-title {
+    animation: runHighlightIn 0.5s ease-out var(--hl-delay) backwards;
+}
+
+.run-highlights--reveal .run-highlight-card {
+    animation: runHighlightCardIn 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards;
+}
+
+.run-highlights--reveal .run-highlight-card:nth-child(1) { animation-delay: calc(var(--hl-delay) + 80ms); }
+.run-highlights--reveal .run-highlight-card:nth-child(2) { animation-delay: calc(var(--hl-delay) + 180ms); }
+.run-highlights--reveal .run-highlight-card:nth-child(3) { animation-delay: calc(var(--hl-delay) + 280ms); }
+.run-highlights--reveal .run-highlight-card:nth-child(4) { animation-delay: calc(var(--hl-delay) + 380ms); }
+
+.run-highlights--reveal .run-highlight-card--best::after {
+    animation: runHighlightShine 2.8s ease-in-out calc(var(--hl-delay) + 1.4s) infinite;
+}
+
+.run-highlights--reveal .run-highlight-best {
+    animation: runHighlightBadgeIn 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.5) calc(var(--hl-delay) + 1.3s) backwards;
+}
+
+@keyframes runHighlightIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes runHighlightCardIn {
+    from { opacity: 0; transform: translateY(12px) scale(0.9); }
+    to { opacity: 1; transform: none; }
+}
+
+@keyframes runHighlightShine {
+    0% { background-position: 150% 0; }
+    45%, 100% { background-position: -50% 0; }
+}
+
+@keyframes runHighlightBadgeIn {
+    from { opacity: 0; transform: translateX(-50%) scale(2); }
+    to { opacity: 1; transform: translateX(-50%) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .run-highlights--reveal .run-highlights-title,
+    .run-highlights--reveal .run-highlight-card,
+    .run-highlights--reveal .run-highlight-card--best::after,
+    .run-highlights--reveal .run-highlight-best {
+        animation: none;
+    }
 }
 
 /* Same button layout for one- and two-column game over: VIEW MAP | RUN HISTORY, then MAIN MENU full width */
