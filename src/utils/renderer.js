@@ -20,6 +20,7 @@ import { createBossAbilityFloatElement, getBossAbilityFontSize } from './bossAbi
 import { axialToPixel, pixelToAxial, getHexVertices, getDirectionAngle, getDirectionAngle12, getHexInDirection, getHexLineFromAngle, getSpreadTowerTargets, getSpreadTowerSprayEndpoints, getNeighbors, getHexesInRadius, getHexesInRing, isInBounds, parseHexKey } from './hexMath.js';
 import { getAutoShieldTossQueue, getShieldTossSpriteFilename } from './autoShieldToss.js';
 import { GlSpriteLayer } from './glSpriteLayer.js';
+import { ImpactFx } from './impactFx.js';
 
 function getSpawnerDrawColor(hex) {
   if (hex.fireSpawnerType === CONFIG.FIRE_TYPE_BLACKFYRE) {
@@ -573,6 +574,8 @@ export class Renderer {
     this.dungeonGeysers = [];
     /** Flood geyser particle counts + visual size (game is paused during this FX). */
     this.dungeonGeyserFxScale = 1.25;
+    /** Shared impact layer: camera kick, shockwaves, god rays, hex aftermath decals. */
+    this.impactFx = new ImpactFx(this);
     /** @type {Map<string|number, number>} last consumed pulseBurstId per tower */
     this._pulsingLastBurstIdByTower = new Map();
     // Hex flash effects (keyed by hex coord string)
@@ -4506,6 +4509,13 @@ export class Renderer {
           ? 'sentinel-chartreuse'
           : 'bomber-fuchsia';
 
+    this.impactFx.bombImpact(
+      centerQ,
+      centerR,
+      impactHexes,
+      isCharge ? [120, 255, 140] : isPerimeter ? [110, 200, 255] : isSentinel ? [215, 255, 170] : [255, 150, 235]
+    );
+
     const flashStart = performance.now();
     const flashDuration = 280;
     for (let i = 0; i < impactHexes.length; i++) {
@@ -5668,6 +5678,7 @@ export class Renderer {
    * @param {string} itemType - Type of item destroyed ('tower', 'town', 'waterTank', 'tempPowerUp', 'mysteryItem', 'currencyItem')
    */
   spawnFireExplosionParticles(q, r, itemType = 'tower') {
+    this.impactFx.fireBurst(q, r, itemType);
     const { x, y } = axialToPixel(q, r);
     const centerX = x + this.offsetX;
     const centerY = y + this.offsetY;
@@ -6436,6 +6447,7 @@ export class Renderer {
       this.updateBomberBlasts(deltaTime);
     }
     this.updateDungeonFloodGeysers(deltaTime);
+    this.impactFx.update(deltaTime);
     
     // Note: Hex flash effects are now drawn in gameLoop.js for proper z-index
   }
@@ -7609,6 +7621,7 @@ export class Renderer {
    * @param {number} r - Hex r coordinate
    */
   spawnPowerUpCollectionParticles(q, r) {
+    this.impactFx.lootPop(q, r, [150, 230, 255]);
     const explosionId = `powerup_collection_${q}_${r}_${Date.now()}`;
     if (!this.explosionParticles.has(explosionId)) {
       this.explosionParticles.set(explosionId, []);
@@ -7674,6 +7687,7 @@ export class Renderer {
    * @param {number} r - Hex r coordinate
    */
   spawnBonusItemCollectionParticles(q, r) {
+    this.impactFx.lootPop(q, r);
     const explosionId = `bonus_item_collection_${q}_${r}_${Date.now()}`;
     if (!this.explosionParticles.has(explosionId)) {
       this.explosionParticles.set(explosionId, []);
@@ -7741,8 +7755,16 @@ export class Renderer {
    * @param {number} q
    * @param {number} r
    */
-  spawnDungeonFloodGeyser(q, r) {
+  spawnDungeonFloodGeyser(q, r, options = {}) {
     if (CONFIG.DISABLE_ALL_WATER_EFFECTS) return;
+
+    let shardSprite = null;
+    const img = options.sprite ? this.getItemSprite(options.sprite) : null;
+    if (img?.complete && img.naturalWidth > 0) {
+      const w = CONFIG.HEX_RADIUS * 1.2555 * (CONFIG.MAP_DUNGEON_SPRITE_SCALE ?? 1);
+      shardSprite = { img, w, h: (img.naturalHeight / img.naturalWidth) * w };
+    }
+    this.impactFx.dungeonBurst(q, r, shardSprite);
 
     const hexKey = `${q},${r}`;
     this.hexFlashes.set(hexKey, {
@@ -8372,14 +8394,20 @@ export class Renderer {
   /** Begin canvas transform so subsequent world draws zoom around viewport center. */
   beginWorldZoomTransform() {
     const z = this.getMapZoom();
-    if (z === 1) {
+    const kick = this.impactFx?.getCameraOffset();
+    if (z === 1 && !kick) {
       this._worldZoomTransformActive = false;
       return;
     }
     const cx = (this.canvasCssWidth ?? 0) / 2;
     const cy = (this.canvasCssHeight ?? 0) / 2;
     this.ctx.save();
-    this.ctx.translate(cx, cy);
+    if (kick) {
+      this.ctx.translate(cx + kick.x, cy + kick.y);
+      this.ctx.rotate(kick.rot);
+    } else {
+      this.ctx.translate(cx, cy);
+    }
     this.ctx.scale(z, z);
     this.ctx.translate(-cx, -cy);
     this._worldZoomTransformActive = true;
@@ -14111,6 +14139,7 @@ export class Renderer {
   spawnSuppressionBombExplosionParticles(bomb, impactHexes) {
     if (CONFIG.DISABLE_ALL_WATER_EFFECTS) return; // Diagnostic: no suppression gas particles
     if (!bomb || !impactHexes || impactHexes.length === 0) return;
+    this.impactFx.frostBlast(bomb.q, bomb.r, impactHexes, bomb.level || 1);
     const explosionId = `suppression_explosion_${bomb.id}`;
     // Mark group in explosionParticles so updater renders it
     if (!this.explosionParticles.has(explosionId)) {
@@ -14193,6 +14222,7 @@ export class Renderer {
    */
   spawnWaterTankExplosionParticles(tank, explosionHexes) {
     if (!tank || !explosionHexes || explosionHexes.length === 0) return;
+    this.impactFx.waterBlast(tank.q, tank.r, explosionHexes);
     const explosionId = `water_tank_explosion_${tank.id}`;
     if (!this.explosionParticles.has(explosionId)) {
       this.explosionParticles.set(explosionId, []);
@@ -14311,6 +14341,57 @@ export class Renderer {
     }
   }
 
+  /** Hex-shaped flash: hot center, softer body, thin bright rim. Baked per color. */
+  _flashHex(x, y, r, g, b, alpha) {
+    if (!(alpha > 0.004)) return;
+    r = Math.round(r); g = Math.round(g); b = Math.round(b);
+    const key = (r << 16) | (g << 8) | b;
+    if (!this._flashHexSprites) this._flashHexSprites = new Map();
+    let spr = this._flashHexSprites.get(key);
+    if (!spr) {
+      if (this._flashHexSprites.size > 64) this._flashHexSprites.clear();
+      const R = CONFIG.HEX_RADIUS;
+      const s = 2;
+      const pad = 2;
+      const w = Math.ceil((R + pad) * 2 * s);
+      spr = document.createElement('canvas');
+      spr.width = w;
+      spr.height = w;
+      const c = spr.getContext('2d');
+      c.scale(s, s);
+      c.translate(R + pad, R + pad);
+      c.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 180) * (60 * i - 30);
+        const px = R * Math.cos(a);
+        const py = R * Math.sin(a);
+        if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+      }
+      c.closePath();
+      const grad = c.createRadialGradient(0, 0, 0, 0, 0, R);
+      const lr = Math.min(255, r + (255 - r) * 0.45);
+      const lg = Math.min(255, g + (255 - g) * 0.45);
+      const lb = Math.min(255, b + (255 - b) * 0.45);
+      grad.addColorStop(0, `rgba(${lr | 0},${lg | 0},${lb | 0},1)`);
+      grad.addColorStop(0.45, `rgba(${r},${g},${b},0.72)`);
+      grad.addColorStop(1, `rgba(${r},${g},${b},0.3)`);
+      c.fillStyle = grad;
+      c.fill();
+      c.save();
+      c.clip();
+      c.strokeStyle = `rgba(${lr | 0},${lg | 0},${lb | 0},0.9)`;
+      c.lineWidth = 3.2;
+      c.stroke();
+      c.restore();
+      this._flashHexSprites.set(key, spr);
+    }
+    const half = spr.width / 4;
+    const prev = this.ctx.globalAlpha;
+    this.ctx.globalAlpha = prev * Math.min(1, alpha);
+    this.ctx.drawImage(spr, x - half, y - half, half * 2, half * 2);
+    this.ctx.globalAlpha = prev;
+  }
+
   /**
    * Update and draw hex flash effects
    */
@@ -14335,8 +14416,8 @@ export class Renderer {
       const screenY = y + this.offsetY;
       
       // Calculate flash intensity (fade out)
-      const intensity = 1 - progress;
-      const pulse = 0.5 + 0.5 * Math.sin(elapsed * 0.015); // Slower, more noticeable pulse
+      const intensity = Math.pow(1 - progress, 1.35);
+      const pulse = 0.62 + 0.38 * Math.sin(elapsed * 0.015);
       
       // Draw flash overlay
       const isTowerExplosionFlash = flash.color === 'bomber-violet'
@@ -14350,104 +14431,104 @@ export class Renderer {
         const opacityScale = flash.opacityScale ?? 1;
         // Blue explosion flash
         const alpha = intensity * pulse * 0.8 * opacityScale;
-        this.drawHex(screenX, screenY, `rgba(0, 150, 255, ${alpha})`, null);
+        this._flashHex(screenX, screenY, 0, 150, 255, alpha);
         
         // White center burst
         const whiteAlpha = intensity * pulse * 0.6 * opacityScale;
-        this.drawHex(screenX, screenY, `rgba(255, 255, 255, ${whiteAlpha})`, null);
+        this._flashHex(screenX, screenY, 255, 255, 255, whiteAlpha);
       } else if (flash.color === 'bomber-violet' || flash.color === 'bomber-fuchsia') {
         const opacityScale = (flash.opacityScale ?? 1) * explosionDim * bombTowerDim;
         const [or, og, ob] = this._toneBomberWaterColor(255, 50, 210, 1);
         const alpha = intensity * pulse * 0.9 * opacityScale;
-        this.drawHex(screenX, screenY, `rgba(${or}, ${og}, ${ob}, ${alpha})`, null);
+        this._flashHex(screenX, screenY, or, og, ob, alpha);
         const [cr, cg, cb] = this._toneBomberWaterColor(255, 160, 240, 1, BOMBER_WATER_CORE_BRIGHTNESS_LIFT);
         const centerAlpha = intensity * pulse * 0.72 * opacityScale;
-        this.drawHex(screenX, screenY, `rgba(${cr}, ${cg}, ${cb}, ${centerAlpha})`, null);
-        const whiteAlpha = intensity * pulse * 0.48 * opacityScale;
-        this.drawHex(screenX, screenY, `rgba(255, 255, 255, ${whiteAlpha})`, null);
+        this._flashHex(screenX, screenY, cr, cg, cb, centerAlpha);
+        const whiteAlpha = intensity * pulse * 0.26 * opacityScale;
+        this._flashHex(screenX, screenY, 255, 255, 255, whiteAlpha);
       } else if (flash.color === 'sentinel-chartreuse') {
         const opacityScale = (flash.opacityScale ?? 1) * explosionDim * bombTowerDim;
         const alpha = intensity * pulse * 0.82 * opacityScale;
-        this.drawHex(screenX, screenY, `rgba(200, 255, 160, ${alpha})`, null);
+        this._flashHex(screenX, screenY, 200, 255, 160, alpha);
         const centerAlpha = intensity * pulse * 0.62 * opacityScale;
-        this.drawHex(screenX, screenY, `rgba(235, 255, 200, ${centerAlpha})`, null);
+        this._flashHex(screenX, screenY, 235, 255, 200, centerAlpha);
       } else if (flash.color === 'perimeter-blue') {
         const opacityScale = (flash.opacityScale ?? 1) * explosionDim;
         const alpha = intensity * pulse * 0.86 * opacityScale;
-        this.drawHex(screenX, screenY, `rgba(15, 160, 255, ${alpha})`, null);
+        this._flashHex(screenX, screenY, 15, 160, 255, alpha);
         const centerAlpha = intensity * pulse * 0.66 * opacityScale;
-        this.drawHex(screenX, screenY, `rgba(100, 220, 255, ${centerAlpha})`, null);
+        this._flashHex(screenX, screenY, 100, 220, 255, centerAlpha);
       } else if (flash.color === 'charge-green') {
         const opacityScale = (flash.opacityScale ?? 1) * explosionDim * bombTowerDim;
         const alpha = intensity * pulse * 0.86 * opacityScale;
-        this.drawHex(screenX, screenY, `rgba(60, 255, 80, ${alpha})`, null);
+        this._flashHex(screenX, screenY, 60, 255, 80, alpha);
         const centerAlpha = intensity * pulse * 0.66 * opacityScale;
-        this.drawHex(screenX, screenY, `rgba(180, 255, 150, ${centerAlpha})`, null);
+        this._flashHex(screenX, screenY, 180, 255, 150, centerAlpha);
       } else if (flash.color === 'cyan') {
         // Cyan water tank explosion flash
         const alpha = intensity * pulse * 0.85; // More opaque
-        this.drawHex(screenX, screenY, `rgba(0, 255, 255, ${alpha})`, null);
+        this._flashHex(screenX, screenY, 0, 255, 255, alpha);
         
         // White center burst
         const whiteAlpha = intensity * pulse * 0.65; // More opaque
-        this.drawHex(screenX, screenY, `rgba(255, 255, 255, ${whiteAlpha})`, null);
+        this._flashHex(screenX, screenY, 255, 255, 255, whiteAlpha);
       } else if (flash.color === 'white') {
         // White suppression gas flash
         const alpha = intensity * pulse * 0.9; // More opaque for suppression gas
-        this.drawHex(screenX, screenY, `rgba(255, 255, 255, ${alpha})`, null);
+        this._flashHex(screenX, screenY, 255, 255, 255, alpha);
         
         // Subtle blue center burst for suppression gas
         const blueAlpha = intensity * pulse * 0.4; // Less opaque blue center
-        this.drawHex(screenX, screenY, `rgba(200, 230, 255, ${blueAlpha})`, null);
+        this._flashHex(screenX, screenY, 200, 230, 255, blueAlpha);
       } else if (flash.color === 'extinguish') {
         // Blue-white extinguish steam effect flash
         const alpha = intensity * pulse * 0.7; // Soothing blue-white glow
-        this.drawHex(screenX, screenY, `rgba(150, 220, 255, ${alpha})`, null);
+        this._flashHex(screenX, screenY, 150, 220, 255, alpha);
         
         // White center burst
         const whiteAlpha = intensity * pulse * 0.5;
-        this.drawHex(screenX, screenY, `rgba(255, 255, 255, ${whiteAlpha})`, null);
+        this._flashHex(screenX, screenY, 255, 255, 255, whiteAlpha);
       } else if (flash.color === 'destroyed') {
         // Gray/dark poof effect for water tank destroyed by fire
         const alpha = intensity * pulse * 0.6; // Dark gray smoke effect
-        this.drawHex(screenX, screenY, `rgba(80, 80, 80, ${alpha})`, null);
+        this._flashHex(screenX, screenY, 80, 80, 80, alpha);
         
         // Darker center burst
         const darkAlpha = intensity * pulse * 0.4;
-        this.drawHex(screenX, screenY, `rgba(40, 40, 40, ${darkAlpha})`, null);
+        this._flashHex(screenX, screenY, 40, 40, 40, darkAlpha);
       } else if (flash.color === 'bonusSparkle') {
         // Soft pale sparkle for non-player-placed items (mystery, currency, temp power-ups, etc.)
         const alpha = intensity * pulse * 0.35;
-        this.drawHex(screenX, screenY, `rgba(220, 240, 255, ${alpha})`, null);
+        this._flashHex(screenX, screenY, 220, 240, 255, alpha);
       } else if (flash.color === 'sixagon-place') {
         const opacityScale = flash.opacityScale ?? 1;
         const alpha = intensity * (0.55 + pulse * 0.45) * 0.72 * opacityScale;
-        this.drawHex(screenX, screenY, `rgba(100, 210, 255, ${alpha})`, null);
+        this._flashHex(screenX, screenY, 100, 210, 255, alpha);
         const coreAlpha = intensity * (0.5 + pulse * 0.5) * 0.55 * opacityScale;
-        this.drawHex(screenX, screenY, `rgba(220, 248, 255, ${coreAlpha})`, null);
+        this._flashHex(screenX, screenY, 220, 248, 255, coreAlpha);
       } else if (flash.color === 'fire') {
         // Fire explosion effect (red/orange/yellow)
         const redAlpha = intensity * pulse * 0.8;
-        this.drawHex(screenX, screenY, `rgba(255, 100, 0, ${redAlpha})`, null);
+        this._flashHex(screenX, screenY, 255, 100, 0, redAlpha);
         
         // Bright center burst (yellow/white)
         const centerAlpha = intensity * pulse * 0.6;
-        this.drawHex(screenX, screenY, `rgba(255, 220, 100, ${centerAlpha})`, null);
+        this._flashHex(screenX, screenY, 255, 220, 100, centerAlpha);
         
         // Outer glow (red)
         const glowAlpha = intensity * pulse * 0.4;
-        this.drawHex(screenX, screenY, `rgba(255, 50, 0, ${glowAlpha})`, null);
+        this._flashHex(screenX, screenY, 255, 50, 0, glowAlpha);
       } else if (flash.color === 'vortex-super') {
         const opacityScale = flash.opacityScale ?? 1;
         const ringPulse = 0.65 + 0.35 * Math.sin(elapsed * 0.022);
         const purpleAlpha = intensity * pulse * 0.42 * opacityScale;
-        this.drawHex(screenX, screenY, `rgba(130, 70, 220, ${purpleAlpha})`, null);
+        this._flashHex(screenX, screenY, 130, 70, 220, purpleAlpha);
         const whiteAlpha = intensity * ringPulse * 0.82 * opacityScale;
-        this.drawHex(screenX, screenY, `rgba(255, 255, 255, ${whiteAlpha})`, null);
+        this._flashHex(screenX, screenY, 255, 255, 255, whiteAlpha);
         const coreAlpha = intensity * ringPulse * 0.92 * opacityScale;
-        this.drawHex(screenX, screenY, `rgba(255, 255, 255, ${coreAlpha})`, null);
+        this._flashHex(screenX, screenY, 255, 255, 255, coreAlpha);
         const outerAlpha = intensity * (0.35 + ringPulse * 0.2) * 0.35 * opacityScale;
-        this.drawHex(screenX, screenY, `rgba(80, 24, 140, ${outerAlpha})`, null);
+        this._flashHex(screenX, screenY, 80, 24, 140, outerAlpha);
       }
     });
     
@@ -14473,6 +14554,7 @@ export class Renderer {
       CONFIG.FIRE_TYPE_BLACKFYRE,
     ];
     const fireIntensity = fireTypes.indexOf(fireType) + 1;
+    this.impactFx.extinguish(q, r, fireIntensity);
     
     // Flash effect scales with fire strength
     const baseDuration = 400; // ms for cinder (intensity 1)
@@ -14880,6 +14962,7 @@ export class Renderer {
     // Boss-vortex bolts stay visible 2× normal (900ms vs 300ms) with standard-ish geometry.
     const isSuper = options?.super === true;
     const boltDuration = isSuper ? 900 : 300;
+    if (isSuper) this.impactFx.superBolt(q, r);
 
     // Calculate starting point from top of screen (above viewport)
     // Start from y=0 (top of canvas) or slightly above for better visual
@@ -15342,6 +15425,7 @@ export class Renderer {
    * @param {number} r
    */
   spawnEmpBlastOriginFlash(q, r) {
+    this.impactFx.empBlast(q, r);
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this.hexFlashes?.set(`${q},${r}`, {
       startTime: now,
@@ -15790,7 +15874,7 @@ export class Renderer {
       // Draw impact flash at the target hex (using recalculated position)
       const flashReach = strike.super ? 4.2 : 1.5;
       const flashSize = CONFIG.HEX_RADIUS * (flashReach - progress * (strike.super ? 0.35 : 0.5));
-      const flashAlpha = alpha * (strike.super ? 1.25 : 0.6);
+      const flashAlpha = alpha * (strike.super ? 0.9 : 0.6);
       
       // Outer flash - use fire color
       const flashGradient = this.ctx.createRadialGradient(
@@ -15821,7 +15905,8 @@ export class Renderer {
           targetX, targetY, 0,
           targetX, targetY, flashSize * 0.55,
         );
-        whiteBurst.addColorStop(0, `rgba(255, 255, 255, ${flashAlpha * 0.95})`);
+        whiteBurst.addColorStop(0, `rgba(255, 255, 255, ${flashAlpha * 0.7})`);
+        whiteBurst.addColorStop(0.35, `rgba(240, 220, 255, ${flashAlpha * 0.3})`);
         whiteBurst.addColorStop(1, 'rgba(255, 255, 255, 0)');
         this.ctx.fillStyle = whiteBurst;
         this.ctx.beginPath();
@@ -20300,7 +20385,13 @@ export class Renderer {
       if (dungeonSprite.complete && dungeonSprite.naturalWidth > 0) {
         this.ctx.save();
         const landY = this.getMapSpawnLandDropYOffsetMs(item.mysteryLandDropAtMs);
-        this.ctx.translate(screenX, screenY + landY);
+        const tremor = item.floodLocked ? this.impactFx.getTremor(item.q, item.r) : null;
+        if (tremor) {
+          this.ctx.translate(screenX + tremor.x, screenY + landY + tremor.y);
+          this.ctx.scale(tremor.scale, tremor.scale);
+        } else {
+          this.ctx.translate(screenX, screenY + landY);
+        }
 
         this._setCtxGlobalAlphaDigSiteStyleItemPulse(this.ctx, false, isSprayed);
 
@@ -20485,6 +20576,7 @@ export class Renderer {
   triggerVortexSpawnGhost(q, r, options = {}) {
     const cfg = CONFIG.VORTEX?.spawnMapGhostFx || {};
     const durationMs = Math.max(200, Math.round(Number(cfg.durationMs) || 2000));
+    this.impactFx.vortexOpen(q, r);
     if (this.vortexSpawnGhosts.length >= 32) {
       this.vortexSpawnGhosts.shift();
     }

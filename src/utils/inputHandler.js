@@ -2168,6 +2168,7 @@ export class InputHandler {
       if (canPlace) {
         const towerId = this.gameState.towerSystem?.placeTower(q, r, 0, towerData.type, true, towerData);
         if (towerId) {
+          this.gameState.renderer?.impactFx?.towerLanded(q, r);
           if (this.gameState.player.inventory.purchasedTowers?.length > towerIndex) {
             this.gameState.player.inventory.purchasedTowers.splice(towerIndex, 1);
           }
@@ -2390,6 +2391,7 @@ export class InputHandler {
         // Place tower with stored data (including levels)
         const towerId = this.gameState.towerSystem?.placeTower(q, r, this.dragData.direction, towerType, true, towerData);
         if (towerId) {
+          this.gameState.renderer?.impactFx?.towerLanded(q, r);
           placed = true;
           this.gameState.checkTutorialPlacementAdvance?.(q, r);
           if (this.gameState.player.inventory.purchasedTowers && this.gameState.player.inventory.purchasedTowers.length > towerIndex) {
@@ -2420,6 +2422,7 @@ export class InputHandler {
           // Place the tower with its retained upgrades
           const towerId = this.gameState.towerSystem?.placeTower(q, r, this.dragData.direction, storedTower.type, true, storedTower);
           if (towerId) {
+            this.gameState.renderer?.impactFx?.towerLanded(q, r);
             placed = true;
             if (isSessionPlace && sessionOriginalId) {
               delete storedTower.movementTokenOriginalId;

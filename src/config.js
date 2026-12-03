@@ -1805,6 +1805,16 @@ export const CONFIG = {
   // Screen shake for boss abilities (persisted in user settings). Per-ability `screenShake` lives in patterns.js.
   SCREEN_SHAKE_ENABLED: true,
 
+  /**
+   * Shared impact layer (utils/impactFx.js): world kick, shockwaves, god rays, hex aftermath decals.
+   * World kick also obeys SCREEN_SHAKE_ENABLED and prefers-reduced-motion.
+   */
+  IMPACT_FX: {
+    enabled: true,
+    /** Multiplier on world-kick trauma (0 disables the kick only). */
+    shakeScale: 1,
+  },
+
   /** Fire-breathe (Deathwing): each cast ignites this many more hexes than the previous (added to pattern `hexCount`). */
   FIRE_BREATHE_HEX_INCREMENT_PER_CAST: 10,
 

@@ -514,13 +514,15 @@ export class DungeonEntranceSystem {
       animated: true,
       duration: FLOOD_CAMERA_MS,
     });
+    // Entrance strains against the water while the camera arrives.
+    this.gameState.renderer?.impactFx?.charge(payload.q, payload.r, FLOOD_CAMERA_MS / 1000);
 
     const burstTimer = window.setTimeout(() => {
       this.destroyItem(payload.itemId);
       if (typeof window !== 'undefined' && window.AudioManager) {
         window.AudioManager.playSFX('dungeon_flooded', { volume: 0.7, dedupeMs: 250 });
       }
-      this.gameState.renderer?.spawnDungeonFloodGeyser?.(payload.q, payload.r);
+      this.gameState.renderer?.spawnDungeonFloodGeyser?.(payload.q, payload.r, { sprite: payload.sprite });
       this.gameState.bossSystem?.notifyMapItemCollected?.();
 
       const rewardTimer = window.setTimeout(() => {

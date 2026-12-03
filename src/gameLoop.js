@@ -730,6 +730,9 @@ export class GameLoop {
     if (this.gameState.gridSystem) {
       this.renderer.drawFires(this.gameState.gridSystem);
     }
+
+    // Wet / scorched / frosted hex aftermath under towers and pickups
+    this.renderer.impactFx.drawGround();
     
     // Draw towers
     const isPlacementPhase = !!this.gameState.wave?.isPlacementPhase;
@@ -970,6 +973,9 @@ export class GameLoop {
     // Dungeon flood geyser: above tower streams, turrets, fire, and HP bars so the burst reads
     this.renderer.drawDungeonFloodGeysers();
 
+    // Shockwaves, god rays, steam / smoke, shards — above combat FX, under map text
+    this.renderer.impactFx.drawAir();
+
     // Grove seal-break pulse sits above hex art; the floating label is drawn with other map text.
     this.renderer.drawGroveSealPulse?.();
 
@@ -1023,6 +1029,9 @@ export class GameLoop {
 
     // end world zoom before screen-fixed canvas layers
     this.renderer.endWorldZoomTransform();
+
+    // Event light bloom + cinematic vignette (screen space)
+    this.renderer.impactFx.drawScreen();
 
     // Final survival wave: rotating hero allies (group 30) — screen-fixed, not zoomed
     this.renderer.drawSurvivalRotatingHero();

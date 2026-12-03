@@ -2783,6 +2783,7 @@ export class WaveSystem {
     // Trigger extinguish animations for all fires before clearing them
     if (this.gameState.gridSystem && this.gameState.renderer) {
       const burningHexes = this.gameState.gridSystem.getBurningHexes();
+      this.gameState.renderer.impactFx?.beginMassDouse();
       burningHexes.forEach(hex => {
         // Spawn extinguish effect for each fire (same animation as when extinguished by water)
         if (this.gameState.renderer.spawnExtinguishEffect) {
@@ -4232,6 +4233,7 @@ export class WaveSystem {
     // First, trigger extinguish animations for all fires
     if (this.gameState.fireSystem && this.gameState.renderer) {
       const burningHexes = this.gameState.gridSystem.getBurningHexes();
+      this.gameState.renderer.impactFx?.beginMassDouse();
       burningHexes.forEach(hex => {
         // Spawn extinguish effect for each fire
         if (this.gameState.renderer.spawnExtinguishEffect) {
