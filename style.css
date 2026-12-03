@@ -242,7 +242,20 @@ body.hint-active:not(.hint-active-soft) .hint-click-target {
     animation: hintClickTargetBrighten 1.05s ease-in-out infinite;
 }
 
+/* Early-game Start Wave nudge: after lingering in placement, a slow brighten so new players find it. */
+@keyframes startWaveNudge {
+    0%, 100% { filter: brightness(1) saturate(1); }
+    50% { filter: brightness(1.32) saturate(1.12); }
+}
+
+body:not(.hint-active) #startWaveBtn.start-wave-btn--nudge:not(:hover) {
+    animation: startWaveNudge 1.6s ease-in-out 15s infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
+    body:not(.hint-active) #startWaveBtn.start-wave-btn--nudge:not(:hover) {
+        animation: none;
+    }
     body.hint-active:not(.hint-active-soft) .hint-click-target {
         animation: none;
         filter: brightness(1.25) saturate(1.1);

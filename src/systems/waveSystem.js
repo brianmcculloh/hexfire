@@ -2425,6 +2425,9 @@ export class WaveSystem {
       const startWaveBtn = document.createElement('button');
       startWaveBtn.id = 'startWaveBtn';
       startWaveBtn.className = 'control-btn cta-button cta-green';
+      if (this.currentWaveGroup <= 1 && !this.gameState.tutorialMode) {
+        startWaveBtn.classList.add('start-wave-btn--nudge');
+      }
       startWaveBtn.innerHTML = '<img src="assets/images/ui/resume.png" alt="Start Wave" class="control-btn-icon" /> Start Wave';
       startWaveBtn.setAttribute('aria-label', 'Start Wave');
 
