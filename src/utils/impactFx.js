@@ -43,6 +43,13 @@ function clamp01(v) {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
+function parseHexColor(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) return [255, 235, 120];
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
 function easeOutCubic(t) {
   const u = 1 - t;
   return 1 - u * u * u;
@@ -831,6 +838,54 @@ export class ImpactFx {
     this.flash(q, r, { rgb, radius: CONFIG.HEX_RADIUS * 8, dur: 0.4, alpha: 0.26, vignette: 0.3 });
   }
 
+  /**
+   * Combo celebration. `cells` are the hexes involved (fire component or vortex kill sites);
+   * `power` is 0..1 by tier so small combos stay tasteful and god combos feel huge.
+   */
+  comboBurst(q, r, { color = '#FEEF1A', power = 0.5, cells = [], kind = 'fire' } = {}) {
+    if (!this.enabled) return;
+    const hexR = CONFIG.HEX_RADIUS;
+    const rgb = parseHexColor(color);
+    const p = clamp01(power);
+    const center = axialToPixel(q, r);
+    // Chain reaction: a sparkle ring sweeps outward across the cluster.
+    const maxCells = this.lite ? 14 : 36;
+    const step = Math.max(1, Math.ceil(cells.length / maxCells));
+    for (let i = 0; i < cells.length; i += step) {
+      const c = cells[i];
+      const cp = axialToPixel(c.q, c.r);
+      const delay = Math.hypot(cp.x - center.x, cp.y - center.y) / (hexR * 22);
+      this.ring(c.q, c.r, { rgb, maxR: hexR * (kind === 'vortex' ? 1.9 : 1.05), dur: 0.42, width: kind === 'vortex' ? 3 : 2, hex: kind !== 'vortex', alpha: 0.7, delay });
+      if (kind === 'vortex') {
+        this.flash(c.q, c.r, { rgb, radius: hexR * 2.4, dur: 0.35, alpha: 0.3 });
+      }
+    }
+    this.flash(q, r, { rgb, radius: hexR * (5 + p * 7), dur: 0.5 + p * 0.5, alpha: 0.18 + p * 0.2, vignette: 0.2 + p * 0.35 });
+    this.ring(q, r, { rgb, maxR: hexR * (3 + p * 4), dur: 0.6 + p * 0.3, width: 3 + p * 2, delay: 0.05 });
+    this.ring(q, r, { rgb: [255, 255, 255], maxR: hexR * (2 + p * 2.5), dur: 0.45, width: 1.6, delay: 0.12, alpha: 0.7 });
+    if (p >= 0.35) {
+      this.addRays(q, r, { rgb, count: Math.round(6 + p * 8), len: hexR * (3 + p * 3), width: hexR * 0.5, dur: 0.9 + p * 0.5, spin: 0.35, alpha: 0.35 + p * 0.2 });
+    }
+    const motes = Math.round((this.lite ? 8 : 18) * (0.4 + p));
+    for (let i = 0; i < motes; i++) {
+      const a = Math.random() * TAU;
+      const sp = hexR * (1.5 + Math.random() * 3 * (0.5 + p));
+      this._mote(q, r, {
+        ox: 0,
+        oy: 0,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - hexR * 1.2,
+        drag: 2.2,
+        gravity: hexR * 1.4,
+        age: -Math.random() * 0.15,
+        life: 0.7 + Math.random() * 0.6,
+        rgb,
+        size: hexR * (0.12 + Math.random() * 0.1),
+      });
+    }
+    this.kick(0.12 + p * 0.5);
+  }
+
   _ring1(q, r) {
     const dirs = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
     const neighbors = [];
@@ -979,6 +1034,7 @@ export class ImpactFx {
         m.age += dt;
         if (m.age >= m.life) continue;
         if (m.age > 0) {
+          if (m.gravity) m.vy += m.gravity * dt;
           m.ox += m.vx * dt;
           m.oy += m.vy * dt;
           if (m.drag) {

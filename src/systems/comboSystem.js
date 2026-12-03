@@ -62,6 +62,13 @@ function getComponentCenter(hexes) {
   return { q: sumQ / hexes.length, r: sumR / hexes.length };
 }
 
+/** 0 for the weakest tier, 1 for the strongest (tier lists are ordered strongest first). */
+function tierRank(tiers, tier) {
+  const idx = Array.isArray(tiers) ? tiers.findIndex((t) => t.id === tier.id) : -1;
+  if (idx < 0 || tiers.length < 2) return 0.5;
+  return 1 - idx / (tiers.length - 1);
+}
+
 export class ComboSystem {
   constructor(gameState) {
     this.gameState = gameState;
@@ -282,6 +289,12 @@ export class ComboSystem {
       boostedXp,
       'fire',
     );
+    this.gameState?.renderer?.impactFx?.comboBurst(center.q, center.r, {
+      color: tier.color,
+      power: 0.3 + 0.7 * tierRank(CONFIG.COMBO_TIERS, tier),
+      cells: component,
+      kind: 'fire',
+    });
 
     this.gameState?.runStats?.recordCombo?.(
       tier.id,
@@ -326,6 +339,12 @@ export class ComboSystem {
       boostedXp,
       'vortex',
     );
+    this.gameState?.renderer?.impactFx?.comboBurst(center.q, center.r, {
+      color: tier.color,
+      power: 0.15 + 0.85 * tierRank(CONFIG.VORTEX_COMBO_TIERS, tier),
+      cells: events,
+      kind: 'vortex',
+    });
 
     this.gameState?.runStats?.recordVortexCombo?.(
       tier.id,
