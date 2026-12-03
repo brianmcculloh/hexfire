@@ -1818,6 +1818,12 @@ export const CONFIG = {
   /** Red pulsing screen-edge glow while the grove burns (persisted in user settings). */
   DANGER_VIGNETTE_ENABLED: true,
 
+  /** Game speed choices cycled by the speed button / F key during an active wave. */
+  GAME_SPEEDS: [1, 2, 3],
+
+  /** Brief simulation slow-down on huge moments (god combos, dungeon floods). FX keep full speed. */
+  HIT_STOP_ENABLED: true,
+
   /** Fire-breathe (Deathwing): each cast ignites this many more hexes than the previous (added to pattern `hexCount`). */
   FIRE_BREATHE_HEX_INCREMENT_PER_CAST: 10,
 

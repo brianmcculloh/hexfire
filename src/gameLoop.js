@@ -135,6 +135,9 @@ export class GameLoop {
     this.tickCallbacks = [];
     this.idleTowerUpdateAccumulator = 0;
     this.idleTowerUpdateInterval = 0.25;
+    this.gameSpeed = 1;
+    this._hitStopUntil = 0;
+    this._hitStopScale = 1;
     
     // FPS tracking
     this.frameCount = 0;
@@ -295,7 +298,68 @@ export class GameLoop {
       if (!this.isPaused) {
         this.tick();
       }
-    }, CONFIG.GAME_TICK_RATE);
+    }, CONFIG.GAME_TICK_RATE / this.getGameSpeed());
+  }
+
+  /** Player-chosen speed (1, 2, or 3). Tutorial always runs at 1×. */
+  getGameSpeed() {
+    if (this.gameState?.tutorialMode) return 1;
+    return this.gameSpeed || 1;
+  }
+
+  setGameSpeed(speed) {
+    const allowed = CONFIG.GAME_SPEEDS || [1, 2, 3];
+    const next = allowed.includes(speed) ? speed : 1;
+    if (next === this.gameSpeed) return;
+    this.gameSpeed = next;
+    // Re-arm the tick so fire spread and spawners follow the new rate right away.
+    if (this.tickInterval) {
+      clearInterval(this.tickInterval);
+      this.tickInterval = null;
+      this.startTickLoop();
+    }
+  }
+
+  cycleGameSpeed() {
+    const allowed = CONFIG.GAME_SPEEDS || [1, 2, 3];
+    const i = allowed.indexOf(this.gameSpeed || 1);
+    this.setGameSpeed(allowed[(i + 1) % allowed.length]);
+    return this.gameSpeed;
+  }
+
+  /**
+   * Briefly slow the simulation for impact (FX keep playing at full speed).
+   * Overlapping calls extend rather than stack.
+   */
+  hitStop(ms = 140, scale = 0.06) {
+    if (CONFIG.HIT_STOP_ENABLED === false || CONFIG.IMPACT_FX?.enabled === false) return;
+    const until = performance.now() + Math.max(0, Math.min(400, ms));
+    if (until > this._hitStopUntil) {
+      this._hitStopUntil = until;
+      this._hitStopScale = scale;
+    }
+  }
+
+  getSimTimeScale() {
+    const speed = this.getGameSpeed();
+    if (this._hitStopUntil && performance.now() < this._hitStopUntil) return speed * this._hitStopScale;
+    return speed;
+  }
+
+  /**
+   * A few gameplay timers are wall-clock deadlines (temp power-ups, boss barrages).
+   * Shift them by however far sim time ran ahead of (or behind) real time this
+   * frame — the same idea resume() uses to add back paused time.
+   */
+  _shiftWallClockDeadlines(aheadMs) {
+    if (!Number.isFinite(aheadMs) || aheadMs === 0) return;
+    const temps = this.gameState?.player?.tempPowerUps;
+    if (temps?.length) {
+      for (let i = 0; i < temps.length; i++) {
+        if (Number.isFinite(temps[i].expiresAt)) temps[i].expiresAt -= aheadMs;
+      }
+    }
+    this.gameState?.bossSystem?.shiftWallClockDeadlines?.(aheadMs);
   }
 
   /**
@@ -326,6 +390,8 @@ export class GameLoop {
     // Calculate deltaTime for this frame
     const now = Date.now();
     const frameDelta = this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0.016;
+    // Simulation runs on scaled time (game speed × hit-stop); UI, camera, and FX stay real-time.
+    const simDelta = frameDelta * this.getSimTimeScale();
     
     // Update notifications and timer for smooth animation (60fps)
     if (this.lastFrameTime) {
@@ -341,6 +407,9 @@ export class GameLoop {
       
       // Update wave timer for smooth countdown (only when not paused and not in upgrade mode)
       const isEffectivelyPaused = this.isPaused || this.gameState.isUpgradeSelectionMode || this.gameState.isDungeonRewardMode || this.gameState.isBundleReceiptMode || this.gameState.isRepairSelectionMode || this.gameState.isPartsRecycleMode;
+      if (simDelta !== frameDelta && this.gameState.wave?.isActive && !isEffectivelyPaused) {
+        this._shiftWallClockDeadlines((simDelta - frameDelta) * 1000);
+      }
 
       // Town / grove: any town hex on fire (used by grove alarm + burn-start toasts).
       // Old code iterated all burning hexes (could be hundreds late wave) calling
@@ -353,22 +422,22 @@ export class GameLoop {
       // tower update / dig-site updateHealth (net damage only).
       
       if (this.gameState.waveSystem && this.gameState.wave.isActive && !isEffectivelyPaused) {
-        this.gameState.waveSystem.update(frameDelta);
-        this.gameState.hexalonSampleSystem?.update?.(frameDelta);
+        this.gameState.waveSystem.update(simDelta);
+        this.gameState.hexalonSampleSystem?.update?.(simDelta);
       }
 
       const wavePhaseActive = this.gameState.wave?.isActive || this.gameState.wave?.isPlacementPhase;
       const empPresentationActive = isEmpSimulationActive(this.gameState.empSystem);
       if (wavePhaseActive && (!isEffectivelyPaused || empPresentationActive)) {
-        this.gameState.empSystem?.update?.(frameDelta);
-        this.gameState.hexelixirSystem?.update?.(frameDelta);
+        this.gameState.empSystem?.update?.(isEffectivelyPaused ? frameDelta : simDelta);
+        this.gameState.hexelixirSystem?.update?.(isEffectivelyPaused ? frameDelta : simDelta);
       }
 
       // Survival hero rotation — transitions always tick; 30s slot only during active wave
       if (this.gameState.survivalHeroSystem?.started) {
         const waveRunning = !!this.gameState.wave?.isActive && !this.gameState.wave?.isPlacementPhase;
         const advanceSlot = waveRunning && !isEffectivelyPaused;
-        this.gameState.survivalHeroSystem.update(frameDelta, advanceSlot);
+        this.gameState.survivalHeroSystem.update(simDelta, advanceSlot);
       }
       
       // Update timer display (always show current remaining time when wave is active, even if paused)
@@ -491,7 +560,7 @@ export class GameLoop {
         const burningCount = this.gameState.gridSystem?.getBurningHexes?.().length || 0;
         const isIdle = !isWaveActive && burningCount === 0;
         if (isIdle) {
-          this.idleTowerUpdateAccumulator += frameDelta;
+          this.idleTowerUpdateAccumulator += simDelta;
           if (this.idleTowerUpdateAccumulator >= this.idleTowerUpdateInterval) {
             const dt = this.idleTowerUpdateAccumulator;
             this.idleTowerUpdateAccumulator = 0;
@@ -500,7 +569,7 @@ export class GameLoop {
           }
         } else {
           this.idleTowerUpdateAccumulator = 0;
-          this.gameState.towerSystem.update(frameDelta);
+          this.gameState.towerSystem.update(simDelta);
           towerSystemUpdatedThisFrame = true;
         }
 
@@ -551,7 +620,7 @@ export class GameLoop {
       
       // Update town health every frame for smooth animation (only when not paused and not in upgrade mode)
       if (this.gameState.gridSystem && !isEffectivelyPaused) {
-        this.gameState.gridSystem.updateTownHealth(frameDelta, this.gameState);
+        this.gameState.gridSystem.updateTownHealth(simDelta, this.gameState);
         if (
           this.gameState.wave?.isActive &&
           !this.gameState.gameOver &&
@@ -571,16 +640,16 @@ export class GameLoop {
 
       // Apply map-item HP every frame (after towers add water) so bars don't step on the 1 Hz tick
       if (this.gameState.wave?.isActive && !isEffectivelyPaused) {
-        this.gameState.waterTankSystem?.updateHealth?.(frameDelta);
-        this.gameState.digSiteSystem?.updateHealth?.(frameDelta);
-        this.gameState.burningVaultSystem?.updateHealth?.(frameDelta);
-        this.gameState.sixagonSystem?.update?.(frameDelta);
-        this.gameState.dungeonEntranceSystem?.updateHealth?.(frameDelta);
-        this.gameState.tempPowerUpItemSystem?.updateHealth?.(frameDelta);
-        this.gameState.hexalonSampleSystem?.updateHealth?.(frameDelta);
-        this.gameState.mysteryItemSystem?.updateHealth?.(frameDelta);
-        this.gameState.artifactSystem?.updateHealth?.(frameDelta);
-        this.gameState.currencyItemSystem?.updateHealth?.(frameDelta);
+        this.gameState.waterTankSystem?.updateHealth?.(simDelta);
+        this.gameState.digSiteSystem?.updateHealth?.(simDelta);
+        this.gameState.burningVaultSystem?.updateHealth?.(simDelta);
+        this.gameState.sixagonSystem?.update?.(simDelta);
+        this.gameState.dungeonEntranceSystem?.updateHealth?.(simDelta);
+        this.gameState.tempPowerUpItemSystem?.updateHealth?.(simDelta);
+        this.gameState.hexalonSampleSystem?.updateHealth?.(simDelta);
+        this.gameState.mysteryItemSystem?.updateHealth?.(simDelta);
+        this.gameState.artifactSystem?.updateHealth?.(simDelta);
+        this.gameState.currencyItemSystem?.updateHealth?.(simDelta);
 
         // Dig-site burn alert: toast + alarm only when net fire beats water (hex can still burn while protected).
         const damagingDigSiteIds =
@@ -655,7 +724,7 @@ export class GameLoop {
       
       // Update fire regrowth every frame for smooth animation (only when wave is active and not paused and not in upgrade mode)
       if (this.gameState.fireSystem && this.gameState.wave.isActive && !isEffectivelyPaused) {
-        this.gameState.fireSystem.updateRegrowth(frameDelta);
+        this.gameState.fireSystem.updateRegrowth(simDelta);
       }
 
       const vortexResolutionInFlight =
@@ -665,19 +734,19 @@ export class GameLoop {
         && this.gameState.wave.isActive
         && (!isEffectivelyPaused || vortexResolutionInFlight)
       ) {
-        this.gameState.vortexSystem.updateRegrowth(frameDelta);
+        this.gameState.vortexSystem.updateRegrowth(simDelta);
       }
       // Keep grove-adjacent vortex alarm in sync (also stops on pause / wave end / clear).
       this.gameState.vortexSystem?.syncGroveAdjacentAlarm?.();
       
       // Update boss system every frame (only when wave is active and not paused and not in upgrade mode)
       if (this.gameState.bossSystem && this.gameState.wave.isActive && !isEffectivelyPaused) {
-        this.gameState.bossSystem.update(frameDelta);
+        this.gameState.bossSystem.update(simDelta);
       }
 
       if (this.gameState.heroAbilitySystem) {
         if (this.gameState.wave.isActive && !isEffectivelyPaused) {
-          this.gameState.heroAbilitySystem.update(frameDelta);
+          this.gameState.heroAbilitySystem.update(simDelta);
         } else if (this.gameState.heroAbilitySystem.castingState !== 'idle') {
           this.gameState.heroAbilitySystem.resetCastingVisualState();
         }

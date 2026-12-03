@@ -2838,6 +2838,12 @@ function init() {
     window.AudioManager.playSFX('hover1');
   }, true);
   
+  const gameSpeedBtn = document.getElementById('gameSpeedBtn');
+  if (gameSpeedBtn) {
+    syncGameSpeedButton();
+    gameSpeedBtn.addEventListener('click', () => cycleGameSpeedFromUi());
+  }
+
   // Setup pause button - completely simple approach
   const pauseBtn = document.getElementById('pauseBtn');
   if (pauseBtn) {
@@ -3615,7 +3621,45 @@ function pauseActiveWaveForShortcut() {
   window.syncPauseButton?.();
 }
 
+function syncGameSpeedButton() {
+  const btn = document.getElementById('gameSpeedBtn');
+  const loop = window.gameLoop;
+  if (!btn || !loop) return;
+  const speed = loop.getGameSpeed();
+  btn.dataset.speed = String(speed);
+  const label = btn.querySelector('.game-speed-label');
+  if (label) label.textContent = `${speed}×`;
+  btn.classList.toggle('cta-blue', speed === 1);
+  btn.classList.toggle('cta-yellow', speed > 1);
+  btn.setAttribute('aria-label', `Game speed ${speed}x (F)`);
+}
+
+function cycleGameSpeedFromUi() {
+  const loop = window.gameLoop;
+  if (!loop || gameState?.tutorialMode || gameState?.gameOver) return;
+  loop.cycleGameSpeed();
+  syncGameSpeedButton();
+  const btn = document.getElementById('gameSpeedBtn');
+  if (btn) {
+    btn.classList.remove('is-bumped');
+    void btn.offsetWidth;
+    btn.classList.add('is-bumped');
+  }
+  window.AudioManager?.playSFX?.('button1', { dedupeMs: 60 });
+}
+
 function setupKeyboardShortcuts() {
+  document.addEventListener('keydown', (e) => {
+    if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    if (e.key !== 'f' && e.key !== 'F') return;
+    if (isTypingShortcutTarget(e.target) || isTypingShortcutTarget(document.activeElement)) return;
+    if (document.body.classList.contains('game-not-started')) return;
+    const btn = document.getElementById('gameSpeedBtn');
+    if (!btn || window.getComputedStyle(btn).display === 'none') return;
+    e.preventDefault();
+    cycleGameSpeedFromUi();
+  });
+
   document.addEventListener('keydown', (e) => {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     if (e.key !== 'w' && e.key !== 'W') return;
@@ -5335,6 +5379,7 @@ const DEFAULT_SETTINGS = {
   DEBUG_MODE: CONFIG.DEBUG_MODE,
   SCREEN_SHAKE_ENABLED: CONFIG.SCREEN_SHAKE_ENABLED,
   DANGER_VIGNETTE_ENABLED: CONFIG.DANGER_VIGNETTE_ENABLED,
+  HIT_STOP_ENABLED: CONFIG.HIT_STOP_ENABLED,
   ENABLE_HINTS: CONFIG.ENABLE_HINTS,
   SHOW_FPS_COUNTER: CONFIG.SHOW_FPS_COUNTER,
   VERBOSE_INFO: CONFIG.VERBOSE_INFO,
@@ -5543,6 +5588,7 @@ function saveUserSettings() {
       DEBUG_MODE: CONFIG.DEBUG_MODE,
       SCREEN_SHAKE_ENABLED: CONFIG.SCREEN_SHAKE_ENABLED,
       DANGER_VIGNETTE_ENABLED: CONFIG.DANGER_VIGNETTE_ENABLED !== false,
+      HIT_STOP_ENABLED: CONFIG.HIT_STOP_ENABLED !== false,
       ENABLE_HINTS: CONFIG.ENABLE_HINTS !== false,
       SHOW_FPS_COUNTER: CONFIG.SHOW_FPS_COUNTER === true,
       VERBOSE_INFO: CONFIG.VERBOSE_INFO === true,
@@ -5905,6 +5951,10 @@ function updateSettingsUI() {
   const dangerVignetteCheckbox = document.getElementById('settingDangerVignette');
   if (dangerVignetteCheckbox) {
     dangerVignetteCheckbox.checked = CONFIG.DANGER_VIGNETTE_ENABLED !== false;
+  }
+  const hitStopCheckbox = document.getElementById('settingHitStop');
+  if (hitStopCheckbox) {
+    hitStopCheckbox.checked = CONFIG.HIT_STOP_ENABLED !== false;
   }
 
   const showFpsCheckbox = document.getElementById('settingShowFpsCounter');
@@ -6670,6 +6720,33 @@ function setupSettingsControls() {
   if (dangerVignetteCheckbox) {
     dangerVignetteCheckbox.addEventListener('change', (e) => {
       CONFIG.DANGER_VIGNETTE_ENABLED = e.target.checked;
+      saveUserSettings();
+    });
+  }
+  const fullscreenCheckbox = document.getElementById('settingFullscreen');
+  if (fullscreenCheckbox) {
+    const root = document.documentElement;
+    const supported = !!(root.requestFullscreen && document.exitFullscreen);
+    if (!supported) {
+      document.getElementById('settingFullscreenRow')?.remove();
+    } else {
+      const sync = () => { fullscreenCheckbox.checked = !!document.fullscreenElement; };
+      sync();
+      document.addEventListener('fullscreenchange', sync);
+      fullscreenCheckbox.addEventListener('change', (e) => {
+        const want = e.target.checked;
+        const op = want
+          ? root.requestFullscreen({ navigationUI: 'hide' })
+          : (document.fullscreenElement ? document.exitFullscreen() : Promise.resolve());
+        Promise.resolve(op).catch(() => {}).finally(sync);
+      });
+    }
+  }
+
+  const hitStopCheckbox = document.getElementById('settingHitStop');
+  if (hitStopCheckbox) {
+    hitStopCheckbox.addEventListener('change', (e) => {
+      CONFIG.HIT_STOP_ENABLED = e.target.checked;
       saveUserSettings();
     });
   }

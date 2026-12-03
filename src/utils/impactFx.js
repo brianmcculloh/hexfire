@@ -838,6 +838,7 @@ export class ImpactFx {
     if (!this.enabled) return;
     this.kick(0.3);
     this.flash(q, r, { rgb, radius: CONFIG.HEX_RADIUS * 8, dur: 0.4, alpha: 0.26, vignette: 0.3 });
+    this._hitStop(80);
   }
 
   /**
@@ -886,6 +887,12 @@ export class ImpactFx {
       });
     }
     this.kick(0.12 + p * 0.5);
+    if (p >= 0.6) this._hitStop(90 + p * 130);
+  }
+
+  _hitStop(ms) {
+    if (typeof window === 'undefined') return;
+    window.gameLoop?.hitStop?.(ms);
   }
 
   _ring1(q, r) {

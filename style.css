@@ -1909,6 +1909,79 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     transform: none;
 }
 
+/* Game speed sits beside Pause and shares its visibility (Pause is toggled inline). */
+.controls .game-speed-btn {
+    margin-left: -10px;
+    min-width: 92px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+
+#pauseBtn[style*="display: none"] ~ .game-speed-btn,
+body.tutorial-mode .game-speed-btn {
+    display: none;
+}
+
+.game-speed-chevrons {
+    display: inline-flex;
+    gap: 1px;
+}
+
+.game-speed-chevrons::before,
+.game-speed-chevrons::after {
+    content: '';
+    width: 0;
+    height: 0;
+    border-top: 6px solid transparent;
+    border-bottom: 6px solid transparent;
+    border-left: 8px solid currentColor;
+    filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6));
+}
+
+.game-speed-btn[data-speed="1"] .game-speed-chevrons::after {
+    opacity: 0.35;
+}
+
+.game-speed-btn[data-speed="3"] .game-speed-chevrons::before,
+.game-speed-btn[data-speed="3"] .game-speed-chevrons::after {
+    animation: game-speed-chevron 0.6s ease-in-out infinite;
+}
+
+.game-speed-btn[data-speed="3"] .game-speed-chevrons::after {
+    animation-delay: 0.15s;
+}
+
+.game-speed-label {
+    font-variant-numeric: tabular-nums;
+    min-width: 1.6em;
+    text-align: left;
+}
+
+.game-speed-btn.is-bumped {
+    animation: game-speed-bump 0.22s ease-out;
+}
+
+@keyframes game-speed-chevron {
+    0%, 100% { transform: translateX(0); opacity: 1; }
+    50% { transform: translateX(2px); opacity: 0.6; }
+}
+
+@keyframes game-speed-bump {
+    0% { transform: scale(1); }
+    40% { transform: scale(1.08); }
+    100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .game-speed-btn[data-speed="3"] .game-speed-chevrons::before,
+    .game-speed-btn[data-speed="3"] .game-speed-chevrons::after,
+    .game-speed-btn.is-bumped {
+        animation: none;
+    }
+}
+
 /* "Back" button during placement mode — flex sibling in `.controls`. */
 .control-btn.placement-back-btn {
     margin-left: -10px;

@@ -82,6 +82,7 @@
             <!-- Control Buttons -->
             <div class="controls">
                 <button id="pauseBtn" class="control-btn cta-button cta-red" aria-label="Pause"><img src="assets/images/ui/pause.png" alt="Pause" class="control-btn-icon" /> Pause</button>
+                <button id="gameSpeedBtn" type="button" class="control-btn cta-button cta-blue game-speed-btn" aria-label="Game speed 1x (F)" title="Game speed (F)"><span class="game-speed-chevrons" aria-hidden="true"></span><span class="game-speed-label">1×</span></button>
             </div>
             
             <!-- Top-left HUD + floating FPS (below panel, not inside it) -->
@@ -669,6 +670,13 @@
                 <section class="settings-section" aria-labelledby="settingsSectionInterface">
                     <h3 class="settings-section-title" id="settingsSectionInterface">Interface</h3>
                     <div class="settings-section-rule" role="presentation"></div>
+                    <div class="setting-row setting-row--toggle" id="settingFullscreenRow">
+                        <span class="setting-row-title">Fullscreen</span>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="settingFullscreen">
+                            <span class="hexfire-check" aria-hidden="true"></span>
+                        </label>
+                    </div>
                     <div class="setting-row setting-row--dropdown">
                         <span class="setting-row-title">Tooltips</span>
                         <div class="scenario-dropdown-container setting-row-dropdown">
@@ -782,6 +790,13 @@
                         <span class="setting-row-title">Grove danger glow</span>
                         <label class="toggle-switch">
                             <input type="checkbox" id="settingDangerVignette" checked>
+                            <span class="hexfire-check" aria-hidden="true"></span>
+                        </label>
+                    </div>
+                    <div class="setting-row setting-row--toggle">
+                        <span class="setting-row-title">Impact slow-mo</span>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="settingHitStop" checked>
                             <span class="hexfire-check" aria-hidden="true"></span>
                         </label>
                     </div>

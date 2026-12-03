@@ -440,6 +440,18 @@ export class BossSystem {
     }
   }
 
+  /** Pull barrage deadlines earlier (or later) when sim time runs ahead of real time. */
+  shiftWallClockDeadlines(aheadMs) {
+    const shift = (timers) => {
+      if (!Array.isArray(timers)) return;
+      for (const at of timers) {
+        if (at.barrageEndTime != null) at.barrageEndTime -= aheadMs;
+      }
+    };
+    shift(this.abilityTimers);
+    shift(this.summonedBoss?.abilityTimers);
+  }
+
   /**
    * Turn a saved barrage hold into a wall-clock deadline on the first running frame.
    * Arming at resume (not at load) keeps the pause-until-resume screen from eating the hold.
