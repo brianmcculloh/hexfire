@@ -4726,7 +4726,7 @@ body > .character-speech-bubble {
 }
 
 #metaProgressionModal .meta-progression-modal-panel {
-    max-width: min(900px, calc(100vw - 40px));
+    max-width: min(760px, calc(100vw - 40px));
     width: 97%;
     height: min(88vh, calc(100vh - 32px));
     max-height: min(88vh, calc(100vh - 32px));
@@ -4762,8 +4762,9 @@ body > .character-speech-bubble {
 
 .meta-progression-gallery-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    gap: 4px;
+    grid-template-columns: repeat(auto-fill, 312px);
+    justify-content: center;
+    gap: 15px 4px;
     flex: 1 1 0;
     min-height: 0;
     max-height: none;
@@ -4776,7 +4777,7 @@ body > .character-speech-bubble {
     min-height: 150px;
     height: auto;
     padding: 16px 18px;
-    gap: 10px;
+    gap: 6px;
 }
 
 /* One icon slot width for every card, so every name column is the same width too. */
@@ -4825,6 +4826,10 @@ body > .character-speech-bubble {
     width: 126px;
     height: 126px;
     flex-shrink: 0;
+}
+
+.meta-progression-gallery-icon-wrap img[src*="hexalon_sample"] {
+    transform: scale(0.8);
 }
 
 .meta-progression-gallery-icon-wrap .meta-burning-stack {
