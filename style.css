@@ -1925,11 +1925,11 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 /* Game speed sits beside Pause and shares its visibility (Pause is toggled inline). */
 .controls .game-speed-btn {
     margin-left: -10px;
-    min-width: 92px;
+    min-width: 104px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 8px;
 }
 
 #pauseBtn[style*="display: none"] ~ .game-speed-btn,
@@ -1947,9 +1947,9 @@ body.tutorial-mode .game-speed-btn {
     content: '';
     width: 0;
     height: 0;
-    border-top: 6px solid transparent;
-    border-bottom: 6px solid transparent;
-    border-left: 8px solid currentColor;
+    border-top: 8px solid transparent;
+    border-bottom: 8px solid transparent;
+    border-left: 11px solid currentColor;
     filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6));
 }
 
@@ -1967,9 +1967,21 @@ body.tutorial-mode .game-speed-btn {
 }
 
 .game-speed-label {
-    font-variant-numeric: tabular-nums;
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-weight: 400;
+    font-size: 26px;
+    line-height: 1;
+    letter-spacing: 0.5px;
     min-width: 1.6em;
     text-align: left;
+    text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+    /* Luckiest Guy's baseline sits high in the em box */
+    transform: translateY(0.12em);
+}
+
+.game-speed-x {
+    font-size: 0.72em;
+    margin-left: 2px;
 }
 
 .game-speed-btn.is-bumped {

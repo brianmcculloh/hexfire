@@ -3546,7 +3546,7 @@ function syncGameSpeedButton() {
   const speed = loop.getGameSpeed();
   btn.dataset.speed = String(speed);
   const label = btn.querySelector('.game-speed-label');
-  if (label) label.textContent = `${speed}×`;
+  if (label) label.innerHTML = `${speed}<span class="game-speed-x">x</span>`;
   btn.classList.toggle('cta-blue', speed === 1);
   btn.classList.toggle('cta-yellow', speed > 1);
   btn.setAttribute('aria-label', `Game speed ${speed}x (F)`);
