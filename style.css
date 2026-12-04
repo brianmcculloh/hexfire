@@ -1925,7 +1925,7 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
 /* Game speed sits beside Pause and shares its visibility (Pause is toggled inline). */
 .controls .game-speed-btn {
     margin-left: -10px;
-    min-width: 104px;
+    min-width: 116px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1947,9 +1947,9 @@ body.tutorial-mode .game-speed-btn {
     content: '';
     width: 0;
     height: 0;
-    border-top: 8px solid transparent;
-    border-bottom: 8px solid transparent;
-    border-left: 11px solid currentColor;
+    border-top: 12px solid transparent;
+    border-bottom: 12px solid transparent;
+    border-left: 17px solid currentColor;
     filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6));
 }
 
