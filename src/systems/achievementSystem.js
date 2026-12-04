@@ -8,28 +8,29 @@ const COMBO_RANK = { giant: 1, monster: 2, ludicrous: 3, god: 4 };
 /**
  * Ids are stable API names (map 1:1 to Steamworks achievement ids later).
  * `goal` + `counter` make an achievement progress-tracked across runs.
+ * `icon` is any image path; it's shown in the list and the unlock toast.
  */
 export const ACHIEVEMENTS = [
-  { id: 'WAVE_GROUP_1', category: 'Progress', name: 'Meadow Warden', desc: 'Complete wave group 1.', icon: '🌱' },
-  { id: 'WAVE_GROUP_5', category: 'Progress', name: 'Seasoned Defender', desc: 'Complete wave group 5.', icon: '🛡️' },
-  { id: 'WAVE_GROUP_10', category: 'Progress', name: 'Veteran of Hexalon', desc: 'Complete wave group 10.', icon: '⚔️' },
-  { id: 'CAMPAIGN_VICTORY', category: 'Progress', name: 'Savior of Hexalon', desc: 'Win the campaign.', icon: '👑' },
-  { id: 'LAST_REALM', category: 'Progress', name: 'Edge of the World', desc: 'Reach the final survival realm.', icon: '🌋' },
+  { id: 'WAVE_GROUP_1', category: 'Progress', name: 'Meadow Warden', desc: 'Complete wave group 1.', icon: 'assets/images/items/award-defender.png' },
+  { id: 'WAVE_GROUP_5', category: 'Progress', name: 'Seasoned Defender', desc: 'Complete wave group 5.', icon: 'assets/images/items/award-protector.png' },
+  { id: 'WAVE_GROUP_10', category: 'Progress', name: 'Veteran of Hexalon', desc: 'Complete wave group 10.', icon: 'assets/images/items/award-hunter.png' },
+  { id: 'CAMPAIGN_VICTORY', category: 'Progress', name: 'Savior of Hexalon', desc: 'Win the campaign.', icon: 'assets/images/items/town.png' },
+  { id: 'LAST_REALM', category: 'Progress', name: 'Edge of the World', desc: 'Reach the final survival realm.', icon: 'assets/images/misc/torch.png' },
 
-  { id: 'COMBO_GIANT', category: 'Combos', name: 'Giant Combo', desc: 'Land a giant fire combo.', icon: '💧' },
-  { id: 'COMBO_MONSTER', category: 'Combos', name: 'Monster Combo', desc: 'Land a monster fire combo.', icon: '🌊' },
-  { id: 'COMBO_LUDICROUS', category: 'Combos', name: 'Ludicrous Combo', desc: 'Land a ludicrous fire combo.', icon: '🌀' },
-  { id: 'COMBO_GOD', category: 'Combos', name: 'God Combo', desc: 'Land a god fire combo.', icon: '⚡' },
-  { id: 'VORTEX_MEGA', category: 'Combos', name: 'Vortex Breaker', desc: 'Chain a Mega vortex combo (4+ vortexes).', icon: '🌪️' },
+  { id: 'COMBO_GIANT', category: 'Combos', name: 'Giant Combo', desc: 'Land a giant fire combo.', icon: 'assets/images/misc/combo_fire.png' },
+  { id: 'COMBO_MONSTER', category: 'Combos', name: 'Monster Combo', desc: 'Land a monster fire combo.', icon: 'assets/images/misc/fire_orange.png' },
+  { id: 'COMBO_LUDICROUS', category: 'Combos', name: 'Ludicrous Combo', desc: 'Land a ludicrous fire combo.', icon: 'assets/images/misc/fire_red.png' },
+  { id: 'COMBO_GOD', category: 'Combos', name: 'God Combo', desc: 'Land a god fire combo.', icon: 'assets/images/misc/fire_blue.png' },
+  { id: 'VORTEX_MEGA', category: 'Combos', name: 'Vortex Breaker', desc: 'Chain a Mega vortex combo (4+ vortexes).', icon: 'assets/images/misc/combo_vortex.png' },
 
-  { id: 'PERFECT_WAVE', category: 'Mastery', name: 'Flawless', desc: 'Earn a perfect wave.', icon: '🏅' },
-  { id: 'PERFECT_FIVE', category: 'Mastery', name: 'Perfectionist', desc: 'Earn 5 perfect waves in one run.', icon: '🎖️' },
-  { id: 'UNTOUCHED_GROVE', category: 'Mastery', name: 'Untouched Grove', desc: 'Complete a wave in wave group 5 or later without the Ancient Grove taking damage.', icon: '🌳' },
-  { id: 'DOUBLE_FLUSH', category: 'Mastery', name: 'Double Flush', desc: 'Flood 2 dungeon entrances in a single wave.', icon: '🕳️' },
+  { id: 'PERFECT_WAVE', category: 'Mastery', name: 'Flawless', desc: 'Earn a perfect wave.', icon: 'assets/images/misc/perfect.png' },
+  { id: 'PERFECT_FIVE', category: 'Mastery', name: 'Perfectionist', desc: 'Earn 5 perfect waves in one run.', icon: 'assets/images/misc/star_perfect.png' },
+  { id: 'UNTOUCHED_GROVE', category: 'Mastery', name: 'Untouched Grove', desc: 'Complete a wave in wave group 5 or later without the Ancient Grove taking damage.', icon: 'assets/images/items/shield.png' },
+  { id: 'DOUBLE_FLUSH', category: 'Mastery', name: 'Double Flush', desc: 'Flood 2 dungeon entrances in a single wave.', icon: 'assets/images/items/dungeon_1.png' },
 
-  { id: 'FIRES_1K', category: 'Lifetime', name: 'Firefighter', desc: 'Extinguish 1,000 fires across all runs.', icon: '🔥', counter: 'fires', goal: 1000 },
-  { id: 'FIRES_10K', category: 'Lifetime', name: 'Fire Marshal', desc: 'Extinguish 10,000 fires across all runs.', icon: '🔥', counter: 'fires', goal: 10000 },
-  { id: 'FIRES_100K', category: 'Lifetime', name: 'Water Lord', desc: 'Extinguish 100,000 fires across all runs.', icon: '🔥', counter: 'fires', goal: 100000 },
+  { id: 'FIRES_1K', category: 'Lifetime', name: 'Firefighter', desc: 'Extinguish 1,000 fires across all runs.', icon: 'assets/images/misc/fires_extinguished.png', counter: 'fires', goal: 1000 },
+  { id: 'FIRES_10K', category: 'Lifetime', name: 'Fire Marshal', desc: 'Extinguish 10,000 fires across all runs.', icon: 'assets/images/items/water_tank.png', counter: 'fires', goal: 10000 },
+  { id: 'FIRES_100K', category: 'Lifetime', name: 'Water Lord', desc: 'Extinguish 100,000 fires across all runs.', icon: 'assets/images/items/water_vat.png', counter: 'fires', goal: 100000 },
 ];
 
 const BY_ID = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a]));
@@ -178,7 +179,7 @@ function nextToast() {
   el.className = 'achievement-toast';
   el.setAttribute('role', 'status');
   el.innerHTML = `
-    <div class="achievement-toast-icon">${def.icon}</div>
+    <img class="achievement-toast-icon" src="${def.icon}" alt="">
     <div class="achievement-toast-text">
       <span class="achievement-toast-kicker">Achievement unlocked</span>
       <span class="achievement-toast-name">${def.name}</span>
@@ -205,7 +206,7 @@ function renderAchievementList() {
         : '';
       return `
         <div class="achievement-card${done ? ' achievement-card--unlocked' : ''}">
-          <div class="achievement-card-icon">${a.icon}</div>
+          <img class="achievement-card-icon" src="${a.icon}" alt="">
           <div class="achievement-card-text">
             <span class="achievement-card-name">${a.name}</span>
             <span class="achievement-card-desc">${a.desc}</span>
@@ -216,12 +217,12 @@ function renderAchievementList() {
     return `<div class="achievement-section"><div class="achievement-section-title">${cat}</div><div class="achievement-grid">${cards}</div></div>`;
   }).join('');
   return `
-    <div class="achievements-header">
-      <h2>Achievements</h2>
-      <div class="achievements-count">${unlocked} / ${total} unlocked</div>
-    </div>
+    <h2>Achievements</h2>
+    <p class="modal-subtitle achievements-count">${unlocked} / ${total} unlocked</p>
     <div class="achievements-scroll">${sections}</div>
-    <button type="button" class="choice-btn cta-button cta-red achievements-close-btn">Close</button>`;
+    <div class="modal-choices">
+      <button type="button" class="choice-btn cta-button achievements-close-btn">Done</button>
+    </div>`;
 }
 
 export function openAchievementsModal() {
@@ -229,16 +230,16 @@ export function openAchievementsModal() {
   if (!overlay) {
     overlay = document.createElement('div');
     overlay.id = 'achievementsModal';
-    overlay.className = 'achievements-overlay';
+    overlay.className = 'modal-overlay achievements-overlay';
     overlay.addEventListener('click', (e) => {
       if (e.target === overlay || e.target.closest('.achievements-close-btn')) closeAchievementsModal();
     });
     document.body.appendChild(overlay);
   }
-  overlay.innerHTML = `<div class="achievements-panel">${renderAchievementList()}</div>`;
-  overlay.classList.add('achievements-overlay--open');
+  overlay.innerHTML = `<div class="modal modal-frame-9patch achievements-panel"><div class="modal-frame-content">${renderAchievementList()}</div></div>`;
+  overlay.classList.add('active');
 }
 
 export function closeAchievementsModal() {
-  document.getElementById('achievementsModal')?.classList.remove('achievements-overlay--open');
+  document.getElementById('achievementsModal')?.classList.remove('active');
 }
