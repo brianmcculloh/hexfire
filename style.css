@@ -1979,7 +1979,9 @@ body.tutorial-mode .game-speed-btn {
     transform: translateY(0.12em);
 }
 
-.game-speed-x {
+.game-speed-btn .game-speed-x {
+    font-family: "Luckiest Guy", Impact, sans-serif;
+    font-weight: 400;
     font-size: 0.72em;
     margin-left: 2px;
 }
