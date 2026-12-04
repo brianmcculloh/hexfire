@@ -2,6 +2,10 @@
 
 Queue:
 
+Test all new visuals
+
+Test achievements
+
 Current/next playtest notes:
     --as i go, tie in the end speech to beginning speeches for all heroes to create more conversational text
     --increased starting currency to 20k and increased tower prices across the board
