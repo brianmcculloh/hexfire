@@ -209,6 +209,7 @@ function placementVortexTypeRowsHtml(rows) {
   }).join('');
 }
 import { showActionToast } from '../utils/notifications.js';
+import { achievementEvents } from './achievementSystem.js';
 import { lockSpeechBubbleWidth } from '../utils/textEffects.js';
 import { FINAL_STAND_SPEECH, VICTORY_SPEECH_PLACEHOLDERS } from '../patterns.js';
 import { getScenarioByName } from '../scenarios.js';
@@ -3111,6 +3112,7 @@ export class WaveSystem {
     const digSiteRewards = [];
     const surviving = this.gameState.digSiteSystem?.getSurvivingDigSites() ?? [];
     const completedGroupForDigStats = this.currentWaveGroup;
+    achievementEvents.waveGroupCompleted(this.gameState, completedGroupForDigStats);
     const noDamageEps = 1e-4;
     const fireDamageBySiteId = new Map();
     const reservedArtifactIds = new Set();

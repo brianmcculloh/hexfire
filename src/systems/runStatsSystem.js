@@ -2,6 +2,7 @@
 
 import { CONFIG } from '../config.js';
 import { setLocalStorageItemWithRetry } from '../utils/localStorageQuota.js';
+import { achievementEvents } from './achievementSystem.js';
 import { emptyWaveStarTracking, normalizeStarsByWave, sumStarsEarned, countPerfectWaves } from './starSystem.js';
 
 const HISTORY_KEY = 'hexfire_run_stats_history_v1';
@@ -424,6 +425,7 @@ export class RunStatsTracker {
     const g = Math.max(1, Math.floor(Number(this.getCtx().waveGroup)) || 1);
     if (!this.data.firesExtinguishedByWaveGroup) this.data.firesExtinguishedByWaveGroup = {};
     this.data.firesExtinguishedByWaveGroup[g] = (this.data.firesExtinguishedByWaveGroup[g] || 0) + 1;
+    achievementEvents.fireExtinguished(this.gameState);
     const key = normalizeFireType(fireType);
     if (!key) return;
     this.data.firesExtinguishedByType[key] = (this.data.firesExtinguishedByType[key] || 0) + 1;
@@ -447,6 +449,7 @@ export class RunStatsTracker {
       this.data.highestComboHexCount = hex;
       this.data.highestComboTierId = id;
     }
+    achievementEvents.combo(this.gameState, id);
     const xp = Math.max(0, Math.round(Number(xpAwarded)) || 0);
     this.data.comboXpTotal = (this.data.comboXpTotal || 0) + xp;
     const ctx = this.getCtx();
@@ -482,6 +485,7 @@ export class RunStatsTracker {
       this.data.highestVortexComboCount = n;
       this.data.highestVortexComboTierId = id;
     }
+    achievementEvents.vortexCombo(this.gameState, n);
     const xp = Math.max(0, Math.round(Number(xpAwarded)) || 0);
     this.data.vortexComboXpTotal = (this.data.vortexComboXpTotal || 0) + xp;
     const ctx = this.getCtx();
@@ -522,6 +526,7 @@ export class RunStatsTracker {
     const idx = this.data.starsByWave.findIndex((existing) => existing && existing.wave === wave);
     if (idx >= 0) this.data.starsByWave[idx] = next;
     else this.data.starsByWave.push(next);
+    achievementEvents.waveStars(this.gameState, next, this.data.starsByWave);
   }
 
   recordDungeonFloodedThisWave() {
@@ -532,6 +537,7 @@ export class RunStatsTracker {
       this.gameState.wave.dungeonsFloodedThisGroup =
         (Math.max(0, Math.floor(Number(this.gameState.wave.dungeonsFloodedThisGroup) || 0)) || 0) + 1;
     }
+    achievementEvents.dungeonFlooded(this.gameState, this.data.waveStarTracking.dungeonsFlooded);
   }
 
   recordVortexExtinguishedThisWave() {
@@ -590,6 +596,7 @@ export class RunStatsTracker {
       damage: this.data.towerDamageThisWave || 0,
     });
     this.data.wavesCompleted = (this.data.wavesCompleted || 0) + 1;
+    achievementEvents.waveCompleted(this.gameState, completedWaveGroup, g);
   }
 
   recordTowerShopPurchase(entry) {
@@ -793,6 +800,7 @@ export class RunStatsTracker {
   }
 
   recordReachedWaveGroup30() {
+    if (!this.data.reachedWaveGroup30) achievementEvents.reachedLastRealm(this.gameState);
     this.data.reachedWaveGroup30 = true;
     if (this.data.waveGroup30SurvivalSeconds == null) {
       this.data.waveGroup30SurvivalSeconds = 0;
@@ -824,6 +832,7 @@ export class RunStatsTracker {
 
   recordCampaignVictory() {
     this.data.campaignVictory = true;
+    achievementEvents.campaignVictory(this.gameState);
   }
 
   recordTowerUpgradeConsumedAtPlacement(towerType, upgradeType, level, runStatsInstanceId) {

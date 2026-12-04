@@ -1818,6 +1818,9 @@ export const CONFIG = {
   /** Red pulsing screen-edge glow while the grove burns (persisted in user settings). */
   DANGER_VIGNETTE_ENABLED: true,
 
+  /** Let debug-mode runs unlock achievements. Set false before release so debug tools can't farm them. */
+  ACHIEVEMENTS_ALLOW_DEBUG: true,
+
   /** Game speed choices cycled by the speed button / F key during an active wave. */
   GAME_SPEEDS: [1, 2, 3],
 

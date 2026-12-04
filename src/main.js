@@ -100,6 +100,7 @@ import {
   migrateRunHistoryStorage,
 } from './systems/runStatsSystem.js';
 import { buildRunHighlightsHtml, collectRunHighlights, playRunHighlightsReveal } from './utils/runHighlights.js';
+import { openAchievementsModal } from './systems/achievementSystem.js';
 import {
   getPerfectWaveCount,
   getStarRatingHudTooltipHtml,
@@ -4253,6 +4254,11 @@ function setupScenarioModals() {
     });
   }
   
+  document.getElementById('splashAchievementsBtn')?.addEventListener('click', () => {
+    if (window.AudioManager) window.AudioManager.playSFX('button1');
+    openAchievementsModal();
+  });
+
   if (splashSettingsBtn) {
     splashSettingsBtn.addEventListener('click', () => {
       // Don't close splash screen - just open settings modal on top
