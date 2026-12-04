@@ -6029,12 +6029,7 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     text-align: center;
 }
 
-#leaderboardRefreshBtn .splash-btn-icon {
-    margin-right: 0;
-    margin-left: 8px;
-}
-
-/* Leaderboard: Reset + Close on one row */
+/* Leaderboard: Done + Refresh on one row */
 #leaderboardModal .modal-choices.leaderboard-modal-choices {
     flex-wrap: nowrap;
     width: 100%;
@@ -8696,16 +8691,45 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
 
 .modal h2 {
     color: #ff6b35;
+    font-family: "Exo 2", sans-serif;
     font-size: 32px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
     margin-bottom: 24px;
     text-align: center;
     transform: translateY(-10px);
 }
 
 .modal-subtitle {
-    color: #ffffff;
+    color: rgba(220, 228, 240, 0.88);
     text-align: center;
     margin-bottom: 30px;
+}
+
+/* Empty shop, inventory, and collection states. */
+.panel-empty {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 28px 16px;
+    color: rgba(210, 224, 240, 0.78);
+    font-family: "Exo 2", sans-serif;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 1.4;
+}
+
+.panel-empty p {
+    margin: 0;
+}
+
+.panel-empty-hint {
+    margin-top: 6px;
+    font-size: 13px;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: rgba(180, 200, 220, 0.62);
 }
 
 /* Score leaderboard */
@@ -8895,15 +8919,18 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     gap: 0;
 }
 
-#settingsModalInner .settings-section {
+#settingsModalInner .settings-section,
+#advancedSettingsModal .settings-section {
     margin-bottom: 25px;
 }
 
-#settingsModalInner .settings-section:last-child {
+#settingsModalInner .settings-section:last-child,
+#advancedSettingsModal .settings-section:last-child {
     margin-bottom: 4px;
 }
 
-#settingsModalInner .settings-section-title {
+#settingsModalInner .settings-section-title,
+#advancedSettingsModal .settings-section-title {
     margin: 0 0 4px;
     font-size: 14px;
     font-weight: 400;
@@ -8913,7 +8940,8 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     text-align: left;
 }
 
-#settingsModalInner .settings-section-rule {
+#settingsModalInner .settings-section-rule,
+#advancedSettingsModal .settings-section-rule {
     height: 1px;
     margin-bottom: 6px;
     background: linear-gradient(
@@ -19194,12 +19222,25 @@ body.tutorial-mode .item-reveal-shimmer {
 }
 
 .achievement-section-title {
-    font-size: 13px;
-    font-weight: 800;
-    letter-spacing: 0.16em;
+    margin: 0 0 8px;
+    font-size: 14px;
+    font-weight: 400;
+    letter-spacing: calc(0.08em + 1px);
     text-transform: uppercase;
-    color: rgba(150, 200, 255, 0.8);
-    margin-bottom: 8px;
+    color: #ff9f43;
+}
+
+.achievement-section-title::after {
+    content: '';
+    display: block;
+    height: 1px;
+    margin-top: 4px;
+    background: linear-gradient(
+        90deg,
+        rgba(255, 159, 67, 0.55) 0%,
+        rgba(255, 255, 255, 0.12) 45%,
+        transparent 100%
+    );
 }
 
 .achievement-grid {

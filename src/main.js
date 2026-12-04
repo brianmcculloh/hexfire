@@ -14204,10 +14204,7 @@ function populateScenarioInventoryPlaceholder() {
   // Empty state
   if (placeholder.children.length === 0) {
     const emptyDiv = document.createElement('div');
-    emptyDiv.style.gridColumn = '1 / -1';
-    emptyDiv.style.textAlign = 'center';
-    emptyDiv.style.padding = '20px';
-    emptyDiv.style.color = '#666';
+    emptyDiv.className = 'panel-empty';
     emptyDiv.textContent = 'No items in inventory';
     placeholder.appendChild(emptyDiv);
   }
@@ -14797,13 +14794,10 @@ function updateInventoryItemsSubTab() {
       towerRepairCount === 0 &&
       Math.max(0, Math.floor(Number(gameState.player.inventory.sixagons) || 0)) === 0) {
     const emptyDiv = document.createElement('div');
-    emptyDiv.style.gridColumn = '1 / -1';
-    emptyDiv.style.textAlign = 'center';
-    emptyDiv.style.padding = '20px';
-    emptyDiv.style.color = '#666';
+    emptyDiv.className = 'panel-empty';
     emptyDiv.innerHTML = `
       <p>No items in inventory</p>
-      <p style="font-size: 11px; margin-top: 4px;">Buy items from the shop tab</p>
+      <p class="panel-empty-hint">Buy items from the shop tab</p>
     `;
     inventoryGrid.appendChild(emptyDiv);
   }
@@ -15118,13 +15112,10 @@ function updateInventoryArtifactsSubTab() {
   });
   if (list.length === 0 && passIds.length === 0 && hexalonSampleCount === 0 && !hasTokenVoucher && !hasAnyGroupFeatAwardsThisRun(gameState)) {
     const emptyDiv = document.createElement('div');
-    emptyDiv.style.gridColumn = '1 / -1';
-    emptyDiv.style.textAlign = 'center';
-    emptyDiv.style.padding = '20px';
-    emptyDiv.style.color = '#666';
+    emptyDiv.className = 'panel-empty';
     emptyDiv.innerHTML = `
-      <p style="font-size: 14px; font-weight: 600;">Your collection is empty</p>
-      <p style="font-size: 11px; margin-top: 4px;">Rare artifacts found on the map and collected by water will appear here.</p>
+      <p>Your collection is empty</p>
+      <p class="panel-empty-hint">Rare artifacts found on the map and collected by water will appear here.</p>
     `;
     grid.appendChild(emptyDiv);
   }
@@ -15904,7 +15895,7 @@ function updatePowerUpPanel() {
   const ownedPowerUps = Object.entries(powerUps).filter(([id, count]) => count > 0 && isMetaItemUnlocked(gameState, id));
   
   if (ownedPowerUps.length === 0) {
-    powerupList.innerHTML = '<div style="color: #666; font-size: 11px; text-align: center; padding: 8px;">No power-ups owned</div>';
+    powerupList.innerHTML = '<div class="panel-empty">No power-ups owned</div>';
     return;
   }
   

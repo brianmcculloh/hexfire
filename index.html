@@ -762,7 +762,7 @@
                         <button type="button" class="choice-btn cta-button cta-purple" id="openTowerStatsFromAdvancedBtn">Tower Stats</button>
                         <button type="button" class="choice-btn cta-button cta-lime" id="openMetaProgressionBtn">Unlocks</button>
                         <button type="button" class="choice-btn cta-button cta-green" id="openLoreBtn">Bestiary</button>
-                        <button type="button" class="choice-btn cta-button cta-yellow" id="openRunHistoryBtn">Run history</button>
+                        <button type="button" class="choice-btn cta-button cta-yellow" id="openRunHistoryBtn">Run History</button>
                     </div>
                     <div class="modal-choices-settings-footer-row">
                         <button class="choice-btn cta-button" id="closeSettingsModalBtn">Done</button>
@@ -781,13 +781,9 @@
                 <div class="settings-scroll-outer">
                 <div class="settings-scroll-wrap">
                 <div id="advancedSettingsContent" class="settings-list">
-                    <div class="setting-row setting-row--toggle">
-                        <span class="setting-row-title">Debug mode</span>
-                        <label class="toggle-switch toggle-switch--debug">
-                            <input type="checkbox" id="settingDebugMode">
-                            <span class="hexfire-check" aria-hidden="true"></span>
-                        </label>
-                    </div>
+                    <section class="settings-section" aria-labelledby="advancedSectionEffects">
+                    <h3 class="settings-section-title" id="advancedSectionEffects">Effects</h3>
+                    <div class="settings-section-rule" role="presentation"></div>
                     <div class="setting-row setting-row--toggle">
                         <span class="setting-row-title">Screen shake</span>
                         <label class="toggle-switch">
@@ -823,6 +819,10 @@
                             <span class="hexfire-check" aria-hidden="true"></span>
                         </label>
                     </div>
+                    </section>
+                    <section class="settings-section" aria-labelledby="advancedSectionScrolling">
+                    <h3 class="settings-section-title" id="advancedSectionScrolling">Scrolling</h3>
+                    <div class="settings-section-rule" role="presentation"></div>
                     <div class="setting-row setting-row--toggle">
                         <span class="setting-row-title">Click to scroll</span>
                         <label class="toggle-switch">
@@ -872,13 +872,25 @@
                         </label>
                         <input type="range" id="settingWheelScrollSpeed" class="setting-slider" min="0.5" max="5" value="1" step="0.5">
                     </div>
+                    </section>
+                    <section class="settings-section" aria-labelledby="advancedSectionDeveloper">
+                    <h3 class="settings-section-title" id="advancedSectionDeveloper">Developer</h3>
+                    <div class="settings-section-rule" role="presentation"></div>
+                    <div class="setting-row setting-row--toggle">
+                        <span class="setting-row-title">Debug mode</span>
+                        <label class="toggle-switch toggle-switch--debug">
+                            <input type="checkbox" id="settingDebugMode">
+                            <span class="hexfire-check" aria-hidden="true"></span>
+                        </label>
+                    </div>
+                    </section>
                 </div>
                 </div>
                 </div>
                 <div class="modal-choices modal-choices-advanced-footer">
                     <button type="button" class="choice-btn cta-button cta-blue" id="closeAdvancedSettingsBtn">Done</button>
                     <button type="button" class="choice-btn cta-button cta-red" id="resetHintsBtn">Reset Tips</button>
-                    <button type="button" class="choice-btn cta-button cta-yellow" id="openUpdateLogBtn">Update log</button>
+                    <button type="button" class="choice-btn cta-button cta-yellow" id="openUpdateLogBtn">Update Log</button>
                     <button type="button" class="choice-btn cta-button cta-orange" id="openBetaTestingBtn">Beta Testing</button>
                 </div>
             </div>
@@ -903,7 +915,7 @@
     <!-- Beta testing analysis -->
     <div id="betaAnalysisModal" class="modal-overlay beta-analysis-overlay" aria-hidden="true">
         <div class="beta-analysis-screen">
-            <h2 class="map-progression-title">Beta testing</h2>
+            <h2 class="map-progression-title">Beta Testing</h2>
             <p id="betaAnalysisStatus" class="beta-analysis-status"></p>
             <div id="betaAnalysisFilters" class="beta-analysis-filters"></div>
             <div class="beta-analysis-tabs" role="tablist">
@@ -943,7 +955,7 @@
         <div class="modal modal-frame-9patch run-history-modal-panel">
             <div class="modal-frame-content screen-hotkey-host">
                 <kbd class="hotkey screen-hotkey">F4</kbd>
-                <h2>Run history</h2>
+                <h2>Run History</h2>
                 <p class="modal-subtitle run-history-intro">Runs saved when a game ends. Select one to view full stats.<br><span class="run-history-muted"><span class="run-history-resume-asterisk">*</span> means the run was loaded after a previous death.</span></p>
                 <div class="run-history-layout">
                     <div class="run-history-list-col">
@@ -1055,7 +1067,7 @@
     <div id="updateLogModal" class="modal-overlay">
         <div class="modal modal-frame-9patch update-log-modal-panel">
             <div class="modal-frame-content">
-                <h2>Update log</h2>
+                <h2>Update Log</h2>
                 <div id="updateLogBody" class="update-log-body" role="document"></div>
                 <div class="modal-choices">
                     <button type="button" class="choice-btn cta-button" id="closeUpdateLogBtn">Done</button>
@@ -1068,7 +1080,7 @@
     <div id="feedbackModal" class="modal-overlay">
         <div class="modal modal-frame-9patch feedback-modal-panel">
             <div class="modal-frame-content">
-                <h2>Give feedback or report a bug</h2>
+                <h2>Feedback</h2>
                 <p class="modal-subtitle feedback-modal-intro">We welcome any and all feedback, whether it's to report a bug, suggest a feature, or give any other thoughts or ideas about Hexfire! Game state and debug info will also be submitted automatically with your message.</p>
                 <textarea id="feedbackMessageInput" class="feedback-textarea" rows="6" placeholder="Describe what happened or what you’d like to see…" maxlength="8000" aria-label="Feedback message"></textarea>
                 <div class="modal-choices feedback-modal-choices">
@@ -1092,7 +1104,7 @@
                     </div>
                 </div>
                 <div class="modal-choices save-game-modal-footer">
-                    <button type="button" class="choice-btn cta-button" id="closeSaveGameBtn">Close</button>
+                    <button type="button" class="choice-btn cta-button" id="closeSaveGameBtn">Done</button>
                 </div>
             </div>
         </div>
@@ -1111,7 +1123,7 @@
                     </div>
                 </div>
                 <div class="modal-choices save-game-modal-footer">
-                    <button type="button" class="choice-btn cta-button" id="closeLoadGameBtn">Close</button>
+                    <button type="button" class="choice-btn cta-button" id="closeLoadGameBtn">Done</button>
                 </div>
             </div>
         </div>
@@ -1330,7 +1342,7 @@
                 </div>
                 <div class="modal-choices leaderboard-modal-choices" style="margin-top: 16px;">
                     <button type="button" class="choice-btn cta-button" id="leaderboardCloseBtn">Done</button>
-                    <button type="button" class="choice-btn splash-btn cta-button cta-green" id="leaderboardRefreshBtn">Refresh <img src="assets/images/ui/icon-restart.png" alt="" class="splash-btn-icon"></button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-green" id="leaderboardRefreshBtn"><img src="assets/images/ui/icon-restart.png" alt="" class="splash-btn-icon">Refresh</button>
                 </div>
             </div>
         </div>
