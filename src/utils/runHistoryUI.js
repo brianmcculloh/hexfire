@@ -11,6 +11,7 @@ import { getRunHistoryFromStorage, clearRunHistoryFromStorage, deleteRunHistoryE
 import { countPerfectWaves, evaluateGroupStars, sumStarsEarned } from '../systems/starSystem.js';
 import { showConfirmModal, closeModalOverlay, openModalOverlay } from './modal.js';
 import { showActionToast } from './notifications.js';
+import { mountInfoScreenHero } from './infoScreenHero.js';
 
 const FIRE_LABELS = {
   cinder: 'Cinder',
@@ -136,7 +137,7 @@ function shopPurchaseLabel(p) {
   if (c === 'suppression_bomb') {
     return p.level != null ? `Suppression Bomb Level ${escapeHtml(String(p.level))}` : 'Suppression Bomb';
   }
-  if (c === 'suppression_bundle') return 'Suppression Bomb Bundle';
+  if (c === 'suppression_bundle') return 'Suppression Bundle';
   if (c === 'shield') return 'Shield';
   if (c === 'power_up') return p.powerUpId ? powerUpName(p.powerUpId) : 'Power-up';
   const labels = {
@@ -187,12 +188,6 @@ function positiveStat(value) {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-function nonNegativeStat(value) {
-  if (value == null || value === '') return null;
-  const n = Math.floor(Number(value));
-  return Number.isFinite(n) && n >= 0 ? n : null;
-}
-
 function statCard(label, value, opts = {}) {
   const sub = opts.sub ? `<div class="run-history-stat-sub">${opts.sub}</div>` : '';
   return `
@@ -221,60 +216,6 @@ function simpleTable(headers, rows) {
 }
 
 const TABLE_CAP = 80;
-
-function firesByWaveRows(stats) {
-  if (Array.isArray(stats?.firesByWave)) return stats.firesByWave;
-  const per = Math.max(1, Math.floor(Number(CONFIG.WAVES_PER_GROUP)) || 5);
-  return (Array.isArray(stats?.groveDamageByWave) ? stats.groveDamageByWave : []).map((row) => {
-    const waveGroup = Math.max(1, Math.floor(Number(row?.waveGroup)) || 1);
-    const waveInGroup = Math.max(1, Math.min(per, Math.floor(Number(row?.waveInGroup)) || 1));
-    return {
-      wave: Math.max(1, Math.floor(Number(row?.wave)) || ((waveGroup - 1) * per + waveInGroup)),
-      waveGroup,
-      waveInGroup,
-      fires: Math.max(0, Math.floor(Number(row?.firesExtinguished)) || 0),
-    };
-  });
-}
-
-function firesByWaveIsComplete(stats, rows) {
-  if (Array.isArray(stats?.firesByWave)) return stats.firesByWaveComplete !== false;
-  const waves = Math.max(0, Math.floor(Number(stats?.wavesCompleted)) || 0);
-  return rows.length >= waves;
-}
-
-function firesByWaveTable(rows) {
-  const per = Math.max(1, Math.floor(Number(CONFIG.WAVES_PER_GROUP)) || 5);
-  const groups = new Map();
-  for (const row of rows) {
-    if (!row) continue;
-    const g = Math.max(1, Math.floor(Number(row.waveGroup)) || 1);
-    const wig = Math.max(1, Math.min(per, Math.floor(Number(row.waveInGroup)) || 1));
-    const fires = Math.max(0, Math.floor(Number(row.fires)) || 0);
-    if (!groups.has(g)) groups.set(g, new Map());
-    const slot = groups.get(g);
-    slot.set(wig, (slot.get(wig) || 0) + fires);
-  }
-  const headers = ['Group', ...Array.from({ length: per }, (_, i) => `W${i + 1}`), 'Total'];
-  const tableRows = [...groups.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([g, waves]) => {
-      let total = 0;
-      const cells = [`Group ${g}`];
-      for (let i = 1; i <= per; i++) {
-        if (!waves.has(i)) {
-          cells.push('—');
-          continue;
-        }
-        const n = waves.get(i);
-        total += n;
-        cells.push(String(n));
-      }
-      cells.push(String(total));
-      return cells;
-    });
-  return simpleTable(headers, tableRows);
-}
 
 /** @param {Array<{ waveGroup?: number, waveInGroup?: number, stars?: number, perfect?: boolean }>} starsByWave */
 function starGroupTableRows(starsByWave) {
@@ -349,15 +290,18 @@ function renderDetail(entry, entryIndex = null) {
 
   const wavesCleared = s.wavesCompleted ?? sum.wavesCompleted;
   const playerLevel = positiveStat(s.playerLevel ?? sum.playerLevel);
-  const xpGained = nonNegativeStat(s.xpGained ?? sum.xpGained);
+  const groveSource = Array.isArray(s.groveDamageByWave) ? s.groveDamageByWave : [];
+  const groveTotal = groveSource.reduce((acc, row) => acc + (Number(row.damage) || 0), 0);
   const overviewCards = [
     statCard('Final score', (sum.finalScore != null ? Number(sum.finalScore).toLocaleString() : '—')),
     statCard('Waves cleared', wavesCleared != null ? String(wavesCleared) : '—'),
     statCard('Level', playerLevel != null ? String(playerLevel) : '—'),
-    statCard('XP gained', xpGained != null ? xpGained.toLocaleString() : '—'),
     statCard('Fires extinguished', String(fireTotal)),
     statCard('Stars earned', String(s.starsEarned ?? sum.starsEarned ?? sumStarsEarned(s.starsByWave))),
     statCard('Perfect waves', String(s.perfectWaves ?? sum.perfectWaves ?? countPerfectWaves(s.starsByWave))),
+    statCard('Best combo', bestComboLabel ? escapeHtml(bestComboLabel) : '—'),
+    statCard('Best vortex', bestVortexComboLabel ? escapeHtml(bestVortexComboLabel) : '—'),
+    statCard('Grove damage', groveSource.length ? groveTotal.toFixed(0) : '—'),
   ];
   if (sum.reachedWaveGroup30 || s.reachedWaveGroup30) {
     const survivalSeconds = Math.max(
@@ -415,31 +359,15 @@ function renderDetail(entry, entryIndex = null) {
     }
   }
 
-  const fireWaveRows = firesByWaveRows(s);
-  const fireWaveComplete = firesByWaveIsComplete(s, fireWaveRows);
-  const fireWaveNote = !fireWaveComplete && fireWaveRows.length
-    ? '<p class="run-history-muted">Only the most recent waves were saved for this run.</p>'
-    : '';
-
   const towerBuy = Array.isArray(s.towerShopPurchases) ? s.towerShopPurchases : [];
-  const towerBuyRows = towerBuy.map(p => [
-    towerTypeLabel(p.towerType),
-    escapeHtml(waveCtxLabel(p)),
-    p.runStatsInstanceId != null ? `#${p.runStatsInstanceId}` : '—',
-  ]);
+  const towerCounts = new Map();
+  for (const purchase of towerBuy) {
+    const label = towerTypeLabel(purchase.towerType);
+    towerCounts.set(label, (towerCounts.get(label) || 0) + 1);
+  }
+  const towerBuyRows = [...towerCounts.entries()].map(([label, count]) => [label, String(count)]);
   const towerBuyNote = s.towerShopPurchasesComplete === false
     ? '<p class="run-history-muted">Only the most recent tower purchases were saved for this run.</p>'
-    : '';
-
-  const groveSource = Array.isArray(s.groveDamageByWave) ? s.groveDamageByWave : [];
-  const groveRows = groveSource.map(r => [
-    escapeHtml(waveCtxLabel(r)),
-    (typeof r.damage === 'number' ? r.damage.toFixed(1) : '—'),
-  ]);
-  const groveIncomplete = s.groveDamageComplete === false
-    || (s.groveDamageComplete == null && groveSource.length > 0 && groveSource.length < (s.wavesCompleted || 0));
-  const groveNote = groveIncomplete
-    ? '<p class="run-history-muted">Only the most recent waves were saved for this run.</p>'
     : '';
 
   el.innerHTML = `
@@ -480,16 +408,12 @@ function renderDetail(entry, entryIndex = null) {
       )}
 
       ${accordionSection(
-        'Currency & shop',
+        'Currency',
         `<div class="run-history-stat-grid run-history-stat-grid--small">
         ${statCard('Currency spent', formatMoney(s.currencySpentTotal || 0))}
         ${statCard('Tree Juice bought', String(s.townHealthUpgradesPurchased ?? 0))}
-        ${statCard('Upgrade plans used', String(s.upgradePlansUsed ?? 0), {
-          sub: `Shop ${s.upgradePlansFromShop ?? 0} · Dig/grp ${s.upgradePlansFromDigOrGroup ?? 0} · Map ${s.upgradePlansFromMapDrops ?? 0}`,
-        })}
-        ${statCard('Movement tokens', `${s.movementTokensUsed ?? 0} used`, {
-          sub: `Shop ${s.movementTokensFromShop ?? 0} · Dig ${s.movementTokensFromDig ?? 0} · Map ${s.movementTokensFromMapDrops ?? 0}`,
-        })}
+        ${statCard('Upgrade plans used', String(s.upgradePlansUsed ?? 0))}
+        ${statCard('Movement tokens used', String(s.movementTokensUsed ?? 0))}
       </div>`
       )}
 
@@ -501,36 +425,17 @@ function renderDetail(entry, entryIndex = null) {
       )}
 
       ${accordionSection(
-        'Fires extinguished by wave',
-        `${fireWaveNote}${firesByWaveTable(fireWaveRows)}`
-      )}
-
-      ${accordionSection(
         'Fire combos',
-        `<div class="run-history-stat-grid run-history-stat-grid--small">
-        ${statCard('Best combo', bestComboLabel ? escapeHtml(bestComboLabel) : '—')}
-        ${statCard('Combo XP earned', (s.comboXpTotal ?? 0).toLocaleString())}
-        ${statCard('Combos achieved', String(comboCountTotal))}
-      </div>
-      ${
         comboTierRows.length
-          ? simpleTable(['Tier', 'Count'], comboTierRows)
+          ? `<p class="run-history-muted">${comboCountTotal.toLocaleString()} combos</p>${simpleTable(['Tier', 'Count'], comboTierRows)}`
           : '<p class="run-history-muted">No combos recorded this run.</p>'
-      }`
       )}
 
       ${accordionSection(
         'Vortex combos',
-        `<div class="run-history-stat-grid run-history-stat-grid--small">
-        ${statCard('Best vortex combo', bestVortexComboLabel ? escapeHtml(bestVortexComboLabel) : '—')}
-        ${statCard('Vortex combo XP', (s.vortexComboXpTotal ?? 0).toLocaleString())}
-        ${statCard('Vortex combos', String(vortexComboCountTotal))}
-      </div>
-      ${
         vortexComboTierRows.length
-          ? simpleTable(['Tier', 'Count'], vortexComboTierRows)
+          ? `<p class="run-history-muted">${vortexComboCountTotal.toLocaleString()} vortex combos</p>${simpleTable(['Tier', 'Count'], vortexComboTierRows)}`
           : '<p class="run-history-muted">No vortex combos recorded this run.</p>'
-      }`
       )}
 
       ${accordionSection(
@@ -559,12 +464,9 @@ function renderDetail(entry, entryIndex = null) {
 
       ${accordionSection(
         'Towers bought',
-        `${simpleTable(['Type', 'When', 'ID'], towerBuyRows)}${towerBuyNote}`
-      )}
-
-      ${accordionSection(
-        'Grove damage by wave',
-        `${groveNote}${simpleTable(['When', 'Damage (HP)'], groveRows)}`
+        towerBuyRows.length
+          ? `${simpleTable(['Type', 'Count'], towerBuyRows)}${towerBuyNote}`
+          : '<p class="run-history-muted">None.</p>'
       )}
     </div>
   `;
@@ -595,17 +497,14 @@ function populateList() {
         ? formatClockMinutesSeconds(entry.summary.waveGroup30SurvivalSeconds)
         : null;
       const wave30Meta = wave30Survival != null ? ` · 30-1 ${wave30Survival}` : '';
-      const bestCombo = formatHighestComboLabel(entry.stats, entry.summary);
-      const bestVortex = formatHighestVortexComboLabel(entry.stats, entry.summary);
-      const comboMeta = bestCombo ? ` · ${escapeHtml(bestCombo)}` : '';
-      const vortexMeta = bestVortex ? ` · ${escapeHtml(bestVortex)}` : '';
       const starsEarned = entry.summary?.starsEarned ?? entry.stats?.starsEarned ?? sumStarsEarned(entry.stats?.starsByWave);
       const starsMeta = starsEarned > 0 ? ` · ${starsEarned}★` : '';
       const marks = historyAsterisksHtml(entry);
+      const outcome = outcomePresentation(entry);
       return `
-      <button type="button" class="run-history-list-item" data-entry-index="${idx}">
+      <button type="button" class="run-history-list-item run-history-list-item--${escapeHtml(outcome.key)}" data-entry-index="${idx}">
         <span class="run-history-list-date">${escapeHtml(date)}${marks}</span>
-        <span class="run-history-list-meta">${escapeHtml(outcomePresentation(entry).label)} · Wave ${escapeHtml(String(wave))}${escapeHtml(wave30Meta)} · ${escapeHtml(score)} pts${starsMeta}${comboMeta}${vortexMeta}</span>
+        <span class="run-history-list-meta">${escapeHtml(outcome.label)} · Wave ${escapeHtml(String(wave))}${escapeHtml(wave30Meta)} · ${escapeHtml(score)}${starsMeta}</span>
       </button>`;
     })
     .join('');
@@ -638,6 +537,7 @@ export function openRunHistoryModal() {
   if (modal) {
     openModalOverlay(modal);
     populateList();
+    mountInfoScreenHero(modal, 'runHistory');
   }
 }
 

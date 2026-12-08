@@ -154,7 +154,23 @@ export function isMetaItemUnlocked(gameState, itemId) {
  * up to {@link CONFIG.META_PROGRESSION_MAX_UNLOCKS_PER_RUN} (default 2).
  * @returns {Array<object>} newly unlocked definition objects (0–2)
  */
+/**
+ * Daily and weekly challenges play with a fresh unlock set so every score
+ * on those boards comes from the same rules. Campaign meta is left untouched.
+ */
+export function applyStandardChallengeRules(gameState) {
+  if (!gameState) return;
+  gameState.meta = gameState.meta || {};
+  gameState.meta.useRunStartMetaProgression = true;
+  gameState.meta.activeRunProgression = normalizeMetaProgression({
+    bestCompletedWaveGroup: 0,
+    unlockedIds: [],
+  });
+  if (gameState.rng) gameState.rng.ruleset = 'standard';
+}
+
 export function unlockMetaProgressionForCompletedWaveGroup(gameState, completedWaveGroup) {
+  if (gameState?.rng?.mode === 'daily' || gameState?.rng?.mode === 'weekly') return [];
   const progression = ensureMetaProgression(gameState);
   const completed = Math.max(0, Math.floor(Number(completedWaveGroup) || 0));
   progression.bestCompletedWaveGroup = Math.max(progression.bestCompletedWaveGroup || 0, completed);

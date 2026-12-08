@@ -98,8 +98,10 @@ export class ProgressionSystem {
     this.inLevelUpFlow = false; // True while level up modal/upgrade flow is active
     this.unlocksCheckedDuringLevelUp = false; // Track if unlocks were already checked during level up
     this.lastLevelShownInModal = 0; // Track the last level that was shown in a level up modal to prevent duplicates
-    /** Upgrade plans awarded in the most recent level-up (for modal quantity display). */
-    this.lastUpgradePlansGained = 1;
+    /** Upgrade plans awarded for the current level-up modal (display only). */
+    this.lastUpgradePlansGained = 0;
+    /** True while batching multiple level-ups before one modal (vortex / deferred present). */
+    this._levelUpPlanDisplayCoalescing = false;
     /** Unlock modals deferred while wave-complete / placement overlay is on top. */
     this._deferredUnlockModals = [];
     /** True while waiting for E.M.P. (etc.) before the level-up modal opens. */
@@ -434,6 +436,8 @@ export class ProgressionSystem {
     this._vortexBatchStartLevel = null;
     this._deferredItemReveals = [];
     this._deferredSpecialtyPlansRevealCount = 0;
+    this._levelUpPlanDisplayCoalescing = false;
+    this.lastUpgradePlansGained = 0;
     if (this._comboLevelUpModalTimer != null) {
       clearTimeout(this._comboLevelUpModalTimer);
       this._comboLevelUpModalTimer = null;
@@ -510,6 +514,7 @@ export class ProgressionSystem {
       if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('level_up');
       this.inLevelUpFlow = true;
       this.showLevelUpModal();
+      this._levelUpPlanDisplayCoalescing = false;
       if (this.callbacks.onLevelUp) {
         this.callbacks.onLevelUp(level);
       }
@@ -588,12 +593,21 @@ export class ProgressionSystem {
 
     const vortexBatchActive =
       !options.fromCombo && this.gameState.comboSystem?.isVortexComboBatchInProgress?.();
-    const deferPresentation =
-      vortexBatchActive || this._vortexLevelUpPresentationDeferred || this.isComboLevelUpRevealPending();
+    const coalesceLevelUpRewardDisplay =
+      vortexBatchActive
+      || this._vortexLevelUpPresentationDeferred
+      || this._comboLevelUpModalTimer != null
+      || this._levelUpPresentationDeferActive
+      || this._pendingPresentedLevel != null;
 
-    if (deferPresentation || this.isComboLevelUpRevealPending()) {
-      this.lastUpgradePlansGained = (Number(this.lastUpgradePlansGained) || 0) + levelsGained;
+    if (coalesceLevelUpRewardDisplay) {
+      if (!this._levelUpPlanDisplayCoalescing) {
+        this.lastUpgradePlansGained = 0;
+        this._levelUpPlanDisplayCoalescing = true;
+      }
+      this.lastUpgradePlansGained += levelsGained;
     } else {
+      this._levelUpPlanDisplayCoalescing = false;
       this.lastUpgradePlansGained = levelsGained;
     }
 
@@ -856,7 +870,7 @@ export class ProgressionSystem {
         stats = 'Keeps towers, items, and currency gained during the wave';
         break;
       case 'suppression_bundle':
-        name = 'Suppression Bomb Bundle';
+        name = 'Suppression Bundle';
         description =
           'Buy in bulk and save! 10 random Suppression Bombs.';
         stats = `Shop bundle — $${CONFIG.SUPPRESSION_BUNDLE_COST}`;
@@ -3340,7 +3354,7 @@ export class ProgressionSystem {
       case 'town_health':
         return 'Tree Juice';
       case 'suppression_bundle':
-        return 'Suppression Bomb Bundle';
+        return 'Suppression Bundle';
       case 'upgrade_plan':
         return 'Upgrade Plans';
       case 'tower_speed':

@@ -108,6 +108,7 @@ export class ImpactFx {
     this.charges = [];
     this.flashes = [];
     this.motes = [];
+    this.washes = [];
     this.trauma = 0;
     this.danger = 0;
     this._kickTime = 0;
@@ -142,6 +143,7 @@ export class ImpactFx {
     this.charges.length = 0;
     this.flashes.length = 0;
     this.motes.length = 0;
+    this.washes.length = 0;
     this.trauma = 0;
     this.danger = 0;
     this._camActive = false;
@@ -571,11 +573,22 @@ export class ImpactFx {
   }
 
   /**
-   * Screen-space light bloom at a hex, plus an optional cinematic vignette.
-   * @param {number} q
-   * @param {number} r
-   * @param {{ rgb?: number[], radius?: number, dur?: number, alpha?: number, vignette?: number }} [opts]
+   * Full-frame warm light from the hero's side when a power fires.
    */
+  blessingWash() {
+    if (!this.enabled) return;
+    pushCapped(this.washes, { kind: 'bless', age: 0, dur: this._reducedMotion ? 0.35 : 1.15 }, 4);
+  }
+
+  /**
+   * Full-frame red omen when the grove seal breaks.
+   */
+  omenWash() {
+    if (!this.enabled) return;
+    pushCapped(this.washes, { kind: 'omen', age: 0, dur: this._reducedMotion ? 0.4 : 1.05 }, 4);
+    if (!this._reducedMotion) this.kick(0.72);
+  }
+
   flash(q, r, opts = {}) {
     if (!this.enabled) return;
     pushCapped(this.flashes, {
@@ -1065,6 +1078,15 @@ export class ImpactFx {
       }
       this.flashes.length = w;
     }
+    if (this.washes.length) {
+      let w = 0;
+      for (let i = 0; i < this.washes.length; i++) {
+        const wash = this.washes[i];
+        wash.age += dt;
+        if (wash.age < wash.dur) this.washes[w++] = wash;
+      }
+      this.washes.length = w;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1509,7 +1531,7 @@ export class ImpactFx {
   }
 
   drawScreen() {
-    if (!this.flashes.length && !this.danger) return;
+    if (!this.flashes.length && !this.danger && !this.washes.length) return;
     const R = this.renderer;
     const ctx = R.ctx;
     const w = R.canvasCssWidth ?? 0;
@@ -1525,6 +1547,37 @@ export class ImpactFx {
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = Math.min(1, this.danger * 0.72 * pulse);
       ctx.drawImage(this._dangerSprite(), 0, 0, w, h);
+    }
+    for (let i = 0; i < this.washes.length; i++) {
+      const wash = this.washes[i];
+      const t = wash.age / wash.dur;
+      const env = t < 0.1 ? t / 0.1 : Math.pow(1 - (t - 0.1) / 0.9, 1.7);
+      if (env <= 0.01) continue;
+      if (wash.kind === 'bless') {
+        const glow = ctx.createRadialGradient(w * 0.18, h * 0.78, 0, w * 0.28, h * 0.7, Math.max(w, h) * 0.85);
+        glow.addColorStop(0, `rgba(255, 244, 196, ${0.55 * env})`);
+        glow.addColorStop(0.28, `rgba(255, 214, 120, ${0.28 * env})`);
+        glow.addColorStop(0.55, `rgba(110, 210, 255, ${0.16 * env})`);
+        glow.addColorStop(1, 'rgba(80, 160, 255, 0)');
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, w, h);
+        const veil = ctx.createLinearGradient(0, 0, 0, h);
+        veil.addColorStop(0, `rgba(255, 236, 180, ${0.08 * env})`);
+        veil.addColorStop(1, `rgba(80, 180, 255, ${0.05 * env})`);
+        ctx.fillStyle = veil;
+        ctx.fillRect(0, 0, w, h);
+      } else {
+        const omen = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.18, w / 2, h / 2, Math.max(w, h) * 0.72);
+        omen.addColorStop(0, `rgba(80, 0, 0, ${0.12 * env})`);
+        omen.addColorStop(0.55, `rgba(160, 16, 8, ${0.45 * env})`);
+        omen.addColorStop(1, `rgba(40, 0, 0, ${0.78 * env})`);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = omen;
+        ctx.fillRect(0, 0, w, h);
+      }
     }
     for (let i = 0; i < this.flashes.length; i++) {
       const f = this.flashes[i];

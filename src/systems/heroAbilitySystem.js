@@ -283,6 +283,7 @@ export class HeroAbilitySystem {
   castHeroAbility(ability) {
     if (!ability) return;
     this.currentCastingAbility = ability;
+    this.gameState?.renderer?.impactFx?.blessingWash?.();
 
     const soundMode = ability.soundMode ?? 'once';
     const soundKey = ability.soundKey || ability.type;

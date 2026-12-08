@@ -337,6 +337,14 @@ export class MapScrollSystem {
       return;
     }
 
+    if (this.gameState?.momentReel?.playing) {
+      this.scrollVelocity.x = 0;
+      this.scrollVelocity.y = 0;
+      this.targetScrollVelocity.x = 0;
+      this.targetScrollVelocity.y = 0;
+      return;
+    }
+
     // Smooth velocity interpolation
     const smoothing = CONFIG.SCROLL_SMOOTHING;
     this.scrollVelocity.x = this.scrollVelocity.x * smoothing + this.targetScrollVelocity.x * (1 - smoothing);

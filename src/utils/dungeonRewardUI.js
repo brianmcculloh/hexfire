@@ -109,7 +109,7 @@ function pluralize(count, singular, plural = `${singular}s`) {
   return count === 1 ? singular : plural;
 }
 
-function formatRewardPartLabel(part, gameState) {
+export function formatRewardPartLabel(part, gameState) {
   if (!part || !part.type) return '';
   const n = part.count != null && part.count > 0 ? Math.floor(part.count) : 1;
 
@@ -161,10 +161,14 @@ function formatRewardPartLabel(part, gameState) {
     return n === 1 ? name : `${n} ${name}`;
   }
 
+  if (part.type === 'suppression_bundle') {
+    return 'Suppression Bundle';
+  }
+
   return '';
 }
 
-function formatRewardBundlePhrase(bundle, gameState) {
+export function formatRewardBundlePhrase(bundle, gameState) {
   const labels = (Array.isArray(bundle) ? bundle : [])
     .map((part) => formatRewardPartLabel(part, gameState))
     .filter(Boolean);

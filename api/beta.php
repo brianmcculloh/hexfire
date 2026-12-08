@@ -7,8 +7,18 @@
  * POST JSON { action: 'delete', viewKey, runId }
  * POST JSON { action: 'deleteDebug', viewKey }
  *
+ * POST JSON { action: 'feedback', ...report }                     — public upload
+ * GET  ?action=feedbackList  header X-Beta-Key                     — every report, no snapshots
+ * GET  ?action=feedbackSnapshot&feedbackId=  header X-Beta-Key     — one saved game snapshot
+ * POST JSON { action: 'feedbackUpdate', viewKey, feedbackId, status }
+ * POST JSON { action: 'feedbackDelete', viewKey, feedbackId }
+ *
  * SQLite file: api/data/hexfire-beta.sqlite (blocked by api/data/.htaccess).
  */
+
+if (extension_loaded('zlib') && !ini_get('zlib.output_compression')) {
+    ob_start('ob_gzhandler');
+}
 
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: *');
@@ -26,6 +36,9 @@ const MAX_BODY = 1200000;
 const MAX_LIST = 1500;
 const MAX_NAME = 24;
 const MAX_ID = 80;
+const MAX_FEEDBACK_LIST = 2000;
+const MAX_FEEDBACK_MESSAGE = 4000;
+const MAX_SNAPSHOT = 700000;
 
 function fail($status, $code, $message) {
     http_response_code($status);
@@ -235,6 +248,36 @@ function open_db() {
         ensure_column($pdo, 'client_browser', 'client_browser TEXT NOT NULL DEFAULT ""');
         ensure_column($pdo, 'client_os', 'client_os TEXT NOT NULL DEFAULT ""');
         ensure_column($pdo, 'client_device', 'client_device TEXT NOT NULL DEFAULT ""');
+        $pdo->exec('CREATE TABLE IF NOT EXISTS beta_feedback (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            feedback_id TEXT NOT NULL UNIQUE,
+            player_id TEXT NOT NULL,
+            player_name TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT "other",
+            message TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT "open",
+            game_version TEXT NOT NULL DEFAULT "",
+            difficulty TEXT NOT NULL DEFAULT "",
+            mode TEXT NOT NULL DEFAULT "",
+            run_id TEXT NOT NULL DEFAULT "",
+            wave INTEGER NOT NULL DEFAULT 0,
+            wave_group INTEGER NOT NULL DEFAULT 0,
+            wave_in_group INTEGER NOT NULL DEFAULT 0,
+            wave_active INTEGER NOT NULL DEFAULT 0,
+            debug_mode INTEGER NOT NULL DEFAULT 0,
+            client_ip TEXT NOT NULL DEFAULT "",
+            geo_country TEXT NOT NULL DEFAULT "",
+            geo_region TEXT NOT NULL DEFAULT "",
+            geo_city TEXT NOT NULL DEFAULT "",
+            client_browser TEXT NOT NULL DEFAULT "",
+            client_os TEXT NOT NULL DEFAULT "",
+            client_device TEXT NOT NULL DEFAULT "",
+            context_json TEXT NOT NULL DEFAULT "{}",
+            snapshot_json TEXT NOT NULL DEFAULT "",
+            created_at INTEGER NOT NULL DEFAULT 0,
+            received_at INTEGER NOT NULL
+        )');
+        $pdo->exec('CREATE INDEX IF NOT EXISTS idx_beta_feedback_created ON beta_feedback (created_at DESC)');
         return $pdo;
     } catch (Throwable $e) {
         fail(500, 'DB', 'SQLite is unavailable. Enable PDO_SQLITE or make api/data writable.');
@@ -250,7 +293,7 @@ function normalize_submit($body) {
     $outcome = token($body['outcome'] ?? '', 24, 'unknown');
     if (!in_array($outcome, ['game_over', 'victory', 'abandon'], true)) $outcome = 'unknown';
     $mode = token($body['mode'] ?? '', 24, 'campaign');
-    if (!in_array($mode, ['campaign', 'daily', 'scenario'], true)) $mode = 'campaign';
+    if (!in_array($mode, ['campaign', 'daily', 'weekly', 'scenario'], true)) $mode = 'campaign';
     $difficulty = token($body['difficulty'] ?? '', 24, 'easy');
     if (!in_array($difficulty, ['easy', 'medium', 'hard', 'expert', 'hellfire'], true)) $difficulty = 'easy';
     $platform = ($body['platform'] ?? '') === 'steam' ? 'steam' : 'web';
@@ -548,6 +591,162 @@ function delete_run(PDO $pdo, $runId) {
 function delete_debug(PDO $pdo) {
     $stmt = $pdo->prepare('DELETE FROM beta_runs WHERE debug_mode_used = 1');
     $stmt->execute();
+    $runs = $stmt->rowCount();
+    $stmt = $pdo->prepare('DELETE FROM beta_feedback WHERE debug_mode = 1');
+    $stmt->execute();
+    echo json_encode(['ok' => true, 'deleted' => $runs, 'deletedFeedback' => $stmt->rowCount()]);
+}
+
+function submit_feedback(PDO $pdo, $body) {
+    $feedbackId = token($body['feedbackId'] ?? '', MAX_ID, '');
+    if ($feedbackId === '') fail(400, 'FEEDBACK_ID', 'Missing feedback id.');
+    $playerId = token($body['playerId'] ?? '', MAX_ID, '');
+    if ($playerId === '') fail(400, 'PLAYER', 'Missing player id.');
+    $message = trim((string)($body['message'] ?? ''));
+    $message = preg_replace('/[\x00-\x08\x0b\x0c\x0e-\x1f]/', '', $message);
+    if (function_exists('mb_substr')) {
+        $message = mb_substr($message, 0, MAX_FEEDBACK_MESSAGE, 'UTF-8');
+    } else {
+        $message = substr($message, 0, MAX_FEEDBACK_MESSAGE);
+    }
+    if ($message === '') fail(400, 'MESSAGE', 'Feedback is empty.');
+    $kind = token($body['kind'] ?? '', 16, 'other');
+    if (!in_array($kind, ['bug', 'idea', 'other'], true)) $kind = 'other';
+
+    $context = $body['context'] ?? [];
+    if (!is_array($context)) $context = [];
+    $contextJson = json_encode($context);
+    if ($contextJson === false || strlen($contextJson) > 60000) $contextJson = '{}';
+
+    $snapshot = $body['snapshot'] ?? null;
+    $snapshotJson = '';
+    if (is_array($snapshot)) {
+        $encoded = json_encode($snapshot);
+        if ($encoded !== false && strlen($encoded) <= MAX_SNAPSHOT) $snapshotJson = $encoded;
+    }
+
+    $ip = client_ip();
+    $geo = lookup_geo($ip);
+    $stmt = $pdo->prepare('INSERT INTO beta_feedback (
+            feedback_id, player_id, player_name, kind, message, status, game_version, difficulty, mode,
+            run_id, wave, wave_group, wave_in_group, wave_active, debug_mode,
+            client_ip, geo_country, geo_region, geo_city, client_browser, client_os, client_device,
+            context_json, snapshot_json, created_at, received_at
+        ) VALUES (
+            :feedback_id, :player_id, :player_name, :kind, :message, :status, :game_version, :difficulty, :mode,
+            :run_id, :wave, :wave_group, :wave_in_group, :wave_active, :debug_mode,
+            :client_ip, :geo_country, :geo_region, :geo_city, :client_browser, :client_os, :client_device,
+            :context_json, :snapshot_json, :created_at, :received_at
+        ) ON CONFLICT(feedback_id) DO NOTHING');
+    try {
+        $stmt->execute([
+            ':feedback_id' => $feedbackId,
+            ':player_id' => $playerId,
+            ':player_name' => sanitize_name($body['playerName'] ?? 'Player'),
+            ':kind' => $kind,
+            ':message' => $message,
+            ':status' => 'open',
+            ':game_version' => token($body['gameVersion'] ?? '', 32, '0'),
+            ':difficulty' => token($body['difficulty'] ?? '', 24, ''),
+            ':mode' => token($body['mode'] ?? '', 24, ''),
+            ':run_id' => token($body['runId'] ?? '', MAX_ID, ''),
+            ':wave' => int_field($body['wave'] ?? 0, 0, 9999, 0),
+            ':wave_group' => int_field($body['waveGroup'] ?? 0, 0, 999, 0),
+            ':wave_in_group' => int_field($body['waveInGroup'] ?? 0, 0, 99, 0),
+            ':wave_active' => !empty($body['waveActive']) ? 1 : 0,
+            ':debug_mode' => !empty($body['debugMode']) ? 1 : 0,
+            ':client_ip' => clip_text($ip, 64),
+            ':geo_country' => $geo['country'],
+            ':geo_region' => $geo['region'],
+            ':geo_city' => $geo['city'],
+            ':client_browser' => clip_text($body['clientBrowser'] ?? '', 64),
+            ':client_os' => clip_text($body['clientOs'] ?? '', 64),
+            ':client_device' => clip_text($body['clientDevice'] ?? '', 32),
+            ':context_json' => $contextJson,
+            ':snapshot_json' => $snapshotJson,
+            ':created_at' => int_field($body['createdAt'] ?? 0, 0, 9999999999999, time() * 1000),
+            ':received_at' => time(),
+        ]);
+    } catch (Throwable $e) {
+        fail(500, 'DB', 'Could not store feedback.');
+    }
+    echo json_encode(['ok' => true, 'feedbackId' => $feedbackId]);
+}
+
+function feedback_summary($row) {
+    $context = json_decode($row['context_json'] ?? '{}', true);
+    return [
+        'feedbackId' => $row['feedback_id'],
+        'playerId' => $row['player_id'],
+        'playerName' => $row['player_name'],
+        'kind' => $row['kind'],
+        'message' => $row['message'],
+        'status' => $row['status'],
+        'gameVersion' => $row['game_version'],
+        'difficulty' => $row['difficulty'],
+        'mode' => $row['mode'],
+        'runId' => $row['run_id'],
+        'wave' => (int)$row['wave'],
+        'waveGroup' => (int)$row['wave_group'],
+        'waveInGroup' => (int)$row['wave_in_group'],
+        'waveActive' => (int)$row['wave_active'] === 1,
+        'debugMode' => (int)$row['debug_mode'] === 1,
+        'geoCountry' => (string)$row['geo_country'],
+        'geoRegion' => (string)$row['geo_region'],
+        'geoCity' => (string)$row['geo_city'],
+        'clientBrowser' => (string)$row['client_browser'],
+        'clientOs' => (string)$row['client_os'],
+        'clientDevice' => (string)$row['client_device'],
+        'context' => is_array($context) ? $context : [],
+        'hasSnapshot' => (int)($row['has_snapshot'] ?? 0) === 1,
+        'createdAt' => (int)$row['created_at'],
+    ];
+}
+
+function list_feedback(PDO $pdo) {
+    $stmt = $pdo->prepare(
+        'SELECT feedback_id, player_id, player_name, kind, message, status, game_version, difficulty, mode,
+                run_id, wave, wave_group, wave_in_group, wave_active, debug_mode,
+                geo_country, geo_region, geo_city, client_browser, client_os, client_device,
+                context_json, (length(snapshot_json) > 0) AS has_snapshot, created_at
+         FROM beta_feedback
+         ORDER BY created_at DESC
+         LIMIT ?'
+    );
+    $stmt->execute([MAX_FEEDBACK_LIST]);
+    $items = [];
+    while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+        $items[] = feedback_summary($row);
+    }
+    echo json_encode(['ok' => true, 'feedback' => $items]);
+}
+
+function get_feedback_snapshot(PDO $pdo, $feedbackId) {
+    $feedbackId = token($feedbackId, MAX_ID, '');
+    if ($feedbackId === '') fail(400, 'FEEDBACK_ID', 'Missing feedback id.');
+    $stmt = $pdo->prepare('SELECT snapshot_json FROM beta_feedback WHERE feedback_id = ?');
+    $stmt->execute([$feedbackId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$row || ($row['snapshot_json'] ?? '') === '') fail(404, 'NOT_FOUND', 'No snapshot for that report.');
+    $snapshot = json_decode($row['snapshot_json'], true);
+    echo json_encode(['ok' => true, 'snapshot' => is_array($snapshot) ? $snapshot : null]);
+}
+
+function update_feedback(PDO $pdo, $feedbackId, $status) {
+    $feedbackId = token($feedbackId, MAX_ID, '');
+    if ($feedbackId === '') fail(400, 'FEEDBACK_ID', 'Missing feedback id.');
+    $status = token($status, 16, 'open');
+    if (!in_array($status, ['open', 'resolved', 'wontfix'], true)) $status = 'open';
+    $stmt = $pdo->prepare('UPDATE beta_feedback SET status = ? WHERE feedback_id = ?');
+    $stmt->execute([$status, $feedbackId]);
+    echo json_encode(['ok' => true, 'updated' => $stmt->rowCount(), 'status' => $status]);
+}
+
+function delete_feedback(PDO $pdo, $feedbackId) {
+    $feedbackId = token($feedbackId, MAX_ID, '');
+    if ($feedbackId === '') fail(400, 'FEEDBACK_ID', 'Missing feedback id.');
+    $stmt = $pdo->prepare('DELETE FROM beta_feedback WHERE feedback_id = ?');
+    $stmt->execute([$feedbackId]);
     echo json_encode(['ok' => true, 'deleted' => $stmt->rowCount()]);
 }
 
@@ -559,6 +758,14 @@ if ($method === 'GET') {
     $action = $_GET['action'] ?? 'list';
     if ($action === 'run') {
         get_run($pdo, $_GET['runId'] ?? '');
+        exit;
+    }
+    if ($action === 'feedbackList') {
+        list_feedback($pdo);
+        exit;
+    }
+    if ($action === 'feedbackSnapshot') {
+        get_feedback_snapshot($pdo, $_GET['feedbackId'] ?? '');
         exit;
     }
     list_runs($pdo);
@@ -576,6 +783,20 @@ if ($method === 'POST') {
     if ($action === 'deleteDebug') {
         require_view_key($body['viewKey'] ?? header_view_key());
         delete_debug($pdo);
+        exit;
+    }
+    if ($action === 'feedback') {
+        submit_feedback($pdo, $body);
+        exit;
+    }
+    if ($action === 'feedbackUpdate') {
+        require_view_key($body['viewKey'] ?? header_view_key());
+        update_feedback($pdo, $body['feedbackId'] ?? '', $body['status'] ?? 'open');
+        exit;
+    }
+    if ($action === 'feedbackDelete') {
+        require_view_key($body['viewKey'] ?? header_view_key());
+        delete_feedback($pdo, $body['feedbackId'] ?? '');
         exit;
     }
     if ($action !== 'submit') fail(400, 'ACTION', 'Unknown action.');

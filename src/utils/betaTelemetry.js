@@ -4,6 +4,7 @@ import { CONFIG } from '../config.js';
 import { countPerfectWaves, sumStarsEarned } from '../systems/starSystem.js';
 import { setLocalStorageItemWithRetry } from './localStorageQuota.js';
 import { getPlayerIdentity, sanitizeDisplayName } from './platform.js';
+import { getSerializedGameStateSnapshot } from './saveLoad.js';
 
 const PENDING_KEY = 'hexfire_beta_pending_submit';
 const LIVE_BETA_API_URL = 'https://spewnicorn.com/hexfire/api/beta.php';
@@ -72,23 +73,200 @@ function slimStats(data, { events = true } = {}) {
   return copy;
 }
 
-function buildAnalysis(stats) {
+const ANALYSIS_SCHEMA = 2;
+const LOADOUT_TOWER_CAP = 80;
+
+function int(value) {
+  return Math.max(0, Math.floor(Number(value)) || 0);
+}
+
+/** Tally rows into { key: [count, firstWaveGroup, spend] }. */
+function tally(rows, keyOf, spendOf = null) {
+  const out = {};
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!row || typeof row !== 'object') continue;
+    const key = keyOf(row);
+    if (!key) continue;
+    const group = int(row.waveGroup) || 1;
+    const entry = out[key] || [0, group, 0];
+    entry[0] += 1;
+    entry[1] = Math.min(entry[1], group);
+    if (spendOf) entry[2] += int(spendOf(row));
+    out[key] = entry;
+  }
+  if (!spendOf) {
+    for (const key of Object.keys(out)) out[key] = out[key].slice(0, 2);
+  }
+  return out;
+}
+
+function buildUsage(data) {
+  const upgrades = [
+    ...(Array.isArray(data.towerInventoryUpgrades) ? data.towerInventoryUpgrades : []),
+    ...(Array.isArray(data.towerMapUpgrades) ? data.towerMapUpgrades : []),
+  ].filter((row) => row && !row.atPlacement);
+  const upgradeKinds = {};
+  for (const row of upgrades) {
+    const kind = String(row.upgradeKind || 'other');
+    upgradeKinds[kind] = (upgradeKinds[kind] || 0) + 1;
+  }
+  const shopRows = Array.isArray(data.shopPurchases) ? data.shopPurchases : [];
+  const digOutcomes = Array.isArray(data.digSiteOutcomes) ? data.digSiteOutcomes : [];
+  const sumValues = (obj) => Object.values(obj && typeof obj === 'object' ? obj : {}).reduce((sum, n) => sum + int(n), 0);
+  return {
+    towersBought: tally(data.towerShopPurchases, (row) => row.towerType && String(row.towerType)),
+    towersPlaced: tally(data.towerPlacements, (row) => row.towerType && String(row.towerType)),
+    towerUpgrades: tally(upgrades, (row) => row.towerType && String(row.towerType)),
+    upgradeKinds,
+    shop: tally(
+      shopRows.filter((row) => row.category !== 'power_up' && row.category !== 'tower'),
+      (row) => row.category && String(row.category),
+      (row) => row.currency,
+    ),
+    powerUps: tally(
+      shopRows.filter((row) => row.category === 'power_up'),
+      (row) => row.powerUpId && String(row.powerUpId),
+      (row) => row.currency,
+    ),
+    itemsPlaced: tally(data.itemsPlacedOnMap, (row) => row.kind && String(row.kind)),
+    pickups: tally(data.mapItemCollections, (row) => row.kind && String(row.kind)),
+    digSites: {
+      protected: digOutcomes.filter((row) => row?.outcome === 'protected').length,
+      destroyed: digOutcomes.filter((row) => row?.outcome === 'destroyed').length,
+    },
+    mechanics: {
+      rotations: int(data.towerRotations),
+      movementTokensUsed: int(data.movementTokensUsed),
+      suppressionBombsDetonated: int(data.suppressionBombsDetonated),
+      waterTanksCollected: int(data.waterTanksCollected),
+      waterTanksLostToFire: int(data.waterTanksLostToFire),
+      upgradePlansUsed: int(data.upgradePlansUsed),
+      combos: sumValues(data.combosByTier),
+      vortexCombos: sumValues(data.vortexCombosByTier),
+    },
+  };
+}
+
+const ACCOLADE_IDS = ['defender', 'hunter', 'protector'];
+
+/** Awards earned this run, how many were still unspent, and every streak including the best. */
+function buildAccolades(gameState) {
+  const earned = gameState?.groupFeatAwardEarnedTotal || {};
+  const held = gameState?.groupFeatAwardCounts || {};
+  const peaks = gameState?.groupFeatStreakPeaks || {};
+  const current = gameState?.groupFeatStreaks || {};
+  const log = gameState?.groupFeatStreakLog || {};
+  const out = {};
+  for (const id of ACCOLADE_IDS) {
+    const ending = int(current[id]);
+    const finished = (Array.isArray(log[id]) ? log[id] : []).map((n) => int(n)).filter((n) => n > 0);
+    const streaks = ending > 0 ? finished.concat(ending) : finished;
+    const best = Math.max(int(peaks[id]), ending, ...streaks, 0);
+    out[id] = {
+      earned: int(earned[id]),
+      held: int(held[id]),
+      streak: ending,
+      best,
+      streaks,
+    };
+  }
+  return out;
+}
+
+function buildLoadout(gameState) {
+  const player = gameState?.player || {};
+  const inventory = player.inventory || {};
+  const list = (value) => (Array.isArray(value) ? value.length : 0);
+  const mapTowers = gameState?.towerSystem?.getAllTowers?.() || [];
+  const towerCounts = {};
+  const towers = [];
+  for (const tower of mapTowers) {
+    if (!tower?.type) continue;
+    towerCounts[tower.type] = (towerCounts[tower.type] || 0) + 1;
+    if (towers.length < LOADOUT_TOWER_CAP) {
+      towers.push([String(tower.type), int(tower.rangeLevel) || 1, int(tower.powerLevel) || 1]);
+    }
+  }
+  const supercharges = {};
+  for (const [type, tracks] of Object.entries(player.towerSupercharges || {})) {
+    const on = Object.entries(tracks || {}).filter(([, value]) => value).map(([track]) => track);
+    if (on.length) supercharges[type] = on;
+  }
+  const powerUps = {};
+  for (const [id, count] of Object.entries(player.powerUps || {})) {
+    if (int(count) > 0) powerUps[id] = int(count);
+  }
+  return {
+    towers,
+    towerCounts,
+    powerUps,
+    specialties: { ...(player.specialties || {}) },
+    accolades: buildAccolades(gameState),
+    supercharges,
+    artifacts: list(inventory.collectedArtifactIds),
+    unspent: {
+      currency: int(player.currency),
+      upgradePlans: int(player.upgradePlans),
+      specialtyPlans: int(player.specialtyPlans),
+      superchargers: int(player.superchargers),
+      movementTokens: int(player.movementTokens),
+      storedTowers: list(inventory.storedTowers) + list(inventory.purchasedTowers),
+      suppressionBombs: list(inventory.purchasedSuppressionBombs),
+      shields: list(inventory.purchasedShields),
+      emps: list(inventory.purchasedEmps),
+      hexelixirs: list(inventory.purchasedHexelixirs),
+      treeJuice: int(player.treeJuice),
+      timepiece: int(player.timepiece),
+      towerRepairs: int(player.towerRepairs),
+      towerSellbacks: int(player.towerSellbacks),
+      partsVouchers: int(player.partsVouchers),
+      tokenVouchers: int(player.tokenVouchers),
+    },
+  };
+}
+
+/** What was on the map when the run ended. */
+function buildEndState(gameState) {
+  const burning = {};
+  let burningTotal = 0;
+  for (const hex of gameState?.gridSystem?.getBurningHexes?.() || []) {
+    const type = String(hex?.fireType || 'unknown');
+    burning[type] = (burning[type] || 0) + 1;
+    burningTotal += 1;
+  }
+  return {
+    burning,
+    burningTotal,
+    waveActive: !!gameState?.wave?.isActive,
+    towersOnMap: (gameState?.towerSystem?.getAllTowers?.() || []).length,
+  };
+}
+
+function buildAnalysis(stats, gameState = null) {
   const data = stats || {};
   const grove = Array.isArray(data.groveDamageByWave) ? data.groveDamageByWave : [];
   const tower = Array.isArray(data.towerDamageByWave) ? data.towerDamageByWave : [];
   const stars = Array.isArray(data.starsByWave) ? data.starsByWave : [];
   const towerByWave = new Map(tower.map((row) => [row?.wave, row]));
   const starByWave = new Map(stars.map((row) => [row?.wave, row]));
+  const lostByWave = {};
+  for (const row of Array.isArray(data.towersDestroyed) ? data.towersDestroyed : []) {
+    const key = `${int(row?.waveGroup)}-${int(row?.waveInGroup)}`;
+    lostByWave[key] = (lostByWave[key] || 0) + 1;
+  }
   const waves = grove.slice(0, WAVE_CAP).map((row) => {
     const star = starByWave.get(row?.wave);
     const dmg = towerByWave.get(row?.wave);
+    const g = Math.floor(Number(row?.waveGroup)) || 0;
+    const w = Math.floor(Number(row?.waveInGroup)) || 0;
     return {
       wave: Math.floor(Number(row?.wave)) || 0,
-      g: Math.floor(Number(row?.waveGroup)) || 0,
-      w: Math.floor(Number(row?.waveInGroup)) || 0,
+      g,
+      w,
       grove: Math.round(Number(row?.damage) || 0),
       fires: Math.floor(Number(row?.firesExtinguished)) || 0,
       towers: Math.round(Number(dmg?.damage) || 0),
+      lost: lostByWave[`${g}-${w}`] || 0,
       stars: star ? Math.max(0, Math.min(3, Math.floor(Number(star.stars)) || 0)) : null,
       perfect: !!star?.perfect,
     };
@@ -110,6 +288,7 @@ function buildAnalysis(stats) {
   }
 
   return {
+    schema: ANALYSIS_SCHEMA,
     waves,
     towersLostByGroup,
     towersLostByType,
@@ -123,6 +302,9 @@ function buildAnalysis(stats) {
     upgradePlansUsed: Math.floor(Number(data.upgradePlansUsed)) || 0,
     townHealthUpgrades: Math.floor(Number(data.townHealthUpgradesPurchased)) || 0,
     scenariosCompleted: Math.floor(Number(data.scenariosCompleted)) || 0,
+    usage: buildUsage(data),
+    loadout: gameState ? buildLoadout(gameState) : null,
+    end: gameState ? buildEndState(gameState) : null,
   };
 }
 
@@ -137,6 +319,7 @@ function groveSnapshot(gameState) {
 function runMode(gameState) {
   if (gameState?.wave?.isScenario) return 'scenario';
   if (gameState?.rng?.mode === 'daily') return 'daily';
+  if (gameState?.rng?.mode === 'weekly') return 'weekly';
   return 'campaign';
 }
 
@@ -306,7 +489,7 @@ export function buildBetaRunBody(gameState, outcome, { slim = false } = {}) {
     clientBrowser: client.browser,
     clientOs: client.os,
     clientDevice: client.device,
-    analysis: buildAnalysis(stats),
+    analysis: buildAnalysis(stats, gameState),
     payload: {
       stats: storedStats,
       context: buildContext(gameState, slim),
@@ -452,6 +635,11 @@ async function apiGet(params) {
   return json;
 }
 
+/** This browser's player id, so the dashboard can hide your own runs. */
+export function currentBetaPlayerId() {
+  return getPlayerIdentity().id;
+}
+
 export async function fetchBetaRuns() {
   return apiGet({ action: 'list' });
 }
@@ -466,4 +654,79 @@ export async function deleteBetaRun(runId) {
 
 export async function deleteDebugBetaRuns() {
   return postJson({ action: 'deleteDebug', viewKey: viewKey() });
+}
+
+const FEEDBACK_SNAPSHOT_MAX = 600000;
+
+/**
+ * Store a feedback report centrally so it can be read from any machine.
+ * Includes the save snapshot when it is small enough to keep.
+ * @param {object} gameState
+ * @param {string} message
+ * @param {'bug'|'idea'|'other'} kind
+ */
+export async function submitBetaFeedback(gameState, message, kind = 'other') {
+  if (!CONFIG.BETA_TELEMETRY) return { ok: false, skipped: 'disabled' };
+  if (!apiUrl()) return { ok: false, skipped: 'no_api' };
+  const identity = getPlayerIdentity({
+    displayName: sanitizeDisplayName(gameState?.meta?.displayName || '', 'Player'),
+  });
+  const client = describeClient();
+  const player = gameState?.player || {};
+  const grove = groveSnapshot(gameState);
+  let snapshot = null;
+  try {
+    const serialized = getSerializedGameStateSnapshot(gameState);
+    if (JSON.stringify(serialized).length <= FEEDBACK_SNAPSHOT_MAX) snapshot = serialized;
+  } catch {
+    snapshot = null;
+  }
+  const started = !document.body?.classList?.contains('game-not-started');
+  return postJson({
+    action: 'feedback',
+    feedbackId: `fb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+    playerId: identity.id,
+    playerName: sanitizeDisplayName(identity.name, 'Player'),
+    kind,
+    message: String(message || '').slice(0, 4000),
+    gameVersion: String(CONFIG.GAME_VERSION || '0'),
+    difficulty: String(CONFIG.GAME_DIFFICULTY || ''),
+    mode: started ? runMode(gameState) : '',
+    runId: started ? String(gameState?.runStats?.data?.runId || '') : '',
+    wave: started ? int(gameState?.wave?.number) : 0,
+    waveGroup: started ? int(gameState?.waveSystem?.currentWaveGroup ?? gameState?.wave?.currentGroup) : 0,
+    waveInGroup: started ? int(gameState?.waveSystem?.waveInGroup ?? gameState?.wave?.waveInGroup) : 0,
+    waveActive: !!gameState?.wave?.isActive,
+    debugMode: !!(CONFIG.DEBUG_MODE || gameState?.runStats?.data?.debugModeUsed),
+    clientBrowser: client.browser,
+    clientOs: client.os,
+    clientDevice: client.device,
+    createdAt: Date.now(),
+    context: {
+      inRun: started,
+      playerLevel: int(player.level) || 1,
+      currency: int(player.currency),
+      groveHp: grove.hp,
+      groveMax: grove.max,
+      towersOnMap: (gameState?.towerSystem?.getAllTowers?.() || []).length,
+      viewport: typeof window !== 'undefined' ? `${window.innerWidth}x${window.innerHeight}` : '',
+    },
+    snapshot,
+  });
+}
+
+export async function fetchBetaFeedback() {
+  return apiGet({ action: 'feedbackList' });
+}
+
+export async function fetchBetaFeedbackSnapshot(feedbackId) {
+  return apiGet({ action: 'feedbackSnapshot', feedbackId });
+}
+
+export async function updateBetaFeedbackStatus(feedbackId, status) {
+  return postJson({ action: 'feedbackUpdate', viewKey: viewKey(), feedbackId, status });
+}
+
+export async function deleteBetaFeedback(feedbackId) {
+  return postJson({ action: 'feedbackDelete', viewKey: viewKey(), feedbackId });
 }

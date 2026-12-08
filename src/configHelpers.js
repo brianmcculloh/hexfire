@@ -306,7 +306,7 @@ export function getVortexComboHistoryLabel(tierId, count) {
 }
 
 /** Full cycle duration for Blackfyre display colors (4 stops, piecewise blend). */
-const BLACKFYRE_DISPLAY_COLOR_PERIOD_MS = 2600;
+export const BLACKFYRE_DISPLAY_COLOR_PERIOD_MS = 2600;
 
 /** Cataclysm hue nudged toward blue (lower HSL hue) for the “dark cataclysm” stop. */
 const BLACKFYRE_ANIM_BLUE_SHIFT_DEG = 28;

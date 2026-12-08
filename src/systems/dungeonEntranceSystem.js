@@ -25,6 +25,7 @@ import {
 } from '../utils/rewardPoolUnlocks.js';
 import { rngLayout, rngLoot } from '../utils/rng.js';
 import { deferAfterMapPresentation, isMapPresentationActive } from '../utils/mapPresentationDefer.js';
+import { noteDungeonFloodMoment } from '../utils/runMoments.js';
 
 let dungeonEntranceIdCounter = 0;
 
@@ -478,6 +479,12 @@ export class DungeonEntranceSystem {
       empty,
       choices,
     };
+    noteDungeonFloodMoment(this.gameState, {
+      q,
+      r,
+      level: dungeonLevel,
+      name: payload.levelName,
+    });
 
     const launchFloodCinematic = () => {
       if (this._floodCinematicRunning || isDungeonFloodResultOpen()) {

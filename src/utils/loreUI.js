@@ -38,7 +38,7 @@ function isDefaultKnightPower(power) {
 const BOSS_WAVE = Math.max(1, Math.floor(Number(CONFIG.WAVES_PER_GROUP)) || 5);
 
 /**
- * @typedef {'story' | 'boss-intro' | 'boss-defeat' | 'boss-wave' | 'cast'} SpeechKind
+ * @typedef {'story' | 'wave-complete' | 'boss-intro' | 'boss-defeat' | 'boss-wave' | 'cast'} SpeechKind
  * @typedef {{ html: string, group: number, wave: number | null, kind: SpeechKind }} SpeechEntry
  */
 
@@ -74,13 +74,13 @@ function addHeroStory(seen, out, bubbles, group) {
   if (!Array.isArray(bubbles)) return;
   bubbles.forEach((bubble, index) => {
     const wave = index + 1;
-    const meta = { group, wave, kind: /** @type {SpeechKind} */ ('story') };
     if (bubble && typeof bubble === 'object') {
       const entry = /** @type {{ placement?: unknown, complete?: unknown }} */ (bubble);
-      addSpeechEntry(seen, out, entry.placement, meta);
-      addSpeechEntry(seen, out, entry.complete, meta);
+      addSpeechEntry(seen, out, entry.placement, { group, wave, kind: 'story' });
+      addSpeechEntry(seen, out, entry.complete, { group, wave, kind: 'wave-complete' });
       return;
     }
+    const meta = { group, wave, kind: /** @type {SpeechKind} */ ('story') };
     addSpeechEntry(seen, out, bubble, meta);
   });
 }
@@ -396,6 +396,29 @@ function speechToPlainText(html) {
 }
 
 /**
+ * Lines for one realm open from the top through the furthest line already earned.
+ * A later readable line opens every line above it. The next realm on a shared card
+ * stays on its own track, so finishing an earlier realm does not reveal it.
+ * @param {SpeechEntry[]} speeches
+ * @param {import('./bestiaryUnlocks.js').BestiaryProgress} progress
+ * @returns {boolean[]}
+ */
+function speechUnlockFlags(speeches, progress) {
+  const flags = speeches.map((entry) => isBestiarySpeechUnlocked(entry, progress));
+  /** @type {Map<number, number>} */
+  const lastUnlocked = new Map();
+  for (let i = 0; i < speeches.length; i++) {
+    if (!flags[i]) continue;
+    lastUnlocked.set(speeches[i].group, i);
+  }
+  for (let i = 0; i < speeches.length; i++) {
+    const last = lastUnlocked.get(speeches[i].group);
+    if (last != null && i < last) flags[i] = true;
+  }
+  return flags;
+}
+
+/**
  * @param {HTMLElement} parent
  * @param {SpeechEntry[]} speeches
  * @param {boolean} [scroll]
@@ -405,14 +428,15 @@ function appendSpeeches(parent, speeches, scroll, progress) {
   if (!speeches.length) return;
   const list = document.createElement('div');
   list.className = scroll ? 'lore-speeches lore-speeches--scroll' : 'lore-speeches';
-  for (const entry of speeches) {
+  const unlocked = speechUnlockFlags(speeches, progress);
+  speeches.forEach((entry, index) => {
     const p = document.createElement('p');
-    const unlocked = isBestiarySpeechUnlocked(entry, progress);
-    p.className = unlocked ? 'lore-speech' : 'lore-speech is-locked';
+    const open = unlocked[index];
+    p.className = open ? 'lore-speech' : 'lore-speech is-locked';
     p.textContent = speechToPlainText(entry.html);
-    if (!unlocked) p.setAttribute('aria-hidden', 'true');
+    if (!open) p.setAttribute('aria-hidden', 'true');
     list.appendChild(p);
-  }
+  });
   if (!scroll) {
     parent.appendChild(list);
     return;

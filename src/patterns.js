@@ -1184,7 +1184,7 @@ export const HERO_PATTERNS = {
       params: { fireDamageResistanceMultiplier: 0.5 },
       requiresMetaUnlock: 'fire_resistance',
       whenMetaLocked: {
-        description: 'vortexes spawn twice as often but move half as fast (including fast vortexes).',
+        description: 'Vortexes spawn twice as often but move half as fast (including fast vortexes).',
         params: { vortexSpawnChanceMultiplier: 2, vortexMoveSpeedMultiplier: 0.5 },
         bossWaveSpeech: '<span class="text-gradient-rainbow">Safety</span> aids you in dealing with vortexes!',
       },

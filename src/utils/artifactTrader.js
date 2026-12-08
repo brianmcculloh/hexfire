@@ -27,6 +27,9 @@ import {
   getSuppressionBombMaxLevel,
   clampShieldLevel,
   getShieldItemSpriteFilename,
+  getSuppressionBundleItemSpritePath,
+  getTowerUnlockStatus,
+  pickRandomSuppressionBundleLevel,
 } from '../config.js';
 import { createModalFloatingImage, createModalFloatingText } from './modal.js';
 import { grantTreeJuice } from './treeJuiceUI.js';
@@ -870,6 +873,40 @@ function createTradeArrowElement() {
  * @param {object[]} rewardBundle
  * @param {{ ignoreRunUnlockGates?: boolean }} [options] - Guaranteed rewards (e.g. specialty milestones) skip shop/wave gates.
  */
+/** @param {import('../main.js').GameState | null | undefined} gameState */
+function grantSuppressionBombBundleReward(gameState) {
+  if (!gameState?.player) return;
+  if (!Array.isArray(gameState.player.inventory?.purchasedSuppressionBombs)) {
+    if (!gameState.player.inventory) gameState.player.inventory = {};
+    gameState.player.inventory.purchasedSuppressionBombs = [];
+  }
+  if (!gameState.player.suppressionBombPurchasesByLevel || typeof gameState.player.suppressionBombPurchasesByLevel !== 'object') {
+    gameState.player.suppressionBombPurchasesByLevel = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  }
+  const playerLevel = Math.max(1, Math.floor(Number(gameState.player.level) || 1));
+  const unlockedLevels = [];
+  for (let lv = 1; lv <= getSuppressionBombMaxLevel(); lv++) {
+    if (!isMetaItemUnlocked(gameState, `suppression_bomb_${lv}`)) continue;
+    if (!getTowerUnlockStatus('suppression_bomb', playerLevel, lv, false).unlocked) continue;
+    unlockedLevels.push(lv);
+  }
+  const pool = unlockedLevels.length > 0 ? unlockedLevels : [1];
+  const purchaseTracker = { ...gameState.player.suppressionBombPurchasesByLevel };
+  for (let i = 0; i < 10; i++) {
+    const level = pickRandomSuppressionBundleLevel(pool);
+    const bought = Math.max(0, Math.floor(Number(purchaseTracker[level]) || 0));
+    purchaseTracker[level] = bought + 1;
+    const totalUses = getSuppressionBombTotalUses(level);
+    gameState.player.inventory.purchasedSuppressionBombs.push({
+      type: 'suppression_bomb',
+      level,
+      totalUses,
+      usesRemaining: totalUses,
+    });
+  }
+  gameState.player.suppressionBombPurchasesByLevel = purchaseTracker;
+}
+
 function applyRewardBundleToPlayer(gameState, rewardBundle, options = {}) {
   const ignoreRunUnlockGates = options.ignoreRunUnlockGates === true;
   for (const part of rewardBundle) {
@@ -927,6 +964,8 @@ function applyRewardBundleToPlayer(gameState, rewardBundle, options = {}) {
       grantShopPricePass(gameState, part.type);
     } else if (part.type === 'sixagon') {
       grantSixagons(gameState, n);
+    } else if (part.type === 'suppression_bundle') {
+      for (let i = 0; i < n; i++) grantSuppressionBombBundleReward(gameState);
     }
   }
 }
@@ -1032,6 +1071,10 @@ function createTraderRewardIconElement(part, unitIndex = 0, gameState = null) {
     img.dataset.traderReward = 'sixagon';
     img.dataset.traderFloatText = 'Sixagon';
     img.dataset.traderFloatColor = '#7AD7FF';
+  } else if (part.type === 'suppression_bundle') {
+    img.src = assetUrl(getSuppressionBundleItemSpritePath());
+    img.alt = 'Suppression bundle';
+    img.dataset.traderReward = 'suppression_bundle';
   } else {
     return null;
   }
@@ -1042,6 +1085,34 @@ function styleTraderRewardIcon(img) {
   img.classList.add('collectible-sprite-smooth');
   img.style.cssText = `height: ${TRADER_REWARD_ICON_H_PX}px; width: auto; flex-shrink: 0; cursor: inherit;`;
   return img;
+}
+
+/**
+ * Inventory / trader stack count color for a reward bundle part (matches collection card xN colors).
+ * @param {object | null | undefined} part
+ * @returns {string}
+ */
+export function getRewardPartStackCountColor(part) {
+  if (!part?.type) return '#F1F5F9';
+  const type = part.type;
+  if (type === 'upgrade_plans') return '#ff67e7';
+  if (type === 'movement_token') return '#4FC3F7';
+  if (type === 'tree_juice') return '#00FF88';
+  if (type === 'supercharger' || type === 'superchargers') return '#FFD24A';
+  if (type === 'specialty_plans' || type === 'specialty_plan') return '#FDA801';
+  if (type === 'shield') return CONFIG.COLOR_SHIELD || '#ff30cf';
+  if (type === 'suppression_bomb' || type === 'suppression_bundle') return '#00D9FF';
+  if (type === 'repair_supplies' || type === 'tower_repair') return '#9ae6b4';
+  if (type === 'sixagon') return '#7AD7FF';
+  if (type === 'hexelixir') return '#FF5CC8';
+  if (type === 'emp') return '#00E5FF';
+  if (type === 'currency') return '#00FF88';
+  if (type === 'tower_sellback') return '#ff2d2d';
+  if (type === 'parts_voucher') return '#f7d154';
+  if (type === 'token_voucher') return '#4FC3F7';
+  if (type === 'permanent_power_up') return '#FFFFFF';
+  if (isShopPricePassType(type)) return '#f7d154';
+  return '#F1F5F9';
 }
 
 function createTraderRewardUnit(part, gameState = null, options = {}) {
@@ -1056,6 +1127,8 @@ function createTraderRewardUnit(part, gameState = null, options = {}) {
   if (showCount && n > 0) {
     const countEl = document.createElement('span');
     countEl.className = 'artifact-trader-reward-count';
+    countEl.dataset.traderRewardCountType = part.type;
+    countEl.style.color = getRewardPartStackCountColor(part);
     countEl.textContent = `x${n}`;
     unit.appendChild(countEl);
   }
@@ -1283,6 +1356,18 @@ export function playRewardBundleFloatAnimation(rewardWrap) {
       const h = Math.max(24, Math.round(el.getBoundingClientRect().height || 52));
       createModalFloatingImage(el, /** @type {HTMLImageElement} */ (el).src, h, 1.6875, 40, 0);
     }
+  });
+
+  rewardWrap.querySelectorAll('.accolade-stack-count--stack').forEach((el) => {
+    const label = (el.textContent || '').trim();
+    if (!label) return;
+    const style = typeof window !== 'undefined' ? window.getComputedStyle(el) : null;
+    const color = el.style.color || style?.color || '#FFFFFF';
+    const fontSize = Math.max(
+      18,
+      Math.round(Number.parseFloat(style?.fontSize || '') || 23),
+    );
+    createModalFloatingText(el, label, color, fontSize, 1.6875, 40, 0);
   });
 }
 

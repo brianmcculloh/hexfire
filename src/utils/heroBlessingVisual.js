@@ -372,6 +372,7 @@ function saveImgPreHoloInlineLayout(img) {
   img.dataset.heroHoloOrigLeft = img.style.left;
   img.dataset.heroHoloOrigTop = img.style.top;
   img.dataset.heroHoloOrigMargin = img.style.margin;
+  img.dataset.heroHoloOrigTransform = img.style.transform;
 }
 
 /**
@@ -383,11 +384,44 @@ function restoreImgPreHoloInlineLayout(img) {
   img.style.left = img.dataset.heroHoloOrigLeft || '';
   img.style.top = img.dataset.heroHoloOrigTop || '';
   img.style.margin = img.dataset.heroHoloOrigMargin || '';
+  img.style.transform = img.dataset.heroHoloOrigTransform || '';
   img.removeAttribute('data-hero-holo-saved-layout');
   img.removeAttribute('data-hero-holo-orig-position');
   img.removeAttribute('data-hero-holo-orig-left');
   img.removeAttribute('data-hero-holo-orig-top');
   img.removeAttribute('data-hero-holo-orig-margin');
+  img.removeAttribute('data-hero-holo-orig-transform');
+}
+
+/**
+ * @param {HTMLElement} host
+ */
+function saveIconInnerHostPreHoloLayout(host) {
+  if (!host || host.dataset.heroHoloHostSaved === '1') return;
+  host.dataset.heroHoloHostSaved = '1';
+  host.dataset.heroHoloOrigHostWidth = host.style.width;
+  host.dataset.heroHoloOrigHostHeight = host.style.height;
+}
+
+/**
+ * @param {HTMLElement|null|undefined} host
+ */
+function restoreIconInnerHostPreHoloLayout(host) {
+  if (!host || host.dataset.heroHoloHostSaved !== '1') return;
+  host.style.width = host.dataset.heroHoloOrigHostWidth || '';
+  host.style.height = host.dataset.heroHoloOrigHostHeight || '';
+  host.removeAttribute('data-hero-holo-host-saved');
+  host.removeAttribute('data-hero-holo-orig-host-width');
+  host.removeAttribute('data-hero-holo-orig-host-height');
+}
+
+/** Inventory `.icon-inner` centers with transform; pixel anchoring collapses the host when img leaves flow. */
+function shouldCenterIconInnerHoloHost(host, img) {
+  return (
+    !!host?.classList.contains('icon-inner')
+    && !!host.closest('.inventory-item .icon')
+    && isInventoryImgInDocumentFlow(img)
+  );
 }
 
 /**
@@ -410,24 +444,51 @@ function anchorInventoryHoloCanvasToImg(img, canvas, cssW, cssH) {
     host.style.position = 'relative';
   }
 
-  const hostRect = host.getBoundingClientRect();
-  const imgRect = img.getBoundingClientRect();
-  const left = imgRect.left - hostRect.left;
-  const top = imgRect.top - hostRect.top;
   const inFlow = isInventoryImgInDocumentFlow(img);
+  const centerInIconInner = shouldCenterIconInnerHoloHost(host, img);
 
-  if (inFlow) {
+  let canvasLeft = img.style.left;
+  let canvasTop = img.style.top;
+  const centerTransform = 'translate(-50%, -50%)';
+
+  if (inFlow && centerInIconInner) {
+    saveImgPreHoloInlineLayout(img);
+    saveIconInnerHostPreHoloLayout(host);
+    const hostW = Math.max(host.offsetWidth, cssW, 1);
+    const hostH = Math.max(host.offsetHeight, cssH, 1);
+    host.style.width = `${hostW}px`;
+    host.style.height = `${hostH}px`;
+
+    img.style.position = 'absolute';
+    img.style.left = '50%';
+    img.style.top = '50%';
+    img.style.margin = '0';
+    const priorTransform = (img.dataset.heroHoloOrigTransform || '').trim();
+    img.style.transform = priorTransform && priorTransform !== 'none'
+      ? `${centerTransform} ${priorTransform}`
+      : centerTransform;
+
+    canvasLeft = '50%';
+    canvasTop = '50%';
+  } else if (inFlow) {
+    const hostRect = host.getBoundingClientRect();
+    const imgRect = img.getBoundingClientRect();
+    const left = imgRect.left - hostRect.left;
+    const top = imgRect.top - hostRect.top;
     saveImgPreHoloInlineLayout(img);
     img.style.position = 'absolute';
     img.style.left = `${left}px`;
     img.style.top = `${top}px`;
     img.style.margin = '0';
+    canvasLeft = `${left}px`;
+    canvasTop = `${top}px`;
   }
 
   canvas.style.position = 'absolute';
-  canvas.style.left = inFlow ? `${left}px` : img.style.left;
-  canvas.style.top = inFlow ? `${top}px` : img.style.top;
+  canvas.style.left = canvasLeft;
+  canvas.style.top = canvasTop;
   canvas.style.margin = '0';
+  canvas.style.transform = centerInIconInner ? centerTransform : '';
   canvas.style.width = `${cssW}px`;
   canvas.style.height = `${cssH}px`;
   canvas.style.zIndex = '1';
@@ -526,10 +587,12 @@ function teardownInventoryHoloLayers(cardEl) {
   if (!binding) {
     // Still restore any leftover hidden imgs
     cardEl.querySelectorAll('img[data-hero-holo-hidden="1"]').forEach((img) => {
-      restoreImgPreHoloInlineLayout(/** @type {HTMLImageElement} */ (img));
-      img.style.opacity = '';
-      img.style.visibility = '';
-      img.removeAttribute('data-hero-holo-hidden');
+      const imgEl = /** @type {HTMLImageElement} */ (img);
+      restoreIconInnerHostPreHoloLayout(getInventoryHoloAnchorHost(imgEl));
+      restoreImgPreHoloInlineLayout(imgEl);
+      imgEl.style.opacity = '';
+      imgEl.style.visibility = '';
+      imgEl.removeAttribute('data-hero-holo-hidden');
     });
     cardEl.querySelectorAll('canvas.hero-blessing-holo-canvas').forEach((c) => c.remove());
     return;
@@ -539,6 +602,7 @@ function teardownInventoryHoloLayers(cardEl) {
     // @ts-ignore
     const img = canvas._holoImg;
     if (img) {
+      restoreIconInnerHostPreHoloLayout(getInventoryHoloAnchorHost(img));
       restoreImgPreHoloInlineLayout(img);
       img.style.opacity = '';
       img.style.visibility = '';

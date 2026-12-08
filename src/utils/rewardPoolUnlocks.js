@@ -190,6 +190,13 @@ export function isWeightedRewardUnlockedInRun(gameState, row) {
     return getTowerUnlockStatus('suppression_bomb', playerLevel, lv, wa).unlocked;
   }
 
+  if (t === 'suppression_bundle') {
+    return (
+      isMetaItemUnlocked(gameState, 'suppression_bundle')
+      && getTowerUnlockStatus('suppression_bundle', playerLevel, null, wa).unlocked
+    );
+  }
+
   if (t === 'upgrade_plan' || t === 'upgrade_plans') {
     return getTowerUnlockStatus('upgrade_token', playerLevel, null, wa).unlocked;
   }

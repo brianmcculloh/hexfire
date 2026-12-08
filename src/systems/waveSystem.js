@@ -14,10 +14,12 @@ import {
   getGroupFeatStreakBonusCurrency,
   getPendingGroupFeatAwardCash,
   pendingGroupFeatWaveGroup,
+  noteBrokenGroupFeatStreaks,
   recordGroupFeatAwardsEarned,
   removeGroupFeatBanners,
   revealGroupFeatBanner,
 } from './groupFeatSystem.js';
+import { maybeBeginAwardRedemptionIntroFlow } from '../utils/awardRedemptionUI.js';
 
 /**
  * Regular and fast vortexes that {@link VortexSystem.trySpawnRandomItem} can roll this wave group.
@@ -236,6 +238,7 @@ import {
   normalizeMaxVortexesExtinguishedByWave,
 } from './waveGroupStatsBuilder.js';
 import { attachStarRatingToHeader, evaluateAndRecordWaveStars, getLastStarResult, teardownStarCinematic } from './starSystem.js';
+import { notePerfectWaveMoment, playMomentReel, hasRunMomentClips } from '../utils/runMoments.js';
 import {
   showConfirmModal,
   createModalFloatingText,
@@ -275,7 +278,7 @@ import {
   openMapProgressionGateBeforePlacement,
   shouldShowMapProgressionGate,
 } from '../utils/mapProgressionUI.js';
-import { rngLayout, rngLoot, bindWaveRng } from '../utils/rng.js';
+import { rngLayout, rngLoot, bindWaveRng, isSeededChallenge } from '../utils/rng.js';
 
 const HERO_PORTRAIT_SIZE_CLASS = {
   1: 'hero-size-110',
@@ -1200,6 +1203,8 @@ export class WaveSystem {
     if (this.callbacks.onWaveStart) {
       this.callbacks.onWaveStart(this.gameState.wave.number);
     }
+
+    this.gameState.hintSystem?.onActiveWaveStarted?.();
   }
 
   /**
@@ -1246,6 +1251,12 @@ export class WaveSystem {
    * @param {{ skipEnterAnimation?: boolean }} [options]
    */
   showPlacementPhaseModal(options = {}) {
+    if (maybeBeginAwardRedemptionIntroFlow(this.gameState, () => {
+      this.showPlacementPhaseModal(options);
+    })) {
+      return;
+    }
+
     const modal = document.getElementById('waveCompleteModal');
     
     // Prevent double-processing: if modal is already active and showing placement phase content, skip
@@ -2308,8 +2319,8 @@ export class WaveSystem {
 
   /**
    * Keep the new-item row on one line when it fits. When four or more cards
-   * would cross the right edge of the viewport, wrap to as many columns as
-   * fit (three, in the usual narrow-desktop case) and let the rest drop down.
+   * would cross the right edge, wrap — four items use a 2×2 grid; larger counts
+   * start wider and step down until they fit.
    * @param {HTMLElement} [modal]
    */
   fitPlacementNewItemRow(modal = document.getElementById('waveCompleteModal')) {
@@ -2347,9 +2358,10 @@ export class WaveSystem {
       container.style.maxWidth = size;
     };
 
-    let cols = frames.length - 1;
+    let cols = frames.length === 4 ? 2 : frames.length - 1;
     applyCols(cols);
-    while (cols > 1 && rightEdge() > limit + 0.5) {
+    const minCols = frames.length === 4 ? 2 : 1;
+    while (cols > minCols && rightEdge() > limit + 0.5) {
       cols -= 1;
       applyCols(cols);
     }
@@ -2387,7 +2399,10 @@ export class WaveSystem {
 
     if (!options.skipMapReveal) {
       if (this.waveInGroup === 1) {
-        this.gameState.renderer?.startMapReveal?.();
+        // Already faded in for the first-award tip — don't restart that fade.
+        if (this.gameState.renderer?.mapAwaitingReveal) {
+          this.gameState.renderer.startMapReveal?.();
+        }
       } else {
         this.gameState.renderer?.resetMapReveal?.();
       }
@@ -2741,6 +2756,13 @@ export class WaveSystem {
         forceStars: options.forceStars,
         forcePerfect: options.forcePerfect,
       });
+      if (starResult?.perfect && !this.gameState.tutorialMode) {
+        notePerfectWaveMoment(this.gameState, {
+          wave: completedWave,
+          waveGroup: completedWaveGroup,
+          waveInGroup: completedWaveInGroup,
+        });
+      }
     }
     const perfectBonus = starResult?.perfect
       ? getPerfectWaveBonusCurrency(completedWave, completedWaveInGroup)
@@ -3130,7 +3152,9 @@ export class WaveSystem {
       fireDamageBySiteId,
       dungeonsFlooded: dungeonsFloodedThisGroup,
     });
-    const featStreaks = applyGroupFeatStreaks(this.gameState.groupFeatStreaks, achievedFeats);
+    const prevFeatStreaks = this.gameState.groupFeatStreaks;
+    const featStreaks = applyGroupFeatStreaks(prevFeatStreaks, achievedFeats);
+    noteBrokenGroupFeatStreaks(this.gameState, prevFeatStreaks, featStreaks.streaks);
     this.gameState.groupFeatStreaks = featStreaks.streaks;
     recordGroupFeatAwardsEarned(this.gameState, featStreaks.feats);
     for (const site of surviving) {
@@ -3177,7 +3201,10 @@ export class WaveSystem {
       : 0;
     const finalGroup = CONFIG.FINAL_WAVE_GROUP ?? 22;
     this.gameState.meta = this.gameState.meta || {};
-    const isVictoryPath = this.currentWaveGroup === finalGroup && !this.gameState.meta.endlessMode;
+    const seededChallenge = isSeededChallenge(this.gameState);
+    // Campaign victory always plays at the finale. Endless is a choice on that screen,
+    // not a skip past the win. A seeded challenge never continues.
+    const isVictoryPath = this.currentWaveGroup === finalGroup;
     this.gameState.wave.pendingGroupRewards = {
       digSiteRewards: digSiteRewards.map((e) => ({ ...e, reward: e.reward ? { ...e.reward } : e.reward })),
       groupBonus,
@@ -3196,7 +3223,7 @@ export class WaveSystem {
     this.gameState.towerSystem?.storeAllTowersInInventory?.();
     this.gameState.suppressionBombSystem?.storeAllSuppressionBombsInInventory?.();
 
-    if (this.currentWaveGroup === finalGroup && !this.gameState.meta.endlessMode) {
+    if (this.currentWaveGroup === finalGroup) {
       this.clearAmbientWaveSpawnsForGroupBoundary();
       // Campaign complete: stay on final group, snap wave index to last wave of that group
       this.gameState.meta.endlessUnlocked = true;
@@ -3393,6 +3420,7 @@ export class WaveSystem {
       }
       card.appendChild(wrap);
       card.style.setProperty('--victory-rise', `${rowRisePx}px`);
+      card.style.setProperty('--victory-from', side === 'left' ? '-42px' : '42px');
       card.style.opacity = '0';
       card.style.transition = 'opacity 0.5s ease-out, transform 0.5s ease-out';
       return card;
@@ -3472,6 +3500,7 @@ export class WaveSystem {
       if (idx < 2) colLeft.appendChild(card);
       else colRight.appendChild(card);
       card.style.setProperty('--victory-rise', '100px');
+      card.style.setProperty('--victory-from', idx < 2 ? '-64px' : '64px');
       card.style.opacity = '0';
       card.style.transition = 'opacity 0.5s ease-out, transform 0.5s ease-out';
       wraps.push(wrap);
@@ -3530,6 +3559,7 @@ export class WaveSystem {
       const tid = setTimeout(() => {
         card.style.opacity = '1';
         card.style.setProperty('--victory-rise', '0px');
+        card.classList.add('is-in');
       }, firstDelayMs + idx * staggerMs);
       heroFadeTimeouts.push(tid);
     });
@@ -3543,6 +3573,7 @@ export class WaveSystem {
           if (card) {
             card.style.opacity = '1';
             card.style.setProperty('--victory-rise', '0px');
+            card.classList.add('is-in');
           }
         });
       }, delay);
@@ -3564,6 +3595,22 @@ export class WaveSystem {
     const statsDiv = document.getElementById('waveStats');
     const modalFrameContent = modal?.querySelector('.modal-frame-content');
     if (!modal || !modalFrameContent) return;
+
+    if (!this._openingVictoryAfterReel && hasRunMomentClips(this.gameState)) {
+      if (window.gameLoop && !window.gameLoop.isPaused) {
+        window.gameLoop.pause();
+        this.gameState.isPaused = true;
+      }
+      playMomentReel(this.gameState, () => {
+        this._openingVictoryAfterReel = true;
+        try {
+          this.showVictoryModal(digSiteRewards, metaUnlocks);
+        } finally {
+          this._openingVictoryAfterReel = false;
+        }
+      });
+      return;
+    }
 
     delete modal._victoryRewardsCollected;
 
@@ -3602,7 +3649,10 @@ export class WaveSystem {
     headerImage.style.cssText = 'width: 800px; height: auto; image-rendering: crisp-edges; position: relative; z-index: 1;';
     headerContainer.appendChild(headerImage);
     const headerText = document.createElement('div');
-    headerText.textContent = 'Victory!';
+    const seededChallenge = isSeededChallenge(this.gameState);
+    headerText.textContent = seededChallenge
+      ? (this.gameState.rng?.mode === 'weekly' ? 'Weekly Complete' : 'Daily Complete')
+      : 'Victory!';
     headerText.style.cssText = 'position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 2; color: #FFFFFF; font-size: 32px; font-weight: bold; font-family: "Exo 2", sans-serif; text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8); pointer-events: none; white-space: nowrap;';
     headerContainer.appendChild(headerText);
     modalFrameContent.insertBefore(headerContainer, modalFrameContent.firstChild);
@@ -3625,13 +3675,14 @@ export class WaveSystem {
 
     const sub = document.createElement('div');
     sub.className = 'victory-subtitle-block';
-    sub.innerHTML = '<p class="victory-subtitle-lead">You have extinguished the fires of Eternalfire and saved Hexalon.</p><p class="victory-subtitle-sub">The Ancient Grove and every ally along the way celebrate you—true <span class="text-gradient-water">Water Wielder</span> of legend.</p>';
+    sub.innerHTML = '<p class="victory-subtitle-lead">You have extinguished the fires of Eternalfire and saved Hexalon.</p><p class="victory-subtitle-sub">The Ancient Grove and every ally along the way celebrate you—true <span class="text-gradient-water">Water Wielder</span> of legend.</p><p class="leaderboard-submit-status" hidden></p>';
     const statsDivEl = document.getElementById('waveStats');
     if (statsDivEl) {
       modalFrameContent.insertBefore(sub, statsDivEl);
     } else {
       modalFrameContent.appendChild(sub);
     }
+    this.gameState.paintLeaderboardSubmitStatus?.();
 
     const { statsContainer, tokenAmountRef, totalAmount, totalEarned } = buildWaveGroupCompleteStatsContainer(this, digSiteRewards);
 
@@ -3713,15 +3764,53 @@ export class WaveSystem {
       if (cbAfter) cbAfter.style.display = '';
     };
 
-    const canEnableEndless = !this.gameState.meta?.endlessMode;
-    const endlessModeTooltipHtml = '<div style="color: #FFFFFF; font-size: 13px; line-height: 1.5;">You have officially beaten the game, but how far can you actually go...? Enable Endless Mode to find out!</div>';
+    const endlessAlready = !!this.gameState.meta?.endlessMode && !seededChallenge;
+    const canContinueEndless = !seededChallenge;
+    const endlessModeTooltipHtml = '<div style="color: #FFFFFF; font-size: 13px; line-height: 1.5;">Keep this run going past the campaign. Your towers, grove, and currency stay with you through the outer realms, until the grove falls.</div>';
+    if (!seededChallenge) {
+      const extra = document.createElement('p');
+      extra.className = 'victory-subtitle-sub';
+      extra.textContent = endlessAlready
+        ? 'Endless mode is on. Continue to carry this run into the outer realms, or end it here as a campaign victory.'
+        : 'Endless mode carries this same run past the campaign, into the outer realms, until the grove falls.';
+      sub.appendChild(extra);
+    }
+
+    const endRun = () => {
+      this.gameState?.inputHandler?.tooltipSystem?.hide();
+      this.gameState.archiveFinishedRun?.({
+        outcome: 'victory',
+        finalScore: this.gameState.player?.score ?? 0,
+        finalWave: this.gameState.wave?.number,
+        finalWaveGroup: this.currentWaveGroup,
+      });
+      this.gameState.meta.useRunStartMetaProgression = false;
+      this.gameState.meta.activeRunProgression = null;
+      closeVictory();
+      if (typeof window.openSplashScreen === 'function') {
+        window.openSplashScreen(false);
+      }
+    };
+
+    const continueEndless = () => {
+      this.gameState?.inputHandler?.tooltipSystem?.hide();
+      this.gameState.meta = this.gameState.meta || {};
+      this.gameState.meta.endlessMode = true;
+      this.gameState.meta.endlessUnlocked = true;
+      if (typeof this.gameState.persistMeta === 'function') this.gameState.persistMeta();
+      closeVictory();
+      const nextGroup = (CONFIG.FINAL_WAVE_GROUP ?? 22) + 1;
+      if (typeof window.applyWaveJumpAfterVictory === 'function') {
+        window.applyWaveJumpAfterVictory(nextGroup, 1);
+      }
+    };
 
     let enableBtn = null;
-    if (canEnableEndless) {
+    if (canContinueEndless) {
       enableBtn = document.createElement('button');
       enableBtn.type = 'button';
       enableBtn.className = 'choice-btn cta-button cta-special';
-      enableBtn.textContent = 'Enable endless mode';
+      enableBtn.textContent = endlessAlready ? 'Continue' : 'Enable endless mode';
       enableBtn.removeAttribute('title');
       enableBtn.addEventListener('mouseenter', (e) => {
         const tooltipSystem = this.gameState?.inputHandler?.tooltipSystem;
@@ -3734,46 +3823,17 @@ export class WaveSystem {
         const ts = this.gameState?.inputHandler?.tooltipSystem;
         if (ts?.currentContent) ts.updateMousePosition(e.clientX, e.clientY);
       });
-      enableBtn.onclick = () => {
-        this.gameState?.inputHandler?.tooltipSystem?.hide();
-        this.gameState.meta = this.gameState.meta || {};
-        this.gameState.meta.endlessMode = true;
-        this.gameState.meta.endlessUnlocked = true;
-        if (typeof this.gameState.persistMeta === 'function') this.gameState.persistMeta();
-        closeVictory();
-        if (typeof window.applyWaveJumpAfterVictory === 'function') {
-          window.applyWaveJumpAfterVictory(23, 1);
-        }
-      };
+      enableBtn.onclick = continueEndless;
     }
 
     const dismissBtn = document.createElement('button');
     dismissBtn.type = 'button';
     dismissBtn.className = 'choice-btn cta-button';
     dismissBtn.removeAttribute('title');
-    dismissBtn.textContent = canEnableEndless ? 'Not now' : 'Close';
-    dismissBtn.onclick = () => {
-      if (canEnableEndless) {
-        this.gameState.archiveFinishedRun?.({
-          outcome: 'victory',
-          finalScore: this.gameState.player?.score ?? 0,
-          finalWave: this.gameState.wave?.number,
-          finalWaveGroup: this.currentWaveGroup,
-        });
-      }
-      this.gameState.meta.useRunStartMetaProgression = false;
-      this.gameState.meta.activeRunProgression = null;
-      closeVictory();
-      if (canEnableEndless && typeof window.openSplashScreen === 'function') {
-        window.openSplashScreen(false);
-      }
-    };
-    if (canEnableEndless && enableBtn) {
-      btnRow.appendChild(dismissBtn);
-      btnRow.appendChild(enableBtn);
-    } else {
-      btnRow.appendChild(dismissBtn);
-    }
+    dismissBtn.textContent = seededChallenge ? 'Main menu' : 'End run';
+    dismissBtn.onclick = endRun;
+    btnRow.appendChild(dismissBtn);
+    if (enableBtn) btnRow.appendChild(enableBtn);
 
     const WAVE_REWARD_TRANSITION_MS = 2000;
     const collectRow = document.createElement('div');

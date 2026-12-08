@@ -4,6 +4,7 @@ import { CONFIG, formatActiveWaveTimerText, formatWaterDamageRate, getTowerDispl
 import { waterPowerOverlayRgba } from './utils/renderer.js';
 import { beginWaterHitPass, endWaterHitPass } from './utils/waterHitPass.js';
 import { isStarCinematicActive } from './systems/starSystem.js';
+import { drawMomentReel, tickMomentReel } from './utils/runMoments.js';
 import { AudioManager } from './utils/audioManager.js';
 import { updateTowerStatusPanel } from './utils/towerStatusPanel.js';
 import { isEmpSimulationActive } from './utils/mapPresentationDefer.js';
@@ -390,6 +391,7 @@ export class GameLoop {
     // Calculate deltaTime for this frame
     const now = Date.now();
     const frameDelta = this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0.016;
+    tickMomentReel(this.gameState, frameDelta);
     // Simulation runs on scaled time (game speed × hit-stop); UI, camera, and FX stay real-time.
     const simDelta = frameDelta * this.getSimTimeScale();
     
@@ -1122,6 +1124,9 @@ export class GameLoop {
       this.renderer.beginWorldZoomTransform();
       this.renderer.drawAllHoveredTowerAoePerimeterOutlines(this.gameState.towerSystem);
       this.renderer.endWorldZoomTransform();
+    }
+    if (this.gameState.momentReel?.playing) {
+      drawMomentReel(this.renderer, this.gameState.momentReel);
     }
     syncWaterPowerOverlayLegend(this.gameState, waterPowerOverlayOpacityNow);
     if (!waterPowerMapVisible) {

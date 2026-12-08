@@ -5,6 +5,7 @@
  */
 
 import { CONFIG, applyCurrencyGainBonuses, getDigSiteNoDamageBonusCurrency, getDigSiteProtectionBonusCurrency, getDungeonLevelForWaveGroup, getTownNoFireSpreadBonusCurrency } from '../config.js';
+import { noteAwardRedemptionIntroPending } from '../utils/awardRedemption.js';
 import { prefersReducedModalMotion } from '../utils/modal.js';
 import { getWaveStarResultsForGroup } from './starSystem.js';
 
@@ -15,6 +16,21 @@ export const GROUP_FEAT_LABELS = {
   hunter: 'Hunter',
   protector: 'Protector',
 };
+
+/** UI accent for award names, counts, and borders. */
+export const GROUP_FEAT_AWARD_COLORS = {
+  defender: '#5CFF4A',
+  hunter: '#FF3A3A',
+  protector: '#4AF8FF',
+};
+
+/**
+ * @param {string} id
+ * @returns {string}
+ */
+export function getGroupFeatAwardColor(id) {
+  return GROUP_FEAT_AWARD_COLORS[id] || GROUP_FEAT_AWARD_COLORS.defender;
+}
 
 export const GROUP_FEAT_SFX_KEYS = {
   defender: 'defender',
@@ -38,6 +54,29 @@ export function getGroupFeatSpriteUrl(id) {
   return `assets/images/items/${file}`;
 }
 
+/** Map feature icon for award tooltips / Accolades column headers (not the badge sprites). */
+const GROUP_FEAT_THEME_ICON_FILES = {
+  defender: 'town.png',
+  hunter: 'dungeon_1.png',
+  protector: 'dig_site_1.png',
+};
+
+/**
+ * @param {string} id
+ * @returns {string}
+ */
+export function getGroupFeatThemeIconUrl(id) {
+  const file = GROUP_FEAT_THEME_ICON_FILES[id] || GROUP_FEAT_THEME_ICON_FILES.defender;
+  return `assets/images/items/${file}`;
+}
+
+function escapeGroupFeatTooltipText(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 const GROUP_FEAT_REVEAL_STAGGER_MS = 500;
 const FEAT_REVEAL_TIMERS = new WeakMap();
 const STREAK_TICKER_RUNS = new WeakMap();
@@ -56,12 +95,14 @@ function streakTickerEase(t) {
   return x * 0.5 + smooth * 0.5;
 }
 
-function playStreakTickSfx(stepIndex) {
+/** Rising-pitch tick used for award streak count-up and similar UI (e.g. Accolades reel). */
+export function playStreakTickSfx(stepIndex) {
   if (typeof window === 'undefined' || !window.AudioManager?.playSFX) return;
   const idx = Math.max(0, Math.floor(Number(stepIndex) || 0));
   window.AudioManager.playSFX('streak', {
     detune: idx * STREAK_SFX_DETUNE_CENTS,
-    maxConcurrent: 8,
+    maxConcurrent: 12,
+    dedupeMs: 0,
     fallbackKey: 'star_show',
   });
 }
@@ -348,6 +389,45 @@ export function emptyGroupFeatStreaks(json = null) {
   };
 }
 
+const GROUP_FEAT_STREAK_LOG_CAP = 40;
+
+/**
+ * Finished streaks this run, one length per break. The active streak stays on groupFeatStreaks until it breaks.
+ * @param {object|null} [json]
+ * @returns {{ defender: number[], hunter: number[], protector: number[] }}
+ */
+export function emptyGroupFeatStreakLog(json = null) {
+  const src = json && typeof json === 'object' ? json : {};
+  const out = { defender: [], hunter: [], protector: [] };
+  for (const id of GROUP_FEAT_IDS) {
+    const list = Array.isArray(src[id]) ? src[id] : [];
+    out[id] = list
+      .map((n) => floorStreak(n))
+      .filter((n) => n > 0)
+      .slice(0, GROUP_FEAT_STREAK_LOG_CAP);
+  }
+  return out;
+}
+
+/**
+ * Remember a streak when it breaks so later reporting can see every streak, not only the run best.
+ * @param {object|null|undefined} gameState
+ * @param {object|null|undefined} prev
+ * @param {object|null|undefined} next
+ */
+export function noteBrokenGroupFeatStreaks(gameState, prev, next) {
+  if (!gameState) return;
+  if (!gameState.groupFeatStreakLog) gameState.groupFeatStreakLog = emptyGroupFeatStreakLog();
+  const before = emptyGroupFeatStreaks(prev);
+  const after = emptyGroupFeatStreaks(next);
+  for (const id of GROUP_FEAT_IDS) {
+    if (before[id] > 0 && after[id] === 0) {
+      const log = gameState.groupFeatStreakLog[id] || (gameState.groupFeatStreakLog[id] = []);
+      if (log.length < GROUP_FEAT_STREAK_LOG_CAP) log.push(before[id]);
+    }
+  }
+}
+
 function migrateFeatEntry(feat, legacy) {
   if (!feat || typeof feat !== 'object') return null;
   let id = feat.id;
@@ -516,13 +596,16 @@ export function evaluateGroupFeats(gameState, waveGroup, ctx = {}) {
  */
 export function recordGroupFeatAwardsEarned(gameState, feats) {
   if (!gameState || !Array.isArray(feats) || feats.length === 0) return;
+  noteAwardRedemptionIntroPending(gameState, feats);
   if (!gameState.groupFeatAwardCounts) gameState.groupFeatAwardCounts = emptyGroupFeatStreaks();
+  if (!gameState.groupFeatAwardEarnedTotal) gameState.groupFeatAwardEarnedTotal = emptyGroupFeatStreaks();
   if (!gameState.groupFeatStreakPeaks) gameState.groupFeatStreakPeaks = emptyGroupFeatStreaks();
   for (const feat of feats) {
     let id = feat?.id;
     if (id === 'archeologist') id = 'protector';
     if (!GROUP_FEAT_IDS.includes(id)) continue;
     gameState.groupFeatAwardCounts[id] = (gameState.groupFeatAwardCounts[id] || 0) + 1;
+    gameState.groupFeatAwardEarnedTotal[id] = (gameState.groupFeatAwardEarnedTotal[id] || 0) + 1;
     const streak = Math.max(1, Math.floor(Number(feat.streak) || 1));
     gameState.groupFeatStreakPeaks[id] = Math.max(gameState.groupFeatStreakPeaks[id] || 0, streak);
   }
@@ -534,17 +617,33 @@ export function recordGroupFeatAwardsEarned(gameState, feats) {
  */
 export function hasAnyGroupFeatAwardsThisRun(gameState) {
   const counts = emptyGroupFeatStreaks(gameState?.groupFeatAwardCounts);
-  return GROUP_FEAT_IDS.some((id) => (counts[id] || 0) > 0);
+  const earned = emptyGroupFeatStreaks(gameState?.groupFeatAwardEarnedTotal);
+  return GROUP_FEAT_IDS.some((id) => (counts[id] || 0) > 0 || (earned[id] || 0) > 0);
 }
 
 /**
+ * @param {object|null|undefined} gameState
+ * @param {string} id
+ * @returns {boolean}
+ */
+export function hasGroupFeatAwardBeenEarnedThisRun(gameState, id) {
+  const counts = emptyGroupFeatStreaks(gameState?.groupFeatAwardCounts);
+  const earned = emptyGroupFeatStreaks(gameState?.groupFeatAwardEarnedTotal);
+  const n = Math.max(counts[id] || 0, earned[id] || 0);
+  return n > 0;
+}
+
+/**
+ * Award tooltip (collection + Accolades) — theme icon, ribbon, two-line title row; body below.
  * @param {string} id
  * @param {object|null|undefined} gameState
+ * @param {{ extraHtml?: string }} [options]
  * @returns {string}
  */
-export function groupFeatAwardCollectionTooltipHtml(id, gameState) {
+export function groupFeatAwardTooltipHtml(id, gameState, options = {}) {
   const featId = GROUP_FEAT_IDS.includes(id) ? id : 'defender';
   const label = GROUP_FEAT_LABELS[featId] || featId;
+  const awardColor = getGroupFeatAwardColor(featId);
   const wg = Math.max(1, Math.floor(Number(gameState?.waveSystem?.currentWaveGroup ?? gameState?.wave?.currentGroup) || 1));
   const requirement = requirementText(featId, wg > 1 ? wg - 1 : wg);
   const per = Math.max(0, Math.round(Number(CONFIG.GROUP_FEAT_AWARD_PER_WAVE_GROUP) || 0));
@@ -554,14 +653,10 @@ export function groupFeatAwardCollectionTooltipHtml(id, gameState) {
   const earned = Math.max(0, Math.floor(Number(counts[featId]) || 0));
   const peak = Math.max(0, Math.floor(Number(peaks[featId]) || 0));
   const streakNow = Math.max(0, Math.floor(Number(current[featId]) || 0));
-  const esc = (value) => String(value)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-  const lines = [
-    `<div style="font-weight:bold;color:#FFFFFF;margin-bottom:6px;">${esc(label)} Award</div>`,
-    `<div style="color:#DDDDDD;font-size:12px;line-height:1.4;margin-bottom:8px;">${esc(requirement)}</div>`,
-    `<div style="color:#DDDDDD;font-size:12px;line-height:1.35;">Earned ${earned} time${earned === 1 ? '' : 's'} this run. Each pays wave group × $${per.toLocaleString('en-US')} at group end.</div>`,
+  const esc = escapeGroupFeatTooltipText;
+  const bodyParts = [
+    `<div style="color:#DDDDDD;font-size:12px;line-height:1.4;">${esc(requirement)}</div>`,
+    `<div style="color:#DDDDDD;font-size:12px;line-height:1.35;margin-top:6px;">Earned ${earned} time${earned === 1 ? '' : 's'} this run. Each pays wave group × $${per.toLocaleString('en-US')} at group end.</div>`,
     (() => {
       const first = Math.max(0, Math.round(Number(CONFIG.GROUP_FEAT_STREAK_BONUS_FIRST_MARGINAL) || 0));
       const growth = Math.max(0, Math.round(Number(CONFIG.GROUP_FEAT_STREAK_BONUS_STEP_GROWTH) || 0));
@@ -569,19 +664,46 @@ export function groupFeatAwardCollectionTooltipHtml(id, gameState) {
     })(),
   ];
   if (peak > 0) {
-    lines.push(`<div style="color:#DDDDDD;font-size:12px;line-height:1.35;margin-top:6px;">Run-best streak: x${peak}</div>`);
+    bodyParts.push(`<div style="color:#DDDDDD;font-size:12px;line-height:1.35;margin-top:6px;">Run-best streak: x${peak}</div>`);
     if (streakNow > 0) {
       const active = streakNow >= peak
         ? 'Your current streak is active and matches your run best.'
         : `Current streak: x${streakNow} (run best is x${peak}).`;
-      lines.push(`<div style="color:#FF67E7;font-size:12px;line-height:1.35;margin-top:4px;">${esc(active)}</div>`);
+      bodyParts.push(`<div style="color:#FF67E7;font-size:12px;line-height:1.35;margin-top:4px;">${esc(active)}</div>`);
     } else {
-      lines.push('<div style="color:#AAAAAA;font-size:12px;line-height:1.35;margin-top:4px;">No active streak right now.</div>');
+      bodyParts.push('<div style="color:#AAAAAA;font-size:12px;line-height:1.35;margin-top:4px;">No active streak right now.</div>');
     }
   } else if (streakNow > 0) {
-    lines.push(`<div style="color:#FF67E7;font-size:12px;line-height:1.35;margin-top:6px;">Current streak: x${streakNow}</div>`);
+    bodyParts.push(`<div style="color:#FF67E7;font-size:12px;line-height:1.35;margin-top:6px;">Current streak: x${streakNow}</div>`);
   }
-  return `<div style="font-size:13px;line-height:1.4;max-width:280px;">${lines.join('')}</div>`;
+  const extraHtml = options.extraHtml || '';
+  const themeIconUrl = getGroupFeatThemeIconUrl(featId);
+  const ribbonUrl = getGroupFeatSpriteUrl(featId);
+  const labelUpper = esc(label).toUpperCase();
+  return `
+    <div class="game-tooltip-group-feat-award" style="max-width:320px;font-size:13px;line-height:1.4;">
+      <div class="game-tooltip-group-feat-award-header">
+        <img class="game-tooltip-group-feat-award-theme-icon collectible-sprite-smooth" src="${themeIconUrl}" alt="" draggable="false" />
+        <img class="game-tooltip-group-feat-award-ribbon collectible-sprite-smooth" src="${ribbonUrl}" alt="" draggable="false" />
+        <div class="tooltip-item-name game-tooltip-group-feat-award-title">
+          <span class="game-tooltip-group-feat-award-title-line game-tooltip-group-feat-award-title-line--name" style="color:${awardColor};">${labelUpper}</span>
+          <span class="game-tooltip-group-feat-award-title-line game-tooltip-group-feat-award-title-line--award">AWARDS</span>
+        </div>
+      </div>
+      <div class="game-tooltip-group-feat-award-body">
+        ${bodyParts.join('')}
+        ${extraHtml}
+      </div>
+    </div>`;
+}
+
+/**
+ * @param {string} id
+ * @param {object|null|undefined} gameState
+ * @returns {string}
+ */
+export function groupFeatAwardCollectionTooltipHtml(id, gameState) {
+  return groupFeatAwardTooltipHtml(id, gameState);
 }
 
 export function applyGroupFeatStreaks(prev, achieved) {

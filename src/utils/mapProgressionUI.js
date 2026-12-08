@@ -13,6 +13,7 @@ import { createMapStarRatingElement, getGroupStarResult, getWaveStarResultsForGr
 import { assetUrl } from './assetUrl.js';
 import { areHexalonSamplesUnlocked } from '../systems/hexalonSampleSystem.js';
 import { closeModalOverlay, crossfadeModalOverlays, playModalEnterAnimation } from './modal.js';
+import { mountInfoScreenHero } from './infoScreenHero.js';
 
 const PERFECT_ICON_SRC = 'assets/images/misc/perfect.png';
 
@@ -697,6 +698,7 @@ export function openMapProgressionModal(gameState, options = {}) {
   playModalEnterAnimation(modal);
   modal.style.pointerEvents = 'auto';
   modal.setAttribute('aria-hidden', 'false');
+  mountInfoScreenHero(modal, 'realms');
   if (mode === 'review') {
     wasGamePausedBeforeMapReview = !!(typeof window !== 'undefined' && window.gameLoop?.isPaused);
     if (typeof window !== 'undefined' && window.pauseGameWithAudio) {

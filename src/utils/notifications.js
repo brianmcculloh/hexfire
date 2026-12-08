@@ -232,7 +232,7 @@ export class NotificationSystem {
   }
 
   /**
-   * First fire spread onto the grove this wave. Same motion as XP text, gone after 2 seconds.
+   * First fire spread onto the grove this wave. Same motion as XP text; short hold then fade.
    * @param {number} q
    * @param {number} r
    * @param {string} [color]
@@ -242,11 +242,11 @@ export class NotificationSystem {
       id: this.nextId++,
       q,
       r,
-      text: 'Grove seal broken!',
-      lines: ['Grove', 'seal', 'broken!'],
+      text: 'SEAL BROKEN',
+      lines: ['SEAL', 'BROKEN'],
       color,
       life: 0,
-      maxLife: 2,
+      maxLife: 1.7,
       isGroveSeal: true,
     });
   }

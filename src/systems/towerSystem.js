@@ -6,6 +6,7 @@ import { getHexLine, hexKey, getHexInDirection, getDirectionAngle, getSpreadTowe
 import { getTempPowerUpTimeReference } from '../utils/tempPowerUpClock.js';
 import { rngLoot, rngSim } from '../utils/rng.js';
 import { beginWaterHitPass, endWaterHitPass } from '../utils/waterHitPass.js';
+import { towerTypeHasSettings } from '../utils/towerSettingsShared.js';
 
 let towerIdCounter = 0;
 
@@ -263,6 +264,10 @@ export class TowerSystem {
       
       tower.timeSinceLastAttack = 0; // Reset timer so regular cadence continues
     }
+
+    if (towerTypeHasSettings(tower.type)) {
+      this.gameState.hintSystem?.noteTowerWithSettingsPlaced?.(towerId);
+    }
     
     return towerId;
   }
@@ -331,6 +336,10 @@ export class TowerSystem {
 
     if (tower.type === CONFIG.TOWER_TYPE_CHARGE) {
       this._clampChargeTargetForTower(tower);
+    }
+
+    if (towerTypeHasSettings(tower.type)) {
+      this.gameState.hintSystem?.noteTowerWithSettingsPlaced?.(towerId);
     }
     
     return true;

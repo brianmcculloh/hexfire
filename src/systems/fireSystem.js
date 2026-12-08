@@ -3,6 +3,8 @@
 import { CONFIG, getWaveExtinguishPar, getFireTypeConfig, getFireSpawnProbabilities, getFireTypeStrengthRank, getBaseSpreadRate, getPowerUpMultiplier, getNextFireType, getFireSpreadScalingWaveInGroup, getEffectiveIgnitionChance, getHeroPowerPathFireSpreadMultiplier, getHeroPowerFireSpreadResistanceMultiplier, getHeroPowerFireRegrowMultiplier } from '../config.js';
 import { hexDistance, getHexesInRing } from '../utils/hexMath.js';
 import { rngSim } from '../utils/rng.js';
+import { triggerChromaticAberration } from '../utils/chromaticAberration.js';
+import { triggerScreenShakeSustained } from '../utils/bossAbilityFx.js';
 
 function getLightningStrikeSfxVolume() {
   const base =
@@ -762,12 +764,15 @@ export class FireSystem {
     }
     this.gameState?.notificationSystem?.showToast?.(
       'Ancient Grove seal broken!',
-      4000,
+      2100,
       'negative',
       { critical: true }
     );
     this.gameState?.notificationSystem?.addGroveSealBrokenNotification?.(q, r, GROVE_SEAL_BREAK_TEXT_COLOR);
     this.gameState?.renderer?.startGroveSealPulse?.(q, r, GROVE_SEAL_BREAK_COLOR);
+    this.gameState?.renderer?.impactFx?.omenWash?.();
+    triggerChromaticAberration({ ms: 860, px: 8 });
+    triggerScreenShakeSustained(640, 0);
   }
 
   /**

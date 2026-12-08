@@ -1,5 +1,7 @@
 import { CONFIG } from '../config.js';
 import { setLocalStorageItemWithRetry } from '../utils/localStorageQuota.js';
+import { closeModalOverlay, openModalOverlay } from '../utils/modal.js';
+import { mountInfoScreenHero } from '../utils/infoScreenHero.js';
 
 const STORAGE_KEY = 'hexfire_achievements_v1';
 
@@ -186,7 +188,7 @@ function nextToast() {
       <span class="achievement-toast-desc">${def.desc}</span>
     </div>`;
   document.body.appendChild(el);
-  if (window.AudioManager) window.AudioManager.playSFX('purchase');
+  if (window.AudioManager) window.AudioManager.playSFX('achievement_unlocked');
   setTimeout(() => el.classList.add('achievement-toast--out'), 4200);
   setTimeout(() => {
     el.remove();
@@ -217,11 +219,14 @@ function renderAchievementList() {
     return `<div class="achievement-section"><div class="achievement-section-title">${cat}</div><div class="achievement-grid">${cards}</div></div>`;
   }).join('');
   return `
-    <h2>Achievements</h2>
-    <p class="modal-subtitle achievements-count">${unlocked} / ${total} unlocked</p>
+    <div class="screen-title-with-hotkey">
+      <img src="assets/images/ui/achievements.png" alt="" class="specialty-plans-icon">
+      <h2 class="map-progression-title">Achievements</h2>
+    </div>
+    <p class="map-progression-intro achievements-count">${unlocked} / ${total} unlocked</p>
     <div class="achievements-scroll">${sections}</div>
-    <div class="modal-choices">
-      <button type="button" class="choice-btn cta-button achievements-close-btn">Done</button>
+    <div class="modal-choices tower-stats-footer">
+      <button type="button" class="choice-btn splash-btn cta-button cta-green achievements-close-btn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
     </div>`;
 }
 
@@ -230,16 +235,52 @@ export function openAchievementsModal() {
   if (!overlay) {
     overlay = document.createElement('div');
     overlay.id = 'achievementsModal';
-    overlay.className = 'modal-overlay achievements-overlay';
+    overlay.className = 'modal-overlay achievements-overlay menu-browse-overlay menu-browse-leaf';
     overlay.addEventListener('click', (e) => {
       if (e.target === overlay || e.target.closest('.achievements-close-btn')) closeAchievementsModal();
     });
     document.body.appendChild(overlay);
   }
-  overlay.innerHTML = `<div class="modal modal-frame-9patch achievements-panel"><div class="modal-frame-content">${renderAchievementList()}</div></div>`;
-  overlay.classList.add('active');
+  overlay.innerHTML = `<div class="compendium-board">${renderAchievementList()}</div>`;
+  openModalOverlay(overlay);
+  mountInfoScreenHero(overlay, 'achievements');
 }
 
 export function closeAchievementsModal() {
-  document.getElementById('achievementsModal')?.classList.remove('active');
+  const overlay = document.getElementById('achievementsModal');
+  if (overlay) closeModalOverlay(overlay);
+}
+
+function pickRandomAchievement(list) {
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+/**
+ * Debug: unlock a random achievement the player has not earned yet (persists and shows the toast).
+ * When every achievement is already unlocked, replay the toast for a random one without changing save data.
+ * @returns {{ def: object, replayed: boolean } | null}
+ */
+export function debugUnlockRandomAchievement() {
+  if (ACHIEVEMENTS.length === 0) return null;
+  const locked = ACHIEVEMENTS.filter((a) => !isAchievementUnlocked(a.id));
+  if (locked.length > 0) {
+    const def = pickRandomAchievement(locked);
+    unlock(def.id);
+    return { def, replayed: false };
+  }
+  const def = pickRandomAchievement(ACHIEVEMENTS);
+  showAchievementToast(def);
+  return { def, replayed: true };
+}
+
+/** Debug: wipe unlocked achievements and lifetime counters from local storage. */
+export function resetAchievements() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  state = { unlocked: {}, counters: {} };
+  try {
+    setLocalStorageItemWithRetry(STORAGE_KEY, JSON.stringify(state));
+  } catch (e) {
+    // ignore quota / privacy mode
+  }
 }

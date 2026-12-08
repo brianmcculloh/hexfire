@@ -68,9 +68,11 @@ export const CONFIG = {
   FEEDBACK_WEB3FORMS_ACCESS_KEY: '8b0315bd-891b-44de-b8a4-a2f31b52740c',
 
   /**
-   * Global leaderboard API (daily + all-time). Relative URL on the live host.
-   * Local python servers cannot run PHP, so leaderboard.js uses the live
-   * https://spewnicorn.com/hexfire/api/leaderboard.php URL on localhost.
+   * Global leaderboard API (daily, weekly, and campaign).
+   * Relative URL when the game is served from spewnicorn.com.
+   * Any other origin, including localhost and the Steam build, uses
+   * https://spewnicorn.com/hexfire/api/leaderboard.php.
+   * Open with ?leaderboardApi=local to talk to a local `php -S` server instead.
    * Set to '' to disable network.
    */
   LEADERBOARD_API_URL: 'api/leaderboard.php',
@@ -83,8 +85,8 @@ export const CONFIG = {
 
   /**
    * When true, finished runs are uploaded to the central beta database
-   * (api/beta.php) so they can be reviewed from any machine in the debug
-   * Beta Testing panel. Debug-mode runs are stored too, and hidden in that
+   * (api/beta.php) so they can be reviewed from any machine in the
+   * Player Insights panel. Debug-mode runs are stored too, and hidden in that
    * panel until "Include debug" is on.
    */
   BETA_TELEMETRY: true,
@@ -98,7 +100,7 @@ export const CONFIG = {
   BETA_API_URL: 'api/beta.php',
 
   /**
-   * Shared secret for reading and deleting beta runs. Must match BETA_VIEW_KEY
+   * Shared secret for reading and deleting Player Insights data. Must match BETA_VIEW_KEY
    * in api/beta.php. The debug panel sends this; players do not see the panel.
    */
   BETA_VIEW_KEY: 'hexfire-dev-reset-boards',
@@ -410,7 +412,7 @@ export const CONFIG = {
     arcDurationMs: 600,
   },
 
-  /** Campaign ends after this wave group completes (unless Endless mode is on). */
+  /** Campaign victory plays after this wave group. Endless, if chosen there, continues the same run. */
   FINAL_WAVE_GROUP: 22,
 
   /** Wave group for the untimed final survival wave (30-1). */
@@ -1576,8 +1578,8 @@ export const CONFIG = {
     },
 
     suppression_bundle: {
-      name: 'Suppression Bomb Bundle',
-      description: 'Suppression Bomb Bundles can now appear in the shop available for purchase.',
+      name: 'Suppression Bundle',
+      description: 'Suppression Bundles can now appear in the shop available for purchase.',
       requiredCompletedWaveGroup: 13,
       iconCategory: 'items',
       iconSprite: 'suppression_bundle.png?v=2',
@@ -1996,6 +1998,7 @@ export const CONFIG = {
     sample_collected: 1.5,
     sample_ignition: 1.5,
     broken_seal: 1.5,
+    achievement_unlocked: 1.25,
     // Continuous electric loop.
     burning_zap: 0.5,
     sixagon_healing: 0.8,
@@ -2031,6 +2034,8 @@ export const CONFIG = {
     confirm: 'assets/sounds/sfx/confirm.wav',
     level_up: 'assets/sounds/sfx/level-up.wav',
     purchase: 'assets/sounds/sfx/purchase.wav',
+    achievement_unlocked: 'assets/sounds/sfx/achievement-unlocked.wav',
+    reward_locked: 'assets/sounds/sfx/reward-locked.wav',
     earn: 'assets/sounds/sfx/earn.wav',
     upgrade: 'assets/sounds/sfx/upgrade.wav',
     mode_selected: 'assets/sounds/sfx/mode-selected.wav',
@@ -2263,6 +2268,11 @@ export const CONFIG = {
   COLOR_FIRE_BLACKFYRE: 'hsl(275, 12%, 8%)',
   COLOR_FIRE_GLOW: 'rgba(255, 69, 0, 0.4)',
   FIRE_HEX_INSET: 8, // Padding between fire color and hex border (in pixels). Higher = more padding
+  // Full-fire look (ignored when SIMPLIFIED_FIRE_VISUALS is on)
+  FIRE_HOT_CORE_ALPHA: 1, // Multiplier on the white-hot core glow inside burning hexes (0 = off)
+  FIRE_TIER_LOOK_INTENSITY: 1, // Per-type contrast (motion, core, edge brightness): 0 = all types look alike, 1 = default
+  FIRE_DRAIN_GHOST_ALPHA: 0.14, // Faint tint over the already-extinguished part of a draining hex (0 = off)
+  FIRE_VISUAL_STYLE: 'tongues', // Burning-hex interior: 'tongues' (flickering flame shapes) | 'classic' (hot core); 'flow' / 'embers' need fireStylesDev.js
   COLOR_TOWER: '#2196F3',
   COLOR_TOWER_BORDER: '#1976D2',
   COLOR_TOWER_SELECTED: '#64B5F6',
@@ -3351,6 +3361,23 @@ export const CONFIG = {
    *
    * `≈ $…` comments use the same baseline shop-value totals as {@link CONFIG.DUNGEON_ENTRANCE_REWARD_POOLS}.
    */
+  /**
+   * Accolade shop — one reward bundle per tier index (threshold = awards spent per purchase).
+   * Each entry is a bundle `{ type, count?, powerUpId?, level? }[]` offered in that tier’s pool.
+   * At run start, one option is rolled per path (Defender / Hunter / Protector) and fixed for the run.
+   */
+  ACCOLADE_TIER_REWARD_POOLS: {
+    1: [
+      [{ type: 'upgrade_plans', count: 1 }],
+      [{ type: 'tree_juice', count: 1 }],
+      [{ type: 'repair_supplies', count: 1 }],
+      [{ type: 'permanent_power_up', powerUpId: 'water_pressure', count: 1 }],
+      [{ type: 'permanent_power_up', powerUpId: 'xp_boost', count: 1 }],
+      [{ type: 'permanent_power_up', powerUpId: 'tower_speed', count: 1 }],
+      [{ type: 'suppression_bundle' }],
+    ],
+  },
+
   ARTIFACT_TRADER_REWARD_POOLS: {
     single: [
       { weight: 30, rewards: [{ type: 'currency', amount: 5000 }] }, // ≈ $5,000

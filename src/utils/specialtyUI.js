@@ -10,6 +10,7 @@ import {
   getSpecialtyMaxLevel,
 } from '../config.js';
 import { closeModalOverlay, openModalOverlay, playModalEnterAnimation, showConfirmModal, createModalFloatingText } from './modal.js';
+import { mountInfoScreenHero } from './infoScreenHero.js';
 import {
   buildSpecialtyMilestonePreview,
   ensureSpecialtyMilestoneRewards,
@@ -400,6 +401,7 @@ export function openSpecialtyModal(gameState, options = {}) {
   playModalEnterAnimation(modal);
   modal.style.pointerEvents = 'auto';
   modal.setAttribute('aria-hidden', 'false');
+  mountInfoScreenHero(modal, 'specialty');
 }
 
 function resumeAfterSpecialtyModalIfNeeded() {

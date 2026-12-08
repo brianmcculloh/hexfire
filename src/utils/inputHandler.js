@@ -1926,6 +1926,7 @@ export class InputHandler {
     if (this.gameState.gameOver && !this.gameState.isGameOverMapInspecting) {
       return;
     }
+    if (this.gameState.momentReel?.playing) return;
     // Get canvas-container for consistent coordinate system
     const canvasContainer = document.querySelector('.canvas-container');
     if (!canvasContainer) return;
@@ -1999,6 +2000,7 @@ export class InputHandler {
     if (!CONFIG.ENABLE_CLICK_TO_SCROLL) return false;
     if (this.gameState.tutorialMode) return false;
     if (this.gameState.gameOver) return false;
+    if (this.gameState.momentReel?.playing) return false;
     if (e.button !== 0) return false;
     // Object drag / inventory placement already owns this gesture
     if (this.isDragging || this.mapScrollSystem.isPanning) return false;
@@ -2013,6 +2015,7 @@ export class InputHandler {
    */
   handleMouseDown(e) {
     if (this.gameState.gameOver) return;
+    if (this.gameState.momentReel?.playing) return;
     if (this.gameState.progressionSystem?.isComboLevelUpRevealPending?.()) return;
     this._lastMouseClientX = e.clientX;
     this._lastMouseClientY = e.clientY;
@@ -2950,6 +2953,10 @@ export class InputHandler {
    * @param {WheelEvent} e - Wheel event
    */
   handleWheel(e) {
+    if (this.gameState?.momentReel?.playing) {
+      e.preventDefault();
+      return;
+    }
     if (this._isScrollableWheelTarget(e.target)) {
       // Block macOS trackpad back/forward while still allowing vertical list scroll.
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
@@ -3034,18 +3041,10 @@ export class InputHandler {
         }
       }
 
-      // Hero power nameplate (boss wave, bottom-left)
-      if (this.renderer?.isCanvasPointOverHeroPowerNameplate?.(canvasMouseX, canvasMouseY)) {
-        const heroPattern = getActiveHeroPowerPattern(this.gameState) ?? getHeroPatternForWaveGroup(this.gameState.waveSystem?.currentWaveGroup || 1);
-        if (heroPattern) {
-          const content = this.generateHeroPowerPlateTooltipContent(heroPattern);
-          this.tooltipSystem.show(content, mouseX, mouseY, { fromCanvas: true, heroPortrait: true });
-          return;
-        }
-      }
-
-      // Hero power portrait (boss wave, bottom-left)
-      if (this.renderer?.isCanvasPointOverHeroPortrait?.(canvasMouseX, canvasMouseY)) {
+      // Hero portrait + nameplate share one tooltip (boss wave, bottom-left)
+      const overHeroPortrait = this.renderer?.isCanvasPointOverHeroPortrait?.(canvasMouseX, canvasMouseY);
+      const overHeroNameplate = this.renderer?.isCanvasPointOverHeroPowerNameplate?.(canvasMouseX, canvasMouseY);
+      if (overHeroPortrait || overHeroNameplate) {
         const heroPattern = getActiveHeroPowerPattern(this.gameState) ?? getHeroPatternForWaveGroup(this.gameState.waveSystem?.currentWaveGroup || 1);
         if (heroPattern) {
           const content = this.generateHeroPowerTooltipContent(heroPattern);
@@ -3403,13 +3402,6 @@ export class InputHandler {
     return `<div class="game-tooltip-body" style="color: #FFFFFF; font-size: 13px; line-height: 1.6; margin-top: 4px;">${desc}</div>`;
   }
 
-  generateHeroPowerPlateTooltipContent(heroPattern) {
-    if (!heroPattern) return '';
-    const power = getResolvedHeroPowers(heroPattern, this.gameState)[0];
-    if (!power) return this.generateHeroPowerTooltipContent(heroPattern);
-    return `${this._formatTooltipPowerLine(power.name || power.type)}${this._formatTooltipDescription(power.description)}`;
-  }
-
   /**
    * Generate tooltip content for hero power pattern
    * @param {Object} heroPattern - Hero pattern object from CONFIG
@@ -3505,6 +3497,10 @@ export class InputHandler {
   handleGlobalMouseMove(e) {
     this._lastMouseClientX = e.clientX;
     this._lastMouseClientY = e.clientY;
+    if (this.gameState?.momentReel?.playing) {
+      if (this.mapScrollSystem?.isPanning) this.mapScrollSystem.endPan();
+      return;
+    }
     if (this._towerDragGhost && (this.isDragging || this.selectedShieldForPlacement || this.selectedTowerForPlacement)) {
       this._syncTowerDragGhostVisibility();
       this._updateTowerDragGhostPosition(e.clientX, e.clientY);

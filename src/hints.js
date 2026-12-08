@@ -34,6 +34,7 @@ const BURNING_VAULT_RETURN_FIRE_HINT = burningContainerReturnFireHint('BURNING_V
  * @property {'inventory'|'collection'} [skip] - Skip this step when that tab was already selected as the hint appeared
  * @property {boolean} [openSidebar]
  * @property {boolean} [focusCollection] - Open Inventory → Collection and scroll to the artifact
+ * @property {boolean} [focusAwardCollection] - Open Collection and scroll to context.awardId award card
  * @property {boolean} [focusInventoryItems] - Open Inventory → Items and scroll to step.target
  * @property {'left'|'right'|'top'|'bottom'} [arrowSide]
  * @property {number} [offsetX]
@@ -60,6 +61,44 @@ const BURNING_VAULT_RETURN_FIRE_HINT = burningContainerReturnFireHint('BURNING_V
 
 /** @type {HintDef[]} */
 export const HINTS = [
+  {
+    id: 'firstAwardRedemption',
+    trigger: 'firstAwardRedemption',
+    offsetSeconds: 0,
+    waitUntilUnblocked: true,
+    dismissOnOutsideClick: true,
+    steps: [
+      {
+        point: 'selector',
+        target: '.tab-button[data-tab="inventory"]',
+        message: 'Open your Inventory to see the award you earned.',
+        advanceOnClick: true,
+        skip: 'inventory',
+        openSidebar: true,
+        arrowSide: 'left',
+        offsetX: -20,
+      },
+      {
+        point: 'selector',
+        target: '#inventoryTab .shop-sub-tab-button[data-inventory-sub-tab="artifacts"]',
+        message: 'Your Awards live in the Collection tab. Open it to find them.',
+        advanceOnClick: true,
+        skip: 'collection',
+        openSidebar: true,
+        arrowSide: 'left',
+        offsetX: -50,
+      },
+      {
+        point: 'selector',
+        message: 'Click your award to open War Council Awards and spend awards on one-time rewards. You choose when to cash them in.',
+        advanceOnClick: true,
+        openSidebar: true,
+        focusAwardCollection: true,
+        arrowSide: 'left',
+        offsetX: -24,
+      },
+    ],
+  },
   {
     id: 'firstSpecialtyPlanInventory',
     trigger: 'firstSpecialtyPlanInventory',
@@ -151,6 +190,25 @@ export const HINTS = [
         message: 'A fire vortex appears! It\'s headed for the Ancient Grove. Don\'t let it reach the center!',
         buttonText: 'Got it',
         arrowSide: 'top',
+      },
+    ],
+  },
+  {
+    id: 'mapTowerGearSettings',
+    trigger: 'mapTowerGearSettings',
+    offsetSeconds: 0,
+    afterWaveStarted: true,
+    dismissOnOutsideClick: true,
+    steps: [
+      {
+        point: 'selector',
+        message:
+          'You can change your {towerName} Tower settings by clicking the tower on the map, or by clicking the gear over here.',
+        buttonText: 'Got it',
+        advanceOnClick: true,
+        arrowSide: 'right',
+        offsetX: -72,
+        offsetY: 0,
       },
     ],
   },

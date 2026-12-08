@@ -2,9 +2,11 @@
 
 Queue:
 
-Test all new visuals
+Compendium neutral character speech bubbles
 
 Test achievements
+    --standardize achievement toast width
+    --should they use image frames as the backgrounds
 
 Current/next playtest notes:
     --as i go, tie in the end speech to beginning speeches for all heroes to create more conversational text
@@ -119,10 +121,8 @@ Achievements/Bounties (are these separate?)
 
 
 Polish:
-add hotkeys to pause/resume/start buttons
 setting to hide all hotkey hints from displaying
 confirm dialog checkmarks for "don't show again" for each dialog type
-organize the settings screen better
 Advanced tower stats that show things like total max stopping power, versatility, etc.
 Add tower keywords to statistics descriptions:
     periodic, projectile, rotatable, auto-rotating, configurable, etc.

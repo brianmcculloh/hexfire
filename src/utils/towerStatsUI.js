@@ -36,6 +36,7 @@ import {
 import { getHexLine, getSpreadTowerTargets, getHexesInRadius } from '../utils/hexMath.js';
 import { isMetaItemUnlocked } from './metaProgression.js';
 import { closeModalOverlay, playModalEnterAnimation } from './modal.js';
+import { mountInfoScreenHero } from './infoScreenHero.js';
 
 const MAX_LEVEL = 4;
 const CHARGE_STATS_MODE = CONFIG.CHARGE_MODE_BALANCED;
@@ -803,6 +804,7 @@ export function openTowerStatsModal(gameState) {
   playModalEnterAnimation(modal);
   modal.style.pointerEvents = 'auto';
   modal.setAttribute('aria-hidden', 'false');
+  mountInfoScreenHero(modal, 'towerStats');
   // Double rAF so the browser paints width:0 before transitioning to the target.
   requestAnimationFrame(() => {
     requestAnimationFrame(() => animateTowerStatBars(modal));

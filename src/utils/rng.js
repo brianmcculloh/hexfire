@@ -112,8 +112,45 @@ export function getUtcDateKey(date = new Date()) {
   return `${y}-${m}-${d}`;
 }
 
+/** ISO week in UTC, matching PHP `gmdate('o-\\WW')`. Example: 2026-W49. */
+export function getUtcWeekKey(date = new Date()) {
+  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - day);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const week = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
+}
+
+export function getPreviousUtcWeekKey(date = new Date()) {
+  const d = new Date(date.getTime());
+  d.setUTCDate(d.getUTCDate() - 7);
+  return getUtcWeekKey(d);
+}
+
+export function normalizeRunMode(mode) {
+  if (mode === 'daily' || mode === 'weekly') return mode;
+  return 'campaign';
+}
+
+export function isSeededChallenge(gameStateOrMode) {
+  const mode = typeof gameStateOrMode === 'string' ? gameStateOrMode : gameStateOrMode?.rng?.mode;
+  return mode === 'daily' || mode === 'weekly';
+}
+
+export function syncChallengeModeClass(gameState) {
+  if (typeof document === 'undefined') return;
+  const mode = gameState?.rng?.mode;
+  document.body.classList.toggle('daily-challenge-mode', mode === 'daily');
+  document.body.classList.toggle('weekly-challenge-mode', mode === 'weekly');
+}
+
 export function dailyRunSeed(dateKey, contentVersion = '1') {
   return hashString(`hexfire-daily|${dateKey}|${contentVersion}`) >>> 0;
+}
+
+export function weeklyRunSeed(weekKey, contentVersion = '1') {
+  return hashString(`hexfire-weekly|${weekKey}|${contentVersion}`) >>> 0;
 }
 
 /** Parse `?seed=` — numeric string or any text hashed to uint32. */
@@ -135,6 +172,8 @@ export function emptyRngState() {
     runSeed: null,
     mode: 'campaign',
     dailyDateKey: null,
+    weeklyKey: null,
+    ruleset: null,
     contentVersion: null,
     boundWave: null,
     streams: null,
@@ -168,24 +207,33 @@ function syncGameState(gameState, state) {
  * Start (or replace) the run RNG. Call before the first layout generation of a new run.
  */
 export function initRunRng(gameState, options = {}) {
-  const mode = options.mode === 'daily' ? 'daily' : 'campaign';
+  const mode = normalizeRunMode(options.mode);
   const contentVersion = options.contentVersion != null ? String(options.contentVersion) : '1';
   const waveNumber = Math.max(1, Math.floor(Number(options.waveNumber) || 1));
   let runSeed = options.runSeed;
   let dailyDateKey = options.dailyDateKey != null ? String(options.dailyDateKey) : null;
+  let weeklyKey = options.weeklyKey != null ? String(options.weeklyKey) : null;
 
   if (mode === 'daily') {
     if (!dailyDateKey) dailyDateKey = getUtcDateKey();
+    weeklyKey = null;
     if (runSeed == null) runSeed = dailyRunSeed(dailyDateKey, contentVersion);
+  } else if (mode === 'weekly') {
+    if (!weeklyKey) weeklyKey = getUtcWeekKey();
+    dailyDateKey = null;
+    if (runSeed == null) runSeed = weeklyRunSeed(weeklyKey, contentVersion);
   } else if (runSeed == null) {
     runSeed = randomSeed();
     dailyDateKey = null;
+    weeklyKey = null;
   }
 
   const state = {
     runSeed: runSeed >>> 0,
     mode,
     dailyDateKey,
+    weeklyKey,
+    ruleset: options.ruleset || null,
     contentVersion,
     boundWave: null,
     streams: null,
@@ -222,8 +270,10 @@ export function restoreRngState(gameState, saved) {
   }
   const state = {
     runSeed: saved.runSeed >>> 0,
-    mode: saved.mode === 'daily' ? 'daily' : 'campaign',
+    mode: normalizeRunMode(saved.mode),
     dailyDateKey: saved.dailyDateKey ? String(saved.dailyDateKey) : null,
+    weeklyKey: saved.weeklyKey ? String(saved.weeklyKey) : null,
+    ruleset: saved.ruleset ? String(saved.ruleset) : null,
     contentVersion: saved.contentVersion != null ? String(saved.contentVersion) : '1',
     boundWave: Math.max(1, Math.floor(Number(saved.boundWave) || 1)),
     streams: null,
@@ -244,8 +294,10 @@ export function serializeRngState(gameState) {
   if (rng?.runSeed == null || !rng.streams) return null;
   return {
     runSeed: rng.runSeed >>> 0,
-    mode: rng.mode === 'daily' ? 'daily' : 'campaign',
+    mode: normalizeRunMode(rng.mode),
     dailyDateKey: rng.dailyDateKey || null,
+    weeklyKey: rng.weeklyKey || null,
+    ruleset: rng.ruleset || null,
     contentVersion: rng.contentVersion || '1',
     boundWave: rng.boundWave || 1,
     streams: {

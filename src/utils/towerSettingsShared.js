@@ -498,8 +498,9 @@ export function makeTowerSettingsGearButton(gameState, tower, getAnchorRect) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'tower-settings-gear';
+  if (tower.id) btn.dataset.towerId = String(tower.id);
   btn.setAttribute('aria-label', 'Tower settings');
-  btn.innerHTML = `<img src="${assetUrl('assets/images/ui/icon-settings.png')}" alt="" draggable="false" />`;
+  btn.innerHTML = `<img src="${assetUrl('assets/images/ui/tower-settings.png')}" alt="" draggable="false" />`;
 
   const tooltipSystemOf = (gs) => gs?.inputHandler?.tooltipSystem;
 
@@ -552,6 +553,9 @@ export function makeTowerSettingsGearButton(gameState, tower, getAnchorRect) {
     const anchorRect = getAnchorRect(btn);
     const show = settingsModalShow(tower.type);
     const highlightTowerId = btn.closest('.tower-status-row') ? tower.id : null;
+    if (highlightTowerId) {
+      gs.hintSystem?.noteMapTowerGearUsed?.();
+    }
     show?.(tower, anchorRect.left + anchorRect.width / 2, anchorRect.top, {
       anchorRect,
       highlightTowerId,

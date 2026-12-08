@@ -1,6 +1,7 @@
 // Runtime for gameplay hints: game-time delays, tutorial-style bubbles, one-time seen flags.
 
 import { CONFIG, getArtifactById } from '../config.js';
+import { getTowerDisplayName } from '../configHelpers.js';
 import { getHintByTrigger } from '../hints.js';
 import { axialToPixel } from '../utils/hexMath.js';
 import { setLocalStorageItemWithRetry } from '../utils/localStorageQuota.js';
@@ -10,8 +11,12 @@ import {
   isScreenBlockingPostRevealTips,
 } from '../utils/itemReveal.js';
 import { fitCheebryCornerWrap } from '../utils/cheebryCorner.js';
+import { sortTowersForMapTowersPanel } from '../utils/towerStatusPanel.js';
+import { towerTypeHasSettings } from '../utils/towerSettingsShared.js';
 
 const SEEN_STORAGE_KEY = 'hexfire_hints_seen';
+const MAP_TOWER_GEAR_USED_KEY = 'hexfire_map_tower_gear_used';
+const MAP_TOWER_GEAR_DELAY_SECONDS = 5;
 const SHOP_TAB_OPENED_KEY = 'hexfire_shop_tab_opened';
 const HINT_FADE_MS = 240;
 const HINT_DISABLE_NOTE = 'Turn off tips<br>in Settings';
@@ -44,6 +49,10 @@ export class HintSystem {
     this._scrollToken = 0;
     this._presentAt = 0;
     this._ensuring = false;
+    /** Wave number when the player first placed a tower with map-gear settings. */
+    this._mapTowerGearAnchorWave = null;
+    /** Seconds until the map-tower-gear tip may fire; null when not scheduled. */
+    this._mapTowerGearCountdown = null;
 
     document.addEventListener('click', (e) => this._onPointer(e), true);
     document.addEventListener('mousedown', (e) => this._onPointer(e), true);
@@ -110,6 +119,7 @@ export class HintSystem {
       }
       entry.remaining = Math.max(0, entry.remaining - dt);
     }
+    this._tickMapTowerGearHint(deltaSeconds);
     this.tryPresent();
   }
 
@@ -132,6 +142,13 @@ export class HintSystem {
       // ignore
     }
     this.queue = [];
+    this._mapTowerGearAnchorWave = null;
+    this._mapTowerGearCountdown = null;
+    try {
+      localStorage.removeItem(MAP_TOWER_GEAR_USED_KEY);
+    } catch {
+      // ignore
+    }
     if (this.active) this._finish();
     if (this._isFirstRealmMapGate()) this.notify('firstRealmMap');
     if (this._isFirstPlacementModal()) this.notify('firstPlacementIntro');
@@ -271,7 +288,110 @@ export class HintSystem {
     if (gs.isRepairSelectionMode || gs.isPartsRecycleMode) return false;
     if (isItemRevealOpen()) return false;
     if (entry.hint.waitUntilUnblocked && isScreenBlockingPostRevealTips(gs)) return false;
+    if (entry.hint.id === 'mapTowerGearSettings') {
+      const step = entry.hint.steps?.[0];
+      const selector = step ? this._resolveHintSelector(step, entry.context) : null;
+      if (!selector || !document.querySelector(selector)) return false;
+      if (!this._anyPlacedTowerWithSettings()) return false;
+    }
     return true;
+  }
+
+  _hasUsedMapTowerGear() {
+    try {
+      return localStorage.getItem(MAP_TOWER_GEAR_USED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  /** Player opened tower settings from a Map Towers gear button. */
+  noteMapTowerGearUsed() {
+    try {
+      localStorage.setItem(MAP_TOWER_GEAR_USED_KEY, '1');
+    } catch {
+      // ignore
+    }
+    this._mapTowerGearCountdown = null;
+    this._expireUnshown('mapTowerGearSettings');
+  }
+
+  /**
+   * A tower with map-gear settings was placed or moved on the map.
+   * @param {string} towerId
+   */
+  noteTowerWithSettingsPlaced(towerId) {
+    if (!this.hintsEnabled() || this.gameState.tutorialMode || this.gameState.gameOver) return;
+    if (this.hasSeen('mapTowerGearSettings') || this._hasUsedMapTowerGear()) return;
+    const wave = this.gameState.wave;
+    if (!wave || !towerId) return;
+    if (this._mapTowerGearAnchorWave == null) {
+      this._mapTowerGearAnchorWave = wave.number;
+    }
+    this._scheduleMapTowerGearHintAfterPlacement();
+  }
+
+  /** Active wave just started — begin the post-anchor delay when eligible. */
+  onActiveWaveStarted() {
+    if (!this.hintsEnabled() || this.gameState.tutorialMode || this.gameState.gameOver) return;
+    if (this.hasSeen('mapTowerGearSettings') || this._hasUsedMapTowerGear()) return;
+    if (this._mapTowerGearAnchorWave == null) return;
+    const waveNum = this.gameState.wave?.number;
+    if (!waveNum || waveNum <= this._mapTowerGearAnchorWave) return;
+    if (!this._anyPlacedTowerWithSettings()) return;
+    this._mapTowerGearCountdown = MAP_TOWER_GEAR_DELAY_SECONDS;
+  }
+
+  _anyPlacedTowerWithSettings() {
+    const towers = this.gameState.towerSystem?.getAllTowers?.() || [];
+    return towers.some((t) => towerTypeHasSettings(t.type));
+  }
+
+  _pickMapTowerGearHintTargetId() {
+    const towers = sortTowersForMapTowersPanel(this.gameState.towerSystem?.getAllTowers?.() || []);
+    for (const t of towers) {
+      if (towerTypeHasSettings(t.type)) return t.id;
+    }
+    return null;
+  }
+
+  _scheduleMapTowerGearHintAfterPlacement() {
+    const wave = this.gameState.wave;
+    if (!wave || this._mapTowerGearAnchorWave == null) return;
+    if (wave.number <= this._mapTowerGearAnchorWave) return;
+    if (!wave.isActive || !this._anyPlacedTowerWithSettings()) return;
+    this._mapTowerGearCountdown = MAP_TOWER_GEAR_DELAY_SECONDS;
+  }
+
+  _tickMapTowerGearHint(deltaSeconds) {
+    if (this._mapTowerGearCountdown == null) return;
+    if (!this.hintsEnabled() || this.gameState.tutorialMode || this.gameState.gameOver) return;
+    if (this.hasSeen('mapTowerGearSettings') || this._hasUsedMapTowerGear()) {
+      this._mapTowerGearCountdown = null;
+      return;
+    }
+    if (!this.gameState.wave?.isActive) return;
+    const waveNum = this.gameState.wave.number;
+    if (!waveNum || waveNum <= this._mapTowerGearAnchorWave) return;
+    if (!this._anyPlacedTowerWithSettings()) {
+      this._mapTowerGearCountdown = null;
+      return;
+    }
+    const dt = Math.max(0, Number(deltaSeconds) || 0);
+    if (dt <= 0) return;
+    this._mapTowerGearCountdown = Math.max(0, this._mapTowerGearCountdown - dt);
+    if (this._mapTowerGearCountdown > 0) return;
+    this._mapTowerGearCountdown = null;
+    const gearTowerId = this._pickMapTowerGearHintTargetId();
+    if (!gearTowerId) return;
+    const towerName = this._mapTowerGearHintTowerName(gearTowerId);
+    this.notify('mapTowerGearSettings', { gearTowerId, towerName });
+  }
+
+  _mapTowerGearHintTowerName(towerId) {
+    const tower = this.gameState.towerSystem?.getTower?.(towerId);
+    const display = getTowerDisplayName(tower?.type) || 'Tower';
+    return display.replace(/\s+Tower$/i, '') || display;
   }
 
   _present(entry) {
@@ -445,12 +565,15 @@ export class HintSystem {
   _clickAdvanceStep() {
     if (!this.active || this.active.together) return null;
     const step = this._paintedStep || this.active.steps[this.stepIndex];
-    if (!step || step.buttonText || !step.advanceOnClick || !step.target) return null;
+    if (!step || step.buttonText || !step.advanceOnClick) return null;
+    const selector = this._resolveHintSelector(step, this.active?.context);
+    if (!selector && step.point !== 'artifactItem') return null;
     return step;
   }
 
   _clickTargetOnScreen(step) {
-    const el = step?.target ? document.querySelector(step.target) : null;
+    const selector = this._resolveHintSelector(step, this.active?.context);
+    const el = selector ? document.querySelector(selector) : null;
     if (!el) return false;
     return this._rectOnScreen(el.getBoundingClientRect());
   }
@@ -464,8 +587,9 @@ export class HintSystem {
 
   _syncClickTargetPulse(step) {
     document.querySelectorAll('.hint-click-target').forEach((el) => el.classList.remove('hint-click-target'));
-    if (!step || step.buttonText || !step.advanceOnClick || !step.target) return;
-    document.querySelector(step.target)?.classList.add('hint-click-target');
+    if (!step || step.buttonText || !step.advanceOnClick) return;
+    const selector = this._resolveHintSelector(step, this.active?.context);
+    if (selector) document.querySelector(selector)?.classList.add('hint-click-target');
   }
 
   _forceHintPainted(arrow) {
@@ -779,19 +903,36 @@ export class HintSystem {
       if (el.id !== 'hintContinueBtn') el.classList.remove('hint-allowed');
     });
     this._syncClickTargetPulse(step);
-    if (step.advanceOnClick && step.target) {
-      document.querySelector(step.target)?.classList.add('hint-allowed');
+    const selector = this._resolveHintSelector(step, this.active?.context);
+    if (step.advanceOnClick && selector) {
+      document.querySelector(selector)?.classList.add('hint-allowed');
     } else if (step.point === 'artifactItem') {
       const item = this._artifactItemElement(this.active?.context);
       item?.classList.add('hint-allowed');
-    } else if (this.active?.hint?.dismissOnOutsideClick && step.target) {
-      document.querySelector(step.target)?.classList.add('hint-allowed');
+    } else if (this.active?.hint?.dismissOnOutsideClick && selector) {
+      document.querySelector(selector)?.classList.add('hint-allowed');
     }
     this._allowPlacementContinue();
     this._scrollHexIntoView(step);
   }
 
+  _resolveHintSelector(step, context) {
+    if (step.focusAwardCollection && context?.awardId) {
+      return `#collection-award-${context.awardId}`;
+    }
+    if (context?.gearTowerId) {
+      const id = String(context.gearTowerId).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      return `.tower-settings-gear--status[data-tower-id="${id}"]`;
+    }
+    return step.target || null;
+  }
+
   _prepareStep(step) {
+    const gearTowerId = this.active?.context?.gearTowerId;
+    if (gearTowerId) {
+      const selector = this._resolveHintSelector(step, { gearTowerId });
+      document.querySelector(selector)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }
     if (step.openSidebar && window.toggleSidebar) window.toggleSidebar(true);
     if (step.focusInventoryItems) {
       window.switchTab?.('inventory', true);
@@ -799,6 +940,15 @@ export class HintSystem {
       if (step.target) {
         document.querySelector(step.target)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
       }
+    }
+    if (step.focusAwardCollection) {
+      window.switchTab?.('inventory', true);
+      window.switchInventorySubTab?.('artifacts');
+      const selector = this._resolveHintSelector(step, this.active?.context);
+      if (selector) {
+        document.querySelector(selector)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      }
+      return;
     }
     if (!step.focusCollection) return;
     window.switchTab?.('inventory', true);
@@ -872,7 +1022,10 @@ export class HintSystem {
 
     let el = null;
     if (step.point === 'artifactItem') el = this._artifactItemElement(context);
-    else if (step.target) el = document.querySelector(step.target);
+    else {
+      const selector = this._resolveHintSelector(step, context);
+      if (selector) el = document.querySelector(selector);
+    }
     if (!el) return null;
     return el.getBoundingClientRect();
   }
@@ -1066,6 +1219,7 @@ export class HintSystem {
 
   _finish() {
     const carryPause = this.autoPaused;
+    const onHintFinish = this.active?.context?.onHintFinish;
     this.active = null;
     this._paintedStep = null;
     this.stepIndex = 0;
@@ -1085,6 +1239,7 @@ export class HintSystem {
         window.resumeGameWithAudio?.();
         window.syncPauseButton?.();
       }
+      if (typeof onHintFinish === 'function') onHintFinish();
     }, HINT_FADE_MS);
   }
 
@@ -1172,7 +1327,8 @@ export class HintSystem {
       return;
     }
 
-    if (step?.advanceOnClick && step.target && (target.matches?.(step.target) || target.closest?.(step.target))) {
+    const advanceSelector = step ? this._resolveHintSelector(step, this.active?.context) : null;
+    if (step?.advanceOnClick && advanceSelector && (target.matches?.(advanceSelector) || target.closest?.(advanceSelector))) {
       if (e.type === 'click') {
         setTimeout(() => this._advance(), 0);
       }

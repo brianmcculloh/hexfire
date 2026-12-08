@@ -9,6 +9,72 @@
 
 import { CONFIG } from '../config.js';
 import { getSerializedGameStateSnapshot } from './saveLoad.js';
+import { setLocalStorageItemWithRetry } from './localStorageQuota.js';
+
+const INBOX_KEY = 'hexfire_bug_inbox_v1';
+const INBOX_MAX = 40;
+
+const KIND_LABEL = {
+  bug: 'Bug',
+  idea: 'Idea',
+  other: 'Note',
+};
+
+function readInbox() {
+  try {
+    const raw = localStorage.getItem(INBOX_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeInbox(entries) {
+  try {
+    setLocalStorageItemWithRetry(INBOX_KEY, JSON.stringify(entries.slice(0, INBOX_MAX)));
+  } catch {
+    // ignore quota
+  }
+}
+
+export function loadFeedbackInbox() {
+  return readInbox();
+}
+
+/**
+ * @param {{ kind?: string, message: string, gameState?: object, status?: string }} entry
+ * @returns {string} id
+ */
+export function saveFeedbackInboxEntry(entry) {
+  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  const wave = entry.gameState?.wave;
+  const group = wave?.currentGroup ?? entry.gameState?.waveSystem?.currentWaveGroup ?? null;
+  const next = {
+    id,
+    at: Date.now(),
+    kind: KIND_LABEL[entry.kind] ? entry.kind : 'other',
+    message: String(entry.message || '').slice(0, 2000),
+    version: CONFIG.GAME_VERSION,
+    wave: wave?.number ?? null,
+    group,
+    status: entry.status || 'sending',
+  };
+  writeInbox([next, ...readInbox()]);
+  return id;
+}
+
+export function updateFeedbackInboxEntry(id, patch) {
+  const entries = readInbox();
+  const row = entries.find((e) => e.id === id);
+  if (!row) return;
+  Object.assign(row, patch);
+  writeInbox(entries);
+}
+
+export function clearFeedbackInbox() {
+  writeInbox([]);
+}
 
 const WEB3FORMS_URL = 'https://api.web3forms.com/submit';
 /** Keep under common provider limits (~500k). */
@@ -143,11 +209,12 @@ function readLocalStorage(key) {
  * @param {string} userMessage
  * @returns {string}
  */
-export function buildFeedbackReportText(gameState, userMessage) {
+export function buildFeedbackReportText(gameState, userMessage, kind = 'other') {
   const lines = [];
   lines.push('=== HEXFIRE FEEDBACK ===');
   lines.push(`generatedAt: ${new Date().toISOString()}`);
   lines.push(`gameVersion: ${CONFIG.GAME_VERSION}`);
+  lines.push(`kind: ${KIND_LABEL[kind] || kind}`);
   lines.push('');
   lines.push('--- User message ---');
   lines.push(userMessage || '(empty)');
@@ -188,20 +255,21 @@ export function buildFeedbackReportText(gameState, userMessage) {
  * @param {string} userMessage
  * @returns {Promise<{ ok: true }>}
  */
-export async function submitFeedbackReport(gameState, userMessage) {
+export async function submitFeedbackReport(gameState, userMessage, kind = 'other') {
   const accessKey = CONFIG.FEEDBACK_WEB3FORMS_ACCESS_KEY;
   if (!accessKey || typeof accessKey !== 'string' || !accessKey.trim()) {
     throw new Error(
       'Feedback email is not configured. Add FEEDBACK_WEB3FORMS_ACCESS_KEY in config.js (see Web3Forms).'
     );
   }
-  const message = buildFeedbackReportText(gameState, userMessage);
+  const message = buildFeedbackReportText(gameState, userMessage, kind);
+  const kindLabel = KIND_LABEL[kind] || 'Feedback';
   const res = await fetch(WEB3FORMS_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       access_key: accessKey.trim(),
-      subject: `[Hexfire ${CONFIG.GAME_VERSION}] Feedback / bug report`,
+      subject: `[Hexfire ${CONFIG.GAME_VERSION}] ${kindLabel}`,
       from_name: 'Hexfire player',
       message,
     }),

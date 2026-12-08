@@ -12,6 +12,7 @@ import {
 } from '../config.js';
 import { getHexesInRing, getHexInDirection, isInBounds, getNeighbors, hexKey, hexDistance } from '../utils/hexMath.js';
 import { triggerBossAbilityFx, cancelPendingScreenShakes } from '../utils/bossAbilityFx.js';
+import { triggerChromaticAberration } from '../utils/chromaticAberration.js';
 import { rngSim } from '../utils/rng.js';
 
 /** Per-boss ability counters swapped when a summoned boss casts (keeps main + summoned state isolated). */
@@ -1414,6 +1415,13 @@ export class BossSystem {
     if (!ability) return;
     const caster = options.caster ?? 'main';
     const isSummoned = caster === 'summoned';
+    // Provoked-burn can fire many times in one frame. The fringe is for the cast itself.
+    if (ability.type !== 'provoked-burn') {
+      triggerChromaticAberration({
+        ms: ability.type === 'summon-boss' ? 700 : 460,
+        px: ability.type === 'summon-boss' ? 7 : 4,
+      });
+    }
 
     if (ability.type === 'summon-boss') {
       if (isSummoned) return;

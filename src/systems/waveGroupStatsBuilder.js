@@ -385,12 +385,13 @@ export function appendCurrencyAmountWithOptionalNoDamageBonus(
     ? Math.round(noDamageBonusAmount)
     : 0;
   const base = Math.max(0, Math.round(baseAmount || 0));
+  const compactTop = options.compactTop === true ? 'margin-top: -10px;' : '';
 
   if (bonus > 0) {
     const pairFs = '22px';
     const pairText = modalCurrencyFigureInlineStyle(pairFs);
     const valueEl = document.createElement('div');
-    valueEl.style.cssText = 'display: flex; flex-wrap: nowrap; align-items: center; gap: 5px; line-height: 1.1; margin-bottom: 4px; white-space: nowrap;';
+    valueEl.style.cssText = `${compactTop}display: flex; flex-wrap: nowrap; align-items: center; gap: 5px; line-height: 1.1; margin-bottom: 4px; white-space: nowrap;`;
     const baseSpan = document.createElement('span');
     baseSpan.className = MODAL_LUCKIEST_FIGURE_CLASS;
     baseSpan.textContent = `$${base}`;
@@ -417,7 +418,7 @@ export function appendCurrencyAmountWithOptionalNoDamageBonus(
 
   const valueEl = document.createElement('div');
   valueEl.textContent = `$${base}`;
-  stampModalCurrencyFigure(valueEl, 26, '#00FF88', 'margin-bottom: 5px;');
+  stampModalCurrencyFigure(valueEl, 26, '#00FF88', `${compactTop}margin-bottom: 5px;`);
   attachCurrencyRewardTooltip(valueEl, options.baseTooltip);
   textContainer.appendChild(valueEl);
 }
@@ -1246,6 +1247,7 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
         noDamageAdj,
         'No damage bonus!',
         {
+          compactTop: reward.type === 'artifact',
           baseTooltip: digSiteProtectionRewardTooltip(gs, protectionExtra, siteName),
           bonusTooltip: digSiteNoDamageRewardTooltip(gs, noDamageExtra, siteName),
         },

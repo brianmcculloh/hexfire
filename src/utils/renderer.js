@@ -1,6 +1,6 @@
 // Renderer - Handles all canvas drawing operations
 
-import { CONFIG, formatWaterDamageRate, getFireTypeConfig, getFireTypeDisplayColor, getShieldColorRgba, getHealthBarFillColor, getTowerRange, getSpreadTowerRange, getSuppressionBombImpactZone, getRainRange, getPowerUpGraphicFilename, getArtifactById, getBomberMinDistance, getBomberImpactZone, getBossPatternForWaveGroup, getBossPatternForSpeech, getHeroPatternForWaveGroup, getWaterTankTypeConfig, getWaterTankExplosionHexes, getWaterTankMapSpriteSize, getArtifactMapSpriteSize, getBurningVaultMapSpriteSize, getBurningContainerMapSpriteSize, getMapCollectibleSpriteBaseSize, isWaterTankSpriteFilename, isArtifactSpriteFilename, getCampaignEndWaveGroup, getGroveIncarnateHeroSpriteGroup, getGroveIncarnateHeroPatternGroup, isGroveIncarnateHeroPatternGroup, getBackgroundWaveGroupIndex, getSentinelTurretSizeMultiplier, getPerimeterTurretSizeMultiplier, getPerimeterTurretOffsetPx, getChargeTurretHeightMultiplier, getChargeTurretOffsetPx, clampPerimeterRing, getChargeImpactZone, clampChargeTargetDistance, normalizeChargeMode, clampSuppressionBombLevel, getShieldItemSpriteFilename, clampShieldLevel, getTowerBaseHealth, getVortexLevelConfig, getPowerUpMultiplier, getHeroPowerFireDamageResistanceMultiplier, getTowerReachedSuperchargeLevelAttrs, getTowerSuperchargeRangeBonus, canTowerBeUpgraded, getTowerSpriteUpgradeLevel, isFinalSurvivalBossWaveGroup, isTowerHeroBlessedVisually, isItemHeroBlessedVisually, getHeroBlessingVisualTargets, areHeroBlessingVisualsEnabled, isPreWavePlacementIdle } from '../config.js';
+import { CONFIG, formatWaterDamageRate, getFireTypeConfig, getFireTypeDisplayColor, getFireTypeStrengthRank, BLACKFYRE_DISPLAY_COLOR_PERIOD_MS, getShieldColorRgba, getHealthBarFillColor, getTowerRange, getSpreadTowerRange, getSuppressionBombImpactZone, getRainRange, getPowerUpGraphicFilename, getArtifactById, getBomberMinDistance, getBomberImpactZone, getBossPatternForWaveGroup, getBossPatternForSpeech, getHeroPatternForWaveGroup, getWaterTankTypeConfig, getWaterTankExplosionHexes, getWaterTankMapSpriteSize, getArtifactMapSpriteSize, getBurningVaultMapSpriteSize, getBurningContainerMapSpriteSize, getMapCollectibleSpriteBaseSize, isWaterTankSpriteFilename, isArtifactSpriteFilename, getCampaignEndWaveGroup, getGroveIncarnateHeroSpriteGroup, getGroveIncarnateHeroPatternGroup, isGroveIncarnateHeroPatternGroup, getBackgroundWaveGroupIndex, getSentinelTurretSizeMultiplier, getPerimeterTurretSizeMultiplier, getPerimeterTurretOffsetPx, getChargeTurretHeightMultiplier, getChargeTurretOffsetPx, clampPerimeterRing, getChargeImpactZone, clampChargeTargetDistance, normalizeChargeMode, clampSuppressionBombLevel, getShieldItemSpriteFilename, clampShieldLevel, getTowerBaseHealth, getVortexLevelConfig, getPowerUpMultiplier, getHeroPowerFireDamageResistanceMultiplier, getTowerReachedSuperchargeLevelAttrs, getTowerSuperchargeRangeBonus, canTowerBeUpgraded, getTowerSpriteUpgradeLevel, isFinalSurvivalBossWaveGroup, isTowerHeroBlessedVisually, isItemHeroBlessedVisually, getHeroBlessingVisualTargets, areHeroBlessingVisualsEnabled, isPreWavePlacementIdle } from '../config.js';
 import { getTowerRangeHexBonusForGameState, isHealthBarDamageSimActive } from './tempPowerUpClock.js';
 import { drawTempPowerUpBorderGlow, prepareTempPowerUpBorderGlow } from './powerUpBorderGlow.js';
 import { getPerimeterModeModalTowerId, getPerimeterModePreviewRing } from './perimeterModeUI.js';
@@ -231,6 +231,68 @@ const _LICK_SPD2 = new Float32Array([1.91, 0.67, 2.23, 1.14, 1.77]);
 const _LICK_GUST = new Float32Array([0.19, 0.37, 0.15, 0.29, 0.23]);
 const _LICK_PH = new Float32Array([0.6, 2.4, 4.7, 1.3, 3.5]);
 const _LICK_FORK = new Uint8Array([0, 1, 1, 1, 0]);
+
+// Per-type full-fire look, cinder (0) → blackfyre (6), as multipliers on the base
+// motion / core / rim. Edge mix lifts the hex outline toward white so higher tiers
+// read at a glance; blackfyre gets a dim core and the brightest edge on its dark body.
+const _FIRE_TIER_SPEED = [0.8, 0.88, 0.96, 1.04, 1.12, 1.2, 1.26];
+const _FIRE_TIER_WARBLE = [0.7, 0.82, 0.95, 1.08, 1.22, 1.36, 1.5];
+const _FIRE_TIER_LICK = [0.85, 0.9, 0.96, 1.02, 1.08, 1.14, 1.2];
+const _FIRE_TIER_CORE_SCALE = [0.8, 0.86, 0.92, 0.97, 1, 1, 0.9];
+const _FIRE_TIER_CORE_ALPHA = [0.85, 0.9, 0.95, 1, 1, 1, 0.5];
+const _FIRE_TIER_EDGE_MIX = [0, 0.06, 0.12, 0.2, 0.28, 0.36, 0.55];
+const _FIRE_TIER_RIM = [0.8, 0.88, 0.95, 1.05, 1.12, 1.2, 1.3];
+const _FIRE_LOOK_NEUTRAL = Object.freeze({ speed: 1, warble: 1, lick: 1, coreScale: 1, coreAlpha: 1, edgeMix: 0, rim: 1 });
+// Blackfyre's display color is quantized to this many steps per cycle so the color-keyed
+// caches (opacity strings, hot-core sprites, rim colors) see a bounded set of strings.
+const FIRE_BLACKFYRE_COLOR_STEPS = 48;
+
+// Fire interior styles (CONFIG.FIRE_VISUAL_STYLE). Masks are white-with-alpha, baked once,
+// then tinted per fire color and drawn as pattern fills through the hex path — no per-frame
+// allocations, and nothing paints outside the hex.
+const _TONGUE_X = [0.27, 0.5, 0.73];
+const _TONGUE_W = [0.34, 0.42, 0.32];
+const _TONGUE_H = [0.6, 0.92, 0.68];
+const _TONGUE_LEAN = [-0.04, 0.03, 0.05];
+
+/**
+ * Extra fire interior styles keyed by CONFIG.FIRE_VISUAL_STYLE name, registered by optional
+ * modules (see fireStylesDev.js). Each value: (renderer, x, y, radius, animationKey, color,
+ * opacity, hotCoreAlphaMult) => void, filling through the current path. Unknown → classic.
+ */
+export const FIRE_STYLE_EXTRAS = {};
+
+/** Three flame tongues on a shared bed; the inner (white-hot) set is narrower and shorter. */
+function _bakeFireTongueMask(c, inner) {
+  const S = 128;
+  c.width = S;
+  c.height = S;
+  const g = c.getContext('2d');
+  const k = inner ? 0.55 : 1;
+  const B = S - 2;
+  const grad = g.createLinearGradient(0, B, 0, 0);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(inner ? 0.45 : 0.6, 'rgba(255,255,255,0.75)');
+  grad.addColorStop(1, 'rgba(255,255,255,0.2)');
+  g.fillStyle = grad;
+  g.shadowColor = '#fff';
+  g.shadowBlur = inner ? 6 : 10;
+  g.beginPath();
+  for (let i = 0; i < 3; i++) {
+    const cx = S * _TONGUE_X[i];
+    const w = S * _TONGUE_W[i] * (inner ? 0.62 : 1);
+    const h = S * _TONGUE_H[i] * k;
+    const lean = S * _TONGUE_LEAN[i];
+    g.moveTo(cx - w * 0.5, B);
+    g.bezierCurveTo(cx - w * 0.55, B - h * 0.45, cx - w * 0.12 + lean * 0.5, B - h * 0.72, cx + lean, B - h);
+    g.bezierCurveTo(cx + w * 0.18 + lean * 0.5, B - h * 0.66, cx + w * 0.55, B - h * 0.42, cx + w * 0.5, B);
+    g.closePath();
+  }
+  const bedH = S * (inner ? 0.12 : 0.24);
+  const bedInset = S * (inner ? 0.24 : 0.08);
+  g.rect(bedInset, B - bedH, S - bedInset * 2, bedH);
+  g.fill();
+}
 
 // Status-rim palettes (burning vs extinguishing). Baked once — the rim never
 // allocates a color string or gradient while it spins.
@@ -3005,9 +3067,13 @@ export class Renderer {
       primaryFontMin: 10,
       secondaryFontMax: 10,
       secondaryFontMin: 8,
+      tertiaryFontMax: 16,
+      tertiaryFontMin: 11,
       labelPaddingX: 20,
       labelPaddingY: 6,
       lineGap: 3,
+      nameTitleLineGap: 0,
+      titleTertiaryLineGap: 1,
     };
   }
 
@@ -3072,10 +3138,39 @@ export class Renderer {
   }
 
   /**
+   * Animated red/orange fire gradient across boss ability name (matches text-gradient-fire).
+   * @param {string} text
+   * @param {number} centerX
+   * @param {number} centerY
+   * @param {number} fontSize
+   */
+  _drawAnimatedBossFireGradientText(text, centerX, centerY, fontSize) {
+    const display = String(text || '').toUpperCase();
+    this.ctx.font = `bold ${fontSize}px "Exo 2", sans-serif`;
+    const textWidth = this.ctx.measureText(display).width;
+    const timeSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+    const cycleSec = 2.4;
+    const phase = (timeSec % cycleSec) / cycleSec;
+    const period = Math.max(textWidth * 1.35, 56);
+    const shift = phase * period;
+    const textLeft = centerX - textWidth / 2;
+    const gradStart = textLeft - shift;
+    const gradEnd = gradStart + period;
+    const gradient = this.ctx.createLinearGradient(gradStart, centerY, gradEnd, centerY);
+    gradient.addColorStop(0, '#ff8453');
+    gradient.addColorStop(0.35, '#ff1616');
+    gradient.addColorStop(0.5, '#ffb701');
+    gradient.addColorStop(0.65, '#ff1616');
+    gradient.addColorStop(1, '#ff8453');
+    this.ctx.fillStyle = gradient;
+    this.ctx.fillText(display, centerX, centerY);
+  }
+
+  /**
    * Measure a name/title pill (matches boss nameplate typography).
    * @param {string} primaryLine - Large bold line (typically uppercase name)
    * @param {string} [secondaryLine] - Smaller subtitle line
-   * @param {{ frame?: 'nameplate'|'boss-nameplate'|'hero-power', fixedSize?: 'standard'|'power' }} [options]
+   * @param {{ frame?: 'nameplate'|'boss-nameplate'|'hero-power', fixedSize?: 'standard'|'power', tertiaryLine?: string }} [options]
    */
   _measureNameTitlePill(primaryLine, secondaryLine = '', options = {}) {
     const frameKey = options.frame === 'hero-power'
@@ -3090,12 +3185,19 @@ export class Renderer {
       primaryFontMin,
       secondaryFontMax,
       secondaryFontMin,
+      tertiaryFontMax,
+      tertiaryFontMin,
       labelPaddingX,
       labelPaddingY,
       lineGap,
+      nameTitleLineGap,
+      titleTertiaryLineGap,
     } = typography;
     const hasSecondary = Boolean(secondaryLine && secondaryLine.length > 0);
+    const tertiaryLine = options.tertiaryLine ?? '';
+    const hasTertiary = Boolean(tertiaryLine && tertiaryLine.length > 0);
     const displayPrimary = String(primaryLine || '').toUpperCase();
+    const displayTertiary = hasTertiary ? String(tertiaryLine).toUpperCase() : '';
 
     if (options.fixedSize === 'standard') {
       const { frameWidth, frameHeight } = this._getStandardNameplateDimensions(frameKey);
@@ -3105,18 +3207,29 @@ export class Renderer {
       if (hasSecondary) {
         secondaryFontSize = this._fitFontSizeForWidth(secondaryLine, secondaryFontMax, secondaryFontMin, maxTextWidth, false);
       }
+      let tertiaryFontSize = tertiaryFontMax;
+      if (hasTertiary) {
+        tertiaryFontSize = this._fitFontSizeForWidth(displayTertiary, tertiaryFontMax, tertiaryFontMin, maxTextWidth, true);
+      }
       const lineHeight = primaryFontSize + 2;
+      const tertiaryLineHeight = tertiaryFontSize + 2;
       return {
         frameWidth,
         frameHeight,
         labelWidth: frameWidth,
         labelHeight: frameHeight,
         hasSecondary,
+        hasTertiary,
         primaryFontSize,
         secondaryFontSize,
+        tertiaryFontSize,
         lineGap,
+        nameTitleLineGap,
+        titleTertiaryLineGap,
         lineHeight,
+        tertiaryLineHeight,
         displayPrimary,
+        displayTertiary,
       };
     }
 
@@ -3200,7 +3313,7 @@ export class Renderer {
    * @param {number} y
    * @param {string} primaryLine - Large bold line
    * @param {string} [secondaryLine] - Smaller line
-   * @param {{ titleFirst?: boolean, frame?: 'nameplate'|'boss-nameplate'|'hero-power', fixedSize?: 'standard'|'power', animatedPrimaryGradient?: boolean }} [options]
+   * @param {{ titleFirst?: boolean, frame?: 'nameplate'|'boss-nameplate'|'hero-power', fixedSize?: 'standard'|'power', animatedPrimaryGradient?: boolean, tertiaryLine?: string, animatedTertiaryGradient?: 'hero'|'boss' }} [options]
    */
   _drawNameTitlePillAt(x, y, primaryLine, secondaryLine = '', options = {}) {
     const frameKey = options.frame === 'hero-power'
@@ -3210,10 +3323,27 @@ export class Renderer {
         : 'nameplate';
     const measureOptions = { frame: frameKey };
     if (options.fixedSize) measureOptions.fixedSize = options.fixedSize;
+    if (options.tertiaryLine) measureOptions.tertiaryLine = options.tertiaryLine;
     const metrics = this._measureNameTitlePill(primaryLine, secondaryLine, measureOptions);
-    const { frameWidth, frameHeight, hasSecondary, primaryFontSize, secondaryFontSize, lineGap, lineHeight, displayPrimary } = metrics;
+    const {
+      frameWidth,
+      frameHeight,
+      hasSecondary,
+      hasTertiary,
+      primaryFontSize,
+      secondaryFontSize,
+      tertiaryFontSize,
+      lineGap,
+      nameTitleLineGap,
+      titleTertiaryLineGap,
+      lineHeight,
+      tertiaryLineHeight,
+      displayPrimary,
+      displayTertiary,
+    } = metrics;
     const titleFirst = options.titleFirst === true;
     const animatePrimary = options.animatedPrimaryGradient === true;
+    const animateTertiary = options.animatedTertiaryGradient;
 
     this.ctx.save();
     this._drawNameplateFrameAt(x, y, frameWidth, frameHeight, frameKey);
@@ -3236,14 +3366,47 @@ export class Renderer {
         this.ctx.font = `bold ${primaryFontSize}px "Exo 2", sans-serif`;
         this.ctx.fillText(displayPrimary, centerX, primaryY);
       }
+    } else if (hasTertiary && !titleFirst) {
+      const nameTitleGap = nameTitleLineGap ?? Math.max(0, lineGap - 2);
+      const titlePowerGap = titleTertiaryLineGap ?? lineGap;
+      let blockHeight = lineHeight;
+      if (hasSecondary) {
+        blockHeight += nameTitleGap + secondaryFontSize;
+        blockHeight += titlePowerGap + tertiaryLineHeight;
+      } else {
+        blockHeight += nameTitleGap + tertiaryLineHeight;
+      }
+      let cursorY = centerY - blockHeight / 2;
+      this.ctx.fillStyle = '#FFFFFF';
+      this.ctx.font = `bold ${primaryFontSize}px "Exo 2", sans-serif`;
+      this.ctx.fillText(displayPrimary, centerX, cursorY + lineHeight / 2);
+      cursorY += lineHeight;
+      if (hasSecondary) {
+        cursorY += nameTitleGap;
+        this.ctx.font = `${secondaryFontSize}px "Exo 2", sans-serif`;
+        this.ctx.fillText(secondaryLine, centerX, cursorY + secondaryFontSize / 2);
+        cursorY += secondaryFontSize + titlePowerGap;
+      } else {
+        cursorY += nameTitleGap;
+      }
+      const tertiaryY = cursorY + tertiaryLineHeight / 2;
+      if (animateTertiary === 'hero') {
+        this._drawAnimatedPowerGradientText(displayTertiary, centerX, tertiaryY, tertiaryFontSize);
+      } else if (animateTertiary === 'boss') {
+        this._drawAnimatedBossFireGradientText(displayTertiary, centerX, tertiaryY, tertiaryFontSize);
+      } else {
+        this.ctx.font = `bold ${tertiaryFontSize}px "Exo 2", sans-serif`;
+        this.ctx.fillText(displayTertiary, centerX, tertiaryY);
+      }
     } else if (hasSecondary) {
-      const blockHeight = lineHeight + lineGap + secondaryFontSize;
+      const nameTitleGap = nameTitleLineGap ?? Math.max(0, lineGap - 2);
+      const blockHeight = lineHeight + nameTitleGap + secondaryFontSize;
       const blockTop = centerY - blockHeight / 2;
       this.ctx.fillStyle = '#FFFFFF';
       this.ctx.font = `bold ${primaryFontSize}px "Exo 2", sans-serif`;
       this.ctx.fillText(displayPrimary, centerX, blockTop + lineHeight / 2);
       this.ctx.font = `${secondaryFontSize}px "Exo 2", sans-serif`;
-      this.ctx.fillText(secondaryLine, centerX, blockTop + lineHeight + lineGap + secondaryFontSize / 2);
+      this.ctx.fillText(secondaryLine, centerX, blockTop + lineHeight + nameTitleGap + secondaryFontSize / 2);
     } else {
       if (animatePrimary) {
         this._drawAnimatedPowerGradientText(displayPrimary, centerX, centerY, primaryFontSize);
@@ -3268,6 +3431,22 @@ export class Renderer {
     if (!b) return false;
     return canvasMouseX >= b.x && canvasMouseX <= b.x + b.width
       && canvasMouseY >= b.y && canvasMouseY <= b.y + b.height;
+  }
+
+  /**
+   * Left viewport inset for hero name / power nameplates — clears Pause + speed controls.
+   * @returns {number}
+   */
+  _getHeroNameplateLeftViewportPx() {
+    const fallback = this.heroNameplateLeftViewportPx ?? 130;
+    if (typeof document === 'undefined') return fallback;
+    const controls = document.querySelector('.canvas-container .controls')
+      || document.querySelector('.controls');
+    if (!controls) return fallback;
+    const rect = controls.getBoundingClientRect();
+    if (!(rect.width > 0) || !(rect.height > 0)) return fallback;
+    const gapAfterControlsPx = -8; /* was 12px; tuck 20px closer to speed button */
+    return Math.max(fallback, Math.ceil(rect.right + gapAfterControlsPx));
   }
 
   /**
@@ -3315,32 +3494,26 @@ export class Renderer {
       isFinalSurvivalBossWaveGroup(this.gameState) && !!wave?.isPlacementPhase && !wave?.isActive
         ? (this.heroNameplateFinalSurvivalPlacementShiftPx ?? 30)
         : 0;
-    const leftX = Math.max(0, (this.heroNameplateLeftViewportPx ?? 130) - canvasRect.left) + placementShiftX;
-    const pillGap = this.nameplatePillGapPx ?? -11;
-    const { frameWidth, frameHeight } = this._getStandardNameplateDimensions();
+    const leftX = Math.max(0, this._getHeroNameplateLeftViewportPx() - canvasRect.left) + placementShiftX;
+    const { frameHeight } = this._getStandardNameplateDimensions();
     const y = this._getNameplateY(frameHeight);
 
     this.ctx.save();
     this.ctx.globalAlpha = alpha;
 
-    this._drawNameTitlePillAt(leftX, y, heroName, heroTitle, { fixedSize: 'standard' });
-    const powerX = leftX + frameWidth + pillGap;
-    const powerMetrics = this._measureNameTitlePill(powerName, "Hero's Power", { frame: 'hero-power', fixedSize: 'power' });
-    const powerY = this._getNameplateY(powerMetrics.frameHeight, this.heroPowerNameplateExtraOffsetPx ?? -2);
-    this._drawNameTitlePillAt(powerX, powerY, powerName, "Hero's Power", {
-      fixedSize: 'power',
-      titleFirst: true,
-      frame: 'hero-power',
-      animatedPrimaryGradient: true,
+    const metrics = this._drawNameTitlePillAt(leftX, y, heroName, heroTitle, {
+      fixedSize: 'standard',
+      tertiaryLine: powerName,
+      animatedTertiaryGradient: 'hero',
     });
 
     this.ctx.restore();
 
     this._heroPowerNameplateBounds = {
-      x: powerX,
-      y: powerY,
-      width: powerMetrics.frameWidth,
-      height: powerMetrics.frameHeight,
+      x: leftX,
+      y,
+      width: metrics.frameWidth,
+      height: metrics.frameHeight,
     };
   }
 
@@ -3357,17 +3530,22 @@ export class Renderer {
     if (!bossPattern) return;
     const bossName = bossPattern.name || 'Unknown';
     const bossTitle = bossPattern.title || '';
+    const abilityName = bossPattern.abilities?.[0]?.name || '';
 
     const canvasWidth = this.canvasCssWidth ?? (this.canvas.width / (this.dpr || 1));
-    const canvasHeight = this.canvasCssHeight ?? (this.canvas.height / (this.dpr || 1));
     const labelPadding = 20;
     const { frameWidth, frameHeight } = this._getStandardNameplateDimensions('boss-nameplate');
     const x = canvasWidth - frameWidth - labelPadding + (this.bossNameplateRightShiftPx ?? 0)
       + this.bossSidebarOffset + this._getBossNameplateSidebarCompensation();
     const y = this._getNameplateY(frameHeight);
 
-    this._drawNameTitlePillAt(x, y, bossName, bossTitle, { fixedSize: 'standard', frame: 'boss-nameplate' });
-    this._bossNameplateBounds = { x, y, width: frameWidth, height: frameHeight };
+    const drawOptions = { fixedSize: 'standard', frame: 'boss-nameplate' };
+    if (abilityName) {
+      drawOptions.tertiaryLine = abilityName;
+      drawOptions.animatedTertiaryGradient = 'boss';
+    }
+    const metrics = this._drawNameTitlePillAt(x, y, bossName, bossTitle, drawOptions);
+    this._bossNameplateBounds = { x, y, width: metrics.frameWidth, height: metrics.frameHeight };
   }
 
   /**
@@ -9801,6 +9979,15 @@ export class Renderer {
     borderBatches[1].length = 0;
     borderBatches[2].length = 0;
 
+    // Simple fire: one fill + one stroke per color instead of per hex. The debug health text is
+    // drawn per hex, so it keeps per-hex fills (a later batched fill would cover the text).
+    const simple = this.isSimplifiedFireVisualsEnabled() && !CONFIG.SHOW_FIRE_HEALTH_ON_HEX;
+    const simpleBatches = this._simpleFireBatches || (this._simpleFireBatches = new Map());
+    const simpleColors = this._simpleFireColors || (this._simpleFireColors = []);
+    simpleColors.length = 0;
+    if (simpleBatches.size > 64) simpleBatches.clear();
+    const coreAlpha = Number.isFinite(CONFIG.FIRE_HOT_CORE_ALPHA) ? Math.max(0, CONFIG.FIRE_HOT_CORE_ALPHA) : 1;
+
     for (let i = 0; i < burningHexes.length; i++) {
       const hex = burningHexes[i];
       // Vortexes draw their own draining fill + icon overlay
@@ -9814,7 +10001,7 @@ export class Renderer {
         continue;
       }
 
-      const fireColor = getFireTypeDisplayColor(hex.fireType);
+      const fireColor = this._fireFrameDisplayColor(hex.fireType);
 
       // Fire "fill level" (1.0 = full, 0.0 = empty)
       const rawFill = hex.extinguishProgress / hex.maxExtinguishTime;
@@ -9827,16 +10014,29 @@ export class Renderer {
         animatedValues.set(fireAnimationKey, 0);
       }
 
-      this.drawDrainingFireHexWithKey(
-        screenX,
-        screenY,
-        fireColor,
-        fillLevel,
-        fireAnimationKey,
-        fireInset,
-        0.75,
-        hex.fireType === CONFIG.FIRE_TYPE_BLACKFYRE ? 0.5 : 1
-      );
+      if (simple) {
+        const level = this.getAnimatedValue(fireAnimationKey, fillLevel, this.deltaTime || 0.016);
+        let batch = simpleBatches.get(fireColor);
+        if (!batch) {
+          batch = [];
+          simpleBatches.set(fireColor, batch);
+        }
+        if (batch.length === 0) simpleColors.push(fireColor);
+        batch.push(screenX, screenY, level);
+      } else {
+        const look = this._getFireTierLook(getFireTypeStrengthRank(hex.fireType));
+        this._fireLook = look;
+        this.drawDrainingFireHexWithKey(
+          screenX,
+          screenY,
+          fireColor,
+          fillLevel,
+          fireAnimationKey,
+          fireInset,
+          0.75,
+          look.coreAlpha * coreAlpha
+        );
+      }
 
       // Subtle outline on open ground fires; occupied hexes use the late-pass draining red border.
       if (!hexQualifiesForDrainingFireBorder(hex)) {
@@ -9865,8 +10065,10 @@ export class Renderer {
         this.ctx.fillText(countdownText, screenX, screenY + 8);
       }
     }
+    this._fireLook = null;
 
     const ctx = this.ctx;
+    if (simpleColors.length) this._flushSimpleFireBatches(simpleBatches, simpleColors, CONFIG.HEX_RADIUS - fireInset);
     const R = CONFIG.HEX_RADIUS;
     for (let b = 0; b < 3; b++) {
       const centers = borderBatches[b];
@@ -9883,6 +10085,153 @@ export class Renderer {
       ctx.lineWidth = 2;
       ctx.stroke();
     }
+  }
+
+  /**
+   * Fire display color for this frame. Blackfyre animates; its color is computed at most once
+   * per quantized step instead of per hex (and repeats across cycles, so caches stay bounded).
+   * @param {string} fireType
+   * @returns {string}
+   */
+  _fireFrameDisplayColor(fireType) {
+    if (fireType !== CONFIG.FIRE_TYPE_BLACKFYRE) return getFireTypeDisplayColor(fireType, 0);
+    const period = BLACKFYRE_DISPLAY_COLOR_PERIOD_MS;
+    const step = Math.floor(((performance.now() % period) / period) * FIRE_BLACKFYRE_COLOR_STEPS);
+    if (step !== this._blackfyreColorStep) {
+      this._blackfyreColorStep = step;
+      this._blackfyreColor = getFireTypeDisplayColor(fireType, (step * period) / FIRE_BLACKFYRE_COLOR_STEPS);
+    }
+    return this._blackfyreColor;
+  }
+
+  /**
+   * Per-type look (see _FIRE_TIER_*), scaled by CONFIG.FIRE_TIER_LOOK_INTENSITY. Rebuilt only
+   * when the intensity changes.
+   * @param {number} rank - 0 (cinder) … 6 (blackfyre); anything else gets the neutral look
+   * @returns {{ speed: number, warble: number, lick: number, coreScale: number, coreAlpha: number, edgeMix: number, rim: number }}
+   */
+  _getFireTierLook(rank) {
+    if (!(rank >= 0 && rank < _FIRE_TIER_SPEED.length)) return _FIRE_LOOK_NEUTRAL;
+    const raw = CONFIG.FIRE_TIER_LOOK_INTENSITY;
+    const k = Number.isFinite(raw) ? Math.max(0, raw) : 1;
+    if (this._fireTierLookK !== k) {
+      this._fireTierLookK = k;
+      const lerp = (v) => 1 + (v - 1) * k;
+      const looks = this._fireTierLooks || (this._fireTierLooks = []);
+      for (let i = 0; i < _FIRE_TIER_SPEED.length; i++) {
+        looks[i] = {
+          speed: lerp(_FIRE_TIER_SPEED[i]),
+          warble: lerp(_FIRE_TIER_WARBLE[i]),
+          lick: lerp(_FIRE_TIER_LICK[i]),
+          coreScale: lerp(_FIRE_TIER_CORE_SCALE[i]),
+          coreAlpha: lerp(_FIRE_TIER_CORE_ALPHA[i]),
+          edgeMix: _FIRE_TIER_EDGE_MIX[i] * k,
+          rim: lerp(_FIRE_TIER_RIM[i]),
+        };
+      }
+    }
+    return this._fireTierLooks[rank];
+  }
+
+  /**
+   * Rim colors derived from a fire color, cached per color (no key strings on the hot path).
+   * @param {string} color
+   * @returns {{ hot: string, white: string, edge: string|null, edgeMix: number, edgeOpacity: number }}
+   */
+  _fireColorFx(color) {
+    const cache = this._fireColorFxCache || (this._fireColorFxCache = new Map());
+    let fx = cache.get(color);
+    if (!fx) {
+      if (cache.size >= 128) cache.clear();
+      fx = {
+        hot: this._mixColorTowardWhite(color, 0.45),
+        white: this._mixColorTowardWhite(color, 0.9),
+        edge: null,
+        edgeMix: -1,
+        edgeOpacity: -1,
+      };
+      cache.set(color, fx);
+    }
+    return fx;
+  }
+
+  /**
+   * Hex outline color lifted toward white for higher fire tiers.
+   * @param {string} color
+   * @param {number} mix 0..1
+   * @param {number} opacity
+   * @returns {string}
+   */
+  _fireEdgeColor(color, mix, opacity) {
+    const fx = this._fireColorFx(color);
+    if (fx.edgeMix !== mix || fx.edgeOpacity !== opacity) {
+      fx.edgeMix = mix;
+      fx.edgeOpacity = opacity;
+      fx.edge = this._cachedColorWithOpacity(this._mixColorTowardWhite(color, mix), opacity);
+    }
+    return fx.edge;
+  }
+
+  /**
+   * Simple fire: one path per color holding every hex (draining hexes cut at the fill line),
+   * then a single fill + stroke. Batches are emptied after drawing.
+   * @param {Map<string, number[]>} batches - color → [x, y, level, ...]
+   * @param {string[]} colors - colors with entries this frame
+   * @param {number} radius
+   */
+  _flushSimpleFireBatches(batches, colors, radius) {
+    const ctx = this.ctx;
+    ctx.lineWidth = 2;
+    for (let c = 0; c < colors.length; c++) {
+      const batch = batches.get(colors[c]);
+      ctx.beginPath();
+      for (let i = 0; i < batch.length; i += 3) {
+        this._traceSimpleFireHex(batch[i], batch[i + 1], radius, batch[i + 2]);
+      }
+      const fill = this._cachedColorWithOpacity(colors[c], 0.75);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = fill;
+      ctx.stroke();
+      batch.length = 0;
+    }
+  }
+
+  /**
+   * Append a hex (bottom `level` of it, when draining) to the current path. The hex is convex,
+   * so cutting it at y = fillY is a single Sutherland–Hodgman pass with no clip and no allocs.
+   */
+  _traceSimpleFireHex(x, y, r, level) {
+    if (level <= 0) return;
+    const ctx = this.ctx;
+    if (level >= 0.9995) {
+      ctx.moveTo(x + r * _HEX_OUTLINE_COS[0], y + r * _HEX_OUTLINE_SIN[0]);
+      for (let v = 1; v < 6; v++) ctx.lineTo(x + r * _HEX_OUTLINE_COS[v], y + r * _HEX_OUTLINE_SIN[v]);
+      ctx.closePath();
+      return;
+    }
+    const fillY = y + r - r * 2 * level;
+    let started = false;
+    for (let v = 0; v < 6; v++) {
+      const w = v === 5 ? 0 : v + 1;
+      const ax = x + r * _HEX_OUTLINE_COS[v];
+      const ay = y + r * _HEX_OUTLINE_SIN[v];
+      const by = y + r * _HEX_OUTLINE_SIN[w];
+      const aIn = ay >= fillY;
+      if (aIn) {
+        if (started) ctx.lineTo(ax, ay);
+        else ctx.moveTo(ax, ay);
+        started = true;
+      }
+      if (aIn !== (by >= fillY)) {
+        const bx = x + r * _HEX_OUTLINE_COS[w];
+        const ix = ax + ((bx - ax) * (fillY - ay)) / (by - ay);
+        if (started) ctx.lineTo(ix, fillY);
+        else ctx.moveTo(ix, fillY);
+        started = true;
+      }
+    }
+    if (started) ctx.closePath();
   }
 
   /**
@@ -9975,11 +10324,15 @@ export class Renderer {
     // overhead. At hundreds of burning hexes per frame this is ~4 fewer canvas state ops per fire.
     const isFull = smoothFillLevel >= 0.9995;
 
+    const look = this._fireLook;
+    const strokeColor = inset === 0
+      ? 'rgba(255, 255, 255, 0.125)'
+      : (useOrganic && look && look.edgeMix > 0 ? this._fireEdgeColor(color, look.edgeMix, opacity) : colorWithOpacity);
+
     if (!isFull && useOrganic && this._fireClipFree !== false) {
       this._drawDrainingOrganicFireHex(
         x, y, fireRadius, smoothFillLevel, animationKey, color, colorWithOpacity,
-        inset === 0 ? 'rgba(255, 255, 255, 0.125)' : colorWithOpacity,
-        opacity, hotCoreAlphaMult
+        strokeColor, opacity, hotCoreAlphaMult
       );
       return;
     }
@@ -10017,17 +10370,23 @@ export class Renderer {
     this.ctx.fill();
 
     // Border while current path is still the fire hex (hot core must come after stroke).
-    this.ctx.strokeStyle = inset === 0 ? 'rgba(255, 255, 255, 0.125)' : colorWithOpacity;
+    this.ctx.strokeStyle = strokeColor;
     this.ctx.lineWidth = 2;
     this.ctx.stroke();
 
     // Soft hot core on top of the fill (full organic visuals only).
-    // Partial fires are already wave-clipped; also clip to the hex path just drawn so the
-    // core sprite can't paint a wavy slab outside the fire. Fill is already committed, so
-    // this doesn't eat the fill's antialiased edge. No extra path build.
+    // Full fires pattern-fill the core through the hex path just drawn: the sprite is ~4x the
+    // hex's area, so an unclipped drawImage overdraws (and blooms onto) neighboring hexes.
+    // Partial fires are already wave-clipped; also clip to the hex path so the core can't
+    // paint a wavy slab outside the fire. Fill is already committed, so this doesn't eat
+    // the fill's antialiased edge. No extra path build.
     if (useOrganic) {
-      if (!isFull) this.ctx.clip();
-      this._drawFireHotCore(x, y, fireRadius, animationKey, color, opacity, hotCoreAlphaMult);
+      if (isFull) {
+        this._fillFireInterior(x, y, fireRadius, animationKey, color, opacity, hotCoreAlphaMult);
+      } else {
+        this.ctx.clip();
+        this._drawFireHotCore(x, y, fireRadius, animationKey, color, opacity, hotCoreAlphaMult);
+      }
     }
 
     if (!isFull) {
@@ -10063,13 +10422,14 @@ export class Renderer {
    */
   _fireOrganicClock(animationKey) {
     const phase = this._firePhaseFromKey(animationKey);
-    const time = this.flashAnimationTime || 0;
+    const time = (this.flashAnimationTime || 0) * (this._fireLook ? this._fireLook.speed : 1);
+    // Shared scratch: every caller destructures immediately.
+    const c = this._fireClockScratch || (this._fireClockScratch = { phase: 0, t1: 0, t2: 0 });
     // Prior flame-speed × 1.5; warble amplitude halved
-    return {
-      phase,
-      t1: time * 10.8 + phase,
-      t2: time * 15.6 + phase * 1.37,
-    };
+    c.phase = phase;
+    c.t1 = time * 10.8 + phase;
+    c.t2 = time * 15.6 + phase * 1.37;
+    return c;
   }
 
   /**
@@ -10091,6 +10451,7 @@ export class Renderer {
 
     const leanSign = Math.sin(phase) >= 0 ? 1 : -1;
     const nudge = radius * 0.03 * Math.sin(phase * 1.7);
+    const lickAmp = this._fireLook ? this._fireLook.lick : 1;
     const half = radius * 1.15;
     const left = x - half;
     const right = x + half;
@@ -10114,7 +10475,7 @@ export class Renderer {
       const gate = 0.5 + 0.5 * gust;
       // Squared terms sit low, then snap tall when the clocks line up.
       const energy = flick * flick * (0.22 + 0.78 * flick2) * (0.18 + 0.82 * gate * gate);
-      const h = radius * _LICK_AMP[k] * (_LICK_FLOOR[k] + 0.92 * energy);
+      const h = radius * lickAmp * _LICK_AMP[k] * (_LICK_FLOOR[k] + 0.92 * energy);
       // Drift each tongue a little so neighboring hexes don't share a silhouette.
       const cx = x + nudge + radius * _LICK_X[k] + hw * 0.22 * gust;
 
@@ -10209,8 +10570,8 @@ export class Renderer {
     const xs = this._fireLickX;
     const ys = this._fireLickY;
     const spans = this._fireLickSpan;
-    const hot = this._mixColorTowardWhite(color, 0.45);
-    const white = this._mixColorTowardWhite(color, 0.9);
+    const fx = this._fireColorFx(color);
+    const rim = this._fireLook ? this._fireLook.rim : 1;
 
     ctx.save();
     this._pathOrganicFireHex(x, y, radius, animationKey);
@@ -10225,14 +10586,14 @@ export class Renderer {
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineJoin = 'miter';
     ctx.lineCap = 'butt';
-    ctx.strokeStyle = hot;
-    ctx.globalAlpha = 0.55;
+    ctx.strokeStyle = fx.hot;
+    ctx.globalAlpha = Math.min(1, 0.55 * rim);
     ctx.miterLimit = 3;
     ctx.lineWidth = Math.max(1.25, radius * 0.055);
     ctx.stroke();
     // Thin core. A high miter lets the tip needle a few pixels past the fill.
-    ctx.strokeStyle = white;
-    ctx.globalAlpha = 0.8;
+    ctx.strokeStyle = fx.white;
+    ctx.globalAlpha = Math.min(1, 0.8 * rim);
     ctx.miterLimit = 6;
     ctx.lineWidth = Math.max(0.75, radius * 0.026);
     ctx.stroke();
@@ -10258,6 +10619,19 @@ export class Renderer {
     const fillY = y + radius - radius * 2 * level;
     this._buildFireLickEdge(x, radius, fillY, animationKey);
     this._flattenOrganicFireHex(x, y, radius, animationKey);
+    // Faint full-hex tint so the remaining fraction reads at a glance (burning hexes only, not vortexes).
+    const ghostAlpha = CONFIG.FIRE_DRAIN_GHOST_ALPHA;
+    if (this._fireLook && ghostAlpha > 0) {
+      const px = this._fireHexPolyX;
+      const py = this._fireHexPolyY;
+      const pn = 6 * FIRE_HEX_FLATTEN_SEGS;
+      ctx.beginPath();
+      ctx.moveTo(px[0], py[0]);
+      for (let i = 1; i < pn; i++) ctx.lineTo(px[i], py[i]);
+      ctx.closePath();
+      ctx.fillStyle = this._cachedColorWithOpacity(this._fireColorFx(color).hot, ghostAlpha);
+      ctx.fill();
+    }
     const n = this._clipFireHexToLick();
     if (n >= 3) {
       this._traceFireClipPolygon(n);
@@ -10270,7 +10644,7 @@ export class Renderer {
       ctx.lineWidth = 2;
       ctx.stroke();
       this._traceFireClipPolygon(n);
-      this._fillFireHotCore(x, y, radius, animationKey, color, opacity, hotCoreAlphaMult);
+      this._fillFireInterior(x, y, radius, animationKey, color, opacity, hotCoreAlphaMult);
     }
     this._strokeFireLickRimCut(animationKey, radius, color);
   }
@@ -10601,19 +10975,19 @@ export class Renderer {
     }
     if (!any) return;
 
-    const hot = this._mixColorTowardWhite(color, 0.45);
-    const white = this._mixColorTowardWhite(color, 0.9);
+    const fx = this._fireColorFx(color);
+    const rim = this._fireLook ? this._fireLook.rim : 1;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineJoin = 'miter';
     ctx.lineCap = 'butt';
-    ctx.strokeStyle = hot;
-    ctx.globalAlpha = 0.55;
+    ctx.strokeStyle = fx.hot;
+    ctx.globalAlpha = Math.min(1, 0.55 * rim);
     ctx.miterLimit = 3;
     ctx.lineWidth = Math.max(1.25, radius * 0.055);
     ctx.stroke();
-    ctx.strokeStyle = white;
-    ctx.globalAlpha = 0.8;
+    ctx.strokeStyle = fx.white;
+    ctx.globalAlpha = Math.min(1, 0.8 * rim);
     ctx.miterLimit = 6;
     ctx.lineWidth = Math.max(0.75, radius * 0.026);
     ctx.stroke();
@@ -10696,12 +11070,13 @@ export class Renderer {
     const mx = this._fireMidX;
     const my = this._fireMidY;
 
+    const warble = this._fireLook ? this._fireLook.warble : 1;
+
     // Vertices: breathe in/out along radial direction (keeps shape hex-like but alive)
     for (let i = 0; i < 6; i++) {
       const radial =
         1 +
-        0.025 * Math.sin(t1 + i * 1.73) +
-        0.016 * Math.sin(t2 + i * 2.41);
+        warble * (0.025 * Math.sin(t1 + i * 1.73) + 0.016 * Math.sin(t2 + i * 2.41));
       vx[i] = x + radius * _FIRE_HEX_COS[i] * radial;
       vy[i] = y + radius * _FIRE_HEX_SIN[i] * radial;
     }
@@ -10717,7 +11092,7 @@ export class Renderer {
       nx /= nlen;
       ny /= nlen;
       const bulge =
-        radius * (0.03 * Math.sin(t1 * 1.45 + i * 2.05) + 0.02 * Math.cos(t2 + i * 1.6));
+        radius * warble * (0.03 * Math.sin(t1 * 1.45 + i * 2.05) + 0.02 * Math.cos(t2 + i * 1.6));
       mx[i] = midX + nx * bulge;
       my[i] = midY + ny * bulge;
     }
@@ -11061,6 +11436,105 @@ export class Renderer {
   }
 
   /**
+   * Interior of a burning hex, filled through the current path (organic hex or lick-cut polygon).
+   * CONFIG.FIRE_VISUAL_STYLE picks the look; renderer.fireVisualStyle overrides it (console A/B).
+   * Vortex fills (no _fireLook) always keep the classic hot core.
+   */
+  _fillFireInterior(x, y, radius, animationKey, color, opacity, hotCoreAlphaMult) {
+    const style = this._fireLook ? (this.fireVisualStyle || CONFIG.FIRE_VISUAL_STYLE) : 'classic';
+    if (style === 'tongues') this._fillFireTongues(x, y, radius, animationKey, color, opacity, hotCoreAlphaMult);
+    else if (FIRE_STYLE_EXTRAS[style]) FIRE_STYLE_EXTRAS[style](this, x, y, radius, animationKey, color, opacity, hotCoreAlphaMult);
+    else this._fillFireHotCore(x, y, radius, animationKey, color, opacity, hotCoreAlphaMult);
+  }
+
+  /**
+   * Tinted style mask as a pattern, cached per kind + color.
+   * @param {string} kind - 'tongueOuter' | 'tongueInner', or a custom kind with bakeMask
+   * @param {string} color
+   * @param {(canvas: HTMLCanvasElement) => void} [bakeMask] - draws a white-with-alpha mask (custom kinds)
+   * @param {boolean} [repeat=false] - tile the pattern
+   * @returns {{ pattern: CanvasPattern|null, w: number, h: number }}
+   */
+  _fireStylePattern(kind, color, bakeMask = null, repeat = false) {
+    const byKind = this._fireStylePatterns || (this._fireStylePatterns = new Map());
+    let byColor = byKind.get(kind);
+    if (!byColor) {
+      byColor = new Map();
+      byKind.set(kind, byColor);
+    }
+    let entry = byColor.get(color);
+    if (entry) return entry;
+    if (byColor.size >= 96) byColor.clear();
+
+    const masks = this._fireStyleMasks || (this._fireStyleMasks = new Map());
+    let mask = masks.get(kind);
+    if (!mask) {
+      mask = document.createElement('canvas');
+      if (bakeMask) bakeMask(mask);
+      else _bakeFireTongueMask(mask, kind === 'tongueInner');
+      masks.set(kind, mask);
+    }
+    const off = document.createElement('canvas');
+    off.width = mask.width;
+    off.height = mask.height;
+    const octx = off.getContext('2d');
+    octx.drawImage(mask, 0, 0);
+    octx.globalCompositeOperation = 'source-in';
+    const fx = this._fireColorFx(color);
+    octx.fillStyle = kind === 'tongueInner' ? fx.white : fx.hot;
+    octx.fillRect(0, 0, off.width, off.height);
+    entry = { pattern: this.ctx.createPattern(off, repeat ? 'repeat' : 'no-repeat'), w: off.width, h: off.height };
+    byColor.set(color, entry);
+    return entry;
+  }
+
+  _fireStyleMatrixScratch() {
+    return this._fireStyleMatrix || (this._fireStyleMatrix = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+  }
+
+  /**
+   * 'tongues': two flame silhouettes (outer + white-hot inner) anchored at the hex base.
+   * Each layer flickers in height and sways via a skew pivoting at the base.
+   */
+  _fillFireTongues(x, y, radius, animationKey, color, opacity, hotCoreAlphaMult) {
+    const { phase, t1, t2 } = this._fireOrganicClock(animationKey);
+    const ctx = this.ctx;
+    const m = this._fireStyleMatrixScratch();
+    const op = Math.max(0.35, Math.min(1, opacity));
+    const mult = Number.isFinite(hotCoreAlphaMult) ? Math.max(0, hotCoreAlphaMult) : 1;
+    const w = radius * 1.732;
+    const bottom = y + radius;
+    const flip = Math.sin(phase * 3.1) >= 0 ? 1 : -1;
+    const prevOp = ctx.globalCompositeOperation;
+    const prevAlpha = ctx.globalAlpha;
+    ctx.globalCompositeOperation = 'lighter';
+    for (let layer = 0; layer < 2; layer++) {
+      const inner = layer === 1;
+      const spr = this._fireStylePattern(inner ? 'tongueInner' : 'tongueOuter', color);
+      if (!spr.pattern) continue;
+      const tA = inner ? t2 * 1.15 : t1 * 0.8;
+      const tB = inner ? t1 * 0.9 : t2 * 0.75;
+      const h = radius * 2 * (0.86 + 0.09 * Math.sin(tA) + 0.05 * Math.sin(tB * 1.7 + 1.3));
+      const sway = 0.07 * Math.sin(tB * 0.35 + phase) + 0.035 * Math.sin(tA * 0.6 + 2.1);
+      const a = (flip * w / spr.w) * (1 + 0.03 * Math.sin(tB + 0.7));
+      const d = h / spr.h;
+      const c = sway * d;
+      m.a = a;
+      m.b = 0;
+      m.c = c;
+      m.d = d;
+      m.e = x - a * spr.w * 0.5 - c * spr.h;
+      m.f = bottom - h;
+      spr.pattern.setTransform(m);
+      ctx.globalAlpha = Math.min(1, (inner ? 0.75 : 0.5) * op * mult);
+      ctx.fillStyle = spr.pattern;
+      ctx.fill();
+    }
+    ctx.globalCompositeOperation = prevOp;
+    ctx.globalAlpha = prevAlpha;
+  }
+
+  /**
    * Hot-core sprite rect + alpha for this frame. Returns a shared scratch object.
    * @returns {{ x: number, y: number, w: number, h: number, alpha: number }}
    */
@@ -11072,7 +11546,7 @@ export class Renderer {
     const cy = y + bob * 0.55 - radius * 0.04;
     const op = Math.max(0.35, Math.min(1, opacity));
     // Prior 0.55 → +50% to 0.825 → +25% to ~1.031 → +25% to ~1.289 → +50% to ~1.934
-    const glowR = radius * 1.93359375 * pulse;
+    const glowR = radius * 1.93359375 * pulse * (this._fireLook ? this._fireLook.coreScale : 1);
     // Sprite is baked at peak stop alphas (~1.0 / 0.67 / …); modulate to match prior 0.72*op*pulse peak.
     const mult = Number.isFinite(hotCoreAlphaMult) ? Math.max(0, hotCoreAlphaMult) : 1;
     const g = this._fireHotCoreGeomScratch || (this._fireHotCoreGeomScratch = { x: 0, y: 0, w: 0, h: 0, alpha: 0 });
@@ -11206,7 +11680,7 @@ export class Renderer {
 
       if (toSpawn <= 0 || particles.length >= MAX_SPARKS) continue;
 
-      const fillColor = getFireTypeDisplayColor(hex.fireType);
+      const fillColor = this._fireFrameDisplayColor(hex.fireType);
       const pal = this._fireSparkPaletteFromColor(fillColor);
 
       for (let s = 0; s < toSpawn && particles.length < MAX_SPARKS; s++) {
@@ -12251,12 +12725,13 @@ export class Renderer {
       r,
       color: color || '#FF2424',
       startMs: performance.now(),
-      duration: 1700,
-      holdMs: 650,
+      duration: 2600,
+      holdMs: 980,
       rings: [
-        { delay: 0, dur: 420, grow: 0.22 },
-        { delay: 90, dur: 480, grow: 0.34 },
-        { delay: 180, dur: 520, grow: 0.26 },
+        { delay: 0, dur: 520, grow: 0.62 },
+        { delay: 90, dur: 680, grow: 0.95 },
+        { delay: 180, dur: 820, grow: 1.28 },
+        { delay: 300, dur: 980, grow: 1.7 },
       ],
     };
   }
@@ -12323,11 +12798,26 @@ export class Renderer {
     const base = CONFIG.HEX_RADIUS;
     ctx.save();
 
-    // Light the hex itself so it reads against the grove-wide burn outline.
-    this.drawHex(sx, sy, `rgba(255, 196, 196, ${0.55 * strength})`, null, 0);
-    // Thicker and lighter than the 5px grove burn stroke, so it covers that outline.
-    this._strokeSealHexRing(sx, sy, base * 1.01, '#FFE4E4', strength * 0.95, 9);
-    this._strokeSealHexRing(sx, sy, base, '#FF6A6A', strength, 4.5);
+    // Darken the hex, then a hot crack so the break reads against the grove burn outline.
+    this.drawHex(sx, sy, `rgba(48, 0, 0, ${0.72 * strength})`, null, 0);
+    this.drawHex(sx, sy, `rgba(255, 40, 24, ${0.55 * strength})`, null, 0);
+    this._strokeSealHexRing(sx, sy, base * 1.06, '#1A0000', strength, 16);
+    this._strokeSealHexRing(sx, sy, base * 1.02, '#FFE4E4', strength, 8);
+    this._strokeSealHexRing(sx, sy, base * 0.96, '#FF2A1A', strength, 4);
+
+    const verts = getHexVertices(sx, sy, base * 0.92);
+    ctx.globalAlpha = strength;
+    ctx.strokeStyle = '#FFD2C8';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(verts[5].x, verts[5].y);
+    ctx.lineTo(sx, sy);
+    ctx.lineTo(verts[2].x, verts[2].y);
+    ctx.moveTo(verts[0].x, verts[0].y);
+    ctx.lineTo(sx + base * 0.08, sy + base * 0.05);
+    ctx.lineTo(verts[3].x, verts[3].y);
+    ctx.stroke();
 
     for (let i = 0; i < pulse.rings.length; i++) {
       const ring = pulse.rings[i];
@@ -12335,13 +12825,14 @@ export class Renderer {
       if (t < 0 || t >= ring.dur) continue;
       const p = t / ring.dur;
       const eased = 1 - Math.pow(1 - p, 3.2);
-      const wobble = Math.sin(p * Math.PI * 2.6) * (1 - p) * 0.012;
+      const wobble = Math.sin(p * Math.PI * 2.6) * (1 - p) * 0.018;
       const scale = 1 + eased * ring.grow + wobble;
-      const alpha = Math.pow(1 - p, 1.15) * strength;
-      const width = 5.5 - p * 2.6;
+      const alpha = Math.pow(1 - p, 1.05) * strength;
+      const width = 7.5 - p * 3.4;
       const radius = base * scale;
-      this._strokeSealHexRing(sx, sy, radius, '#FFD0D0', alpha * 0.45, width + 8);
-      this._strokeSealHexRing(sx, sy, radius, '#FF7A7A', alpha, Math.max(2.2, width));
+      this._strokeSealHexRing(sx, sy, radius, '#3A0000', alpha * 0.7, width + 12);
+      this._strokeSealHexRing(sx, sy, radius, '#FFD0D0', alpha * 0.55, width + 6);
+      this._strokeSealHexRing(sx, sy, radius, '#FF3A28', alpha, Math.max(2.4, width));
     }
 
     ctx.restore();
@@ -16541,8 +17032,8 @@ export class Renderer {
       
       // Calculate animation values
       const progress = notif.life / notif.maxLife; // 0 to 1
-      const floatHeight = progress * 40; // Float up
-      // Seal text is on screen for 2s: hold, then fade across the last 0.4s.
+      const floatHeight = notif.isGroveSeal ? progress * 18 : progress * 40;
+      // Seal text: hold (progress < 0.8), then fade across the last 20% of maxLife.
       const opacity = notif.isGroveSeal
         ? (progress < 0.8 ? 1 : (1 - progress) / 0.2)
         : 1 - progress;
@@ -16650,16 +17141,20 @@ export class Renderer {
         textStateSet = true;
       }
       const font = isSeal
-        ? '400 20px "Luckiest Guy", Impact, sans-serif'
+        ? '400 42px "Luckiest Guy", Impact, sans-serif'
         : '400 26px "Luckiest Guy", Impact, sans-serif';
       if (font !== currentFont) {
         ctx.font = font;
         currentFont = font;
       }
+      if (isSeal) {
+        const pop = progress < 0.1 ? 0.62 + (progress / 0.1) * 0.5 : 1 + Math.sin(progress * Math.PI) * 0.04;
+        ctx.scale(pop, pop);
+      }
       ctx.fillStyle = notif.color;
-      ctx.lineWidth = isSeal ? 2.25 : 3;
+      ctx.lineWidth = isSeal ? 7 : 3;
       const lines = notif.lines?.length ? notif.lines : [notif.text];
-      const lineH = isSeal ? 22 : 32;
+      const lineH = isSeal ? 46 : 32;
       const top = -((lines.length - 1) * lineH) / 2;
       for (let i = 0; i < lines.length; i++) {
         const ly = top + i * lineH;

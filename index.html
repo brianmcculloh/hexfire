@@ -13,6 +13,16 @@
     <link rel="stylesheet" href="style.css">
 </head>
 <body class="game-not-started">
+    <svg width="0" height="0" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+        <filter id="hexfire-chroma" x="-8%" y="-4%" width="116%" height="108%" color-interpolation-filters="sRGB">
+            <feColorMatrix in="SourceGraphic" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.55 0" result="red"/>
+            <feOffset in="red" dx="-4" dy="0" id="chromaOffsetR" result="redShift"/>
+            <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 0.55 0" result="blue"/>
+            <feOffset in="blue" dx="4" dy="0" id="chromaOffsetB" result="blueShift"/>
+            <feBlend in="SourceGraphic" in2="redShift" mode="screen" result="withRed"/>
+            <feBlend in="withRed" in2="blueShift" mode="screen"/>
+        </filter>
+    </svg>
     <!-- Tutorial overlays (direct children of body for highest z-index stacking) -->
     <div id="tutorialCenteredBubble" class="tutorial-centered-bubble" style="display: none;" aria-hidden="true">
         <div class="tutorial-centered-bubble-inner">
@@ -199,51 +209,80 @@
                 <span class="floating-stat floating-stat-currency" id="floatingCurrency">$0</span>
             </div>
             
-            <!-- Debug Wave Selector Panel (only visible when debug mode is on) -->
-            <div class="overlay-panel overlay-debug-selector" id="debugWaveSelectorPanel" style="display: none;">
-                <div class="overlay-content overlay-content-debug">
-                    <div class="overlay-row overlay-row-right">
-                        <label class="label label-white">
-                            <span class="label-middle-bg"></span>
-                            <span class="label-text">Debug</span>
-                        </label>
+            <!-- Debug panel (visible when Debug Mode is enabled in Settings) -->
+            <div class="debug-panel overlay-debug-selector" id="debugWaveSelectorPanel" style="display: none;" role="complementary" aria-label="Debug tools">
+                <div class="debug-panel-header">
+                    <span class="debug-panel-title">Debug</span>
+                    <button type="button" id="debugPanelCollapseBtn" class="debug-panel-collapse-btn" aria-expanded="true" aria-controls="debugPanelBody" data-tooltip="Collapse the debug panel to show only the header.">▾</button>
+                </div>
+                <div class="debug-panel-body" id="debugPanelBody">
+
+                    <div class="debug-section">
+                        <span class="debug-section-label">Jump to wave</span>
+                        <div class="debug-wave-jump-row">
+                            <span class="debug-input-pair">
+                                <label class="debug-input-label" for="debugWaveGroupInput" title="Wave group (realm chapter)">Grp</label>
+                                <input type="number" id="debugWaveGroupInput" min="1" max="99" value="1" class="debug-input debug-input-compact" title="Wave group to jump to (1–99). Press Enter to jump.">
+                            </span>
+                            <span class="debug-input-pair">
+                                <label class="debug-input-label" for="debugWaveNumberInput" title="Wave within the group">Wave</label>
+                                <input type="number" id="debugWaveNumberInput" min="1" max="5" value="1" class="debug-input debug-input-compact" title="Wave within the group (1–5). Press Enter to jump.">
+                            </span>
+                            <button type="button" id="debugJumpToWaveBtn" class="debug-btn debug-btn-green" data-tooltip="Jump to the group and wave at left: sets wave state, regenerates paths and spawners, clears fires and map drops, restores grove HP and tower HP, closes wave-complete modals, and opens placement for that wave. Debug only.">Jump</button>
+                        </div>
                     </div>
-                    <div class="overlay-row debug-row-inline debug-row-nowrap">
-                        <input type="number" id="debugWaveGroupInput" min="1" max="99" value="1" class="debug-input debug-input-compact">
-                        <input type="number" id="debugWaveNumberInput" min="1" max="5" value="1" class="debug-input debug-input-compact">
-                        <button id="debugJumpToWaveBtn" class="debug-btn debug-btn-green">Go</button>
+
+                    <div class="debug-section">
+                        <span class="debug-section-label">Player &amp; active wave</span>
+                        <div class="debug-level-row">
+                            <label class="debug-input-label" for="debugPlayerLevelInput" title="In-run player level">Lvl</label>
+                            <input type="number" id="debugPlayerLevelInput" min="1" max="99" value="1" class="debug-input debug-input-compact debug-input-level" title="Player level to apply (1–99). Press Enter to set.">
+                            <button type="button" id="debugSetPlayerLevelBtn" class="debug-btn debug-btn-yellow" data-tooltip="Set player level and XP to the value in the box. If higher than your current level, runs level-up rewards (upgrade plans each level, specialty plan every 5th level). Press Enter in the level field to apply.">Set</button>
+                            <button type="button" id="debugEndWaveBtn" class="debug-btn debug-btn-red" data-tooltip="End the active wave immediately and run the normal wave-complete flow. Star rating uses real run performance unless you use the forced-rating buttons below.">End</button>
+                        </div>
                     </div>
-                    <div class="overlay-row debug-row-inline debug-row-level">
-                        <input type="number" id="debugPlayerLevelInput" min="1" max="99" value="1" class="debug-input debug-input-compact">
-                        <button id="debugSetPlayerLevelBtn" class="debug-btn debug-btn-yellow">LVL</button>
-                        <button id="debugEndWaveBtn" class="debug-btn debug-btn-red" title="Instantly end the active wave">END</button>
+
+                    <div class="debug-section">
+                        <span class="debug-section-label">Run cheats</span>
+                        <div class="debug-panel-grid">
+                            <button type="button" id="debugPlaceAllBtn" class="debug-btn debug-btn-blue" data-tooltip="Place every tower in inventory (stored and purchased towers) on random valid empty hexes until inventory is empty or no valid hexes remain.">Place All</button>
+                            <button type="button" id="debugGroveHealthBtn" class="debug-btn debug-btn-green" data-tooltip="Add 1,000 to the Ancient Grove current HP and maximum HP.">Grove +1k</button>
+                            <button type="button" id="debugCurrencyBtn" class="debug-btn debug-btn-yellow" data-tooltip="Add $10,000 to your run currency balance.">+$10k</button>
+                            <button type="button" id="debugGameOverBtn" class="debug-btn debug-btn-red debug-btn-full" data-tooltip="Trigger game over immediately, same as losing the run (Ancient Grove destroyed flow).">Game Over</button>
+                            <button type="button" id="debugSuperchargerBtn" class="debug-btn debug-btn-yellow debug-btn-full" data-tooltip="Add enough supercharger tokens for one full tower supercharge (amount matches current token cost in config).">Supercharger +5</button>
+                        </div>
                     </div>
-                    <div class="overlay-row debug-row-inline">
-                        <button id="debugPlaceAllBtn" class="debug-btn debug-btn-blue debug-btn-wrap">Place All</button>
-                        <button id="debugGameOverBtn" class="debug-btn debug-btn-red debug-btn-wrap">Game Over</button>
-                        <button id="debugGroveHealthBtn" class="debug-btn debug-btn-green debug-btn-wrap" title="Add +1000 current and max HP to the Ancient Grove">Grove +1000</button>
-                        <button id="debugCurrencyBtn" class="debug-btn debug-btn-yellow debug-btn-wrap" title="Add +$10,000 currency">Money<br>+ $10,000</button>
-                        <button type="button" id="debugSuperchargerBtn" class="debug-btn debug-btn-yellow debug-btn-wrap" title="Add supercharger tokens (one full supercharge worth)">Supercharger<br>+5</button>
+
+                    <div class="debug-section">
+                        <span class="debug-section-label">Spawn on map</span>
+                        <div class="debug-panel-grid">
+                            <button type="button" id="debugPlaceBoxesBtn" class="debug-btn debug-btn-blue" data-tooltip="Spawn on random valid hexes: up to 5 Gifts of the Grove, 5 burning crates, 5 burning chests, and 5 burning vaults.">Boxes</button>
+                            <button type="button" id="debugPlaceItemsBtn" class="debug-btn debug-btn-green" data-tooltip="Spawn up to 5 mystery-box-style weighted drops, one of each water bucket/tank/vat, plus each artifact type allowed in the current wave group.">Items</button>
+                            <button type="button" id="debugPlacePowerupsBtn" class="debug-btn debug-btn-yellow" data-tooltip="Spawn up to 5 random temporary power-ups that are eligible for the current wave group.">Powerups</button>
+                            <button type="button" id="debugPlaceArtifactsBtn" class="debug-btn debug-btn-blue" data-tooltip="Spawn up to 5 random artifacts from the current wave group pool (requires artifacts meta unlocked and wave group at or past the artifact gate).">Artifacts</button>
+                        </div>
                     </div>
-                    <div class="overlay-row debug-row-inline">
-                        <button id="debugPlaceBoxesBtn" class="debug-btn debug-btn-blue debug-btn-wrap" title="Spawns up to 5 Gifts of the Grove, 5 burning crates, 5 burning chests, and 5 burning vaults">Place Boxes</button>
-                        <button id="debugPlaceItemsBtn" class="debug-btn debug-btn-green debug-btn-wrap" title="Mystery-style drops (5), one of each water bucket/tank/vat, plus all spawnable map artifacts when unlocked">Place Items</button>
+
+                    <div class="debug-section">
+                        <span class="debug-section-label">Saved data</span>
+                        <div class="debug-panel-grid">
+                            <button type="button" id="debugResetMetaProgressionBtn" class="debug-btn debug-btn-red" data-tooltip="Reset all persistent meta unlocks to defaults, clear dig sites, burning vaults, dungeons, vortexes, and artifacts on the map, and strip shop/power-ups that meta no longer allows. Saves meta after.">Reset Meta</button>
+                            <button type="button" id="debugMatchMetaProgressionBtn" class="debug-btn debug-btn-green" data-tooltip="Restore meta unlocks from the snapshot saved when this run’s save was loaded (undoes Max Meta without wiping everything to zero).">Match Save</button>
+                            <button type="button" id="debugMaxMetaProgressionBtn" class="debug-btn debug-btn-yellow" data-tooltip="Unlock every meta progression item and persist. Snapshots current meta from the loaded save first if no snapshot exists yet.">Max Meta</button>
+                            <button type="button" id="debugResetScoresBtn" class="debug-btn debug-btn-red" data-tooltip="After confirmation: delete all daily, weekly, and campaign leaderboard scores from local storage and the live database (debug API).">Reset Scores</button>
+                            <button type="button" id="debugRandomAchievementBtn" class="debug-btn debug-btn-green debug-btn-full" data-tooltip="Unlock a random achievement you have not earned yet and show its toast. If every achievement is already unlocked, show the toast again for a random one.">Random Achievement</button>
+                            <button type="button" id="debugResetAchievementsBtn" class="debug-btn debug-btn-red debug-btn-full" data-tooltip="After confirmation: clear every unlocked achievement and lifetime achievement counter from local storage. Refreshes the achievements modal if it is open.">Reset Achievements</button>
+                        </div>
                     </div>
-                    <div class="overlay-row debug-row-inline">
-                        <button id="debugPlacePowerupsBtn" class="debug-btn debug-btn-yellow debug-btn-wrap" title="Spawns up to 5 random temp power-ups available in the current wave group">Place Powerups</button>
-                        <button id="debugPlaceArtifactsBtn" class="debug-btn debug-btn-blue debug-btn-wrap" title="Spawns up to 5 random artifacts available in the current wave group">Place Artifacts</button>
-                    </div>
-                    <div class="overlay-row debug-row-inline">
-                        <button id="debugResetMetaProgressionBtn" class="debug-btn debug-btn-red debug-btn-wrap" title="Reset persistent meta progression unlocks">Reset Meta</button>
-                        <button id="debugMatchMetaProgressionBtn" class="debug-btn debug-btn-green debug-btn-wrap" title="Restore meta progression from the loaded save (undo Max Meta without wiping to 0)">Match Meta</button>
-                        <button id="debugMaxMetaProgressionBtn" class="debug-btn debug-btn-yellow debug-btn-wrap" title="Unlock all persistent meta progression items">Max Meta</button>
-                        <button type="button" id="debugResetScoresBtn" class="debug-btn debug-btn-red debug-btn-wrap" title="Delete every leaderboard score from local storage and the live database">Reset Scores</button>
-                    </div>
-                    <div class="overlay-row debug-row-inline">
-                        <button type="button" id="debugStar1Btn" class="debug-btn debug-btn-yellow debug-btn-wrap" title="End the active wave with 1 star">1 Star</button>
-                        <button type="button" id="debugStar2Btn" class="debug-btn debug-btn-yellow debug-btn-wrap" title="End the active wave with 2 stars">2 Stars</button>
-                        <button type="button" id="debugStar3Btn" class="debug-btn debug-btn-yellow debug-btn-wrap" title="End the active wave with 3 stars">3 Stars</button>
-                        <button type="button" id="debugStarPerfectBtn" class="debug-btn debug-btn-yellow debug-btn-wrap" title="End the active wave with a Perfect rating">Perfect</button>
+
+                    <div class="debug-section">
+                        <span class="debug-section-label">End wave with rating</span>
+                        <div class="debug-panel-grid">
+                            <button type="button" id="debugStar1Btn" class="debug-btn debug-btn-yellow" data-tooltip="End the active wave now and force a 1-star result (wave-complete rewards and UI use this rating).">1★</button>
+                            <button type="button" id="debugStar2Btn" class="debug-btn debug-btn-yellow" data-tooltip="End the active wave now and force a 2-star result.">2★</button>
+                            <button type="button" id="debugStar3Btn" class="debug-btn debug-btn-yellow" data-tooltip="End the active wave now and force a 3-star result.">3★</button>
+                            <button type="button" id="debugStarPerfectBtn" class="debug-btn debug-btn-yellow" data-tooltip="End the active wave now and force 3 stars plus Perfect (for testing perfect-wave rewards and feats).">Perfect</button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -504,6 +543,7 @@
         <div class="splash-ambient" aria-hidden="true">
             <div class="splash-ambient-bg"></div>
             <div class="splash-ambient-vignette"></div>
+            <canvas class="splash-hex-lattice"></canvas>
             <div class="splash-ambient-glow"></div>
             <div class="splash-embers"></div>
         </div>
@@ -520,34 +560,82 @@
                         <img src="assets/images/ui/hexfire-logo.png" alt="Hexfire Logo" class="hexfire-logo-icon">
                         HEXFIRE
                     </h1>
-                    <p class="splash-description">
-                        A tower defense hexagon adventure set in a distant world.
+                    <p class="splash-description" id="splashTagline">
+                        <span id="splashTaglineText">A water vs. fire tower defense adventure.</span>
+                        <span class="splash-run-note" id="splashRunNote">New Run begins campaign or scenario. Load Game continues a saved run.</span>
                     </p>
                     <div class="splash-buttons">
-                            <button class="choice-btn splash-btn cta-button cta-purple" id="splashNewGameBtn"><img src="assets/images/ui/icon-new-game.png" alt="" class="splash-btn-icon"> New Game</button>
+                            <button class="choice-btn splash-btn cta-button cta-green" id="closeSettingsBtn" style="display: none;"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back" hidden><span id="closeSettingsBtnLabel">Resume</span></button>
+                            <button type="button" class="choice-btn splash-btn cta-button cta-blue" id="splashContinueBtn" style="display: none;"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon"> Continue Run</button>
+                            <button class="choice-btn splash-btn cta-button cta-purple" id="splashNewGameBtn"><img src="assets/images/ui/icon-new-game.png" alt="" class="splash-btn-icon"> New Run</button>
                         <button class="choice-btn splash-btn cta-button cta-blue" id="saveGameBtn" style="display: none;"><img src="assets/images/ui/icon-save.png" alt="" class="splash-btn-icon"> Save Game</button>
-                        <div class="splash-buttons-row">
-                            <button class="choice-btn splash-btn cta-button cta-yellow" id="splashDailyChallengeBtn"><img src="assets/images/ui/daily.png" alt="" class="splash-btn-icon splash-btn-icon-daily"> Daily Challenge</button>
-                            <button class="choice-btn splash-btn cta-button cta-yellow" id="splashLeaderboardBtn"><img src="assets/images/ui/icon-trophy.png" alt="" class="splash-btn-icon"> Leaderboards</button>
+                        <button type="button" class="choice-btn splash-btn cta-button cta-yellow" id="splashCompeteHubBtn"><img src="assets/images/ui/icon-trophy.png" alt="" class="splash-btn-icon"> Compete</button>
+                        <button type="button" class="choice-btn splash-btn cta-button cta-lime" id="splashLoadGameMenuBtn" data-splash-load-game="1"><img src="assets/images/misc/inventory.png" alt="" class="splash-btn-icon"> Load Game</button>
+                        <div class="splash-buttons-row splash-buttons-row--compendium-tutorial">
+                            <button type="button" class="choice-btn splash-btn cta-button cta-orange" id="splashCollectionHubBtn"><img src="assets/images/ui/compendium.png" alt="" class="splash-btn-icon"> Compendium</button>
+                            <button type="button" class="choice-btn splash-btn cta-button cta-orange" id="splashTutorialBtn" data-splash-tutorial="1"><img src="assets/images/misc/torch.png" alt="" class="splash-btn-icon"> Tutorial</button>
                         </div>
-                        <div class="splash-buttons-row">
-                            <button class="choice-btn splash-btn cta-button cta-lime" id="splashLoadGameBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon"> Load Game</button>
-                            <button class="choice-btn splash-btn cta-button cta-green" id="splashLoadScenarioBtn"><img src="assets/images/ui/icon-load-scenario.png" alt="" class="splash-btn-icon"> Scenarios</button>
-                            <button class="choice-btn splash-btn cta-button cta-orange" id="splashShowTutorialBtn"><img src="assets/images/misc/torch.png" alt="" class="splash-btn-icon"> Show tutorial</button>
-                        </div>
-                        <div class="splash-buttons-row">
-                            <button class="choice-btn splash-btn cta-button cta-special" id="splashSettingsBtn"><img src="assets/images/ui/icon-settings.png" alt="" class="splash-btn-icon"> Settings</button>
-                            <button class="choice-btn splash-btn cta-button cta-blue" id="splashAchievementsBtn"><img src="assets/images/misc/perfect.png" alt="" class="splash-btn-icon splash-btn-icon-daily"> Achievements</button>
-                        </div>
-                        <button class="choice-btn splash-btn cta-button cta-red" id="closeSettingsBtn" style="display: none;">Close</button>
+                        <button type="button" class="choice-btn splash-btn cta-button cta-special splash-btn--options" id="splashOptionsHubBtn"><img src="assets/images/ui/icon-settings.png" alt="" class="splash-btn-icon"> Options</button>
                     </div>
                 </div>
             </div>
         </div>
     </div>
     
+    <!-- Controls reference. Opens over the main menu or the pause menu. -->
+    <div id="controlsModal" class="modal-overlay menu-browse-overlay menu-browse-leaf">
+        <div class="modal modal-frame-9patch controls-modal-panel">
+            <div class="modal-frame-content">
+                <h2>Controls</h2>
+                <p class="modal-subtitle">Keyboard shortcuts you can use during a run.</p>
+                <div class="controls-scroll">
+                    <section class="controls-group">
+                        <h3 class="controls-group-title">Wave</h3>
+                        <div class="controls-row"><kbd class="hotkey">Space</kbd><span>Pause or resume the wave</span></div>
+                        <div class="controls-row"><kbd class="hotkey">F</kbd><span>Game speed: 1×, 2×, 3×</span></div>
+                        <div class="controls-row"><kbd class="hotkey">Esc</kbd><span>Menu, or close the current screen</span></div>
+                        <div class="controls-row"><kbd class="hotkey">Enter</kbd><span>Confirm the open window</span></div>
+                    </section>
+                    <section class="controls-group">
+                        <h3 class="controls-group-title">Towers</h3>
+                        <div class="controls-row"><kbd class="hotkey">Tab</kbd><span>Select the next tower</span></div>
+                        <div class="controls-row"><kbd class="hotkey">↑</kbd><span>Select the previous tower</span></div>
+                        <div class="controls-row"><kbd class="hotkey">↓</kbd><span>Select the next tower</span></div>
+                        <div class="controls-row"><kbd class="hotkey">←</kbd><span>Rotate tower counter-clockwise</span></div>
+                        <div class="controls-row"><kbd class="hotkey">→</kbd><span>Rotate tower clockwise</span></div>
+                    </section>
+                    <section class="controls-group">
+                        <h3 class="controls-group-title">Map</h3>
+                        <div class="controls-row"><kbd class="hotkey">W</kbd><span>Show or hide water coverage</span></div>
+                        <div class="controls-row"><kbd class="hotkey">-</kbd><span>Zoom out</span></div>
+                        <div class="controls-row"><kbd class="hotkey">=</kbd><span>Zoom in</span></div>
+                        <div class="controls-row"><kbd class="hotkey">0</kbd><span>Reset zoom</span></div>
+                    </section>
+                    <section class="controls-group">
+                        <h3 class="controls-group-title">Screens</h3>
+                        <div class="controls-row"><kbd class="hotkey">F1</kbd><span>Bestiary</span></div>
+                        <div class="controls-row"><kbd class="hotkey">F2</kbd><span>Tower Statistics</span></div>
+                        <div class="controls-row"><kbd class="hotkey">F3</kbd><span>Unlocks</span></div>
+                        <div class="controls-row"><kbd class="hotkey">F4</kbd><span>Run History</span></div>
+                        <div class="controls-row"><kbd class="hotkey">F7</kbd><span>The Realms of Hexalon</span></div>
+                        <div class="controls-row"><kbd class="hotkey">F8</kbd><span>Specialty Research</span></div>
+                        <div class="controls-row"><kbd class="hotkey">F10</kbd><span>Settings</span></div>
+                    </section>
+                    <section class="controls-group">
+                        <h3 class="controls-group-title">Saves</h3>
+                        <div class="controls-row"><kbd class="hotkey">F6</kbd><span>Quick save</span></div>
+                        <div class="controls-row"><kbd class="hotkey">F9</kbd><span>Quick load</span></div>
+                    </section>
+                </div>
+                <div class="modal-choices">
+                    <button type="button" class="choice-btn splash-btn cta-button cta-green" id="closeControlsBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Settings Modal (scaffolded) -->
-    <div id="settingsModalInner" class="modal-overlay">
+    <div id="settingsModalInner" class="modal-overlay menu-browse-overlay menu-browse-leaf">
         <div class="modal modal-frame-9patch settings-modal-panel">
             <div class="modal-frame-content screen-hotkey-host">
                 <kbd class="hotkey screen-hotkey">F10</kbd>
@@ -561,7 +649,7 @@
                     <div class="setting-row setting-row--stacked">
                         <div class="setting-row-heading">
                             <label for="settingDisplayName">Player name</label>
-                            <span class="setting-row-hint">Used on leaderboards and in multiplayer.</span>
+                            <span class="setting-row-hint">Used on leaderboards and friend comparisons.</span>
                         </div>
                         <input type="text" id="settingDisplayName" class="rename-input" placeholder="Your name" maxlength="24" autocomplete="nickname">
                     </div>
@@ -584,7 +672,10 @@
                         </div>
                     </div>
                     <div class="setting-row setting-row--toggle" id="settingEndlessModeRow">
-                        <span class="setting-row-title">Endless mode</span>
+                        <div class="setting-row-heading">
+                            <span class="setting-row-title">Endless mode</span>
+                            <span class="setting-row-hint">Unlocked after you beat the campaign. The victory screen can then keep this run going.</span>
+                        </div>
                         <label class="toggle-switch">
                             <input type="checkbox" id="settingEndlessMode">
                             <span class="hexfire-check" aria-hidden="true"></span>
@@ -758,15 +849,9 @@
                 </div>
                 </div>
                 <div class="modal-choices modal-choices-settings-footer">
-                    <div class="modal-choices-settings-footer-row">
-                        <button type="button" class="choice-btn cta-button cta-purple" id="openTowerStatsFromAdvancedBtn">Tower Stats</button>
-                        <button type="button" class="choice-btn cta-button cta-lime" id="openMetaProgressionBtn">Unlocks</button>
-                        <button type="button" class="choice-btn cta-button cta-green" id="openLoreBtn">Bestiary</button>
-                        <button type="button" class="choice-btn cta-button cta-yellow" id="openRunHistoryBtn">Run History</button>
-                    </div>
-                    <div class="modal-choices-settings-footer-row">
-                        <button class="choice-btn cta-button" id="closeSettingsModalBtn">Done</button>
-                        <button class="choice-btn cta-button cta-red" id="openAdvancedSettingsBtn">Advanced</button>
+                    <div class="modal-choices-settings-footer-row modal-choices-settings-footer-row--nav">
+                        <button type="button" class="choice-btn splash-btn cta-button cta-green" id="closeSettingsModalBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
+                        <button type="button" class="choice-btn cta-button cta-red" id="openAdvancedSettingsBtn">Advanced</button>
                     </div>
                 </div>
             </div>
@@ -774,7 +859,7 @@
     </div>
     
     <!-- Advanced Settings Modal -->
-    <div id="advancedSettingsModal" class="modal-overlay">
+    <div id="advancedSettingsModal" class="modal-overlay menu-browse-overlay menu-browse-leaf">
         <div class="modal modal-frame-9patch settings-modal-panel">
             <div class="modal-frame-content">
                 <h2>Advanced Settings</h2>
@@ -883,60 +968,173 @@
                             <span class="hexfire-check" aria-hidden="true"></span>
                         </label>
                     </div>
+                    <!-- Dev-only fire style picker (src/utils/fireStylesDev.js) — remove both before shipping -->
+                    <div class="setting-row setting-row--slider">
+                        <label for="settingFireStyle" class="setting-row-slider-label">
+                            <span class="setting-row-slider-name">Fire style:</span>
+                            <span id="settingFireStyleValue" class="setting-row-slider-value">Tongues</span>
+                        </label>
+                        <input type="range" id="settingFireStyle" class="setting-slider" min="0" max="2" value="0" step="1">
+                    </div>
                     </section>
                 </div>
                 </div>
                 </div>
                 <div class="modal-choices modal-choices-advanced-footer">
-                    <button type="button" class="choice-btn cta-button cta-blue" id="closeAdvancedSettingsBtn">Done</button>
-                    <button type="button" class="choice-btn cta-button cta-red" id="resetHintsBtn">Reset Tips</button>
-                    <button type="button" class="choice-btn cta-button cta-yellow" id="openUpdateLogBtn">Update Log</button>
-                    <button type="button" class="choice-btn cta-button cta-orange" id="openBetaTestingBtn">Beta Testing</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-green" id="closeAdvancedSettingsBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Menu hubs (from main / pause menu) -->
+    <div id="menuCompeteHubModal" class="modal-overlay menu-browse-overlay menu-browse-hub">
+        <div class="modal modal-frame-9patch settings-modal-panel menu-hub-panel">
+            <div class="modal-frame-content">
+                <h2>Compete</h2>
+                <p class="modal-subtitle menu-hub-intro">Daily challenges and leaderboards for this profile.</p>
+                <p id="competeHubChallengeStatus" class="splash-challenge-status menu-hub-status" hidden></p>
+                <div class="menu-hub-buttons splash-buttons">
+                    <div class="splash-buttons-row">
+                        <button type="button" class="choice-btn splash-btn cta-button cta-yellow" id="splashDailyChallengeBtn"><img src="assets/images/ui/daily.png" alt="" class="splash-btn-icon splash-btn-icon-daily"> Daily Challenge</button>
+                        <button type="button" class="choice-btn splash-btn cta-button cta-yellow" id="splashLeaderboardBtn"><img src="assets/images/ui/icon-trophy.png" alt="" class="splash-btn-icon"> Leaderboards</button>
+                    </div>
+                </div>
+                <div class="modal-choices">
+                    <button type="button" class="choice-btn splash-btn cta-button cta-green" id="closeMenuCompeteHubBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="menuNewGameHubModal" class="modal-overlay menu-browse-overlay menu-browse-hub">
+        <div class="modal modal-frame-9patch settings-modal-panel menu-hub-panel">
+            <div class="modal-frame-content">
+                <h2>New Run</h2>
+                <p class="modal-subtitle menu-hub-intro">Campaign is the full map. Scenario is a custom test map.</p>
+                <div class="menu-hub-buttons splash-buttons">
+                    <button type="button" class="choice-btn splash-btn cta-button cta-purple" id="newGameCampaignBtn"><img src="assets/images/ui/icon-new-game.png" alt="" class="splash-btn-icon"> Campaign</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-green" id="newGameScenarioBtn"><img src="assets/images/ui/icon-load-scenario.png" alt="" class="splash-btn-icon"> Scenario</button>
+                </div>
+                <div class="modal-choices">
+                    <button type="button" class="choice-btn splash-btn cta-button cta-green" id="closeMenuNewGameHubBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="menuCollectionHubModal" class="modal-overlay menu-browse-overlay menu-browse-hub">
+        <div class="modal modal-frame-9patch settings-modal-panel menu-hub-panel">
+            <div class="modal-frame-content">
+                <h2>Compendium</h2>
+                <p class="modal-subtitle menu-hub-intro">Progress, lore, and records for this profile.</p>
+                <div class="menu-hub-buttons splash-buttons">
+                    <button type="button" class="choice-btn splash-btn cta-button cta-orange" id="hubOpenSpecialtyBtn"><img src="assets/images/items/special.png" alt="" class="splash-btn-icon"> Specialty Research</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-orange" id="hubOpenAccoladesBtn"><span class="splash-btn-icon accolade-ribbon-cluster" aria-hidden="true"><img src="assets/images/items/award-defender.png" alt="" class="collectible-sprite-smooth"><img src="assets/images/items/award-hunter.png" alt="" class="collectible-sprite-smooth"><img src="assets/images/items/award-protector.png" alt="" class="collectible-sprite-smooth"></span> War Council</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-red" id="hubOpenAchievementsBtn"><img src="assets/images/ui/achievements.png" alt="" class="splash-btn-icon"> Achievements</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-red" id="openMetaProgressionBtn"><img src="assets/images/misc/lock.png" alt="" class="splash-btn-icon"> Unlocks</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-red" id="openRunHistoryBtn"><img src="assets/images/ui/icon-trophy.png" alt="" class="splash-btn-icon"> Run History</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-yellow" id="hubOpenMapProgressionBtn"><img src="assets/images/ui/hexfire-logo.png" alt="" class="splash-btn-icon"> Realms of Hexalon</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-yellow" id="hubOpenTowerStatsBtn"><img src="assets/images/ui/icon-details.png" alt="" class="splash-btn-icon"> Tower Stats</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-yellow" id="openLoreBtn"><img src="assets/images/misc/torch.png" alt="" class="splash-btn-icon"> Bestiary</button>
+                </div>
+                <div class="modal-choices">
+                    <button type="button" class="choice-btn splash-btn cta-button cta-green" id="closeMenuCollectionHubBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="menuOptionsHubModal" class="modal-overlay menu-browse-overlay menu-browse-hub">
+        <div class="modal modal-frame-9patch settings-modal-panel menu-hub-panel">
+            <div class="modal-frame-content">
+                <h2>Options</h2>
+                <p class="modal-subtitle menu-hub-intro">Settings, controls, and support.</p>
+                <div class="menu-hub-buttons splash-buttons">
+                    <button type="button" class="choice-btn splash-btn cta-button cta-blue" id="hubOpenSettingsBtn"><img src="assets/images/ui/icon-settings.png" alt="" class="splash-btn-icon"> Settings</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-purple" id="hubOpenControlsBtn"><img src="assets/images/ui/controls.png" alt="" class="splash-btn-icon"> Controls</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-orange" id="hubOpenSupportBtn"><img src="assets/images/misc/feedback.png" alt="" class="splash-btn-icon"> Support</button>
+                </div>
+                <div class="modal-choices">
+                    <button type="button" class="choice-btn splash-btn cta-button cta-green" id="closeMenuOptionsHubBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="menuSupportHubModal" class="modal-overlay menu-browse-overlay menu-browse-hub">
+        <div class="modal modal-frame-9patch settings-modal-panel menu-hub-panel">
+            <div class="modal-frame-content">
+                <h2>Support</h2>
+                <p class="modal-subtitle menu-hub-intro">Updates, reports, and player insights.</p>
+                <div class="menu-hub-buttons splash-buttons">
+                    <button type="button" class="choice-btn splash-btn cta-button cta-lime" id="hubOpenFeedbackBtn"><img src="assets/images/misc/feedback.png" alt="" class="splash-btn-icon"> Give feedback</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-yellow" id="openUpdateLogBtn"><img src="assets/images/ui/icon-trophy.png" alt="" class="splash-btn-icon"> Update Log</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-blue" id="openBugInboxBtn"><img src="assets/images/ui/inbox.png" alt="" class="splash-btn-icon"> Bug Inbox</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-red" id="resetHintsBtn"><img src="assets/images/ui/icon-restart.png" alt="" class="splash-btn-icon"> Reset Tips</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-orange" id="openBetaTestingBtn"><img src="assets/images/ui/insights.png" alt="" class="splash-btn-icon"> Insights</button>
+                </div>
+                <div class="modal-choices">
+                    <button type="button" class="choice-btn splash-btn cta-button cta-green" id="closeMenuSupportHubBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
                 </div>
             </div>
         </div>
     </div>
 
     <!-- Meta progression unlocks (from Settings) -->
-    <div id="metaProgressionModal" class="modal-overlay">
-        <div class="modal modal-frame-9patch meta-progression-modal-panel">
-            <div class="modal-frame-content screen-hotkey-host">
-                <kbd class="hotkey screen-hotkey">F3</kbd>
-                <h2>Unlocks</h2>
-                <p class="modal-subtitle meta-progression-gallery-intro">Complete runs above each listed wave group to make these items and mechanics available in future runs.</p>
-                <div id="metaProgressionUnlockGrid" class="meta-progression-gallery-grid" role="list"></div>
-                <div class="modal-choices">
-                    <button type="button" class="choice-btn cta-button" id="closeMetaProgressionBtn">Done</button>
+    <div id="metaProgressionModal" class="modal-overlay menu-browse-overlay menu-browse-leaf" aria-hidden="true">
+        <div class="compendium-board">
+            <div class="screen-title-with-hotkey">
+                <img src="assets/images/misc/lock.png" alt="" class="specialty-plans-icon">
+                <h2 class="map-progression-title">Unlocks</h2>
+                <kbd class="hotkey">F3</kbd>
+            </div>
+            <p class="map-progression-intro">Complete runs above each listed wave group to make these items and mechanics available in future runs.</p>
+            <div id="metaProgressionUnlockGrid" class="meta-progression-gallery-grid" role="list"></div>
+            <div class="modal-choices tower-stats-footer">
+                <button type="button" class="choice-btn splash-btn cta-button cta-green" id="closeMetaProgressionBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Player insights (runs and feedback from every player) -->
+    <div id="betaAnalysisModal" class="modal-overlay beta-analysis-overlay menu-browse-overlay menu-browse-leaf" aria-hidden="true">
+        <div class="beta-analysis-screen">
+            <header class="beta-header">
+                <h2 class="map-progression-title beta-title">Player Insights</h2>
+                <p id="betaAnalysisStatus" class="beta-status" aria-live="polite"></p>
+            </header>
+            <div class="beta-tabs" role="tablist" aria-label="Player insights">
+                <button type="button" class="shop-sub-tab-button cta-button cta-blue active" data-beta-tab="overview" role="tab">Overview</button>
+                <button type="button" class="shop-sub-tab-button cta-button cta-blue" data-beta-tab="waves" role="tab">Waves</button>
+                <button type="button" class="shop-sub-tab-button cta-button cta-blue" data-beta-tab="features" role="tab">Features</button>
+                <button type="button" class="shop-sub-tab-button cta-button cta-blue" data-beta-tab="runs" role="tab">Runs</button>
+                <button type="button" class="shop-sub-tab-button cta-button cta-blue" data-beta-tab="players" role="tab">Players</button>
+                <button type="button" class="shop-sub-tab-button cta-button cta-blue" data-beta-tab="feedback" role="tab">Feedback<span class="beta-tab-badge" hidden></span></button>
+            </div>
+            <div id="betaAnalysisFilters" class="beta-filters"></div>
+            <div id="betaAnalysisBody" class="beta-body"></div>
+            <div class="modal-choices beta-footer">
+                <button type="button" class="choice-btn splash-btn cta-button cta-green" id="betaAnalysisCloseBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
+                <button type="button" class="choice-btn cta-button cta-blue" data-action="refresh">Refresh</button>
+                <button type="button" class="choice-btn cta-button cta-purple" data-action="copy-report" title="Copy a plain-text summary of this view">Copy report</button>
+                <div class="beta-footer-links">
+                    <button type="button" class="beta-link" data-action="export-csv">Export CSV</button>
+                    <button type="button" class="beta-link" data-action="sample-on">Sample data</button>
+                    <button type="button" class="beta-link is-danger" data-action="delete-debug">Delete debug data</button>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- Beta testing analysis -->
-    <div id="betaAnalysisModal" class="modal-overlay beta-analysis-overlay" aria-hidden="true">
-        <div class="beta-analysis-screen">
-            <h2 class="map-progression-title">Beta Testing</h2>
-            <p id="betaAnalysisStatus" class="beta-analysis-status"></p>
-            <div id="betaAnalysisFilters" class="beta-analysis-filters"></div>
-            <div class="beta-analysis-tabs" role="tablist">
-                <button type="button" class="beta-tab is-active" data-beta-tab="balance">Balance</button>
-                <button type="button" class="beta-tab" data-beta-tab="runs">Runs</button>
-                <button type="button" class="beta-tab" data-beta-tab="guide">How to read this</button>
-            </div>
-            <div id="betaAnalysisBody" class="beta-analysis-body"></div>
-            <div class="modal-choices beta-analysis-footer">
-                <button type="button" class="choice-btn cta-button cta-blue" id="betaAnalysisCloseBtn">Done</button>
-                <button type="button" class="choice-btn cta-button cta-green" id="betaAnalysisRefreshBtn"><img src="assets/images/ui/icon-restart.png" alt="" class="beta-refresh-icon">Refresh</button>
-                <button type="button" class="choice-btn cta-button cta-red" id="betaAnalysisDeleteDebugBtn">Delete debug runs</button>
-            </div>
-        </div>
-    </div>
-
     <!-- Lore (from Settings): heroes and bosses, powers, and speech -->
-    <div id="loreModal" class="modal-overlay lore-overlay" aria-hidden="true">
+    <div id="loreModal" class="modal-overlay lore-overlay menu-browse-overlay menu-browse-leaf" aria-hidden="true">
         <div class="lore-screen screen-hotkey-host">
             <kbd class="hotkey screen-hotkey">F1</kbd>
-            <h2 class="map-progression-title">The Denizens of Hexalon</h2>
+            <div class="compendium-screen-title">
+                <img src="assets/images/misc/torch.png" alt="" class="specialty-plans-icon">
+                <h2 class="map-progression-title">Bestiary of Hexalon</h2>
+            </div>
             <div class="lore-cast-tabs" role="tablist" aria-label="Lore cast">
                 <button type="button" class="shop-sub-tab-button cta-button cta-green active" id="loreHeroesTab" data-lore-tab="heroes" role="tab" aria-selected="true">Heroes</button>
                 <button type="button" class="shop-sub-tab-button cta-button cta-red" id="loreBossesTab" data-lore-tab="bosses" role="tab" aria-selected="false">Bosses</button>
@@ -945,40 +1143,42 @@
                 <div id="loreGrid" class="lore-grid" role="list"></div>
             </div>
             <div class="modal-choices lore-footer">
-                <button type="button" class="choice-btn cta-button cta-blue" id="closeLoreBtn">Done</button>
+                <button type="button" class="choice-btn splash-btn cta-button cta-green" id="closeLoreBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
             </div>
         </div>
     </div>
 
     <!-- Run history (from Settings) -->
-    <div id="runHistoryModal" class="modal-overlay">
-        <div class="modal modal-frame-9patch run-history-modal-panel">
-            <div class="modal-frame-content screen-hotkey-host">
-                <kbd class="hotkey screen-hotkey">F4</kbd>
-                <h2>Run History</h2>
-                <p class="modal-subtitle run-history-intro">Runs saved when a game ends. Select one to view full stats.<br><span class="run-history-muted"><span class="run-history-resume-asterisk">*</span> means the run was loaded after a previous death.</span></p>
-                <div class="run-history-layout">
-                    <div class="run-history-list-col">
-                        <div id="runHistoryList" class="run-history-list" role="listbox" aria-label="Past runs"></div>
-                    </div>
-                    <div class="run-history-detail-col">
-                        <div id="runHistoryDetail" class="run-history-detail" role="region" aria-label="Run details">
-                            <div class="run-history-detail-placeholder">Select a run from the list</div>
-                        </div>
+    <div id="runHistoryModal" class="modal-overlay menu-browse-overlay menu-browse-leaf" aria-hidden="true">
+        <div class="compendium-board">
+            <div class="screen-title-with-hotkey">
+                <img src="assets/images/ui/icon-trophy.png" alt="" class="specialty-plans-icon">
+                <h2 class="map-progression-title">Run History</h2>
+                <kbd class="hotkey">F4</kbd>
+            </div>
+            <p class="map-progression-intro run-history-intro">Finished runs for this profile. Pick one for the score, stars, and best moments.<br><span class="run-history-muted"><span class="run-history-resume-asterisk">*</span> continued after a death. <span class="run-history-debug-asterisk">*</span> used debug.</span></p>
+            <div class="run-history-layout">
+                <div class="run-history-list-col">
+                    <div id="runHistoryList" class="run-history-list" role="listbox" aria-label="Past runs"></div>
+                </div>
+                <div class="run-history-detail-col">
+                    <div id="runHistoryDetail" class="run-history-detail" role="region" aria-label="Run details">
+                        <div class="run-history-detail-placeholder">Select a run from the list</div>
                     </div>
                 </div>
-                <div class="modal-choices">
-                    <button type="button" class="choice-btn cta-button" id="closeRunHistoryModalBtn">Done</button>
-                    <button type="button" class="choice-btn cta-button cta-red" id="resetRunHistoryModalBtn">Reset History</button>
-                </div>
+            </div>
+            <div class="modal-choices tower-stats-footer">
+                <button type="button" class="choice-btn splash-btn cta-button cta-green" id="closeRunHistoryModalBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
+                <button type="button" class="choice-btn cta-button cta-red" id="resetRunHistoryModalBtn">Reset History</button>
             </div>
         </div>
     </div>
 
     <!-- Tower statistics comparison (Towers On Map header) -->
-    <div id="towerStatsModal" class="modal-overlay tower-stats-overlay" aria-hidden="true">
+    <div id="towerStatsModal" class="modal-overlay tower-stats-overlay menu-browse-overlay menu-browse-leaf" aria-hidden="true">
         <div class="tower-stats-screen">
             <div class="screen-title-with-hotkey">
+                <img src="assets/images/ui/icon-details.png" alt="" class="specialty-plans-icon">
                 <h2 class="map-progression-title">Tower Statistics</h2>
                 <kbd class="hotkey">F2</kbd>
             </div>
@@ -987,15 +1187,16 @@
                 <div id="towerStatsList" class="tower-stats-list" role="list"></div>
             </div>
             <div class="modal-choices tower-stats-footer">
-                <button type="button" class="choice-btn cta-button cta-blue" id="closeTowerStatsBtn">Done</button>
+                <button type="button" class="choice-btn splash-btn cta-button cta-green" id="closeTowerStatsBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
             </div>
         </div>
     </div>
 
     <!-- Map progression (minimap review or wave-group gate before placement) -->
-    <div id="mapProgressionModal" class="modal-overlay map-progression-overlay map-progression-mode-review" aria-hidden="true">
+    <div id="mapProgressionModal" class="modal-overlay map-progression-overlay map-progression-mode-review menu-browse-overlay menu-browse-leaf" aria-hidden="true">
         <div class="map-progression-screen">
             <div class="screen-title-with-hotkey">
+                <img src="assets/images/ui/hexfire-logo.png" alt="" class="specialty-plans-icon">
                 <h2 class="map-progression-title">The Realms of Hexalon</h2>
                 <kbd class="hotkey">F7</kbd>
             </div>
@@ -1005,13 +1206,34 @@
                 <div class="map-progression-grid" role="list"></div>
             </div>
             <div class="modal-choices map-progression-footer">
-                <button type="button" class="choice-btn cta-button cta-blue" id="closeMapProgressionBtn">Done</button>
+                <button type="button" class="choice-btn splash-btn cta-button cta-green" id="closeMapProgressionBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- War Council Awards (collection award cards) -->
+    <div id="awardRedemptionModal" class="modal-overlay specialty-overlay award-redemption-overlay accolades-overlay menu-browse-overlay menu-browse-leaf" aria-hidden="true">
+        <div class="specialty-screen award-redemption-screen accolades-screen">
+            <div class="specialty-title-row">
+                <span class="specialty-plans-cluster accolade-ribbon-cluster" aria-hidden="true">
+                    <img src="assets/images/items/award-defender.png" alt="" class="collectible-sprite-smooth">
+                    <img src="assets/images/items/award-hunter.png" alt="" class="collectible-sprite-smooth">
+                    <img src="assets/images/items/award-protector.png" alt="" class="collectible-sprite-smooth">
+                </span>
+                <h2 class="map-progression-title specialty-screen-title">War Council</h2>
+            </div>
+            <p class="map-progression-intro">The Council recognizes and rewards your skill in battle.</p>
+            <div class="specialty-tree-wrap">
+                <div id="awardRedemptionTreeGrid" class="specialty-tree-grid" role="list"></div>
+            </div>
+            <div class="modal-choices specialty-footer">
+                <button type="button" class="choice-btn splash-btn cta-button cta-green" id="closeAwardRedemptionBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
             </div>
         </div>
     </div>
 
     <!-- Specialty research tree (level / XP bar or specialty plans in inventory) -->
-    <div id="specialtyModal" class="modal-overlay specialty-overlay" aria-hidden="true">
+    <div id="specialtyModal" class="modal-overlay specialty-overlay menu-browse-overlay menu-browse-leaf" aria-hidden="true">
         <div class="specialty-screen">
             <div class="specialty-title-row">
                 <div class="specialty-plans-cluster">
@@ -1026,7 +1248,7 @@
                 <div id="specialtyTreeGrid" class="specialty-tree-grid" role="list"></div>
             </div>
             <div class="modal-choices specialty-footer">
-                <button type="button" class="choice-btn cta-button cta-blue" id="closeSpecialtyBtn">Done</button>
+                <button type="button" class="choice-btn splash-btn cta-button cta-green" id="closeSpecialtyBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
             </div>
         </div>
     </div>
@@ -1063,26 +1285,31 @@
         </div>
     </div>
 
-    <!-- Update log modal (opened from Advanced Settings) -->
-    <div id="updateLogModal" class="modal-overlay">
+    <!-- Update log modal (opened from Options → Support) -->
+    <div id="updateLogModal" class="modal-overlay menu-browse-overlay menu-browse-leaf">
         <div class="modal modal-frame-9patch update-log-modal-panel">
             <div class="modal-frame-content">
                 <h2>Update Log</h2>
                 <div id="updateLogBody" class="update-log-body" role="document"></div>
                 <div class="modal-choices">
-                    <button type="button" class="choice-btn cta-button" id="closeUpdateLogBtn">Done</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-green" id="closeUpdateLogBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
                 </div>
             </div>
         </div>
     </div>
 
     <!-- Feedback / bug reports (scaffold — submission wired later) -->
-    <div id="feedbackModal" class="modal-overlay">
+    <div id="feedbackModal" class="modal-overlay menu-browse-overlay menu-browse-leaf">
         <div class="modal modal-frame-9patch feedback-modal-panel">
             <div class="modal-frame-content">
                 <h2>Feedback</h2>
-                <p class="modal-subtitle feedback-modal-intro">We welcome any and all feedback, whether it's to report a bug, suggest a feature, or give any other thoughts or ideas about Hexfire! Game state and debug info will also be submitted automatically with your message.</p>
-                <textarea id="feedbackMessageInput" class="feedback-textarea" rows="6" placeholder="Describe what happened or what you’d like to see…" maxlength="8000" aria-label="Feedback message"></textarea>
+                <p class="modal-subtitle feedback-modal-intro">Bug, idea, or a note. A snapshot of this game is attached so it can be reproduced. You’ll get a copy in Bug Inbox on this browser.</p>
+                <div class="feedback-kind" role="radiogroup" aria-label="Feedback type">
+                    <button type="button" class="feedback-kind-btn is-selected" data-feedback-kind="bug" aria-pressed="true">Bug</button>
+                    <button type="button" class="feedback-kind-btn" data-feedback-kind="idea" aria-pressed="false">Idea</button>
+                    <button type="button" class="feedback-kind-btn" data-feedback-kind="other" aria-pressed="false">Note</button>
+                </div>
+                <textarea id="feedbackMessageInput" class="feedback-textarea" rows="6" placeholder="What broke, and what were you doing?" maxlength="8000" aria-label="Feedback message"></textarea>
                 <div class="modal-choices feedback-modal-choices">
                     <button type="button" class="choice-btn cta-button" id="cancelFeedbackModalBtn">Cancel</button>
                     <button type="button" class="choice-btn cta-button cta-green" id="sendFeedbackBtn">Send feedback</button>
@@ -1091,8 +1318,25 @@
         </div>
     </div>
     
+    <div id="bugInboxModal" class="modal-overlay menu-browse-overlay menu-browse-leaf">
+        <div class="modal modal-frame-9patch bug-inbox-panel">
+            <div class="modal-frame-content">
+                <h2>Bug inbox</h2>
+                <p class="modal-subtitle feedback-modal-intro">Reports sent from this browser. Reports from other players still arrive by email.</p>
+                <div class="bug-inbox-layout">
+                    <div id="bugInboxList" class="bug-inbox-list" role="listbox" aria-label="Submitted reports"></div>
+                    <pre id="bugInboxDetail" class="bug-inbox-detail">Select a report.</pre>
+                </div>
+                <div class="modal-choices">
+                    <button type="button" class="choice-btn splash-btn cta-button cta-green" id="closeBugInboxBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
+                    <button type="button" class="choice-btn cta-button cta-red" id="clearBugInboxBtn">Clear inbox</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Save Game Modal -->
-    <div id="saveGameModal" class="modal-overlay save-load-mask">
+    <div id="saveGameModal" class="modal-overlay save-load-mask menu-browse-overlay menu-browse-leaf">
         <div class="modal modal-frame-9patch" style="max-width: 700px; max-height: 80vh;">
             <div class="modal-frame-content save-game-modal-content">
                 <h2 class="save-game-modal-title">Save Game<span class="save-game-modal-shortcut"><span>Quick Save:</span><kbd class="hotkey">F6</kbd></span></h2>
@@ -1104,14 +1348,14 @@
                     </div>
                 </div>
                 <div class="modal-choices save-game-modal-footer">
-                    <button type="button" class="choice-btn cta-button" id="closeSaveGameBtn">Done</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-green" id="closeSaveGameBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
                 </div>
             </div>
         </div>
     </div>
     
     <!-- Load Game Modal -->
-    <div id="loadGameModal" class="modal-overlay save-load-mask">
+    <div id="loadGameModal" class="modal-overlay save-load-mask menu-browse-overlay menu-browse-leaf">
         <div class="modal modal-frame-9patch" style="max-width: 700px; max-height: 80vh;">
             <div class="modal-frame-content save-game-modal-content">
                 <h2 class="save-game-modal-title">Load Game<span class="save-game-modal-shortcut"><span>Quick Load:</span><kbd class="hotkey">F9</kbd></span></h2>
@@ -1123,7 +1367,7 @@
                     </div>
                 </div>
                 <div class="modal-choices save-game-modal-footer">
-                    <button type="button" class="choice-btn cta-button" id="closeLoadGameBtn">Done</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-green" id="closeLoadGameBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
                 </div>
             </div>
         </div>
@@ -1327,7 +1571,7 @@
     </div>
     
     <!-- Score Leaderboard Modal -->
-    <div id="leaderboardModal" class="modal-overlay save-load-mask">
+    <div id="leaderboardModal" class="modal-overlay save-load-mask menu-browse-overlay menu-browse-leaf">
         <div class="modal modal-frame-9patch">
             <div class="modal-frame-content">
                 <h2>Leaderboards</h2>
@@ -1335,13 +1579,24 @@
                 <div class="leaderboard-tabs" role="tablist">
                     <button type="button" class="choice-btn cta-button cta-yellow leaderboard-tab is-active" id="leaderboardTabDaily" data-board="daily" role="tab" aria-selected="true">Today</button>
                     <button type="button" class="choice-btn cta-button cta-red leaderboard-tab" id="leaderboardTabYesterday" data-board="yesterday" role="tab" aria-selected="false">Yesterday</button>
-                    <button type="button" class="choice-btn cta-button cta-red leaderboard-tab" id="leaderboardTabAlltime" data-board="alltime" role="tab" aria-selected="false">All Time</button>
+                    <button type="button" class="choice-btn cta-button cta-red leaderboard-tab" id="leaderboardTabWeekly" data-board="weekly" role="tab" aria-selected="false">Week</button>
+                    <button type="button" class="choice-btn cta-button cta-red leaderboard-tab" id="leaderboardTabAlltime" data-board="alltime" role="tab" aria-selected="false">Campaign</button>
+                    <button type="button" class="choice-btn cta-button cta-red leaderboard-tab" id="leaderboardTabRivals" data-board="rivals" role="tab" aria-selected="false">Rivals</button>
+                </div>
+                <p id="leaderboardYou" class="leaderboard-standing"></p>
+                <div id="leaderboardRivalTools" class="leaderboard-rival-tools" hidden>
+                    <p class="leaderboard-friend-code">Your code <strong id="leaderboardFriendCode">…</strong></p>
+                    <form id="leaderboardRivalForm" class="leaderboard-rival-form">
+                        <input id="leaderboardRivalCode" type="text" maxlength="8" autocomplete="off" spellcheck="false" placeholder="Friend code" aria-label="Friend code">
+                        <button type="submit" class="choice-btn cta-button cta-blue" id="leaderboardRivalAddBtn">Add</button>
+                    </form>
                 </div>
                 <div id="leaderboardList" class="leaderboard-list">
                     <!-- Entries populated dynamically -->
                 </div>
                 <div class="modal-choices leaderboard-modal-choices" style="margin-top: 16px;">
-                    <button type="button" class="choice-btn cta-button" id="leaderboardCloseBtn">Done</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-yellow" id="leaderboardPlayBtn" hidden><img src="assets/images/ui/daily.png" alt="" class="splash-btn-icon splash-btn-icon-daily"> Daily Challenge</button>
+                    <button type="button" class="choice-btn splash-btn cta-button cta-green" id="leaderboardCloseBtn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
                     <button type="button" class="choice-btn splash-btn cta-button cta-green" id="leaderboardRefreshBtn"><img src="assets/images/ui/icon-restart.png" alt="" class="splash-btn-icon">Refresh</button>
                 </div>
             </div>
@@ -1349,7 +1604,7 @@
     </div>
 
     <!-- Load Scenario Modal -->
-    <div id="loadScenarioModal" class="modal-overlay save-load-mask">
+    <div id="loadScenarioModal" class="modal-overlay save-load-mask menu-browse-overlay menu-browse-leaf">
         <div class="modal modal-frame-9patch">
             <div class="modal-frame-content">
                 <h2>Load Scenario</h2>

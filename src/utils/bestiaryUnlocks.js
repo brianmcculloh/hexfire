@@ -195,7 +195,20 @@ function historyWave(absoluteWave, group) {
 }
 
 /**
- * Fold saved progress and past runs into the permanent unlock record.
+ * The boot state sits in placement on wave 1 before any run exists.
+ * That shell is not progress. A run counts once the player has started or loaded one.
+ * @param {object | null | undefined} gs
+ * @returns {boolean}
+ */
+function liveRunCountsAsProgress(gs) {
+  if (!gs || gs.tutorialMode || gs.gameOver || gs.wave?.isScenario || gs.scenarioMode) return false;
+  if (typeof document !== 'undefined' && document.body?.classList.contains('game-not-started')) return false;
+  return !!(gs.wave?.isPlacementPhase || gs.wave?.isActive);
+}
+
+/**
+ * Fold the furthest career progress into the permanent unlock record.
+ * A new run never shrinks this. The pre-run menu shell is ignored.
  * @param {object | null | undefined} [gameState]
  * @returns {BestiaryProgress}
  */
@@ -206,10 +219,8 @@ export function prepareBestiaryProgress(gameState) {
   const completed = Math.max(0, Math.floor(Number(gs?.meta?.progression?.bestCompletedWaveGroup) || 0));
   if (completed > 0 && bumpCompleted(completed)) changed = true;
 
-  if (gs && !gs.tutorialMode && !gs.gameOver && !gs.wave?.isScenario && !gs.scenarioMode) {
-    if (gs.wave?.isPlacementPhase || gs.wave?.isActive) {
-      if (bumpReached(gs.waveSystem?.currentWaveGroup, gs.waveSystem?.waveInGroup)) changed = true;
-    }
+  if (liveRunCountsAsProgress(gs)) {
+    if (bumpReached(gs.waveSystem?.currentWaveGroup, gs.waveSystem?.waveInGroup)) changed = true;
   }
 
   for (const entry of readRunHistory()) {
@@ -256,10 +267,16 @@ export function isBestiarySpeechUnlocked(entry, progress) {
   if (html && progress.speeches.has(html)) return true;
   const group = Math.floor(Number(entry?.group) || 0);
   if (group < 1) return false;
-  // Once the next character is visible, every line from this group is open —
-  // including victory, power shouts, and other lines that may never have been shown.
+  // Once the next character is visible, every line from this group is open.
+  // Dialogue is linear, so a finished group cannot leave an earlier reply hidden.
   if (progress.completedGroup >= group || progress.reachedGroup > group) return true;
   if (entry?.kind === 'boss-defeat') return false;
+  if (entry?.kind === 'wave-complete') {
+    const wave = Math.floor(Number(entry.wave) || 0);
+    if (wave < 1) return false;
+    // The reply plays at the end of this wave, before the next wave's placement.
+    return isAtLeast(progress.reachedGroup, progress.reachedWave, group, wave + 1);
+  }
   if (entry?.kind === 'story' || entry?.kind === 'boss-intro' || entry?.kind === 'boss-wave') {
     const wave = Math.floor(Number(entry.wave) || 0);
     if (wave < 1) return false;

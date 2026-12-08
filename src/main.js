@@ -24,6 +24,7 @@ import { PathSystem } from './systems/pathSystem.js';
 import { TowerSystem } from './systems/towerSystem.js';
 import { WaveSystem } from './systems/waveSystem.js';
 import {
+  emptyGroupFeatStreakLog,
   emptyGroupFeatStreaks,
   GROUP_FEAT_IDS,
   GROUP_FEAT_LABELS,
@@ -31,6 +32,7 @@ import {
   getHunterMinFloodsForWaveGroup,
   groupFeatAwardCollectionTooltipHtml,
   hasAnyGroupFeatAwardsThisRun,
+  hasGroupFeatAwardBeenEarnedThisRun,
 } from './systems/groupFeatSystem.js';
 import {
   normalizeMaxFiresExtinguishedByWave,
@@ -69,12 +71,19 @@ import { HeroAbilitySystem } from './systems/heroAbilitySystem.js';
 import { SurvivalHeroSystem } from './systems/survivalHeroSystem.js';
 import { ComboSystem } from './systems/comboSystem.js';
 import { Renderer } from './utils/renderer.js';
+import './utils/fireStylesDev.js'; // Dev-only fire style picker — remove with its file + #settingFireStyle row
 import { InputHandler, CURSOR_DEFAULT, CURSOR_DRAG, CURSOR_PLUS, CURSOR_X, setBodyCursor } from './utils/inputHandler.js';
 import { NotificationSystem, normalizeNotificationLevel, showActionToast } from './utils/notifications.js';
 import { normalizeTooltipLevel, shopOriginalCostNote, shopPriceLockedNote } from './utils/tooltip.js';
-import { saveGame, loadGame, renameSave, deleteSave, hasSaveData, getSaveInfo, warmSaveListSummaries, applyLoadedState, repairStoredSave, stripDungeonEntrancesFromStoredSave, saveTutorialState, loadTutorialState, clearTutorialState, formatTimestamp } from './utils/saveLoad.js';
+import { saveGame, loadGame, renameSave, deleteSave, hasSaveData, getSaveInfo, getMostRecentSaveSlot, warmSaveListSummaries, applyLoadedState, repairStoredSave, stripDungeonEntrancesFromStoredSave, saveTutorialState, loadTutorialState, clearTutorialState, formatTimestamp } from './utils/saveLoad.js';
 import { setLocalStorageItemWithRetry, trimLeaderboard, trimRunHistory } from './utils/localStorageQuota.js';
-import { submitFeedbackReport } from './utils/feedbackReport.js';
+import {
+  submitFeedbackReport,
+  saveFeedbackInboxEntry,
+  updateFeedbackInboxEntry,
+  loadFeedbackInbox,
+  clearFeedbackInbox,
+} from './utils/feedbackReport.js';
 import { initTowerStatusPanel, syncMapTowersScrollMaxHeight } from './utils/towerStatusPanel.js';
 import { initSentinelModeUI } from './utils/sentinelModeUI.js';
 import { initPerimeterModeUI } from './utils/perimeterModeUI.js';
@@ -88,8 +97,8 @@ import {
 } from './utils/tokenVoucherUI.js';
 import { attachAutoShieldsButton, initAutoShieldsUI } from './utils/autoShieldsUI.js';
 import { attachAutoSuppressionButton, initAutoSuppressionUI } from './utils/autoSuppressionUI.js';
-import { fetchLeaderboard, submitRunScore, flushPendingLeaderboardSubmit, getLeaderboardSubmitSkipReason, resetAllLeaderboards } from './utils/leaderboard.js';
-import { flushPendingBetaSubmit, installBetaPageHide, submitBetaTelemetry } from './utils/betaTelemetry.js';
+import { fetchLeaderboard, fetchRivalStandings, submitRunScore, flushPendingLeaderboardSubmit, getLeaderboardSubmitSkipReason, resetAllLeaderboards, describeLeaderboardResult, registerPlayer, lookupFriendCode, addRival, removeRival, getRivalList, getCachedFriendCode } from './utils/leaderboard.js';
+import { flushPendingBetaSubmit, installBetaPageHide, submitBetaFeedback, submitBetaTelemetry } from './utils/betaTelemetry.js';
 import { openBetaAnalysisModal, wireBetaAnalysisModal } from './utils/betaAnalysisUI.js';
 import { GameLoop } from './gameLoop.js';
 import {
@@ -100,7 +109,8 @@ import {
   migrateRunHistoryStorage,
 } from './systems/runStatsSystem.js';
 import { buildRunHighlightsHtml, collectRunHighlights, playRunHighlightsReveal } from './utils/runHighlights.js';
-import { openAchievementsModal } from './systems/achievementSystem.js';
+import { cancelMomentReel, playMomentReel, resetRunMoments } from './utils/runMoments.js';
+import { debugUnlockRandomAchievement, openAchievementsModal, resetAchievements } from './systems/achievementSystem.js';
 import {
   getPerfectWaveCount,
   getStarRatingHudTooltipHtml,
@@ -117,8 +127,21 @@ import {
   openSpecialtyModal,
   closeSpecialtyModal,
 } from './utils/specialtyUI.js';
+import {
+  handleAwardCollectionClick,
+  handleOpenAccoladesFromCollection,
+  wireAwardRedemptionModal,
+} from './utils/awardRedemptionUI.js';
 import { ensureSpecialtyMilestoneRewards } from './utils/specialtyRewards.js';
 import { wireTowerStatsModal, openTowerStatsModal, closeTowerStatsModal, attachTowerDetailsButton } from './utils/towerStatsUI.js';
+import { mountInfoScreenHero } from './utils/infoScreenHero.js';
+import {
+  wireMenuHubs,
+  syncMenuHubSplashButtons,
+  closeAllMenuHubModals,
+  openMenuNewGameHub,
+  closeMenuNewGameHub,
+} from './utils/menuHubUI.js';
 import { attachTowerSettingsGear } from './utils/towerSettingsShared.js';
 import { wireSuperchargeModal, handleSuperchargerInventoryClick } from './utils/towerSuperchargeUI.js';
 import { grantTreeJuice, handleTreeJuiceInventoryClick, TREE_JUICE_COLOR } from './utils/treeJuiceUI.js';
@@ -126,6 +149,7 @@ import { grantTimepiece, getTimepieceIconSrc, handleTimepieceInventoryClick, TIM
 import { AudioManager } from './utils/audioManager.js';
 import { initTextEffects, processTextWaveElements } from './utils/textEffects.js';
 import { setStoryVortexFxActive } from './utils/storyVortexFx.js';
+import { initMenuHexLattice } from './utils/menuHexLattice.js';
 import { setStorySpawnerFxActive } from './utils/storySpawnerFx.js';
 import { setStoryCollectiblesFxActive } from './utils/storyCollectiblesFx.js';
 import { axialToPixel, pixelToAxial } from './utils/hexMath.js';
@@ -159,6 +183,7 @@ import {
   resetMetaProgression,
   restoreLoadedSaveMetaProgression,
   snapshotLoadedSaveMetaProgression,
+  applyStandardChallengeRules,
   startMetaProgressionRunSnapshot,
   unlockAllMetaProgression,
   unlockMetaProgressionForCompletedWaveGroup,
@@ -177,9 +202,13 @@ import {
   bindWaveRng,
   dailyRunSeed,
   getUtcDateKey,
+  getUtcWeekKey,
   initRunRng,
   installLayoutFingerprintDebug,
+  isSeededChallenge,
   parseSeedParam,
+  syncChallengeModeClass,
+  weeklyRunSeed,
 } from './utils/rng.js';
 import { sanitizeDisplayName, getOrCreatePlayerId } from './utils/platform.js';
 
@@ -331,6 +360,7 @@ const gameState = {
     newlyUnlockedItems: new Set(), // Track items that just unlocked and need visual highlighting
     announcedUnlocks: new Set(), // Discovery UIs already shown this run (level-up card or unlock modal)
     itemRevealsSeen: new Set(), // Legacy save field; intros now show on every grant
+    accoladeTierRewards: null,
   },
   // Town progression
   townLevel: 1,
@@ -352,7 +382,9 @@ const gameState = {
   },
   groupFeatStreaks: emptyGroupFeatStreaks(),
   groupFeatAwardCounts: emptyGroupFeatStreaks(),
+  groupFeatAwardEarnedTotal: emptyGroupFeatStreaks(),
   groupFeatStreakPeaks: emptyGroupFeatStreaks(),
+  groupFeatStreakLog: emptyGroupFeatStreakLog(),
   /** Per dungeon level: 0–1 empty-chance reduction from prior wave-group floods (1% per flood). */
   dungeonEmptyChanceReductionByLevel: {},
   
@@ -755,6 +787,7 @@ function init() {
   });
   installLayoutFingerprintDebug(gameState);
   gameState.submitRunToLeaderboards = submitRunToLeaderboards;
+  gameState.paintLeaderboardSubmitStatus = paintLeaderboardSubmitStatus;
   gameState.submitBetaRun = (outcome) => submitBetaTelemetry(gameState, outcome);
   gameState.archiveFinishedRun = (meta) => appendRunToHistory(gameState.runStats, meta || {});
   void flushPendingLeaderboardSubmit();
@@ -3032,6 +3065,8 @@ const CONFIRM_LABELS = new Set([
   'start game',
   'start',
   'new game',
+  'new run',
+  'start new run',
   'claim',
   'collect',
   'quick save',
@@ -3066,7 +3101,9 @@ function cancelShortcutPriority(btn) {
   ) {
     return 1;
   }
+  if (btn.id === 'closeSettingsBtn') return 2;
   if (label === 'close' || label.startsWith('close ')) return 2;
+  if (label === 'resume' || label.startsWith('resume ')) return 2;
   if (label === 'back' || label.startsWith('back ') || btn.classList.contains('story-back-btn')) return 3;
   if (label === 'skip' || label.startsWith('skip ')) return 4;
   return 0;
@@ -3573,6 +3610,7 @@ function setupKeyboardShortcuts() {
     if (e.key !== 'f' && e.key !== 'F') return;
     if (isTypingShortcutTarget(e.target) || isTypingShortcutTarget(document.activeElement)) return;
     if (document.body.classList.contains('game-not-started')) return;
+    if (document.querySelector('.modal-overlay.active')) return;
     const btn = document.getElementById('gameSpeedBtn');
     if (!btn || window.getComputedStyle(btn).display === 'none') return;
     e.preventDefault();
@@ -3587,6 +3625,7 @@ function setupKeyboardShortcuts() {
       return;
     }
     if (document.body.classList.contains('game-not-started')) return;
+    if (document.querySelector('.modal-overlay.active')) return;
     e.preventDefault();
     setWaterPowerOverlayEnabled(!CONFIG.SHOW_WATER_POWER_OVERLAY, { toast: true });
   });
@@ -3594,6 +3633,7 @@ function setupKeyboardShortcuts() {
   document.addEventListener('keydown', (e) => {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     if (e.code !== 'Space' && e.key !== ' ') return;
+    if (gameState?.momentReel?.playing) return;
     const active = document.activeElement;
     if (active && (
       active.tagName === 'INPUT' ||
@@ -3623,6 +3663,7 @@ function setupKeyboardShortcuts() {
     // F5 is the usual PC quick-save key, but it reloads a browser page. F6 saves; F9 loads.
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     if (e.key !== 'F6' && e.key !== 'F9') return;
+    if (gameState?.momentReel?.playing) return;
     const offer = e.key === 'F6' ? canOfferQuickSave() : canOfferQuickLoad();
     if (!offer) return;
     e.preventDefault();
@@ -3742,6 +3783,75 @@ function bindDataTooltipsIn(root, options = {}) {
     const t = el.getAttribute('data-tooltip');
     if (t) bindTooltipPlainText(el, t, options);
   });
+}
+
+const DEBUG_PANEL_COLLAPSED_STORAGE_KEY = 'hexfire_debug_panel_collapsed';
+
+/** Game tooltips on debug panel controls; reads data-tooltip on hover so collapse btn text can update. */
+function bindDebugPanelDynamicTooltips(root) {
+  if (!root?.querySelectorAll) return;
+  root.querySelectorAll('[data-tooltip]').forEach((el) => {
+    if (el.dataset.debugPanelTooltipBound === '1') return;
+    el.dataset.debugPanelTooltipBound = '1';
+    el.removeAttribute('title');
+    el.addEventListener('mouseenter', (e) => {
+      const text = el.getAttribute('data-tooltip');
+      if (!text) return;
+      const tooltipContent = `<div style="color: #FFFFFF; font-size: 13px; line-height: 1.5;">${escapeTooltipText(text)}</div>`;
+      gameState?.inputHandler?.tooltipSystem?.show(tooltipContent, e.clientX, e.clientY, { allowInTutorial: true });
+    });
+    el.addEventListener('mouseleave', () => {
+      gameState?.inputHandler?.tooltipSystem?.hide();
+    });
+    el.addEventListener('mousemove', (e) => {
+      const ts = gameState?.inputHandler?.tooltipSystem;
+      if (ts?.currentContent) ts.updateMousePosition(e.clientX, e.clientY);
+    });
+  });
+}
+
+function wireDebugPanelChrome() {
+  const panel = document.getElementById('debugWaveSelectorPanel');
+  if (!panel) return;
+
+  bindDebugPanelDynamicTooltips(panel);
+
+  const collapseBtn = document.getElementById('debugPanelCollapseBtn');
+  const applyCollapsed = (collapsed) => {
+    panel.classList.toggle('debug-panel--collapsed', collapsed);
+    if (collapseBtn) {
+      collapseBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      collapseBtn.textContent = collapsed ? '▸' : '▾';
+      collapseBtn.setAttribute(
+        'data-tooltip',
+        collapsed
+          ? 'Expand the debug panel to show all cheats and tools.'
+          : 'Collapse the debug panel to show only the header.'
+      );
+    }
+  };
+
+  let collapsed = false;
+  try {
+    collapsed = sessionStorage.getItem(DEBUG_PANEL_COLLAPSED_STORAGE_KEY) === '1';
+  } catch (e) {
+    collapsed = false;
+  }
+  applyCollapsed(collapsed);
+
+  if (collapseBtn && !collapseBtn.dataset.debugCollapseWired) {
+    collapseBtn.dataset.debugCollapseWired = '1';
+    collapseBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      collapsed = !panel.classList.contains('debug-panel--collapsed');
+      applyCollapsed(collapsed);
+      try {
+        sessionStorage.setItem(DEBUG_PANEL_COLLAPSED_STORAGE_KEY, collapsed ? '1' : '0');
+      } catch (err) {
+        // ignore private mode
+      }
+    });
+  }
 }
 
 /** @returns {string} */
@@ -4069,6 +4179,7 @@ function setupUI() {
   // Show splash screen on initial page load
   openSplashScreen(false); // false = initial load (hide save/close)
   void promptDisplayNameIfNeeded();
+  installActiveRunLeaveSave();
 }
 
 function positionLeftOverlayToggle() {
@@ -4144,9 +4255,6 @@ function setupScenarioModals() {
   const settingsModal = document.getElementById('settingsModal');
   const saveGameBtn = document.getElementById('saveGameBtn');
   const splashNewGameBtn = document.getElementById('splashNewGameBtn');
-  const splashLoadGameBtn = document.getElementById('splashLoadGameBtn');
-  const splashLoadScenarioBtn = document.getElementById('splashLoadScenarioBtn');
-  const splashSettingsBtn = document.getElementById('splashSettingsBtn');
   const closeSettingsBtn = document.getElementById('closeSettingsBtn');
   
   if (saveGameBtn) {
@@ -4157,114 +4265,139 @@ function setupScenarioModals() {
     });
   }
   
-  if (splashNewGameBtn) {
-    splashNewGameBtn.addEventListener('click', async () => {
-      const isActiveRun = !document.body.classList.contains('game-not-started') && !gameState.gameOver;
-      if (isActiveRun) {
-        const confirmed = await showConfirmModal({
-          title: 'Start New Game?',
-          message: 'This will abandon your current run and start over. Are you sure?',
-          confirmText: 'New Game',
-          cancelText: 'Cancel',
-          confirmButtonClass: 'cta-purple',
-          confirmButtonIcon: 'assets/images/ui/icon-new-game.png',
-        });
-        if (!confirmed) return;
-      }
-
-      if (window.AudioManager) window.AudioManager.playSFX('new_game');
-      closeSplashScreen();
-      startNewGame();
-    });
-  }
-
-  const splashDailyChallengeBtn = document.getElementById('splashDailyChallengeBtn');
-  if (splashDailyChallengeBtn) {
-    splashDailyChallengeBtn.addEventListener('click', async () => {
-      const isActiveRun = !document.body.classList.contains('game-not-started') && !gameState.gameOver;
-      if (isActiveRun) {
-        const confirmed = await showConfirmModal({
-          title: 'Start Daily Challenge?',
-          message: 'This will abandon your current run and start today\'s seeded challenge. Are you sure?',
-          confirmText: 'Daily Challenge',
-          cancelText: 'Cancel',
-          confirmButtonClass: 'cta-yellow',
-          confirmButtonIcon: 'assets/images/ui/icon-trophy.png',
-        });
-        if (!confirmed) return;
-      }
-      if (window.AudioManager) window.AudioManager.playSFX('new_game');
-      closeSplashScreen();
-      startNewGame({ mode: 'daily' });
-    });
-  }
-  
-  if (splashLoadGameBtn) {
-    splashLoadGameBtn.addEventListener('click', (e) => {
-      // Don't allow clicking if disabled
-      if (splashLoadGameBtn.disabled) {
-        e.preventDefault();
-        e.stopPropagation();
-        return;
-      }
-      e.preventDefault();
-      e.stopPropagation();
-      // Don't close splash - just open the load game modal
-      // Splash will close when a game is actually loaded
-      void openLoadGameModal();
-    });
-  }
-  
-  if (splashLoadScenarioBtn) {
-    splashLoadScenarioBtn.addEventListener('click', () => {
-      // Don't close splash - just open the load scenario modal
-      // Splash will close when a scenario is actually loaded
-      openLoadScenarioModal();
-    });
-  }
-  
-  const splashShowTutorialBtn = document.getElementById('splashShowTutorialBtn');
-  if (splashShowTutorialBtn) {
-    splashShowTutorialBtn.addEventListener('click', async () => {
-      const isGameStarted = !document.body.classList.contains('game-not-started');
-      if (isGameStarted) {
-        const confirmed = await showConfirmModal({
-          title: 'Show Tutorial?',
-          message: 'This will automatically save your current game and open the tutorial. Your progress will be restored when you exit the tutorial.',
-          confirmText: 'Show Tutorial',
-          cancelText: 'Cancel',
-          confirmButtonClass: 'cta-orange',
-          confirmButtonIcon: 'assets/images/misc/torch.png',
-        });
-        if (confirmed) {
-          closeSplashScreen();
-          await enterTutorialMode({ restoreOnExit: true });
-        }
-      } else {
-        closeSplashScreen();
-        startNewGame({ skipStoryAndEnterTutorial: true });
-      }
-    });
-  }
-  
-  const splashLeaderboardBtn = document.getElementById('splashLeaderboardBtn');
-  if (splashLeaderboardBtn) {
-    splashLeaderboardBtn.addEventListener('click', () => {
-      openLeaderboardModal();
-    });
-  }
-  
-  document.getElementById('splashAchievementsBtn')?.addEventListener('click', () => {
+  document.getElementById('splashContinueBtn')?.addEventListener('click', async () => {
+    const slot = await getMostRecentSaveSlot();
+    if (slot === undefined) return;
     if (window.AudioManager) window.AudioManager.playSFX('button1');
-    openAchievementsModal();
+    await commitLoadedGame(slot);
   });
 
-  if (splashSettingsBtn) {
-    splashSettingsBtn.addEventListener('click', () => {
-      // Don't close splash screen - just open settings modal on top
-      openSettingsModalInner();
+  const confirmReplaceContinueRunIfNeeded = async () => {
+    const pausedMenu = document.getElementById('settingsModal')?.classList.contains('splash-screen--paused');
+    if (pausedMenu) return true;
+    const continueBtn = document.getElementById('splashContinueBtn');
+    if (!continueBtn || continueBtn.style.display === 'none') return true;
+    const slot = await getMostRecentSaveSlot();
+    if (slot === undefined) return true;
+    return showConfirmModal({
+      title: 'Start a new run?',
+      message:
+        'This ends your current run for Continue Run. Manual save slots are not deleted. After you begin, Continue Run will resume this new run—not the one saved now.',
+      confirmText: 'Start New Run',
+      cancelText: 'Cancel',
+      confirmButtonClass: 'cta-purple',
+      confirmButtonIcon: 'assets/images/ui/icon-new-game.png',
     });
+  };
+
+  const handleSplashNewGameMenu = async () => {
+    const isActiveRun = !document.body.classList.contains('game-not-started') && !gameState.gameOver;
+    if (isActiveRun) {
+      const confirmed = await showConfirmModal({
+        title: 'Start New Run?',
+        message:
+          'This abandons your current run. Manual save slots are kept. Continue Run will point at your next new run once you start it.',
+        confirmText: 'Start New Run',
+        cancelText: 'Cancel',
+        confirmButtonClass: 'cta-purple',
+        confirmButtonIcon: 'assets/images/ui/icon-new-game.png',
+      });
+      if (!confirmed) return;
+    } else if (!(await confirmReplaceContinueRunIfNeeded())) {
+      return;
+    }
+    if (window.AudioManager) window.AudioManager.playSFX('button1');
+    openMenuNewGameHub();
+  };
+
+  const startCampaignFromNewGameHub = () => {
+    if (window.AudioManager) window.AudioManager.playSFX('new_game');
+    closeMenuNewGameHub();
+    closeSplashScreen();
+    startNewGame();
+  };
+
+  const openScenarioFromNewGameHub = () => {
+    if (window.AudioManager) window.AudioManager.playSFX('button1');
+    closeMenuNewGameHub();
+    openLoadScenarioModal();
+  };
+
+  if (splashNewGameBtn) {
+    splashNewGameBtn.addEventListener('click', () => void handleSplashNewGameMenu());
   }
+  document.querySelectorAll('[data-splash-new-game]').forEach((btn) => {
+    btn.addEventListener('click', () => void handleSplashNewGameMenu());
+  });
+  document.getElementById('newGameCampaignBtn')?.addEventListener('click', () => startCampaignFromNewGameHub());
+  document.getElementById('newGameScenarioBtn')?.addEventListener('click', () => openScenarioFromNewGameHub());
+
+  const startSplashDailyChallenge = () => void startChallengeFromMenu('daily');
+  const splashDailyChallengeBtn = document.getElementById('splashDailyChallengeBtn');
+  if (splashDailyChallengeBtn) {
+    splashDailyChallengeBtn.addEventListener('click', startSplashDailyChallenge);
+  }
+  document.querySelectorAll('[data-splash-daily-challenge]').forEach((btn) => {
+    btn.addEventListener('click', startSplashDailyChallenge);
+  });
+  
+  const openSplashLoadGame = (e, btn) => {
+    if (btn.disabled) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    void openLoadGameModal();
+  };
+  document.querySelectorAll('[data-splash-load-game]').forEach((btn) => {
+    btn.addEventListener('click', (e) => openSplashLoadGame(e, btn));
+  });
+
+  const openSplashLoadScenario = () => openLoadScenarioModal();
+  document.querySelectorAll('[data-splash-load-scenario]').forEach((btn) => {
+    btn.addEventListener('click', openSplashLoadScenario);
+  });
+
+  const handleSplashTutorial = async () => {
+    const isGameStarted = !document.body.classList.contains('game-not-started');
+    if (isGameStarted) {
+      const confirmed = await showConfirmModal({
+        title: 'Open Tutorial?',
+        message: 'This saves your current run, then opens the tutorial. Your run comes back when you leave the tutorial.',
+        confirmText: 'Tutorial',
+        cancelText: 'Cancel',
+        confirmButtonClass: 'cta-orange',
+        confirmButtonIcon: 'assets/images/misc/torch.png',
+      });
+      if (confirmed) {
+        closeSplashScreen();
+        await enterTutorialMode({ restoreOnExit: true });
+      }
+    } else {
+      closeSplashScreen();
+      startNewGame({ skipStoryAndEnterTutorial: true });
+    }
+  };
+  document.querySelectorAll('[data-splash-tutorial]').forEach((btn) => {
+    btn.addEventListener('click', () => void handleSplashTutorial());
+  });
+
+  const openSplashLeaderboard = () => openLeaderboardModal();
+  const splashLeaderboardBtn = document.getElementById('splashLeaderboardBtn');
+  if (splashLeaderboardBtn) {
+    splashLeaderboardBtn.addEventListener('click', openSplashLeaderboard);
+  }
+  document.querySelectorAll('[data-splash-leaderboard]').forEach((btn) => {
+    btn.addEventListener('click', openSplashLeaderboard);
+  });
+  document.getElementById('closeControlsBtn')?.addEventListener('click', () => {
+    closeControlsModal();
+  });
+  document.getElementById('controlsModal')?.addEventListener('click', (e) => {
+    if (e.target?.id === 'controlsModal') closeControlsModal();
+  });
   
   if (closeSettingsBtn) {
     closeSettingsBtn.addEventListener('click', () => {
@@ -4414,12 +4547,6 @@ function setupScenarioModals() {
   const openMetaProgressionBtn = document.getElementById('openMetaProgressionBtn');
   const closeMetaProgressionBtn = document.getElementById('closeMetaProgressionBtn');
   const metaProgressionModal = document.getElementById('metaProgressionModal');
-  const openTowerStatsFromAdvancedBtn = document.getElementById('openTowerStatsFromAdvancedBtn');
-  if (openTowerStatsFromAdvancedBtn) {
-    openTowerStatsFromAdvancedBtn.addEventListener('click', () => {
-      openTowerStatsModal(gameState);
-    });
-  }
   if (openMetaProgressionBtn) {
     openMetaProgressionBtn.addEventListener('click', () => {
       openMetaProgressionModal();
@@ -4435,6 +4562,38 @@ function setupScenarioModals() {
       if (e.target === metaProgressionModal) {
         closeMetaProgressionModal();
       }
+    });
+  }
+
+  const openBugInboxBtn = document.getElementById('openBugInboxBtn');
+  if (openBugInboxBtn) {
+    openBugInboxBtn.addEventListener('click', () => {
+      openBugInboxModal();
+    });
+  }
+  const closeBugInboxBtn = document.getElementById('closeBugInboxBtn');
+  if (closeBugInboxBtn) {
+    closeBugInboxBtn.addEventListener('click', () => closeBugInboxModal());
+  }
+  const clearBugInboxBtn = document.getElementById('clearBugInboxBtn');
+  if (clearBugInboxBtn) {
+    clearBugInboxBtn.addEventListener('click', async () => {
+      const confirmed = await showConfirmModal({
+        title: 'Clear bug inbox?',
+        message: 'This removes reports saved on this browser. Emails already sent are not affected.',
+        confirmText: 'Clear inbox',
+        cancelText: 'Cancel',
+        confirmButtonClass: 'cta-red',
+      });
+      if (!confirmed) return;
+      clearFeedbackInbox();
+      renderBugInbox();
+    });
+  }
+  const bugInboxModal = document.getElementById('bugInboxModal');
+  if (bugInboxModal) {
+    bugInboxModal.addEventListener('click', (e) => {
+      if (e.target === bugInboxModal) closeBugInboxModal();
     });
   }
 
@@ -4461,9 +4620,16 @@ function setupScenarioModals() {
 
   wireRunHistoryModal();
   wireLoreModal();
+  wireMenuHubs(gameState, {
+    openSettingsModalInner,
+    openControlsModal,
+    openFeedbackModal,
+    refreshChallengeMenuStatus,
+  });
   wireBetaAnalysisModal();
   wireMapProgressionModal(gameState, bindTooltipPlainText);
   wireSpecialtyModal(gameState);
+  wireAwardRedemptionModal(gameState);
   wireTowerStatsModal(gameState, bindTooltipPlainText);
   wireSuperchargeModal(gameState);
 
@@ -4481,6 +4647,24 @@ function setupScenarioModals() {
       closeFeedbackModal();
     });
   }
+  document.querySelectorAll('.feedback-kind-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.feedback-kind-btn').forEach((other) => {
+        const on = other === btn;
+        other.classList.toggle('is-selected', on);
+        other.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      const textarea = document.getElementById('feedbackMessageInput');
+      if (textarea) {
+        const kind = btn.dataset.feedbackKind;
+        textarea.placeholder = kind === 'idea'
+          ? 'What would you like to see?'
+          : kind === 'other'
+            ? 'Anything else on your mind?'
+            : 'What broke, and what were you doing?';
+      }
+    });
+  });
   if (sendFeedbackBtn) {
     sendFeedbackBtn.addEventListener('click', async () => {
       const textarea = document.getElementById('feedbackMessageInput');
@@ -4493,24 +4677,34 @@ function setupScenarioModals() {
         }
         return;
       }
+      const kind = document.querySelector('.feedback-kind-btn.is-selected')?.dataset.feedbackKind || 'bug';
       const cancelBtn = document.getElementById('cancelFeedbackModalBtn');
       const prevSendLabel = sendFeedbackBtn.textContent;
       sendFeedbackBtn.disabled = true;
       if (cancelBtn) cancelBtn.disabled = true;
       sendFeedbackBtn.textContent = 'Sending…';
+      const inboxId = saveFeedbackInboxEntry({ kind, message: msg, gameState, status: 'sending' });
       try {
-        await submitFeedbackReport(gameState, msg);
+        const [email, central] = await Promise.allSettled([
+          submitFeedbackReport(gameState, msg, kind),
+          submitBetaFeedback(gameState, msg, kind),
+        ]);
+        if (email.status === 'rejected' && !(central.status === 'fulfilled' && central.value?.ok)) {
+          throw email.reason;
+        }
+        updateFeedbackInboxEntry(inboxId, { status: 'sent' });
         if (textarea) textarea.value = '';
         closeFeedbackModal();
         const showSuccessToast = () => {
           if (gameState.notificationSystem) {
-            gameState.notificationSystem.showToast('Feedback successfully submitted. Thank you!', 4500, 'positive');
+            gameState.notificationSystem.showToast('Sent. A copy is in Bug Inbox under Options → Support.', 4500, 'positive');
           } else {
-            window.alert('Feedback successfully submitted. Thank you!');
+            window.alert('Feedback sent. A copy is in Bug Inbox.');
           }
         };
         setTimeout(showSuccessToast, 80);
       } catch (err) {
+        updateFeedbackInboxEntry(inboxId, { status: 'failed' });
         const m = err && err.message ? err.message : String(err);
         if (gameState.notificationSystem) {
           gameState.notificationSystem.showToast(m, 5000, 'negative', { critical: true });
@@ -4662,6 +4856,20 @@ function setupScenarioModals() {
   if (leaderboardRefreshBtn) {
     leaderboardRefreshBtn.addEventListener('click', () => openLeaderboardModal({ forceRefresh: true }));
   }
+  document.getElementById('leaderboardPlayBtn')?.addEventListener('click', () => {
+    const mode = leaderboardActiveBoard === 'weekly' ? 'weekly' : 'daily';
+    void startChallengeFromMenu(mode);
+  });
+  document.getElementById('leaderboardRivalForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    void submitRivalCode();
+  });
+  document.getElementById('leaderboardList')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-remove-rival]');
+    if (!btn) return;
+    removeRival(btn.dataset.removeRival);
+    void openLeaderboardModal({ board: 'rivals', forceRefresh: true });
+  });
   document.querySelectorAll('.leaderboard-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
       openLeaderboardModal({ board: btn.dataset.board, forceRefresh: true });
@@ -4733,24 +4941,28 @@ function hasAnySaves() {
 /**
  * Update the Load Game button state based on available saves
  */
-function updateLoadGameButtonState() {
-  const splashLoadGameBtn = document.getElementById('splashLoadGameBtn');
-  if (!splashLoadGameBtn) return;
-  
-  warmSaveListSummaries();
-  const hasSaves = hasAnySaves();
-  
+function applyLoadGameSplashButtonState(btn, hasSaves) {
+  if (!btn) return;
   if (hasSaves) {
-    splashLoadGameBtn.disabled = false;
-    splashLoadGameBtn.classList.remove('disabled');
-    splashLoadGameBtn.style.opacity = '1';
-    splashLoadGameBtn.style.cursor = 'var(--cursor-default)';
+    btn.disabled = false;
+    btn.classList.remove('disabled');
+    btn.style.opacity = '1';
+    btn.style.cursor = 'var(--cursor-default)';
   } else {
-    splashLoadGameBtn.disabled = true;
-    splashLoadGameBtn.classList.add('disabled');
-    splashLoadGameBtn.style.opacity = '0.5';
-    splashLoadGameBtn.style.cursor = 'not-allowed';
+    btn.disabled = true;
+    btn.classList.add('disabled');
+    btn.style.opacity = '0.5';
+    btn.style.cursor = 'not-allowed';
   }
+}
+
+function updateLoadGameButtonState() {
+  warmSaveListSummaries();
+  void updateContinueRunButton();
+  const hasSaves = hasAnySaves();
+  document.querySelectorAll('[data-splash-load-game]').forEach((btn) => {
+    applyLoadGameSplashButtonState(btn, hasSaves);
+  });
 }
 
 // Track if game was paused before opening splash (to prevent auto-resume on close)
@@ -4998,6 +5210,83 @@ function resumeGameAfterModalClose({ withAudio = false } = {}) {
   else resumeGameSilently();
 }
 
+const SPLASH_TAGLINE_MENU = 'A water vs. fire tower defense adventure.';
+
+function setSplashTagline(text) {
+  const line = document.getElementById('splashTaglineText');
+  if (line) line.textContent = text;
+}
+
+function setCloseSettingsLabel(text) {
+  const label = document.getElementById('closeSettingsBtnLabel');
+  const icon = document.querySelector('#closeSettingsBtn .splash-btn-icon-back');
+  if (label) label.textContent = text;
+  if (icon) icon.hidden = text !== 'Back';
+}
+
+function syncSplashMenuCopy(fromMenu) {
+  const modal = document.getElementById('settingsModal');
+  const runNote = document.getElementById('splashRunNote');
+  const continueBtn = document.getElementById('splashContinueBtn');
+  modal?.classList.toggle('splash-screen--paused', !!fromMenu);
+  if (runNote) runNote.hidden = !!fromMenu;
+  if (fromMenu && continueBtn) continueBtn.style.display = 'none';
+  syncMenuHubSplashButtons(fromMenu);
+  if (!fromMenu) {
+    setSplashTagline(SPLASH_TAGLINE_MENU);
+    setCloseSettingsLabel('Resume');
+    void updateContinueRunButton();
+    return;
+  }
+  const alreadyPaused = !!wasGamePausedBeforeSplash;
+  setCloseSettingsLabel(alreadyPaused ? 'Back' : 'Resume');
+  setSplashTagline(alreadyPaused
+    ? 'This run was already paused. Back closes this menu and leaves the wave paused.'
+    : 'This run is paused. Resume returns you to the current wave. Save Game keeps the run.');
+}
+
+/** Show Continue Run on the front menu when a save exists. Hidden during a live run. */
+async function updateContinueRunButton() {
+  const btn = document.getElementById('splashContinueBtn');
+  if (!btn) return;
+  const pausedMenu = document.getElementById('settingsModal')?.classList.contains('splash-screen--paused');
+  if (pausedMenu) {
+    btn.style.display = 'none';
+    return;
+  }
+  const slot = await getMostRecentSaveSlot();
+  if (document.getElementById('settingsModal')?.classList.contains('splash-screen--paused')) {
+    btn.style.display = 'none';
+    return;
+  }
+  btn.style.display = slot === undefined ? 'none' : 'flex';
+}
+
+let activeRunLeaveSaveStarted = false;
+
+/** Write the live run on refresh or close, so Continue Run loads where the player left off. */
+function installActiveRunLeaveSave() {
+  window.addEventListener('pagehide', () => {
+    if (document.body.classList.contains('game-not-started')) return;
+    if (!gameState || gameState.gameOver || gameState.tutorialMode) return;
+    if (activeRunLeaveSaveStarted) return;
+    activeRunLeaveSaveStarted = true;
+    void saveGame(gameState, null).finally(() => {
+      activeRunLeaveSaveStarted = false;
+    });
+  });
+}
+
+function openControlsModal() {
+  const modal = document.getElementById('controlsModal');
+  if (modal) openModalOverlay(modal);
+}
+
+function closeControlsModal() {
+  const modal = document.getElementById('controlsModal');
+  if (modal) closeModalOverlay(modal);
+}
+
 /**
  * Open splash screen / main menu
  * @param {boolean} fromMenu - If true, shows save/close buttons. If false (initial load), hides them.
@@ -5015,39 +5304,32 @@ function openSplashScreen(fromMenu = false) {
   const settingsModal = document.getElementById('settingsModal');
   const saveGameBtn = document.getElementById('saveGameBtn');
   const closeSettingsBtn = document.getElementById('closeSettingsBtn');
-  const splashShowTutorialBtn = document.getElementById('splashShowTutorialBtn');
   
   if (settingsModal) {
     openModalOverlay(settingsModal);
     
-    // Show or hide save/close buttons and Show tutorial based on context
+    // Show or hide save/close buttons based on context
     if (fromMenu) {
-      // From menu button - show save, close, and Show tutorial buttons
       if (saveGameBtn) {
         saveGameBtn.style.display = 'flex';
       }
       if (closeSettingsBtn) {
         closeSettingsBtn.style.display = 'flex';
       }
-      if (splashShowTutorialBtn) {
-        splashShowTutorialBtn.style.display = '';
-      }
     } else {
-      // Initial load - hide save, close, and Show tutorial buttons
       if (saveGameBtn) {
         saveGameBtn.style.display = 'none';
       }
       if (closeSettingsBtn) {
         closeSettingsBtn.style.display = 'none';
       }
-      if (splashShowTutorialBtn) {
-        splashShowTutorialBtn.style.display = 'none';
-      }
     }
+    syncSplashMenuCopy(fromMenu);
   }
   
   // Update Load Game button state
   updateLoadGameButtonState();
+  void refreshChallengeMenuStatus();
 }
 
 /**
@@ -5059,10 +5341,18 @@ function closeSplashScreen() {
     window.AudioManager.unlockAudio();
   }
   const finishCloseSplash = () => {
+    closeAllMenuHubModals();
+    closeSettingsModalInner();
+    const advancedSettingsModal = document.getElementById('advancedSettingsModal');
+    if (advancedSettingsModal?.classList.contains('active')) {
+      closeModalOverlay(advancedSettingsModal);
+    }
+    closeControlsModal();
     closeSaveGameModal(true);
     closeLoadGameModal();
     closeLoadScenarioModal();
     closeFeedbackModal();
+    syncSplashMenuCopy(false);
     // Mid-wave loads stay paused until Resume. Leave loadedWithActiveWave set so
     // repair and other tools cannot auto-resume a wave the player has not started.
     if (!gameState.loadedWithActiveWave && !wasGamePausedBeforeSplash && !gameState.pausedByPlayer && window.gameLoop?.isPaused) {
@@ -5166,7 +5456,10 @@ function renderMetaProgressionGallery() {
 function openMetaProgressionModal() {
   renderMetaProgressionGallery();
   const modal = document.getElementById('metaProgressionModal');
-  if (modal) openModalOverlay(modal);
+  if (modal) {
+    openModalOverlay(modal);
+    mountInfoScreenHero(modal, 'unlocks');
+  }
 }
 
 function closeMetaProgressionModal() {
@@ -5180,6 +5473,7 @@ function syncSplashGameVersion() {
     el.textContent = `v${CONFIG.GAME_VERSION}`;
   }
   populateSplashEmbers();
+  initMenuHexLattice();
 }
 
 function populateSplashEmbers() {
@@ -5205,21 +5499,115 @@ function populateSplashEmbers() {
   host.appendChild(frag);
 }
 
+function escapeUpdateLog(text) {
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+/** Headings and bullets from update-log.md. Anything else stays a paragraph. */
+function renderUpdateLogMarkdown(markdown) {
+  const lines = String(markdown || '').replace(/\r\n/g, '\n').split('\n');
+  const parts = [];
+  let list = [];
+  const flushList = () => {
+    if (!list.length) return;
+    parts.push(`<ul>${list.map((item) => `<li>${item}</li>`).join('')}</ul>`);
+    list = [];
+  };
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) {
+      flushList();
+      continue;
+    }
+    if (line.startsWith('### ')) {
+      flushList();
+      parts.push(`<h4>${escapeUpdateLog(line.slice(4))}</h4>`);
+    } else if (line.startsWith('## ')) {
+      flushList();
+      parts.push(`<h3>${escapeUpdateLog(line.slice(3))}</h3>`);
+    } else if (line.startsWith('# ')) {
+      flushList();
+      parts.push(`<h2>${escapeUpdateLog(line.slice(2))}</h2>`);
+    } else if (line.startsWith('- ') || line.startsWith('* ')) {
+      list.push(escapeUpdateLog(line.slice(2)));
+    } else {
+      flushList();
+      parts.push(`<p>${escapeUpdateLog(line)}</p>`);
+    }
+  }
+  flushList();
+  return parts.join('');
+}
+
 async function loadUpdateLogIntoPanel() {
   const body = document.getElementById('updateLogBody');
   if (!body) return;
+  body.classList.remove('is-rich');
   body.textContent = 'Loading…';
   try {
     const res = await fetch(UPDATE_LOG_URL);
     if (!res.ok) throw new Error(res.statusText || String(res.status));
-    body.textContent = await res.text();
+    body.innerHTML = renderUpdateLogMarkdown(await res.text());
+    body.classList.add('is-rich');
   } catch (err) {
     const msg = err && err.message ? err.message : String(err);
+    body.classList.remove('is-rich');
     body.textContent =
       `# Hexfire update log\n\n## ${CONFIG.GAME_VERSION}\n\n` +
       `- Could not load update-log.md (${msg}).\n` +
       `- Fallback: initial build and ongoing changes are tracked in update-log.md at the project root.`;
   }
+}
+
+function renderBugInbox() {
+  const list = document.getElementById('bugInboxList');
+  const detail = document.getElementById('bugInboxDetail');
+  if (!list || !detail) return;
+  const entries = loadFeedbackInbox();
+  if (!entries.length) {
+    list.innerHTML = '<p class="bug-inbox-empty">No reports from this browser yet.</p>';
+    detail.textContent = 'Send feedback and a copy lands here.';
+    return;
+  }
+  list.innerHTML = entries.map((entry) => {
+    const when = new Date(entry.at).toLocaleString(undefined, {
+      month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+    });
+    const where = entry.group ? ` · G${entry.group}` : '';
+    const wave = entry.wave ? ` W${entry.wave}` : '';
+    return `<button type="button" class="bug-inbox-item" data-inbox-id="${entry.id}">
+      <span class="bug-inbox-item-meta">${entry.kind || 'note'} · ${entry.status || 'sent'} · v${entry.version || '?'}${where}${wave}</span>
+      <span class="bug-inbox-item-when">${when}</span>
+    </button>`;
+  }).join('');
+  const show = (id) => {
+    const entry = loadFeedbackInbox().find((row) => row.id === id);
+    list.querySelectorAll('.bug-inbox-item').forEach((btn) => {
+      btn.classList.toggle('is-selected', btn.dataset.inboxId === id);
+    });
+    detail.textContent = entry
+      ? `${entry.message}\n\n— ${entry.status || 'sent'} · v${entry.version || '?'}`
+      : 'Select a report.';
+  };
+  list.querySelectorAll('.bug-inbox-item').forEach((btn) => {
+    btn.addEventListener('click', () => show(btn.dataset.inboxId));
+  });
+  show(entries[0].id);
+}
+
+function openBugInboxModal() {
+  const modal = document.getElementById('bugInboxModal');
+  if (!modal) return;
+  renderBugInbox();
+  openModalOverlay(modal);
+}
+
+function closeBugInboxModal() {
+  const modal = document.getElementById('bugInboxModal');
+  if (modal) closeModalOverlay(modal);
 }
 
 function openUpdateLogModal() {
@@ -5583,6 +5971,7 @@ function persistDisplayName(rawName) {
   saveUserSettings();
   const input = document.getElementById('settingDisplayName');
   if (input) input.value = gameState.meta.displayName;
+  void registerPlayer(gameState.meta.displayName);
 }
 
 function hasChosenDisplayName() {
@@ -5594,7 +5983,7 @@ function hasChosenDisplayName() {
 async function promptDisplayNameIfNeeded() {
   if (hasChosenDisplayName()) return;
   const entered = await showRenameModal('', 'Player Name', {
-    subtitle: 'This name is used on leaderboards and in multiplayer. You can change it anytime in Settings.',
+    subtitle: 'This name is used on leaderboards and friend comparisons. You can change it anytime in Settings.',
     confirmText: 'Save',
     hideCancel: true,
     placeholder: 'Your name',
@@ -6907,10 +7296,13 @@ function setupSettingsControls() {
     });
   }
   
-  // Debug Wave Selector
+  // Debug panel
+  wireDebugPanelChrome();
+
   const debugJumpToWaveBtn = document.getElementById('debugJumpToWaveBtn');
   const debugPlaceAllBtn = document.getElementById('debugPlaceAllBtn');
   const debugGameOverBtn = document.getElementById('debugGameOverBtn');
+  const debugWaveGroupInput = document.getElementById('debugWaveGroupInput');
   const waveNumberInput = document.getElementById('debugWaveNumberInput');
   
   // Limit wave number input to maximum of 5
@@ -6931,6 +7323,15 @@ function setupSettingsControls() {
       }
     });
   }
+
+  const submitDebugWaveJump = () => debugJumpToWaveBtn?.click();
+  [debugWaveGroupInput, waveNumberInput].forEach((input) => {
+    input?.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      submitDebugWaveJump();
+    });
+  });
   
   if (debugJumpToWaveBtn) {
     debugJumpToWaveBtn.addEventListener('click', () => {
@@ -7002,8 +7403,12 @@ function setupSettingsControls() {
       1,
       Math.floor(Number(CONFIG.TOWER_SUPERCHARGE?.tokenCost) || 5)
     );
-    debugSuperchargerBtn.title = `Add +${superchargeGrant} supercharger token${superchargeGrant === 1 ? '' : 's'} (one full supercharge)`;
-    debugSuperchargerBtn.innerHTML = `Supercharger<br>+${superchargeGrant}`;
+    debugSuperchargerBtn.textContent = `Supercharger +${superchargeGrant}`;
+    debugSuperchargerBtn.setAttribute(
+      'data-tooltip',
+      `Add ${superchargeGrant} supercharger token${superchargeGrant === 1 ? '' : 's'} `
+        + '(one full tower supercharge at the current token cost).'
+    );
     debugSuperchargerBtn.addEventListener('click', () => {
       if (!CONFIG.DEBUG_MODE || !gameState?.player) return;
       const prev = Math.max(0, Math.floor(Number(gameState.player.superchargers)) || 0);
@@ -7028,6 +7433,8 @@ function setupSettingsControls() {
   const debugMatchMetaProgressionBtn = document.getElementById('debugMatchMetaProgressionBtn');
   const debugMaxMetaProgressionBtn = document.getElementById('debugMaxMetaProgressionBtn');
   const debugResetScoresBtn = document.getElementById('debugResetScoresBtn');
+  const debugRandomAchievementBtn = document.getElementById('debugRandomAchievementBtn');
+  const debugResetAchievementsBtn = document.getElementById('debugResetAchievementsBtn');
   if (debugPlaceBoxesBtn) {
     debugPlaceBoxesBtn.addEventListener('click', () => {
       placeDebugMysteryBoxes();
@@ -7123,7 +7530,7 @@ function setupSettingsControls() {
       if (!CONFIG.DEBUG_MODE) return;
       const confirmed = await showConfirmModal({
         title: 'Reset All Scores?',
-        message: 'This deletes every daily and all-time leaderboard score from local storage and the live database. This cannot be undone.',
+        message: 'This deletes every daily, weekly, and campaign leaderboard score from local storage and the live database. This cannot be undone.',
         confirmText: 'Yes, Reset',
         cancelText: 'Cancel',
         confirmButtonClass: 'cta-red',
@@ -7140,6 +7547,40 @@ function setupSettingsControls() {
           4000
         );
       }
+    });
+  }
+
+  if (debugRandomAchievementBtn) {
+    debugRandomAchievementBtn.addEventListener('click', () => {
+      if (!CONFIG.DEBUG_MODE) return;
+      const result = debugUnlockRandomAchievement();
+      if (!result) return;
+      const achievementsModal = document.getElementById('achievementsModal');
+      if (achievementsModal?.classList.contains('active')) {
+        openAchievementsModal();
+      }
+      const label = result.replayed ? 'Replay' : 'Unlocked';
+      showActionToast(`${label}: ${result.def.name}`);
+    });
+  }
+
+  if (debugResetAchievementsBtn) {
+    debugResetAchievementsBtn.addEventListener('click', async () => {
+      if (!CONFIG.DEBUG_MODE) return;
+      const confirmed = await showConfirmModal({
+        title: 'Reset Achievements?',
+        message: 'This clears every unlocked achievement and lifetime progress counter from local storage. This cannot be undone.',
+        confirmText: 'Yes, Reset',
+        cancelText: 'Cancel',
+        confirmButtonClass: 'cta-red',
+      });
+      if (!confirmed) return;
+      resetAchievements();
+      const achievementsModal = document.getElementById('achievementsModal');
+      if (achievementsModal?.classList.contains('active')) {
+        openAchievementsModal();
+      }
+      showActionToast('Achievements reset.', 'warning');
     });
   }
 
@@ -7198,6 +7639,11 @@ function setupSettingsControls() {
       let v = parseInt(e.target.value, 10);
       if (isNaN(v)) v = 1;
       e.target.value = Math.max(1, Math.min(99, v));
+    });
+    debugPlayerLevelInput.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      debugSetPlayerLevelBtn?.click();
     });
   }
 
@@ -8085,7 +8531,7 @@ function closeLoadScenarioModal() {
 }
 
 /**
- * Open score leaderboard modal
+ * Daily, weekly, and campaign leaderboards, plus rival comparisons.
  */
 let leaderboardActiveBoard = 'daily';
 
@@ -8095,8 +8541,22 @@ function yesterdayUtcDateKey() {
   return getUtcDateKey(d);
 }
 
+function escapeLeaderboardText(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatStanding(standing, emptyLabel) {
+  if (!standing || standing.score == null) return emptyLabel;
+  const score = Number(standing.score || 0).toLocaleString();
+  return standing.rank ? `#${standing.rank} · ${score}` : score;
+}
+
 function renderLeaderboardEntries(listEl, entries, emptyMessage) {
   const myId = getOrCreatePlayerId();
+  const rivalIds = new Set(getRivalList().map((row) => row.playerId));
   if (!entries.length) {
     listEl.innerHTML = `<p style="color: #aaa; padding: 20px;">${emptyMessage}</p>`;
     return;
@@ -8104,86 +8564,237 @@ function renderLeaderboardEntries(listEl, entries, emptyMessage) {
   listEl.innerHTML = entries.map((entry, i) => {
     const rank = entry.rank || i + 1;
     const scoreStr = Number(entry.score || 0).toLocaleString();
-    const waveLabel = entry.wave ? `W${entry.wave}` : '';
-    const you = entry.playerId && entry.playerId === myId ? ' is-you' : '';
-    const name = String(entry.name || 'Player')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/"/g, '&quot;');
-    return `<div class="leaderboard-entry${you}"><span class="leaderboard-rank">${rank}.</span><span class="leaderboard-name">${name}</span><span class="leaderboard-score">${scoreStr}</span><span class="leaderboard-wave">${waveLabel}</span></div>`;
+    const waveLabel = entry.waveGroup ? `G${entry.waveGroup}` : (entry.wave ? `W${entry.wave}` : '');
+    const classes = ['leaderboard-entry'];
+    if (entry.playerId && entry.playerId === myId) classes.push('is-you');
+    else if (entry.playerId && rivalIds.has(entry.playerId)) classes.push('is-rival');
+    const name = escapeLeaderboardText(entry.name || 'Player');
+    return `<div class="${classes.join(' ')}"><span class="leaderboard-rank">${rank}.</span><span class="leaderboard-name">${name}</span><span class="leaderboard-score">${scoreStr}</span><span class="leaderboard-wave">${waveLabel}</span></div>`;
   }).join('');
+}
+
+function renderRivalStandings(listEl, players) {
+  if (!players.length) {
+    listEl.innerHTML = '<p style="color: #aaa; padding: 20px;">Add a friend code to compare today, this week, and campaign bests.</p>';
+    return;
+  }
+  listEl.innerHTML = players.map((player) => {
+    const name = escapeLeaderboardText(player.name || 'Player');
+    const code = escapeLeaderboardText(player.friendCode || '');
+    return `<div class="leaderboard-rival-card">
+      <div class="leaderboard-rival-head">
+        <strong>${name}</strong>
+        <span>${code}</span>
+        <button type="button" class="leaderboard-text-btn" data-remove-rival="${escapeLeaderboardText(player.playerId)}">Remove</button>
+      </div>
+      <div class="leaderboard-rival-scores">
+        <span>Today ${formatStanding(player.daily, '—')}</span>
+        <span>Week ${formatStanding(player.weekly, '—')}</span>
+        <span>Campaign ${formatStanding(player.alltime, '—')}</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function paintLeaderboardChrome(board) {
+  const playBtn = document.getElementById('leaderboardPlayBtn');
+  const rivalTools = document.getElementById('leaderboardRivalTools');
+  const canPlay = board === 'daily' || board === 'weekly';
+  if (playBtn) {
+    playBtn.hidden = !canPlay;
+    if (board === 'weekly') {
+      playBtn.innerHTML = '<img src="assets/images/ui/icon-trophy.png" alt="" class="splash-btn-icon"> Weekly Challenge';
+    } else if (board === 'daily') {
+      playBtn.innerHTML = '<img src="assets/images/ui/daily.png" alt="" class="splash-btn-icon splash-btn-icon-daily"> Daily Challenge';
+    }
+  }
+  if (rivalTools) rivalTools.hidden = board !== 'rivals';
+  const standingEl = document.getElementById('leaderboardYou');
+  if (standingEl) standingEl.hidden = board === 'rivals';
+  const codeEl = document.getElementById('leaderboardFriendCode');
+  if (codeEl) codeEl.textContent = getCachedFriendCode() || '…';
+}
+
+function describeYourStanding(board, you) {
+  const code = getCachedFriendCode();
+  const codeBit = code ? `Your code ${code}` : 'Your code …';
+  const label = board === 'weekly' ? 'This week' : board === 'alltime' ? 'Campaign' : board === 'yesterday' ? 'Yesterday' : 'Today';
+  if (!you) return `${codeBit} · ${label} not posted`;
+  return `${codeBit} · ${label} ${formatStanding(you, 'not posted')}`;
 }
 
 async function openLeaderboardModal(options = {}) {
   const modal = document.getElementById('leaderboardModal');
   const listEl = document.getElementById('leaderboardList');
   const subtitleEl = document.getElementById('leaderboardSubtitle');
+  const standingEl = document.getElementById('leaderboardYou');
   if (!modal || !listEl) return;
 
+  const allowed = ['daily', 'yesterday', 'weekly', 'alltime', 'rivals'];
   const requested = options.board || leaderboardActiveBoard || 'daily';
-  leaderboardActiveBoard = requested === 'alltime' || requested === 'yesterday' ? requested : 'daily';
-  const isAllTime = leaderboardActiveBoard === 'alltime';
-  const dateKey = leaderboardActiveBoard === 'yesterday' ? yesterdayUtcDateKey() : getUtcDateKey();
-  const fetchBoard = isAllTime ? 'alltime' : 'daily';
+  leaderboardActiveBoard = allowed.includes(requested) ? requested : 'daily';
+  const board = leaderboardActiveBoard;
 
   document.querySelectorAll('.leaderboard-tab').forEach((btn) => {
-    const isActive = btn.dataset.board === leaderboardActiveBoard;
+    const isActive = btn.dataset.board === board;
     btn.classList.toggle('is-active', isActive);
     btn.classList.toggle('cta-yellow', isActive);
     btn.classList.toggle('cta-red', !isActive);
     btn.classList.remove('cta-blue');
     btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
   });
+  paintLeaderboardChrome(board);
 
-  if (isAllTime) {
-    if (subtitleEl) subtitleEl.textContent = 'All-time global high scores';
+  if (board === 'alltime') {
+    if (subtitleEl) subtitleEl.textContent = 'Best campaign score per player. Daily and weekly runs have their own boards.';
+  } else if (board === 'weekly') {
+    if (subtitleEl) subtitleEl.textContent = `This week (UTC ${getUtcWeekKey()}) · one shared seed`;
+  } else if (board === 'rivals') {
+    if (subtitleEl) subtitleEl.textContent = 'Compare friends across today, this week, and campaign.';
   } else {
-    const label = leaderboardActiveBoard === 'yesterday' ? 'Yesterday' : 'Today';
-    if (subtitleEl) subtitleEl.textContent = `${label} (UTC ${dateKey})`;
+    const dateKey = board === 'yesterday' ? yesterdayUtcDateKey() : getUtcDateKey();
+    const label = board === 'yesterday' ? 'Yesterday' : 'Today';
+    if (subtitleEl) subtitleEl.textContent = `${label} (UTC ${dateKey}) · one shared seed`;
   }
+  if (standingEl) standingEl.textContent = describeYourStanding(board, null);
 
   listEl.innerHTML = '<p style="color: #aaa; padding: 20px;">Loading…</p>';
   const alreadyOpen = modal.classList.contains('active');
   openModalOverlay(modal, { skipEnterAnimation: alreadyOpen });
 
+  const displayName = sanitizeDisplayName(gameState.meta?.displayName || '', 'Player');
   try {
-    const payload = await fetchLeaderboard(fetchBoard, isAllTime ? undefined : dateKey);
-    const empty = isAllTime
-      ? 'No all-time scores yet. Finish a campaign or daily run to post one!'
-      : 'No scores for this day yet. Play Daily Challenge to post one!';
+    const registration = registerPlayer(displayName);
+    if (board === 'rivals') {
+      const [payload] = await Promise.all([fetchRivalStandings(), registration]);
+      renderRivalStandings(listEl, payload.players || []);
+      paintLeaderboardChrome(board);
+      if (standingEl) standingEl.textContent = describeYourStanding(board, null);
+      return;
+    }
+    const fetchBoard = board === 'alltime' ? 'alltime' : board === 'weekly' ? 'weekly' : 'daily';
+    const dateKey = board === 'yesterday'
+      ? yesterdayUtcDateKey()
+      : board === 'weekly'
+        ? getUtcWeekKey()
+        : getUtcDateKey();
+    const [payload] = await Promise.all([
+      fetchLeaderboard(fetchBoard, fetchBoard === 'alltime' ? undefined : dateKey),
+      registration,
+    ]);
+    const empty = board === 'alltime'
+      ? 'No campaign scores yet. Finish a run to post one.'
+      : board === 'weekly'
+        ? 'No scores this week yet. Play the weekly challenge to post one.'
+        : 'No scores for this day yet. Play the daily challenge to post one.';
     renderLeaderboardEntries(listEl, payload.entries || [], empty);
-    if (!isAllTime && subtitleEl) {
-      const shownDate = payload.date || dateKey;
-      const seed = dailyRunSeed(shownDate, CONFIG.CONTENT_VERSION);
-      const label = leaderboardActiveBoard === 'yesterday' ? 'Yesterday' : 'Today';
-      subtitleEl.textContent = `${label} (UTC ${shownDate}) · seed ${seed}`;
+    paintLeaderboardChrome(board);
+    if (standingEl) standingEl.textContent = describeYourStanding(board, payload.you);
+    if (subtitleEl && board !== 'alltime' && board !== 'rivals') {
+      const seed = board === 'weekly'
+        ? weeklyRunSeed(payload.week || dateKey, CONFIG.CONTENT_VERSION)
+        : dailyRunSeed(payload.date || dateKey, CONFIG.CONTENT_VERSION);
+      const label = board === 'weekly' ? `This week (UTC ${payload.week || dateKey})` : `${board === 'yesterday' ? 'Yesterday' : 'Today'} (UTC ${payload.date || dateKey})`;
+      subtitleEl.textContent = `${label} · seed ${seed}`;
+      if (payload.seed != null && Number(payload.seed) !== seed) {
+        subtitleEl.textContent += ' · server seed differs';
+      }
     }
   } catch (err) {
-    listEl.innerHTML = `<p style="color: #f88; padding: 20px;">Could not reach the leaderboard server. ${err?.message || ''}</p>
-      <p style="color: #aaa; padding: 0 20px 20px;">Make sure <code>api/leaderboard.php</code> is on the live host and <code>api/data</code> is writable. Local python servers talk to the live API automatically.</p>`;
+    listEl.innerHTML = `<p style="color: #f88; padding: 20px;">Could not reach the leaderboard server. ${escapeLeaderboardText(err?.message || '')}</p>
+      <p style="color: #aaa; padding: 0 20px 20px;">Deploy <code>api/leaderboard.php</code> and make <code>api/data</code> writable. This game uses the live board whenever it is not opened from spewnicorn.com.</p>`;
   }
+}
+
+async function submitRivalCode() {
+  const input = document.getElementById('leaderboardRivalCode');
+  const code = String(input?.value || '').trim();
+  if (!code) return;
+  try {
+    const player = await lookupFriendCode(code);
+    if (!player?.playerId) throw new Error('No player uses that code.');
+    if (player.playerId === getOrCreatePlayerId()) throw new Error('That code is yours.');
+    addRival(player);
+    if (input) input.value = '';
+    await openLeaderboardModal({ board: 'rivals', forceRefresh: true });
+  } catch (err) {
+    const listEl = document.getElementById('leaderboardList');
+    if (listEl) {
+      listEl.innerHTML = `<p style="color: #f88; padding: 20px;">${escapeLeaderboardText(err?.message || 'Could not add that code.')}</p>`;
+    }
+  }
+}
+
+async function refreshChallengeMenuStatus() {
+  const el = document.getElementById('competeHubChallengeStatus');
+  if (!el) return;
+  try {
+    const [daily, weekly] = await Promise.all([
+      fetchLeaderboard('daily', getUtcDateKey()),
+      fetchLeaderboard('weekly', getUtcWeekKey()),
+    ]);
+    const today = daily.you ? `Today ${formatStanding(daily.you, '')}` : 'Today not posted';
+    const week = weekly.you ? `This week ${formatStanding(weekly.you, '')}` : 'This week not posted';
+    el.hidden = false;
+    el.textContent = `${today}  ·  ${week}`;
+  } catch {
+    el.hidden = true;
+  }
+}
+
+function paintLeaderboardSubmitStatus() {
+  const text = describeLeaderboardResult(gameState.leaderboardSubmitResult, gameState);
+  document.querySelectorAll('.leaderboard-submit-status').forEach((el) => {
+    el.textContent = text;
+    el.hidden = !text;
+  });
 }
 
 async function submitRunToLeaderboards() {
   const skipReason = getLeaderboardSubmitSkipReason(gameState);
   if (skipReason) {
+    gameState.leaderboardSubmitResult = { ok: false, skipped: skipReason };
+    paintLeaderboardSubmitStatus();
     console.warn('Leaderboard submit skipped:', skipReason);
-    return { ok: false, skipped: skipReason };
+    return gameState.leaderboardSubmitResult;
   }
+  gameState.leaderboardSubmitResult = { pending: true };
+  paintLeaderboardSubmitStatus();
   const name = sanitizeDisplayName(gameState.meta?.displayName || '', 'Player');
   const result = await submitRunScore(gameState, name);
+  gameState.leaderboardSubmitResult = result;
+  paintLeaderboardSubmitStatus();
   if (!result?.ok) {
     console.warn('Leaderboard submit failed:', result?.error || result?.skipped || result);
   }
   return result;
 }
 
-/**
- * Close score leaderboard modal
- */
 function closeLeaderboardModal() {
   const modal = document.getElementById('leaderboardModal');
   if (modal) closeModalOverlay(modal);
+}
+
+async function startChallengeFromMenu(mode) {
+  const seeded = mode === 'weekly' ? 'weekly' : 'daily';
+  const isActiveRun = !document.body.classList.contains('game-not-started') && !gameState.gameOver;
+  if (isActiveRun) {
+    const confirmed = await showConfirmModal({
+      title: seeded === 'weekly' ? 'Start Weekly Challenge?' : 'Start Daily Challenge?',
+      message: seeded === 'weekly'
+        ? 'This abandons the current run and starts this week\'s shared challenge. Everyone plays the same maps. Your best score is kept.'
+        : 'This abandons the current run and starts today\'s shared challenge. Everyone plays the same maps. Your best score is kept.',
+      confirmText: seeded === 'weekly' ? 'Weekly Challenge' : 'Daily Challenge',
+      cancelText: 'Cancel',
+      confirmButtonClass: 'cta-yellow',
+      confirmButtonIcon: seeded === 'weekly' ? 'assets/images/ui/icon-trophy.png' : 'assets/images/ui/daily.png',
+    });
+    if (!confirmed) return;
+  }
+  if (window.AudioManager) window.AudioManager.playSFX('new_game');
+  closeLeaderboardModal();
+  closeSplashScreen();
+  startNewGame({ mode: seeded });
 }
 
 /**
@@ -8244,6 +8855,8 @@ function startNewGame() {
   gameState.destroyedTowersThisWave = 0;
   gameState.totalFiresExtinguished = 0; // Reset fires extinguished counter
   gameState.runStats?.beginNewRun?.();
+  cancelMomentReel(gameState);
+  resetRunMoments(gameState);
   gameState.survivalHeroSystem?.destroy?.();
   gameState.selectedTowerId = null;
   gameState.placementPreview = null;
@@ -8251,16 +8864,21 @@ function startNewGame() {
   gameState.scenarioUnlockedItems = null;
   startMetaProgressionRunSnapshot(gameState);
 
-  const urlSeed = typeof location !== 'undefined'
+  const challengeMode = opts.mode === 'weekly' ? 'weekly' : opts.mode === 'daily' ? 'daily' : 'campaign';
+  const allowUrlSeed = challengeMode === 'campaign' || CONFIG.DEBUG_MODE;
+  const urlSeed = allowUrlSeed && typeof location !== 'undefined'
     ? parseSeedParam(new URLSearchParams(location.search).get('seed'))
     : null;
   initRunRng(gameState, {
-    mode: opts.mode === 'daily' ? 'daily' : 'campaign',
+    mode: challengeMode,
     runSeed: urlSeed,
     contentVersion: CONFIG.CONTENT_VERSION,
     waveNumber: 1,
   });
-  document.body.classList.toggle('daily-challenge-mode', gameState.rng?.mode === 'daily');
+  if (challengeMode !== 'campaign' && !CONFIG.DEBUG_MODE) {
+    applyStandardChallengeRules(gameState);
+  }
+  syncChallengeModeClass(gameState);
   
   // Re-enable pause button
   let pauseBtn = document.getElementById('pauseBtn');
@@ -8294,6 +8912,7 @@ function startNewGame() {
   gameState.player.superchargers = CONFIG.STARTING_SUPERCHARGERS;
   gameState.player.towerSupercharges = {};
   gameState.player.specialties = { time: 0, power: 0, money: 0, health: 0 };
+  gameState.player.accoladeTierRewards = null;
   gameState.player.specialtyTimeMilestonePowerUps = null;
   gameState.player.specialtyPowerMilestonePowerUps = null;
   ensureSpecialtyMilestoneRewards(gameState);
@@ -8385,7 +9004,9 @@ function startNewGame() {
   gameState.dungeonEmptyChanceReductionByLevel = {};
   gameState.groupFeatStreaks = emptyGroupFeatStreaks();
   gameState.groupFeatAwardCounts = emptyGroupFeatStreaks();
+  gameState.groupFeatAwardEarnedTotal = emptyGroupFeatStreaks();
   gameState.groupFeatStreakPeaks = emptyGroupFeatStreaks();
+  gameState.groupFeatStreakLog = emptyGroupFeatStreakLog();
   gameState.wave.townBonusAward = 0;
   gameState.wave.townNoSpreadBonusAward = 0;
   gameState.wave.perfectBonusAward = 0;
@@ -9020,6 +9641,7 @@ function resetGameStateForTutorial() {
   gameState.player.superchargers = CONFIG.STARTING_SUPERCHARGERS;
   gameState.player.towerSupercharges = {};
   gameState.player.specialties = { time: 0, power: 0, money: 0, health: 0 };
+  gameState.player.accoladeTierRewards = null;
   gameState.player.specialtyTimeMilestonePowerUps = null;
   gameState.player.specialtyPowerMilestonePowerUps = null;
   ensureSpecialtyMilestoneRewards(gameState);
@@ -9104,7 +9726,9 @@ function resetGameStateForTutorial() {
   gameState.dungeonEmptyChanceReductionByLevel = {};
   gameState.groupFeatStreaks = emptyGroupFeatStreaks();
   gameState.groupFeatAwardCounts = emptyGroupFeatStreaks();
+  gameState.groupFeatAwardEarnedTotal = emptyGroupFeatStreaks();
   gameState.groupFeatStreakPeaks = emptyGroupFeatStreaks();
+  gameState.groupFeatStreakLog = emptyGroupFeatStreakLog();
   if (gameState.waveSystem) {
     gameState.waveSystem.currentWaveGroup = 1;
     gameState.waveSystem.waveInGroup = 1;
@@ -10701,6 +11325,7 @@ function loadScenario(scenarioName) {
   gameState.player.superchargers = 0;
   gameState.player.towerSupercharges = {};
   gameState.player.specialties = { time: 0, power: 0, money: 0, health: 0 };
+  gameState.player.accoladeTierRewards = null;
   gameState.player.specialtyTimeMilestonePowerUps = null;
   gameState.player.specialtyPowerMilestonePowerUps = null;
   ensureSpecialtyMilestoneRewards(gameState);
@@ -10793,7 +11418,9 @@ function loadScenario(scenarioName) {
   gameState.dungeonEmptyChanceReductionByLevel = {};
   gameState.groupFeatStreaks = emptyGroupFeatStreaks();
   gameState.groupFeatAwardCounts = emptyGroupFeatStreaks();
+  gameState.groupFeatAwardEarnedTotal = emptyGroupFeatStreaks();
   gameState.groupFeatStreakPeaks = emptyGroupFeatStreaks();
+  gameState.groupFeatStreakLog = emptyGroupFeatStreakLog();
   gameState.wave.currentGroup = 1;
   gameState.wave.waveInGroup = 1;
   if (gameState.waveSystem) {
@@ -11132,6 +11759,7 @@ function clearAllNewlyUnlockedStatuses() {
 
 // Toggle pause
 function togglePause() {
+  if (gameState.momentReel?.playing) return;
   if (gameState.isPaused) {
     resumeGameWithAudio({ force: true });
     gameState.isPaused = false;
@@ -11985,7 +12613,12 @@ function updateUI() {
       } else {
         const groupNumber = gameState.waveSystem ? (gameState.waveSystem.currentWaveGroup || 1) : 1;
         const waveInGroup = gameState.waveSystem ? (gameState.waveSystem.waveInGroup || 1) : 1;
-        setTextIfChanged(labelText, `Wave ${formatWaveGroupSlotDisplay(groupNumber, waveInGroup)}`);
+        const challengePrefix = gameState.rng?.mode === 'daily'
+          ? 'Daily · '
+          : gameState.rng?.mode === 'weekly'
+            ? 'Weekly · '
+            : '';
+        setTextIfChanged(labelText, `${challengePrefix}Wave ${formatWaveGroupSlotDisplay(groupNumber, waveInGroup)}`);
       }
     }
   }
@@ -11995,7 +12628,8 @@ function updateUI() {
     const showEndless =
       !gameState.tutorialMode &&
       !gameState.wave.isScenario &&
-      !!gameState.meta?.endlessMode;
+      !!gameState.meta?.endlessMode &&
+      !isSeededChallenge(gameState);
     setHiddenIfChanged(endlessBadge, !showEndless);
     setAttrIfChanged(endlessBadge, 'aria-hidden', showEndless ? 'false' : 'true');
   }
@@ -13817,14 +14451,14 @@ function updateShopItems(currency, playerLevel) {
       'Buy in bulk and save! 10 random Suppression Bombs.';
     const bundleItem = createShopItemWithTooltip(
       bundleIcon,
-      'Suppression Bomb Bundle',
+      'Suppression Bundle',
       bundleCost,
       bundleDescription,
       bundleStatus.unlocked,
       bundleStatus.unlockLevel,
       bundleStatus.unlocked && canAffordBundle ? async () => {
         const confirmed = await showConfirmModal({
-          title: 'Purchase Suppression Bomb Bundle?',
+          title: 'Purchase Suppression Bundle?',
           message: '',
           confirmText: 'Purchase',
           cancelText: 'Cancel',
@@ -14985,15 +15619,33 @@ function updateInventoryArtifactsSubTab() {
   }
 
   const awardCounts = emptyGroupFeatStreaks(gameState.groupFeatAwardCounts);
-  const awardPeaks = emptyGroupFeatStreaks(gameState.groupFeatStreakPeaks);
-  const earnedAwardIds = GROUP_FEAT_IDS.filter((id) => (awardCounts[id] || 0) > 0);
+  const awardStreaks = emptyGroupFeatStreaks(gameState.groupFeatStreaks);
+  const visibleAwardIds = GROUP_FEAT_IDS.filter((id) => hasGroupFeatAwardBeenEarnedThisRun(gameState, id));
   const hasRunUnlocksSection = passIds.length > 0 || hexalonSampleCount > 0 || hasTokenVoucher;
-  if (earnedAwardIds.length > 0) {
+  if (visibleAwardIds.length > 0) {
     const awardsHeader = document.createElement('div');
     awardsHeader.className = 'collection-awards-header';
     awardsHeader.style.cssText = `grid-column: 1 / -1; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #8aa0c8; margin: ${hasRunUnlocksSection ? '12px' : '0'} 0 4px 2px;`;
     awardsHeader.textContent = 'Awards';
     grid.appendChild(awardsHeader);
+
+    const accoladesBtn = document.createElement('button');
+    accoladesBtn.type = 'button';
+    accoladesBtn.id = 'collectionAccoladesBtn';
+    accoladesBtn.className = 'choice-btn cta-button cta-purple cta-small collection-accolades-btn';
+    accoladesBtn.textContent = 'War Council';
+    accoladesBtn.style.cssText = 'grid-column: 1 / -1; width: 100%; margin: 4px 0 8px; box-sizing: border-box;';
+    if (selectionMode) {
+      accoladesBtn.disabled = true;
+      accoladesBtn.classList.add('upgrade-mode-dimmed');
+    } else {
+      accoladesBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        handleOpenAccoladesFromCollection(gameState);
+      });
+    }
+    grid.appendChild(accoladesBtn);
 
     const awardCountColors = {
       defender: '#5CFF4A',
@@ -15001,12 +15653,12 @@ function updateInventoryArtifactsSubTab() {
       protector: '#4AF8FF',
     };
 
-    for (const awardId of earnedAwardIds) {
+    for (const awardId of visibleAwardIds) {
       const count = Math.max(0, Math.floor(Number(awardCounts[awardId]) || 0));
-      const peak = Math.max(0, Math.floor(Number(awardPeaks[awardId]) || 0));
+      const streakNow = Math.max(0, Math.floor(Number(awardStreaks[awardId]) || 0));
       const label = GROUP_FEAT_LABELS[awardId] || awardId;
       const icon = `<img src="${getGroupFeatSpriteUrl(awardId)}" alt="" class="collectible-sprite-smooth" />`;
-      const stats = stackCountLine(count, awardCountColors[awardId] || '#FFFFFF');
+      const stats = count > 0 ? stackCountLine(count, awardCountColors[awardId] || '#FFFFFF') : '';
       const tooltipHtml = groupFeatAwardCollectionTooltipHtml(awardId, gameState);
       const card = createInventoryItemWithTooltip(
         icon,
@@ -15020,12 +15672,20 @@ function updateInventoryArtifactsSubTab() {
       );
       card.id = `collection-award-${awardId}`;
       card.classList.add('collection-award-item', `collection-award-item--${awardId}`);
-      if (peak >= 2) {
-        const peakEl = document.createElement('div');
-        peakEl.className = 'collection-award-streak-peak';
-        peakEl.textContent = String(peak);
-        peakEl.setAttribute('aria-hidden', 'true');
-        card.appendChild(peakEl);
+      if (!selectionMode) {
+        card.classList.add('collection-award-item--clickable');
+        card.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          handleAwardCollectionClick(gameState, awardId);
+        });
+      }
+      if (streakNow > 0) {
+        const streakEl = document.createElement('div');
+        streakEl.className = 'collection-award-streak-peak collection-award-streak-current';
+        streakEl.textContent = String(streakNow);
+        streakEl.setAttribute('aria-hidden', 'true');
+        card.appendChild(streakEl);
       }
       if (selectionMode) card.classList.add('upgrade-mode-dimmed');
       grid.appendChild(card);
@@ -15035,7 +15695,7 @@ function updateInventoryArtifactsSubTab() {
   if (list.length > 0) {
     const artifactsHeader = document.createElement('div');
     artifactsHeader.className = 'collection-artifacts-header';
-    const marginTop = hasRunUnlocksSection || earnedAwardIds.length > 0;
+    const marginTop = hasRunUnlocksSection || visibleAwardIds.length > 0;
     artifactsHeader.style.cssText = `grid-column: 1 / -1; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #8aa0c8; margin: ${marginTop ? '12px' : '0'} 0 4px 2px;`;
     artifactsHeader.textContent = 'Artifacts';
     grid.appendChild(artifactsHeader);
@@ -16482,7 +17142,6 @@ function handleGameOver() {
     window.AudioManager.stopMusic();
     window.AudioManager.stopAmbient();
     window.AudioManager.setMusicPaused(false, { resumeWaveMusic: false });
-    window.AudioManager.playMusic('game_over', { loop: true });
   }
   
   // Stop alarm loops if playing
@@ -16600,6 +17259,7 @@ function handleGameOver() {
             ${formatGameOverIconStatLine('Stars', assetUrl(STAR_FULL_SRC), getTotalStarsEarned(gameState))}
             ${formatGameOverIconStatLine('Perfects', assetUrl(PERFECT_MEDAL_SRC), getPerfectWaveCount(gameState), { multiplier: true })}
             ${formatGameOverStatLine('Final Score', finalScore.toLocaleString())}
+            <p class="leaderboard-submit-status" hidden></p>
           </div>
           ${buildRunHighlightsHtml(runHighlights)}
           <div class="modal-choices game-over-stats-actions">
@@ -16614,6 +17274,8 @@ function handleGameOver() {
       </div>
     `;
 
+    const presentGameOverModal = () => {
+    window.AudioManager?.playMusic?.('game_over', { loop: true });
     hideGameOverReturnButton();
     if (gameOverScreenIsFinalStand) {
       gameState.waveSystem.showFinalStandModal(statsHtml);
@@ -16627,8 +17289,9 @@ function handleGameOver() {
       modal.classList.add('game-over-slow-enter');
       openModalOverlay(modal, { extraAdd: ['upgrade-token-mask'] });
     }
+    paintLeaderboardSubmitStatus();
     playRunHighlightsReveal(statsDiv, 3800);
-    
+
     // Setup overlay click handler - clicking outside modal closes it
     if (modal._gameOverOverlayClick) {
       modal.removeEventListener('click', modal._gameOverOverlayClick);
@@ -16702,6 +17365,10 @@ function handleGameOver() {
         });
       };
     }
+    };
+    playMomentReel(gameState, presentGameOverModal);
+  } else {
+    window.AudioManager?.playMusic?.('game_over', { loop: true });
   }
 }
 

@@ -1533,7 +1533,7 @@ export class TooltipSystem {
     }
 
     if (towerType === 'suppression_bundle') {
-      const name = 'Suppression Bomb Bundle';
+      const name = 'Suppression Bundle';
       const description =
         'Buy in bulk and save! 10 random Suppression Bombs.';
       const costStep = Math.max(0, Math.floor(Number(CONFIG.SUPPRESSION_BOMB_COST_INCREASE_PER_PURCHASE) || 0));

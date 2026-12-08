@@ -15,8 +15,10 @@ import { ensureSpecialtyMilestoneRewards } from './specialtyRewards.js';
 import { forceCloseItemReveal, seedLegacyItemReveals } from './itemReveal.js';
 import { getTempPowerUpTimeReference } from './tempPowerUpClock.js';
 import { areHexalonSamplesUnlocked } from '../systems/hexalonSampleSystem.js';
-import { restoreRngState, initRunRng, serializeRngState } from './rng.js';
-import { emptyGroupFeatStreaks, migratePendingGroupRewards } from '../systems/groupFeatSystem.js';
+import { restoreRngState, initRunRng, serializeRngState, syncChallengeModeClass } from './rng.js';
+import { restoreRunMoments, serializeRunMoments } from './runMoments.js';
+import { emptyGroupFeatStreakLog, emptyGroupFeatStreaks, migratePendingGroupRewards } from '../systems/groupFeatSystem.js';
+import { ensureAccoladeTierRewardsForRun } from './awardRedemption.js';
 import { serializeSetAllEnabledByType, restoreSetAllEnabledByType } from './towerSettingsShared.js';
 import {
   serializeAutoSuppressionUseAllBombLevels,
@@ -434,6 +436,19 @@ export async function getAllSaveInfos() {
 }
 
 /**
+ * Newest save by timestamp. `null` is the autosave. `undefined` when nothing is saved.
+ * @returns {Promise<number|null|undefined>}
+ */
+export async function getMostRecentSaveSlot() {
+  const infos = await getAllSaveInfos();
+  let best = null;
+  for (const info of infos) {
+    if (!best || (info.timestamp || 0) > (best.timestamp || 0)) best = info;
+  }
+  return best ? best.slot : undefined;
+}
+
+/**
  * Rename a save slot
  * @param {number} slot - Save slot number (0-9)
  * @param {string} newName - New name for the save
@@ -615,6 +630,9 @@ function serializeGameState(gameState) {
       superchargers: gameState.player.superchargers || 0,
       towerSupercharges: cloneTowerSupercharges(gameState.player.towerSupercharges),
       specialties: { ...(gameState.player.specialties || { time: 0, power: 0, money: 0, health: 0 }) },
+      accoladeTierRewards: gameState.player.accoladeTierRewards
+        ? JSON.parse(JSON.stringify(gameState.player.accoladeTierRewards))
+        : null,
       specialtyTimeMilestonePowerUps: null,
       specialtyPowerMilestonePowerUps:
         gameState.player.specialtyPowerMilestonePowerUps
@@ -738,6 +756,7 @@ function serializeGameState(gameState) {
           }
         : null,
       pendingGroupRewards: gameState.wave.pendingGroupRewards || null,
+      pendingAwardRedemptionIntro: gameState.wave.pendingAwardRedemptionIntro || null,
       // Must persist with logical currentGroup so load restores "waiting for Collect" (paths/spawners still previous group).
       pendingGroupTransition:
         gameState.waveSystem?.pendingGroupTransition != null
@@ -792,11 +811,14 @@ function serializeGameState(gameState) {
     },
 
     runStats: gameState.runStats?.toJSON?.() ?? null,
+    runMoments: serializeRunMoments(gameState),
     rng: serializeRngState(gameState),
     totalFiresExtinguished: getTotalRunFiresExtinguished(gameState),
     groupFeatStreaks: emptyGroupFeatStreaks(gameState.groupFeatStreaks),
     groupFeatAwardCounts: emptyGroupFeatStreaks(gameState.groupFeatAwardCounts),
+    groupFeatAwardEarnedTotal: emptyGroupFeatStreaks(gameState.groupFeatAwardEarnedTotal),
     groupFeatStreakPeaks: emptyGroupFeatStreaks(gameState.groupFeatStreakPeaks),
+    groupFeatStreakLog: emptyGroupFeatStreakLog(gameState.groupFeatStreakLog),
     dungeonEmptyChanceReductionByLevel: normalizeDungeonEmptyChanceReductionByLevel(
       gameState.dungeonEmptyChanceReductionByLevel,
     ),
@@ -1655,19 +1677,19 @@ export function applyLoadedState(gameState, loadedData) {
     });
   }
   if (typeof document !== 'undefined') {
-    document.body.classList.toggle('daily-challenge-mode', gameState.rng?.mode === 'daily');
+    syncChallengeModeClass(gameState);
   }
 
   // Restore player data
   gameState.player.xp = loadedData.player.xp;
   gameState.player.level = loadedData.player.level;
+  gameState.player.upgradePlans = loadedData.player.upgradePlans || 0;
+  gameState.player.specialtyPlans = loadedData.player.specialtyPlans || 0;
   if (getPlayerLevel(loadedData.player.xp) > gameState.player.level) {
     gameState.progressionSystem?.reconcilePlayerLevelFromXP?.();
   }
   gameState.player.score = loadedData.player.score ?? 0;
   gameState.player.currency = loadedData.player.currency || 0;
-  gameState.player.upgradePlans = loadedData.player.upgradePlans || 0;
-  gameState.player.specialtyPlans = loadedData.player.specialtyPlans || 0;
   gameState.player.superchargers = loadedData.player.superchargers || 0;
   gameState.player.towerSupercharges = cloneTowerSupercharges(loadedData.player.towerSupercharges);
   gameState.player.specialties = {
@@ -1676,6 +1698,8 @@ export function applyLoadedState(gameState, loadedData) {
     money: loadedData.player.specialties?.money ?? loadedData.player.specialties?.savvy ?? 0,
     health: loadedData.player.specialties?.health || 0,
   };
+  gameState.player.accoladeTierRewards = loadedData.player?.accoladeTierRewards ?? null;
+  ensureAccoladeTierRewardsForRun(gameState);
   gameState.player.specialtyTimeMilestonePowerUps = null;
   const loadedPowerMilestone = loadedData.player.specialtyPowerMilestonePowerUps;
   gameState.player.specialtyPowerMilestonePowerUps =
@@ -2032,7 +2056,15 @@ export function applyLoadedState(gameState, loadedData) {
   gameState.wave.dungeonsFloodedThisGroup = Math.max(0, Math.floor(Number(loadedData.wave.dungeonsFloodedThisGroup) || 0));
   gameState.groupFeatStreaks = emptyGroupFeatStreaks(loadedData.groupFeatStreaks);
   gameState.groupFeatAwardCounts = emptyGroupFeatStreaks(loadedData.groupFeatAwardCounts);
+  gameState.groupFeatAwardEarnedTotal = emptyGroupFeatStreaks(loadedData.groupFeatAwardEarnedTotal);
   gameState.groupFeatStreakPeaks = emptyGroupFeatStreaks(loadedData.groupFeatStreakPeaks);
+  gameState.groupFeatStreakLog = emptyGroupFeatStreakLog(loadedData.groupFeatStreakLog);
+  for (const id of ['defender', 'hunter', 'protector']) {
+    gameState.groupFeatAwardEarnedTotal[id] = Math.max(
+      gameState.groupFeatAwardEarnedTotal[id] || 0,
+      gameState.groupFeatAwardCounts[id] || 0,
+    );
+  }
   gameState.dungeonEmptyChanceReductionByLevel = normalizeDungeonEmptyChanceReductionByLevel(
     loadedData.dungeonEmptyChanceReductionByLevel,
   );
@@ -2107,6 +2139,12 @@ export function applyLoadedState(gameState, loadedData) {
     loadedData.groupFeatStreaks,
     loadedData.wave,
   );
+  const awardIntro = loadedData.wave.pendingAwardRedemptionIntro;
+  if (awardIntro && typeof awardIntro === 'object' && awardIntro.awardId) {
+    gameState.wave.pendingAwardRedemptionIntro = { awardId: awardIntro.awardId };
+  } else {
+    delete gameState.wave.pendingAwardRedemptionIntro;
+  }
   // Deferred map transition (group-complete modal open): must match logical wave group or UI/rendering diverges from paths/spawners
   if (gameState.waveSystem) {
     const rawPending = loadedData.wave.pendingGroupTransition;
@@ -2242,6 +2280,7 @@ export function applyLoadedState(gameState, loadedData) {
   }
 
   gameState.runStats = RunStatsTracker.hydrate(gameState, loadedData.runStats || null);
+  restoreRunMoments(gameState, loadedData.runMoments);
   if (gameState.wave.currentGroup >= survivalGroup) {
     gameState.runStats?.recordReachedWaveGroup30?.();
     gameState.runStats?.syncWaveGroup30SurvivalSeconds?.(gameState.wave.survivalElapsed);

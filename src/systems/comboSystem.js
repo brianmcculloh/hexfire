@@ -10,6 +10,7 @@ import {
   getVortexComboDisplayText,
 } from '../config.js';
 import { getNeighbors, hexKey } from '../utils/hexMath.js';
+import { noteFireComboMoment, noteVortexComboMoment } from '../utils/runMoments.js';
 
 /**
  * @param {Array<{ q: number, r: number }>} hexes
@@ -303,6 +304,15 @@ export class ComboSystem {
       boostedXp,
       baseXp,
     );
+    noteFireComboMoment(this.gameState, {
+      score: hexCount,
+      title: displayText,
+      detail: `${hexCount} hex${hexCount === 1 ? '' : 'es'}`,
+      color: tier.color,
+      sfxKey: tier.sfxKey,
+      cells: component,
+      center,
+    });
 
     if (typeof window !== 'undefined' && window.AudioManager && tier.sfxKey) {
       window.AudioManager.playSFX(tier.sfxKey, { dedupeMs: 150 });
@@ -353,6 +363,15 @@ export class ComboSystem {
       boostedXp,
       baseXp,
     );
+    noteVortexComboMoment(this.gameState, {
+      score: count,
+      title: displayText,
+      detail: `${count} vortex${count === 1 ? '' : 'es'}`,
+      color: tier.color,
+      sfxKey: tier.sfxKey,
+      cells: events,
+      center,
+    });
 
     if (typeof window !== 'undefined' && window.AudioManager && tier.sfxKey) {
       window.AudioManager.playSFX(tier.sfxKey, {

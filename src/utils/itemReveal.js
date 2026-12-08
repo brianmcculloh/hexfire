@@ -8,6 +8,7 @@ import {
   isMapPresentationActive,
   isMapPresentationDeferPending,
 } from './mapPresentationDefer.js';
+import { openSpecialtyModal } from './specialtyUI.js';
 
 /** @typedef {{ name: string, description: string, image: string, glow: string, ray: string, sparks: string[] }} ItemRevealDef */
 
@@ -103,6 +104,12 @@ let shimmer = null;
 let nameEl = null;
 /** @type {HTMLElement|null} */
 let descEl = null;
+/** @type {HTMLElement|null} */
+let actionsRow = null;
+/** @type {HTMLButtonElement|null} */
+let dismissBtn = null;
+/** @type {HTMLButtonElement|null} */
+let specialtyBtn = null;
 /** @type {HTMLCanvasElement|null} */
 let fxCanvas = null;
 
@@ -509,21 +516,55 @@ function ensureOverlay() {
   descEl = document.createElement('p');
   descEl.className = 'item-reveal-desc';
 
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'item-reveal-dismiss cta-button cta-blue';
-  button.textContent = 'Let\'s go!';
+  actionsRow = document.createElement('div');
+  actionsRow.className = 'item-reveal-actions modal-choices';
+
+  dismissBtn = document.createElement('button');
+  dismissBtn.type = 'button';
+  dismissBtn.className = 'item-reveal-dismiss item-reveal-primary choice-btn cta-button cta-blue';
+  dismissBtn.textContent = 'Let\'s go!';
+
+  specialtyBtn = document.createElement('button');
+  specialtyBtn.type = 'button';
+  specialtyBtn.className = 'item-reveal-use-specialty item-reveal-primary choice-btn cta-button cta-blue';
+  specialtyBtn.textContent = 'Use Specialty Plans';
+  specialtyBtn.hidden = true;
+
+  actionsRow.append(dismissBtn, specialtyBtn);
 
   frame.append(raysWash, rays, raysFine, halo, fxCanvas, spriteWrap);
-  column.append(title, frame, nameEl, descEl, button);
+  column.append(title, frame, nameEl, descEl, actionsRow);
   overlay.appendChild(column);
   document.body.appendChild(overlay);
 
   overlay.addEventListener('click', (e) => {
-    if (!e.target?.closest?.('.item-reveal-dismiss')) return;
-    // The global button handler already plays the click sound.
-    dismissItemReveal({ playSound: false });
+    if (e.target?.closest?.('.item-reveal-dismiss')) {
+      // The global button handler already plays the click sound.
+      dismissItemReveal({ playSound: false });
+      return;
+    }
+    if (e.target?.closest?.('.item-reveal-use-specialty')) {
+      dismissItemRevealAndOpenSpecialty({ playSound: false });
+    }
   });
+}
+
+/**
+ * @param {string} itemId
+ */
+function configureRevealActions(itemId) {
+  if (!dismissBtn || !specialtyBtn) return;
+  const isSpecialty = itemId === 'specialty_plans';
+  specialtyBtn.hidden = !isSpecialty;
+  if (isSpecialty) {
+    dismissBtn.textContent = 'Not now';
+    dismissBtn.className = 'item-reveal-dismiss choice-btn cta-button cta-red';
+    specialtyBtn.className = 'item-reveal-use-specialty item-reveal-primary choice-btn cta-button cta-blue';
+  } else {
+    dismissBtn.textContent = 'Let\'s go!';
+    dismissBtn.className = 'item-reveal-dismiss item-reveal-primary choice-btn cta-button cta-blue';
+    specialtyBtn.className = 'item-reveal-use-specialty choice-btn cta-button cta-blue';
+  }
 }
 
 /**
@@ -567,6 +608,7 @@ function presentItemReveal(gameState, itemId, options = {}) {
       : 1;
   setItemRevealName(def.name, count);
   descEl.textContent = def.description;
+  configureRevealActions(itemId);
 
   document.body.appendChild(overlay);
   overlay.classList.remove('is-open');
@@ -584,8 +626,7 @@ function presentItemReveal(gameState, itemId, options = {}) {
   holdGameForReveal();
   window.AudioManager?.playSFX?.('item_reveal');
 
-  const button = overlay.querySelector('.item-reveal-dismiss');
-  button?.focus?.({ preventScroll: true });
+  overlay.querySelector('.item-reveal-primary')?.focus?.({ preventScroll: true });
 }
 
 /**
@@ -631,6 +672,23 @@ function dismissItemReveal({ playSound = true } = {}) {
   }
   hideItemReveal(true);
   notifyInventoryHintAfterReveal(dismissedId);
+}
+
+function dismissItemRevealAndOpenSpecialty({ playSound = true } = {}) {
+  if (!openId || openId !== 'specialty_plans') return;
+  if (playSound) window.AudioManager?.playSFX?.('button1');
+  const dismissedId = openId;
+  const next = queue.shift();
+  if (next && gameStateRef) {
+    notifyInventoryHintAfterReveal(dismissedId);
+    presentItemReveal(gameStateRef, next.id, { count: next.count });
+    return;
+  }
+  const gs = gameStateRef;
+  const forceResumeOnClose = !gs?.pausedByPlayer;
+  hideItemReveal(false);
+  notifyInventoryHintAfterReveal(dismissedId);
+  if (gs) openSpecialtyModal(gs, { forceResumeOnClose });
 }
 
 /**
@@ -704,7 +762,7 @@ document.addEventListener(
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (!e.repeat) overlay?.querySelector('.item-reveal-dismiss')?.click();
+      if (!e.repeat) overlay?.querySelector('.item-reveal-primary')?.click();
     }
   },
   true

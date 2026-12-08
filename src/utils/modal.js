@@ -1338,7 +1338,15 @@ export function crossfadeModalOverlays(fromEl, openNext, options = {}) {
     return Promise.resolve();
   }
 
-  if (toEl) toEl.style.zIndex = '1001';
+  if (toEl) {
+    const readZ = (el) => {
+      const z = Number.parseInt(window.getComputedStyle(el).zIndex, 10);
+      return Number.isFinite(z) ? z : 0;
+    };
+    const stackBase = Math.max(readZ(fromEl), readZ(toEl), 1000);
+    toEl.style.zIndex = String(stackBase);
+    fromEl.style.zIndex = String(stackBase + 1);
+  }
 
   fromEl.classList.remove('game-modal-enter');
   fromEl.classList.add('game-modal-exit');
