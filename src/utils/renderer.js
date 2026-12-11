@@ -14,6 +14,7 @@ import {
   purgeMapHoloBlitCache,
 } from './heroBlessingVisual.js';
 import { lockSpeechBubbleWidth } from './textEffects.js';
+import { createSpeechBubble, placeSpeechBubble, revealSpeechBubble, dismissSpeechBubble, SPEECH_BUBBLE_OUT_MS } from './speechBubble.js';
 import { noteBestiarySpeech } from './bestiaryUnlocks.js';
 import { drawComboFloatNotification } from './comboFloatFx.js';
 import { createBossAbilityFloatElement, getBossAbilityFontSize } from './bossAbilityFloatFx.js';
@@ -21,6 +22,7 @@ import { axialToPixel, pixelToAxial, getHexVertices, getDirectionAngle, getDirec
 import { getAutoShieldTossQueue, getShieldTossSpriteFilename } from './autoShieldToss.js';
 import { GlSpriteLayer } from './glSpriteLayer.js';
 import { ImpactFx } from './impactFx.js';
+import { MapAmbientFx } from './mapAmbientFx.js';
 
 function getSpawnerDrawColor(hex) {
   if (hex.fireSpawnerType === CONFIG.FIRE_TYPE_BLACKFYRE) {
@@ -461,6 +463,152 @@ export function waterPowerOverlayRgba(t) {
   return `rgba(${r}, ${g}, ${b}, 1)`;
 }
 
+/**
+ * Wave-group map intro timing (seconds from START PLACEMENT). Paths hinge-flip out of the
+ * grove one hex at a time, each lane starting before the previous one lands; fire spawners
+ * ignite once every lane has reached its terminus.
+ */
+/** Grove awakening that opens each wave group's map intro (seconds from intro start). */
+const GROVE_INTRO = {
+  seedStartSec: 0.05,
+  landSec: 0.62,
+  seedHeight: 260,
+  rootsSec: 0.42,
+  centerPopAt: 0.64,
+  ringPopAt: 0.8,
+  ringGapSec: 0.07,
+  popSec: 0.46,
+  treeAt: 1.02,
+  treeSec: 0.62,
+  traceAt: 1.5,
+  traceSec: 0.5,
+  bloomSec: 0.95,
+  pollenSec: 1.6,
+  pathLeadSec: 0.12,
+  color: '#58ff8a',
+  gold: '#ffe28a',
+};
+
+const PATH_INTRO = {
+  firstPathDelaySec: 0.45,
+  pathBaseSec: 0.7,
+  pathPerHexSec: 0.05,
+  pathMinSec: 1.0,
+  pathMaxSec: 2.3,
+  /** Next lane starts this far into the previous lane's duration. */
+  nextPathAtFrac: 0.38,
+  /** Last hex interval ÷ first hex interval: the build decelerates into each terminus. */
+  slowdown: 6,
+  flipSec: 0.3,
+  settleSec: 0.32,
+  landFxSec: 0.5,
+  spineFadeSec: 0.7,
+  terminusFxSec: 0.85,
+  spawnerLeadSec: 0.25,
+  spawnerGapSec: 0.2,
+  /** Converging rift before the spawner pops in. */
+  spawnerRiftSec: 0.42,
+  spawnerPopSec: 0.5,
+  spawnerFxSec: 0.85,
+  /** Dungeon entrances, then dig sites, follow the last spawner pop (same rift/pop/fx timing). */
+  itemLeadSec: 0.3,
+  itemGapSec: 0.22,
+  /** Delay before a live (mid-wave / mid-group) spawn starts its entrance. */
+  itemLiveLeadSec: 0.05,
+};
+
+/** Entrance look + sound per map item kind (see Renderer#_drawMapEntranceFx). */
+const MAP_ITEM_ENTRANCE_STYLE = {
+  dungeon: { color: '#5cc8ff', fx: 'portal', sfx: 'dungeon_spawns', twist: 0.35, drop: 0 },
+  dig: { color: '#ffb347', fx: 'unearth', sfx: 'dig_build', twist: 0, drop: 16 },
+};
+
+/** Fire-spawn / boss-strike lightning (ms unless noted). Blue-white bolt, fire-type aura. */
+const LIGHTNING_STRIKE = {
+  leaderMs: 45,
+  boltMs: 400,
+  impactMs: 620,
+  levels: 6,
+  simpleLevels: 5,
+  sparkCount: 9,
+  sparkGravity: 620,
+  glowRgb: '110,150,255',
+  midRgb: '175,210,255',
+};
+
+/** Boss-vortex strike: same channel restrikes in place, then the debris from _buildSuperLightningFx lingers. */
+const VORTEX_STRIKE = {
+  leaderMs: 60,
+  residualMs: 380,
+  durationMs: 2200,
+  auraRgb: '120,50,220',
+  glowRgb: '162,98,255',
+  midRgb: '215,190,255',
+  shadowRgb: '24,6,46',
+};
+
+/** Story-panel flicker: strike, blink, restrike, then fade. `t` is 0..1 over the bolt's life. */
+function lightningFlicker(t) {
+  if (t < 0.1) return 1;
+  if (t < 0.18) return 0.28;
+  if (t < 0.3) return 0.95;
+  const u = (t - 0.3) / 0.7;
+  return 0.95 * (1 - u) * (1 - u * 0.5);
+}
+
+/** Midpoint-displaced polyline from (x0,y0) to (x1,y1) as a flat [x,y,...] array. */
+function buildFractalBolt(x0, y0, x1, y1, levels, roughness) {
+  let pts = [x0, y0, x1, y1];
+  let off = Math.hypot(x1 - x0, y1 - y0) * roughness;
+  for (let level = 0; level < levels; level++) {
+    const next = [pts[0], pts[1]];
+    for (let i = 2; i < pts.length; i += 2) {
+      const ax = pts[i - 2];
+      const ay = pts[i - 1];
+      const bx = pts[i];
+      const by = pts[i + 1];
+      const len = Math.hypot(bx - ax, by - ay) || 1;
+      const o = (Math.random() * 2 - 1) * off;
+      next.push((ax + bx) / 2 - ((by - ay) / len) * o, (ay + by) / 2 + ((bx - ax) / len) * o, bx, by);
+    }
+    pts = next;
+    off *= 0.52;
+  }
+  return new Float32Array(pts);
+}
+
+const INTRO_HEX_COS = [];
+const INTRO_HEX_SIN = [];
+for (let i = 0; i < 6; i++) {
+  const a = (Math.PI / 180) * (60 * i - 30);
+  INTRO_HEX_COS.push(Math.cos(a));
+  INTRO_HEX_SIN.push(Math.sin(a));
+}
+
+const introClamp01 = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t);
+const introEaseOutCubic = (t) => 1 - (1 - t) ** 3;
+const introEaseInCubic = (t) => t * t * t;
+const introEaseInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) ** 3) / 2);
+const introEaseOutBack = (t) => {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * (t - 1) ** 3 + c1 * (t - 1) ** 2;
+};
+
+/** Canvas nameplate colours — same palettes as the CSS card frames (hero blue, boss red, power green). */
+const NAMEPLATE_PALETTES = {
+  nameplate: { edge: '#33689f', glint: '#5cb8ff', fillTop: '#15203a', fill: '#0d1220', tint: 'rgba(70, 160, 255, 0.26)' },
+  'boss-nameplate': { edge: '#8a3549', glint: '#ff6b7d', fillTop: '#25111a', fill: '#110a0e', tint: 'rgba(255, 70, 90, 0.28)' },
+  'hero-power': { edge: '#2f7a4c', glint: '#5ff2a0', fillTop: '#0f2019', fill: '#0a120f', tint: 'rgba(70, 230, 140, 0.22)' },
+};
+
+/** Plate inset inside its layout box [left, top, right, bottom] as fractions (the old art's transparent margin). */
+const NAMEPLATE_INSETS = {
+  nameplate: [24 / 398, 24 / 186, 24 / 398, 24 / 186],
+  'boss-nameplate': [24 / 398, 24 / 186, 24 / 398, 24 / 186],
+  'hero-power': [10 / 413, 6 / 138, 10 / 413, 14 / 138],
+};
+
 export class Renderer {
   constructor(canvas, gameState = null) {
     this.canvas = canvas;
@@ -674,6 +822,8 @@ export class Renderer {
      * @type {{ type: string, mode?: string, phase?: string, startTime: number, fadeOutStart?: number|null, fadeInMs: number, holdMs: number, fadeOutMs: number, washAlpha: number, washRgb: {r:number,g:number,b:number}, streaks: object[] }|null}
      */
     this.mapBackgroundFx = null;
+    /** Persistent menu-style firelight + embers over every map background. */
+    this.mapAmbientFx = new MapAmbientFx();
     /** @type {Map<string, { canvas: HTMLCanvasElement, halfW: number, halfH: number, w: number, h: number }>} */
     this._mapFxStreakSpriteCache = new Map();
     /** @type {Map<string, { canvas: HTMLCanvasElement, half: number, size: number }>} */
@@ -797,6 +947,9 @@ export class Renderer {
     this.mapAwaitingReveal = false;
     this.mapRevealStartMs = null;
     this.mapRevealDurationSec = 3;
+    /** Path build-out + spawner entrance that rides on the wave-group map reveal. */
+    this.pathIntro = null;
+    this._pathIntroArmed = false;
 
     // Minimap sidebar transition animation
     this.minimapSidebarOffset = 0; // Current animated offset
@@ -1686,37 +1839,21 @@ export class Renderer {
     this.heroSprites.set(heroKey, img);
   }
 
-  /** Load UI frame images for in-game hero/boss nameplates. */
-  loadNameplateFrames() {
-    this.nameplateFrames = new Map();
-    const load = (key, path) => {
-      const img = new Image();
-      img.onload = () => {
-        this.nameplateFrames.set(key, img);
-      };
-      img.src = assetUrl(path);
-      this.nameplateFrames.set(key, img);
-    };
-    load('nameplate', 'assets/images/ui/frame-nameplate.png');
-    load('boss-nameplate', 'assets/images/ui/frame-nameplate-boss.png');
-    load('hero-power', 'assets/images/ui/frame-hero-power.png');
-  }
+  /** Nameplates are drawn procedurally (see _drawNameplateFrameAt); nothing to preload. */
+  loadNameplateFrames() {}
 
   /**
+   * Layout aspect of each nameplate box (matches the original frame art, so typography fits unchanged).
    * @param {'nameplate'|'boss-nameplate'|'hero-power'} frameKey
    * @returns {number}
    */
   _getNameplateFrameAspect(frameKey = 'nameplate') {
-    const img = this.nameplateFrames?.get(frameKey);
-    if (img?.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
-      return img.naturalWidth / img.naturalHeight;
-    }
     if (frameKey === 'hero-power') return 413 / 138;
     return 398 / 186;
   }
 
   /**
-   * Size a nameplate frame to fit content while preserving image aspect ratio.
+   * Size a nameplate frame to fit content while preserving the layout aspect ratio.
    * @param {number} contentWidth
    * @param {number} contentHeight
    * @param {'nameplate'|'boss-nameplate'|'hero-power'} frameKey
@@ -1733,36 +1870,70 @@ export class Renderer {
   }
 
   /**
-   * Draw a nameplate frame at native aspect ratio (falls back to legacy pill if image not ready).
+   * Chamfered HUD plate (TL + BR cuts, lit chamfers, accent tick) — canvas twin of the CSS .hud-card.
+   * The plate sits inside the layout box by the old art's transparent margin.
    * @param {number} x
    * @param {number} y
    * @param {number} width
    * @param {number} height
    * @param {'nameplate'|'boss-nameplate'|'hero-power'} frameKey
-   * @returns {boolean} True when the image frame was drawn
+   * @returns {boolean}
    */
   _drawNameplateFrameAt(x, y, width, height, frameKey = 'nameplate') {
-    const img = this.nameplateFrames?.get(frameKey);
-    if (img?.complete && img.naturalWidth > 0) {
-      this.ctx.drawImage(img, x, y, width, height);
-      return true;
-    }
+    const pal = NAMEPLATE_PALETTES[frameKey] || NAMEPLATE_PALETTES.nameplate;
+    const ins = NAMEPLATE_INSETS[frameKey] || NAMEPLATE_INSETS.nameplate;
+    const l = x + width * ins[0];
+    const t = y + height * ins[1];
+    const r = x + width * (1 - ins[2]);
+    const b = y + height * (1 - ins[3]);
+    const c = Math.max(6, Math.min(16, (b - t) * 0.24));
+    const ctx = this.ctx;
 
-    this.ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-    const radius = Math.min(height / 2, width / 2 - 2);
-    this.ctx.beginPath();
-    this.ctx.moveTo(x + radius, y);
-    this.ctx.lineTo(x + width - radius, y);
-    this.ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
-    this.ctx.lineTo(x + width, y + height - radius);
-    this.ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
-    this.ctx.lineTo(x + radius, y + height);
-    this.ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
-    this.ctx.lineTo(x, y + radius);
-    this.ctx.quadraticCurveTo(x, y, x + radius, y);
-    this.ctx.closePath();
-    this.ctx.fill();
-    return false;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(l + c, t);
+    ctx.lineTo(r, t);
+    ctx.lineTo(r, b - c);
+    ctx.lineTo(r - c, b);
+    ctx.lineTo(l, b);
+    ctx.lineTo(l, t + c);
+    ctx.closePath();
+
+    const fill = ctx.createLinearGradient(0, t, 0, b);
+    fill.addColorStop(0, pal.fillTop);
+    fill.addColorStop(1, pal.fill);
+    ctx.fillStyle = fill;
+    ctx.fill();
+
+    const cx = (l + r) / 2;
+    const tint = ctx.createRadialGradient(cx, b, 0, cx, b, (r - l) * 0.46);
+    tint.addColorStop(0, pal.tint);
+    tint.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = tint;
+    ctx.fill();
+
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = pal.edge;
+    ctx.stroke();
+
+    ctx.lineWidth = 1.5;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = pal.glint;
+    ctx.beginPath();
+    ctx.moveTo(l, t + c);
+    ctx.lineTo(l + c, t);
+    ctx.moveTo(r, b - c);
+    ctx.lineTo(r - c, b);
+    ctx.stroke();
+
+    const tickX = l + c + 8;
+    const tick = ctx.createLinearGradient(tickX, 0, tickX + 64, 0);
+    tick.addColorStop(0, pal.glint);
+    tick.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = tick;
+    ctx.fillRect(tickX, t - 0.75, 64, 2);
+    ctx.restore();
+    return true;
   }
 
   /**
@@ -1904,17 +2075,26 @@ export class Renderer {
   hideMapUntilReveal() {
     this.mapAwaitingReveal = true;
     this.mapRevealStartMs = null;
+    this._endMapPathIntro();
+  }
+
+  /** The next {@link startMapReveal} also builds the paths out and ignites the spawners. */
+  armMapPathIntro() {
+    this._pathIntroArmed = true;
   }
 
   /** Begin hex-map fade-in (background art remains at full opacity). */
   startMapReveal() {
     this.mapAwaitingReveal = true;
     this.mapRevealStartMs = Date.now();
+    if (this._pathIntroArmed) this._startMapPathIntro();
   }
 
   resetMapReveal() {
     this.mapAwaitingReveal = false;
     this.mapRevealStartMs = null;
+    this._pathIntroArmed = false;
+    this._endMapPathIntro();
   }
 
   /** Hide map for Timepiece rewind until {@link startMapReveal}. */
@@ -1942,6 +2122,1227 @@ export class Renderer {
       return 1;
     }
     return 1 - (1 - t) ** 2;
+  }
+
+  /**
+   * Hex-shaped reveal sweep expanding from the Ancient Grove while the map fades in.
+   * Screen-space (zoom-aware) so it can clip the map layer before the world transform.
+   * @returns {{ cx: number, cy: number, radius: number, frontierAlpha: number } | null}
+   */
+  getMapRevealSweep() {
+    if (this.mapRevealStartMs == null) return null;
+    const duration = this.mapRevealDurationSec ?? 3;
+    const t = Math.min((Date.now() - this.mapRevealStartMs) / 1000 / duration, 1);
+    const sweepT = Math.min(t / 0.7, 1);
+    if (sweepT >= 1) return null;
+    const eased = 1 - (1 - sweepT) ** 3;
+    const hexR = CONFIG.HEX_RADIUS;
+    const ringCount = Math.floor((CONFIG.MAP_SIZE ?? 21) / 2);
+    const maxRadius = Math.sqrt(3) * ringCount * hexR + hexR * 2.5;
+    const z = this.getMapZoom();
+    const { x: cx, y: cy } = this.worldToScreen(0, 0);
+    return {
+      cx,
+      cy,
+      radius: Math.max(1, eased * maxRadius * z),
+      frontierAlpha: Math.min(1, sweepT * 6) * (1 - sweepT ** 2),
+    };
+  }
+
+  /** @param {{ cx: number, cy: number, radius: number }} sweep */
+  _traceMapRevealHex(sweep) {
+    const { cx, cy, radius } = sweep;
+    const ctx = this.ctx;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI / 3) * i;
+      const x = cx + radius * Math.cos(a);
+      const y = cy + radius * Math.sin(a);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  }
+
+  /** Clip subsequent map-layer draws to the reveal hex (call inside a save/restore). */
+  clipMapRevealSweep(sweep) {
+    this._traceMapRevealHex(sweep);
+    this.ctx.clip();
+  }
+
+  /** Glowing water-blue frontier on the reveal hex edge. */
+  drawMapRevealFrontier(sweep) {
+    if (!sweep || sweep.frontierAlpha <= 0) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalAlpha = sweep.frontierAlpha;
+    ctx.lineJoin = 'round';
+    this._traceMapRevealHex(sweep);
+    ctx.strokeStyle = 'rgba(92, 184, 255, 0.22)';
+    ctx.lineWidth = 16;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(120, 205, 255, 0.55)';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(235, 250, 255, 0.95)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Snapshot the planned paths and spawners into a timed build-out (see {@link PATH_INTRO}). */
+  _startMapPathIntro() {
+    this._pathIntroArmed = false;
+    this._endMapPathIntro();
+    const gs = this.gameState;
+    const gridSystem = gs?.gridSystem;
+    const pathSystem = gs?.pathSystem;
+    const paths = pathSystem?.currentPaths;
+    if (!gridSystem || !Array.isArray(paths)) return;
+
+    const T = PATH_INTRO;
+    const hiddenKeys = new Set();
+    const lanes = [];
+    const grove = this._buildGroveIntro(gridSystem);
+    let laneStart = grove ? grove.outlineSec + GROVE_INTRO.pathLeadSec : T.firstPathDelaySec;
+    let pathsEnd = 0;
+    for (let p = 0; p < paths.length; p++) {
+      const path = paths[p];
+      const n = Array.isArray(path) ? path.length : 0;
+      if (!n) continue;
+      const dur = Math.min(T.pathMaxSec, Math.max(T.pathMinSec, T.pathBaseSec + n * T.pathPerHexSec));
+      const weights = new Array(n);
+      let total = 0;
+      for (let i = 0; i < n; i++) {
+        const u = n > 1 ? i / (n - 1) : 1;
+        weights[i] = 1 + (T.slowdown - 1) * u * u;
+        total += weights[i];
+      }
+      const span = total - weights[0] || 1;
+      const hexes = new Array(n);
+      let acc = 0;
+      for (let i = 0; i < n; i++) {
+        const { q, r } = path[i];
+        const key = `${q},${r}`;
+        hiddenKeys.add(key);
+        const { x, y } = axialToPixel(q, r);
+        hexes[i] = { q, r, key, x, y, t: laneStart + (dur * acc) / span, played: false };
+        acc += weights[i + 1] || 0;
+      }
+
+      let parent = null;
+      const neighbors = getNeighbors(path[0].q, path[0].r);
+      for (let k = 0; k < neighbors.length; k++) {
+        if (gridSystem.getHex(neighbors[k].q, neighbors[k].r)?.isTown) {
+          parent = axialToPixel(neighbors[k].q, neighbors[k].r);
+          break;
+        }
+      }
+      if (!parent) parent = axialToPixel(0, 0);
+
+      const color = pathSystem.getPathColor?.(p) || CONFIG.COLOR_PATH;
+      const end = hexes[n - 1].t + T.flipSec;
+      lanes.push({
+        color,
+        glow: this._makePathIntroGlowSprite(color),
+        hexes,
+        parent,
+        end,
+        landedSet: new Set(),
+        outline: null,
+        outlineCount: 0,
+      });
+      pathsEnd = Math.max(pathsEnd, end);
+      laneStart += dur * T.nextPathAtFrac;
+    }
+
+    // Spawners ignite clockwise from north once every lane has landed.
+    const center = axialToPixel(0, 0);
+    const TAU = Math.PI * 2;
+    const spawnerList = (gs.fireSpawnerSystem?.getAllSpawners?.() || []).map((sp) => {
+      const { x, y } = axialToPixel(sp.q, sp.r);
+      const ang = (Math.atan2(y - center.y, x - center.x) + Math.PI / 2 + TAU) % TAU;
+      return { q: sp.q, r: sp.r, x, y, ang, t: 0, played: false, glow: null };
+    });
+    spawnerList.sort((a, b) => a.ang - b.ang);
+    const spawners = new Map();
+    let end = pathsEnd;
+    spawnerList.forEach((sp, i) => {
+      sp.t = pathsEnd + T.spawnerLeadSec + i * T.spawnerGapSec;
+      const hex = gridSystem.getHex(sp.q, sp.r);
+      sp.glow = this._makePathIntroGlowSprite(hex ? getSpawnerDrawColor(hex) : CONFIG.COLOR_FIRE_CINDER);
+      spawners.set(`${sp.q},${sp.r}`, sp);
+      end = Math.max(end, sp.t + T.spawnerRiftSec + T.spawnerFxSec);
+    });
+
+    if (!lanes.length && !spawners.size) return;
+    if (grove) end = Math.max(end, grove.fxEnd);
+
+    const groveKeys = (gridSystem.getAllTownHexes?.() || []).map((hex) => `${hex.q},${hex.r}`);
+    const groveOutline = groveKeys.length
+      ? this._buildHexClusterOutlinePath(gridSystem, groveKeys, (nq, nr) => !!gridSystem.getHex(nq, nr)?.isTown, 0, 0)
+      : null;
+
+    const lastSpawner = spawnerList[spawnerList.length - 1];
+    const itemsAtSec = (lastSpawner ? lastSpawner.t + T.spawnerRiftSec : pathsEnd) + T.itemLeadSec;
+
+    this.pathIntro = {
+      startMs: Date.now(),
+      end,
+      itemsAtSec,
+      lanes,
+      hiddenKeys,
+      spawners,
+      groveOutline,
+      grove,
+      sequential: this._getPathSequentialNeighborKeys(),
+    };
+  }
+
+  /** Seed, roots, sprouting tiles, tree, leaves and pollen for the grove awakening (see {@link GROVE_INTRO}). */
+  _buildGroveIntro(gridSystem) {
+    const G = GROVE_INTRO;
+    const towns = gridSystem.getAllTownHexes?.() || [];
+    if (!towns.length) return null;
+    const R = CONFIG.HEX_RADIUS;
+    const TAU = Math.PI * 2;
+    const c = axialToPixel(0, 0);
+    let center = null;
+    const ring = [];
+    for (const hex of towns) {
+      const { x, y } = axialToPixel(hex.q, hex.r);
+      const tile = { q: hex.q, r: hex.r, x, y, at: 0, dir: 1, variation: this.getHexVariation(hex.q, hex.r, 5) };
+      if (hex.q === 0 && hex.r === 0) {
+        tile.at = G.centerPopAt;
+        center = tile;
+      } else {
+        tile.ang = (Math.atan2(y - c.y, x - c.x) + Math.PI / 2 + TAU) % TAU;
+        ring.push(tile);
+      }
+    }
+    ring.sort((a, b) => a.ang - b.ang);
+    ring.forEach((tile, i) => {
+      tile.at = G.ringPopAt + i * G.ringGapSec;
+      tile.dir = i % 2 ? -1 : 1;
+    });
+    const tiles = center ? [center, ...ring] : ring;
+
+    const roots = [];
+    for (const tile of ring) {
+      const dx = tile.x - c.x;
+      const dy = tile.y - c.y;
+      const main = buildFractalBolt(0, 0, dx * 1.3, dy * 1.3, 4, 0.14);
+      roots.push(main);
+      const m = Math.floor(main.length / 4);
+      const bx = main[m * 2];
+      const by = main[m * 2 + 1];
+      const side = Math.atan2(dy, dx) + (Math.random() < 0.5 ? -0.8 : 0.8);
+      roots.push(buildFractalBolt(bx, by, bx + Math.cos(side) * R * 0.75, by + Math.sin(side) * R * 0.75, 3, 0.2));
+    }
+
+    const leaves = [];
+    for (const tile of tiles) {
+      const count = tile === center ? 12 : 7;
+      for (let i = 0; i < count; i++) {
+        const a = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.5;
+        const v = 60 + Math.random() * 110;
+        leaves.push({
+          x: tile.x,
+          y: tile.y,
+          at: tile.at + Math.random() * 0.06,
+          vx: Math.cos(a) * v,
+          vy: Math.sin(a) * v,
+          spin: (Math.random() - 0.5) * 14,
+          rot: Math.random() * TAU,
+          size: 3 + Math.random() * 3.5,
+          life: 0.8 + Math.random() * 0.5,
+          color: ['#3fdc6a', '#7cf27a', '#b8f56b', '#2fb85a'][i % 4],
+        });
+      }
+    }
+
+    const outlineSec = G.traceAt + G.traceSec;
+    const pollen = [];
+    for (let i = 0; i < 28; i++) {
+      const a = Math.random() * TAU;
+      const d = Math.sqrt(Math.random()) * R * 2;
+      pollen.push({
+        x: c.x + Math.cos(a) * d,
+        y: c.y + Math.sin(a) * d * 0.85,
+        at: outlineSec - 0.25 + Math.random() * 0.7,
+        rise: 28 + Math.random() * 46,
+        sway: Math.random() * TAU,
+        size: 5 + Math.random() * 7,
+        life: 0.9 + Math.random() * 0.7,
+        gold: i % 3 === 0,
+      });
+    }
+
+    const lastRing = ring[ring.length - 1];
+    const doneSec = Math.max(G.treeAt + G.treeSec, (lastRing ? lastRing.at : G.centerPopAt) + G.popSec);
+    return {
+      x: c.x,
+      y: c.y,
+      center,
+      tiles,
+      roots,
+      leaves,
+      pollen,
+      doneSec,
+      outlineSec,
+      fxEnd: outlineSec + G.pollenSec + 0.8,
+      perimeter: R * 18,
+      glow: this._makePathIntroGlowSprite(G.color),
+      goldGlow: this._makePathIntroGlowSprite(G.gold),
+    };
+  }
+
+  _strokeGroveIntroLayers(layers, baseAlpha, fade) {
+    const ctx = this.ctx;
+    for (const [w, color, a] of layers) {
+      ctx.globalAlpha = baseAlpha * a * fade;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = w;
+      ctx.stroke();
+    }
+  }
+
+  _drawGroveIntroTile(tile, t, baseAlpha) {
+    const G = GROVE_INTRO;
+    const ctx = this.ctx;
+    const R = CONFIG.HEX_RADIUS;
+    const k = introClamp01((t - tile.at) / G.popSec);
+    const out = introEaseOutCubic(k);
+    const s = Math.max(0.001, introEaseOutBack(k));
+    const sx = tile.x + this.offsetX;
+    const sy = tile.y + this.offsetY;
+    const bg = this.getHexBackgroundSprite('town_ring', tile.variation);
+
+    ctx.save();
+    ctx.globalAlpha = baseAlpha * Math.min(1, k * 4);
+    ctx.translate(sx, sy + (1 - out) * 16);
+    ctx.rotate((1 - out) * 0.55 * tile.dir);
+    ctx.scale(s, s);
+    ctx.translate(-sx, -sy);
+    if (tile.q === 0 && tile.r === 0) this.drawHex(sx, sy, CONFIG.COLOR_TOWN, null, 0);
+    this.drawHex(sx, sy, CONFIG.COLOR_TOWN, 'rgba(255, 255, 255, 0.125)', 2, bg);
+    if (k < 1) {
+      ctx.globalCompositeOperation = 'lighter';
+      this._tracePathIntroHex(sx, sy, R - 1);
+      this._strokeGroveIntroLayers([[8, GROVE_INTRO.color, 0.45], [2, '#ffffff', 0.9]], baseAlpha, (1 - k) * (1 - k));
+    }
+    ctx.restore();
+  }
+
+  _drawGroveIntroTree(grove, t, baseAlpha) {
+    const G = GROVE_INTRO;
+    const ctx = this.ctx;
+    const R = CONFIG.HEX_RADIUS;
+    const sprite = this.getItemSprite('town.png');
+    if (!grove.center || !sprite.complete || !sprite.naturalWidth) return;
+    const k = introClamp01((t - G.treeAt) / G.treeSec);
+    const sx = grove.center.x + this.offsetX;
+    const sy = grove.center.y + this.offsetY;
+    const h = (sprite.naturalHeight / sprite.naturalWidth) * R * 1.5 * 1.1 * 1.05;
+    const baseY = sy - 3 + h / 2;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const gs = R * 2.6 * (0.6 + 0.6 * k);
+    ctx.globalAlpha = baseAlpha * 0.7 * Math.sin(Math.PI * k);
+    ctx.drawImage(grove.goldGlow, sx - gs / 2, baseY - gs * 0.6, gs, gs);
+    ctx.restore();
+
+    const sY = Math.max(0.001, introEaseOutBack(k));
+    const sX = 1 - 0.38 * (1 - introEaseOutCubic(k)) + 0.07 * Math.sin(k * Math.PI * 3) * (1 - k);
+    ctx.save();
+    ctx.globalAlpha = baseAlpha;
+    ctx.translate(sx, baseY);
+    ctx.scale(sX, sY);
+    ctx.translate(-sx, -baseY);
+    this.drawTownCenterGraphic(grove.center, sx, sy);
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 10; i++) {
+      const u = k * 1.4 - i * 0.04;
+      if (u <= 0 || u >= 1) continue;
+      const a = i * 2.4 + u * 7;
+      const rad = R * (0.75 - 0.35 * u);
+      const px = sx + Math.cos(a) * rad;
+      const py = baseY - u * h * 1.1 + Math.sin(a) * rad * 0.3;
+      const size = 9 * (1 - u * 0.5);
+      ctx.globalAlpha = baseAlpha * Math.sin(Math.PI * u);
+      ctx.drawImage(i % 2 ? grove.goldGlow : grove.glow, px - size / 2, py - size / 2, size, size);
+    }
+    ctx.restore();
+  }
+
+  /** Seed falls, roots race out, tiles sprout clockwise, the tree grows, the rim is traced, then a bloom. */
+  _drawGroveIntro(intro, t, revealAlpha) {
+    const G = GROVE_INTRO;
+    const grove = intro.grove;
+    if (t > grove.fxEnd) return;
+    // The map fades in around the grove: its light outshines the reveal, and the grown
+    // tiles settle to the reveal alpha before the normal grove draw takes over.
+    const baseAlpha = Math.min(1, revealAlpha * 3);
+    const handoff = introEaseInOutCubic(introClamp01((t - (grove.doneSec - 0.4)) / 0.4));
+    const tileAlpha = baseAlpha + (revealAlpha - baseAlpha) * handoff;
+    const ctx = this.ctx;
+    const R = CONFIG.HEX_RADIUS;
+    const cx = grove.x + this.offsetX;
+    const cy = grove.y + this.offsetY;
+    const white = this._getPathIntroWhiteGlow();
+    const hidden = t < grove.doneSec;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    if (t < G.landSec) {
+      const k = introClamp01((t - G.seedStartSec) / (G.landSec - G.seedStartSec));
+      const sigil = introEaseInCubic(k);
+      this._tracePathIntroHex(cx, cy, R * (1.25 - 0.3 * sigil));
+      this._strokeGroveIntroLayers([[6, G.color, 0.25], [1.4, G.gold, 0.7]], baseAlpha, sigil);
+      const pool = R * 2.4 * (0.5 + 0.5 * sigil);
+      ctx.globalAlpha = baseAlpha * 0.45 * sigil;
+      ctx.drawImage(grove.glow, cx - pool / 2, cy - pool / 2, pool, pool);
+
+      const sy = cy - G.seedHeight * (1 - introEaseInCubic(k));
+      const trail = Math.min(140, 30 + 160 * k);
+      const grad = ctx.createLinearGradient(cx, sy - trail, cx, sy);
+      grad.addColorStop(0, 'rgba(88,255,138,0)');
+      grad.addColorStop(1, 'rgba(225,255,215,1)');
+      ctx.beginPath();
+      ctx.moveTo(cx, sy - trail);
+      ctx.lineTo(cx, sy);
+      ctx.strokeStyle = grad;
+      ctx.globalAlpha = baseAlpha * 0.35 * Math.min(1, k * 3);
+      ctx.lineWidth = 9;
+      ctx.stroke();
+      ctx.globalAlpha = baseAlpha * Math.min(1, k * 3);
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      for (let j = 1; j <= 6; j++) {
+        const my = sy - j * 20;
+        const mx = cx + Math.sin(t * 13 + j * 1.9) * (4 + j * 1.6);
+        const ms = 8 - j * 0.8;
+        ctx.globalAlpha = baseAlpha * (1 - j / 7) * Math.min(1, k * 3);
+        ctx.drawImage(j % 2 ? grove.goldGlow : grove.glow, mx - ms / 2, my - ms / 2, ms, ms);
+      }
+      const seed = 34 + 14 * k;
+      const pulse = 1 + 0.12 * Math.sin(t * 40);
+      ctx.globalAlpha = baseAlpha * 0.35 * Math.min(1, k * 4);
+      ctx.drawImage(grove.goldGlow, cx - seed * 2, sy - seed * 2, seed * 4, seed * 4);
+      ctx.globalAlpha = baseAlpha * Math.min(1, k * 4);
+      ctx.drawImage(grove.glow, cx - seed * pulse, sy - seed * pulse, seed * 2 * pulse, seed * 2 * pulse);
+      ctx.drawImage(white, cx - seed * 0.45, sy - seed * 0.45, seed * 0.9, seed * 0.9);
+    }
+
+    const landAge = t - G.landSec;
+    if (landAge >= 0 && landAge < 0.75) {
+      const u = landAge / 0.75;
+      const flash = R * 3.4 * (0.7 + 0.5 * u);
+      ctx.globalAlpha = baseAlpha * (1 - u) * (1 - u);
+      ctx.drawImage(white, cx - flash / 2, cy - flash / 2, flash, flash);
+      for (let i = 0; i < 2; i++) {
+        const ru = introClamp01((landAge - i * 0.12) / 0.6);
+        if (ru <= 0 || ru >= 1) continue;
+        this._tracePathIntroHex(cx, cy, R * (0.5 + 2.9 * introEaseOutCubic(ru)));
+        this._strokeGroveIntroLayers([[7, G.color, 0.4], [1.8, '#ffffff', 0.9]], baseAlpha, (1 - ru) * (1 - ru));
+      }
+    }
+
+    if (landAge >= 0 && t < G.treeAt + G.treeSec) {
+      const grow = introEaseOutCubic(introClamp01(landAge / G.rootsSec));
+      const fade = 1 - introClamp01((t - (G.landSec + G.rootsSec)) / (G.treeAt + G.treeSec - G.landSec - G.rootsSec));
+      ctx.beginPath();
+      for (const root of grove.roots) {
+        const n = root.length / 2;
+        const shown = Math.max(2, Math.ceil(n * grow));
+        this._strokeLightningPolyline(root, shown, cx, cy);
+      }
+      this._strokeGroveIntroLayers([[7, G.color, 0.35], [2.6, G.gold, 0.75], [1, '#ffffff', 0.9]], baseAlpha, fade);
+    }
+    ctx.restore();
+
+    if (hidden) {
+      ctx.save();
+      for (const tile of grove.tiles) {
+        if (t >= tile.at) this._drawGroveIntroTile(tile, t, tileAlpha);
+      }
+      ctx.restore();
+      if (t >= G.treeAt) this._drawGroveIntroTree(grove, t, tileAlpha);
+    }
+
+    ctx.save();
+    for (const leaf of grove.leaves) {
+      const age = t - leaf.at;
+      if (age <= 0 || age >= leaf.life) continue;
+      const u = age / leaf.life;
+      const px = leaf.x + this.offsetX + leaf.vx * age * (1 - age * 0.45) + Math.sin(age * 6 + leaf.rot) * 5;
+      const py = leaf.y + this.offsetY + leaf.vy * age + 120 * age * age;
+      ctx.globalAlpha = baseAlpha * (1 - u * u);
+      ctx.fillStyle = leaf.color;
+      ctx.beginPath();
+      ctx.ellipse(px, py, leaf.size, leaf.size * 0.45, leaf.rot + leaf.spin * age, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const outline = intro.groveOutline;
+    const traceK = (t - G.traceAt) / G.traceSec;
+    if (outline && traceK > 0) {
+      ctx.save();
+      ctx.translate(this.offsetX, this.offsetY);
+      if (traceK < 1) {
+        const L = grove.perimeter * 1.02;
+        ctx.setLineDash([L * introEaseInOutCubic(traceK), L]);
+        for (const [w, color, a] of [[12, G.color, 0.35], [4, G.color, 0.85], [1.6, '#ffffff', 1]]) {
+          ctx.globalAlpha = baseAlpha * a;
+          ctx.strokeStyle = color;
+          ctx.lineWidth = w;
+          ctx.stroke(outline);
+        }
+      } else {
+        const u = introClamp01((t - grove.outlineSec) / G.bloomSec);
+        const f = (1 - u) * (1 - u);
+        for (const [w, color, a] of [[16, G.color, 0.4], [5, G.gold, 0.6], [1.8, '#ffffff', 0.9]]) {
+          ctx.globalAlpha = baseAlpha * a * f;
+          ctx.strokeStyle = color;
+          ctx.lineWidth = w;
+          ctx.stroke(outline);
+        }
+      }
+      ctx.restore();
+    }
+
+    const bloomAge = t - grove.outlineSec;
+    if (bloomAge >= 0 && bloomAge < G.bloomSec) {
+      const u = bloomAge / G.bloomSec;
+      const big = R * 7 * (0.7 + 0.4 * u);
+      ctx.globalAlpha = baseAlpha * 0.5 * (1 - u) * (1 - u);
+      ctx.drawImage(grove.glow, cx - big / 2, cy - big / 2, big, big);
+      ctx.globalAlpha = baseAlpha * 0.35 * (1 - u) * (1 - u);
+      ctx.drawImage(grove.goldGlow, cx - big / 4, cy - big / 4, big / 2, big / 2);
+      for (let i = 0; i < 2; i++) {
+        const ru = introClamp01((bloomAge - i * 0.14) / (G.bloomSec * 0.8));
+        if (ru <= 0 || ru >= 1) continue;
+        this._tracePathIntroHex(cx, cy, R * (2.4 + 3.4 * introEaseOutCubic(ru)));
+        this._strokeGroveIntroLayers([[8, G.color, 0.32], [2, G.gold, 0.8], [1, '#ffffff', 0.7]], baseAlpha, (1 - ru) * (1 - ru));
+      }
+    }
+
+    for (const p of grove.pollen) {
+      const age = t - p.at;
+      if (age <= 0 || age >= p.life) continue;
+      const u = age / p.life;
+      const px = p.x + this.offsetX + Math.sin(p.sway + age * 2.6) * 7;
+      const py = p.y + this.offsetY - age * p.rise;
+      const size = p.size * (1 - u * 0.4);
+      ctx.globalAlpha = baseAlpha * Math.sin(Math.PI * u) * 0.9;
+      ctx.drawImage(p.gold ? grove.goldGlow : grove.glow, px - size / 2, py - size / 2, size, size);
+    }
+    ctx.restore();
+  }
+
+  _getGroveIntroTime() {
+    const intro = this.pathIntro;
+    return intro?.grove ? (Date.now() - intro.startMs) / 1000 : -1;
+  }
+
+  /** Grove tiles, tree and HP bar stay off the map until the awakening has grown them. */
+  _isGroveIntroHidden() {
+    const grove = this.pathIntro?.grove;
+    return !!grove && this._getGroveIntroTime() < grove.doneSec;
+  }
+
+  /** The grove's green silhouette waits for the traced outline to close. */
+  _isGroveOutlineHeld() {
+    const grove = this.pathIntro?.grove;
+    return !!grove && this._getGroveIntroTime() < grove.outlineSec;
+  }
+
+  _endMapPathIntro() {
+    this.pathIntro = null;
+  }
+
+  /** Seconds into the live intro, or -1 (and the intro is cleared) once it has played out. */
+  _getPathIntroTime() {
+    const intro = this.pathIntro;
+    if (!intro) return -1;
+    const t = (Date.now() - intro.startMs) / 1000;
+    if (t >= intro.end) {
+      this._endMapPathIntro();
+      return -1;
+    }
+    return t;
+  }
+
+  /** Seconds since this spawner's entrance began, or null when no intro is holding it. */
+  _getSpawnerIntroAge(q, r) {
+    const intro = this.pathIntro;
+    if (!intro || !intro.spawners.size) return null;
+    const sp = intro.spawners.get(`${q},${r}`);
+    if (!sp) return null;
+    return (Date.now() - intro.startMs) / 1000 - sp.t;
+  }
+
+  /** Vents, rings and embers stay off until the spawner sprite is most of the way in. */
+  _isSpawnerIntroPending(q, r) {
+    const age = this._getSpawnerIntroAge(q, r);
+    return age !== null && age < PATH_INTRO.spawnerRiftSec + PATH_INTRO.spawnerPopSec * 0.5;
+  }
+
+  /** Radial glow in `color` with a white-hot core (alpha falloff baked in, tinted via source-in). */
+  _makePathIntroGlowSprite(color) {
+    const size = 128;
+    const half = size / 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const g = canvas.getContext('2d');
+    if (!g) return canvas;
+    const falloff = g.createRadialGradient(half, half, 0, half, half, half);
+    falloff.addColorStop(0, 'rgba(255,255,255,1)');
+    falloff.addColorStop(0.35, 'rgba(255,255,255,0.55)');
+    falloff.addColorStop(0.7, 'rgba(255,255,255,0.14)');
+    falloff.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = falloff;
+    g.fillRect(0, 0, size, size);
+    g.globalCompositeOperation = 'source-in';
+    g.fillStyle = color;
+    g.fillRect(0, 0, size, size);
+    g.globalCompositeOperation = 'lighter';
+    const core = g.createRadialGradient(half, half, 0, half, half, half * 0.32);
+    core.addColorStop(0, 'rgba(255,255,255,0.95)');
+    core.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = core;
+    g.fillRect(0, 0, size, size);
+    return canvas;
+  }
+
+  _getPathIntroWhiteGlow() {
+    if (!this._pathIntroWhiteGlow) this._pathIntroWhiteGlow = this._makePathIntroGlowSprite('#ffffff');
+    return this._pathIntroWhiteGlow;
+  }
+
+  _tracePathIntroHex(cx, cy, radius) {
+    const ctx = this.ctx;
+    ctx.beginPath();
+    ctx.moveTo(cx + radius * INTRO_HEX_COS[0], cy + radius * INTRO_HEX_SIN[0]);
+    for (let i = 1; i < 6; i++) ctx.lineTo(cx + radius * INTRO_HEX_COS[i], cy + radius * INTRO_HEX_SIN[i]);
+    ctx.closePath();
+  }
+
+  _drawPathIntroTile(h, cx, cy, color) {
+    const sprite = this.getHexBackgroundSprite('path', this.getHexVariation(h.q, h.r, 10));
+    this.drawHex(cx, cy, color, null, 0, sprite, color);
+  }
+
+  _getPathIntroLaneOutline(gridSystem, lane, landed) {
+    if (lane.outline && lane.outlineCount === landed) return lane.outline;
+    const set = lane.landedSet;
+    for (let i = lane.outlineCount; i < landed; i++) set.add(lane.hexes[i].key);
+    const sequential = this.pathIntro.sequential;
+    lane.outline = this._buildHexClusterOutlinePath(
+      gridSystem,
+      Array.from(set),
+      (nq, nr, q, r) => {
+        const nKey = `${nq},${nr}`;
+        if (set.has(nKey)) return sequential.get(`${q},${r}`)?.has(nKey) === true;
+        return !!gridSystem.getHex(nq, nr)?.isTown;
+      },
+      0,
+      0
+    );
+    lane.outlineCount = landed;
+    return lane.outline;
+  }
+
+  _playPathIntroSfx(key, options) {
+    if (typeof window === 'undefined') return;
+    window.AudioManager?.playSFX?.(key, options);
+  }
+
+  /**
+   * Path build-out, drawn right after the grid: each hex hinge-flips out of its parent
+   * (the previous path hex, or the grove), lands with a flash + ripple, and a glowing
+   * spine/head leads each lane until it settles into the regular path silhouette.
+   */
+  drawMapPathIntro(gridSystem) {
+    const t = this._getPathIntroTime();
+    if (t < 0 || !gridSystem) return;
+    const intro = this.pathIntro;
+    const T = PATH_INTRO;
+    const ctx = this.ctx;
+    const R = CONFIG.HEX_RADIUS;
+    const ox = this.offsetX;
+    const oy = this.offsetY;
+    const baseAlpha = ctx.globalAlpha;
+
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    if (intro.grove) {
+      const tiles = intro.grove.tiles;
+      for (let i = 0; i < tiles.length; i++) {
+        const tile = tiles[i];
+        if (tile.played || t < tile.at) continue;
+        tile.played = true;
+        if (t - tile.at < 0.15) {
+          this._playPathIntroSfx('path_build', {
+            playbackRate: 0.82 + 0.3 * (tiles.length > 1 ? i / (tiles.length - 1) : 0),
+            maxConcurrent: 6,
+            dedupeMs: 22,
+          });
+        }
+      }
+      this._drawGroveIntro(intro, t, baseAlpha);
+    }
+
+    for (let li = 0; li < intro.lanes.length; li++) {
+      const lane = intro.lanes[li];
+      const hexes = lane.hexes;
+      const n = hexes.length;
+
+      let shown = 0;
+      while (shown < n && t >= hexes[shown].t) {
+        const h = hexes[shown];
+        if (!h.played) {
+          h.played = true;
+          // Skip the backlog after a hidden tab instead of firing every tick at once.
+          if (t - h.t < 0.15) {
+            this._playPathIntroSfx('path_build', {
+              playbackRate: 0.92 + 0.26 * (n > 1 ? shown / (n - 1) : 1),
+              maxConcurrent: 6,
+              dedupeMs: 22,
+            });
+          }
+        }
+        shown++;
+      }
+      if (!shown) continue;
+      let landed = 0;
+      while (landed < shown && t >= hexes[landed].t + T.flipSec) landed++;
+
+      for (let i = 0; i < landed; i++) {
+        const h = hexes[i];
+        const cx = h.x + ox;
+        const cy = h.y + oy;
+        const b = (t - h.t - T.flipSec) / T.settleSec;
+        if (b < 1) {
+          const s = 1 + 0.07 * Math.sin(Math.PI * b) * (1 - 0.5 * b);
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.scale(s, s);
+          ctx.translate(-cx, -cy);
+          this._drawPathIntroTile(h, cx, cy, lane.color);
+          ctx.restore();
+        } else {
+          this._drawPathIntroTile(h, cx, cy, lane.color);
+        }
+      }
+
+      const glowFade = 1 - introClamp01((t - lane.end) / T.spineFadeSec);
+      if (landed) {
+        const outline = this._getPathIntroLaneOutline(gridSystem, lane, landed);
+        ctx.save();
+        ctx.translate(ox, oy);
+        if (glowFade > 0) {
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = baseAlpha * 0.3 * glowFade;
+          ctx.strokeStyle = lane.color;
+          ctx.lineWidth = 9;
+          ctx.stroke(outline);
+          ctx.globalCompositeOperation = 'source-over';
+        }
+        ctx.globalAlpha = baseAlpha;
+        ctx.strokeStyle = lane.color;
+        ctx.lineWidth = 2.5;
+        ctx.stroke(outline);
+        ctx.restore();
+      }
+
+      for (let i = landed; i < shown; i++) {
+        const h = hexes[i];
+        const a = introClamp01((t - h.t) / T.flipSec);
+        const sx = -1 + 2 * introEaseInOutCubic(a);
+        const p = i === 0 ? lane.parent : hexes[i - 1];
+        const cx = h.x + ox;
+        const cy = h.y + oy;
+        const mx = (cx + p.x + ox) / 2;
+        const my = (cy + p.y + oy) / 2;
+        const ang = Math.atan2(h.y - p.y, h.x - p.x);
+        const lift = 1 + 0.16 * Math.sin(Math.PI * a);
+        const edgeShade = 1 - Math.abs(sx);
+
+        ctx.save();
+        ctx.translate(mx, my);
+        ctx.rotate(ang);
+        ctx.scale(Math.abs(sx) < 0.001 ? 0.001 : sx, lift);
+        ctx.rotate(-ang);
+        ctx.translate(-mx, -my);
+        if (sx < 0) {
+          this._tracePathIntroHex(cx, cy, R);
+          ctx.globalAlpha = baseAlpha * 0.92;
+          ctx.fillStyle = lane.color;
+          ctx.fill();
+          ctx.globalAlpha = baseAlpha * (0.2 + 0.4 * edgeShade);
+          ctx.fillStyle = '#000';
+          ctx.fill();
+          ctx.globalAlpha = baseAlpha;
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        } else {
+          this._drawPathIntroTile(h, cx, cy, lane.color);
+          this._tracePathIntroHex(cx, cy, R);
+          if (edgeShade > 0.02) {
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = baseAlpha * 0.6 * edgeShade;
+            ctx.fillStyle = lane.color;
+            ctx.fill();
+            ctx.globalCompositeOperation = 'source-over';
+          }
+          ctx.globalAlpha = baseAlpha;
+          ctx.strokeStyle = lane.color;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = lane.color;
+      ctx.fillStyle = lane.color;
+      for (let i = 0; i < landed; i++) {
+        const h = hexes[i];
+        const k = (t - h.t - T.flipSec) / T.landFxSec;
+        if (k >= 1) continue;
+        const fade = 1 - k;
+        const cx = h.x + ox;
+        const cy = h.y + oy;
+        this._tracePathIntroHex(cx, cy, R);
+        ctx.globalAlpha = baseAlpha * 0.5 * fade * fade;
+        ctx.fill();
+        this._tracePathIntroHex(cx, cy, R * (1 + 0.4 * introEaseOutCubic(k)));
+        ctx.globalAlpha = baseAlpha * 0.8 * fade;
+        ctx.lineWidth = 2.5 * fade + 0.5;
+        ctx.stroke();
+      }
+
+      if (glowFade > 0) {
+        let headX;
+        let headY;
+        ctx.beginPath();
+        ctx.moveTo(lane.parent.x + ox, lane.parent.y + oy);
+        for (let i = 0; i < shown - 1; i++) ctx.lineTo(hexes[i].x + ox, hexes[i].y + oy);
+        {
+          const h = hexes[shown - 1];
+          const p = shown === 1 ? lane.parent : hexes[shown - 2];
+          const e = introEaseInOutCubic(introClamp01((t - h.t) / T.flipSec));
+          headX = p.x + (h.x - p.x) * e + ox;
+          headY = p.y + (h.y - p.y) * e + oy;
+          ctx.lineTo(headX, headY);
+        }
+        ctx.globalAlpha = baseAlpha * 0.32 * glowFade;
+        ctx.lineWidth = 10;
+        ctx.stroke();
+        ctx.globalAlpha = baseAlpha * 0.65 * glowFade;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        const size = R * (2.3 + 0.3 * Math.sin(t * 17 + li));
+        ctx.globalAlpha = baseAlpha * glowFade;
+        ctx.drawImage(lane.glow, headX - size / 2, headY - size / 2, size, size);
+      }
+
+      const tk = (t - lane.end) / T.terminusFxSec;
+      if (tk >= 0 && tk < 1) {
+        const h = hexes[n - 1];
+        const cx = h.x + ox;
+        const cy = h.y + oy;
+        const fade = 1 - tk;
+        const size = R * 3.4 * (0.55 + 0.45 * introEaseOutCubic(tk));
+        ctx.globalAlpha = baseAlpha * fade * fade;
+        ctx.drawImage(lane.glow, cx - size / 2, cy - size / 2, size, size);
+        ctx.strokeStyle = lane.color;
+        for (let ring = 0; ring < 2; ring++) {
+          const delay = ring * 0.2;
+          const kk = (tk - delay) / (1 - delay);
+          if (kk <= 0) continue;
+          this._tracePathIntroHex(cx, cy, R * (1 + 1.5 * introEaseOutCubic(kk)));
+          ctx.globalAlpha = baseAlpha * (1 - kk) * (ring ? 0.55 : 0.95);
+          ctx.lineWidth = 3.5 * (1 - kk) + 0.5;
+          ctx.stroke();
+        }
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = baseAlpha;
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Spawner entrance FX, drawn after the spawners: a counter-rotating rift collapses onto
+   * the hex, then the spawner pops in (see {@link redrawAllSpawners}) behind a white-hot
+   * flash, double shockwave and vertex rays.
+   */
+  drawMapPathIntroSpawnerFx(gridSystem) {
+    const intro = this.pathIntro;
+    if (!intro || !intro.spawners.size || !gridSystem) return;
+    const t = (Date.now() - intro.startMs) / 1000;
+    const T = PATH_INTRO;
+    const ctx = this.ctx;
+    const R = CONFIG.HEX_RADIUS;
+    const baseAlpha = ctx.globalAlpha;
+    let index = 0;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    intro.spawners.forEach((sp) => {
+      const i = index++;
+      const age = t - sp.t;
+      if (age < 0 || age > T.spawnerRiftSec + T.spawnerFxSec) return;
+      const hex = gridSystem.getHex(sp.q, sp.r);
+      if (!hex?.hasFireSpawner) return;
+
+      if (age >= T.spawnerRiftSec && !sp.played) {
+        sp.played = true;
+        if (age - T.spawnerRiftSec < 0.15) {
+          this._playPathIntroSfx(`spawner_build_${Math.floor(Math.random() * 3) + 1}`, {
+            playbackRate: 0.97 + 0.03 * (i % 3),
+            maxConcurrent: 4,
+          });
+        }
+      }
+
+      this._drawMapEntranceFx(
+        sp.x + this.offsetX,
+        sp.y + this.offsetY,
+        age,
+        getSpawnerDrawColor(hex),
+        sp.glow,
+        'rift',
+        baseAlpha
+      );
+    });
+    ctx.restore();
+  }
+
+  /**
+   * One entrance burst (ctx already in 'lighter'). Every style gathers for
+   * {@link PATH_INTRO.spawnerRiftSec}, then pops with a white-hot flash and double shockwave:
+   * - rift (fire spawner): counter-rotating hexes collapse, embers spiral in, vertex rays.
+   * - portal (dungeon entrance): spinning arcs + hex iris close in, droplets splash out.
+   * - unearth (dig site): ground pulses ripple out, dust rises, debris arcs out and falls.
+   */
+  _drawMapEntranceFx(cx, cy, age, color, glow, style, baseAlpha) {
+    const T = PATH_INTRO;
+    const ctx = this.ctx;
+    const R = CONFIG.HEX_RADIUS;
+    const TAU = Math.PI * 2;
+
+    const strokeBloom = (alpha, width) => {
+      ctx.globalAlpha = alpha * 0.3;
+      ctx.lineWidth = width * 4;
+      ctx.stroke();
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    };
+
+    if (age < T.spawnerRiftSec) {
+      const u = age / T.spawnerRiftSec;
+      const e = introEaseInCubic(u);
+      const size = R * (0.7 + 2.1 * e);
+      ctx.globalAlpha = baseAlpha * (0.2 + 0.8 * u);
+      ctx.drawImage(glow, cx - size / 2, cy - size / 2, size, size);
+      ctx.strokeStyle = color;
+
+      if (style === 'unearth') {
+        // Three quick ground pulses push outward from the hex centre.
+        for (let p = 0; p < 3; p++) {
+          const pu = u * 1.6 - p * 0.3;
+          if (pu <= 0 || pu >= 1) continue;
+          this._tracePathIntroHex(cx, cy, R * (0.25 + 1.05 * introEaseOutCubic(pu)));
+          strokeBloom(baseAlpha * (1 - pu) * 0.9, 1.5 + 2 * (1 - pu));
+        }
+        const mote = R * 0.26;
+        for (let m = 0; m < 9; m++) {
+          const phase = (u * 1.4 + m * 0.37) % 1;
+          const mx = cx + Math.sin(m * 2.3) * R * 0.75;
+          const my = cy + R * 0.45 - phase * R * 1.5;
+          ctx.globalAlpha = baseAlpha * Math.sin(Math.PI * phase) * Math.min(1, u * 2);
+          ctx.drawImage(glow, mx - mote / 2, my - mote / 2, mote, mote);
+        }
+        return;
+      }
+
+      for (let ring = 0; ring < 2; ring++) {
+        const from = ring ? 1.9 : 2.8;
+        const radius = R * (from + (1 - from) * e);
+        const rot = (ring ? -1 : 1) * (1 - e) * Math.PI * 0.7;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rot);
+        if (style === 'portal' && ring === 0) {
+          ctx.beginPath();
+          for (let s = 0; s < 3; s++) {
+            const a0 = s * (TAU / 3) + u * 5;
+            ctx.moveTo(Math.cos(a0) * radius, Math.sin(a0) * radius);
+            ctx.arc(0, 0, radius, a0, a0 + 1.25);
+          }
+        } else {
+          this._tracePathIntroHex(0, 0, radius);
+        }
+        ctx.restore();
+        strokeBloom(baseAlpha * u * (ring ? 0.65 : 1), 1.5 + 2.5 * e);
+      }
+
+      const mote = R * (0.32 + 0.2 * e);
+      const spin = style === 'portal' ? -1 : 1;
+      ctx.globalAlpha = baseAlpha * Math.min(1, u * 1.6);
+      for (let m = 0; m < 10; m++) {
+        const a = spin * ((m / 10) * TAU + (1 - e) * 2.4) + (m % 2) * 0.3;
+        const rad = R * (0.15 + (2.6 + (m % 3) * 0.25) * (1 - e));
+        ctx.drawImage(glow, cx + Math.cos(a) * rad - mote / 2, cy + Math.sin(a) * rad - mote / 2, mote, mote);
+      }
+      return;
+    }
+
+    const k = (age - T.spawnerRiftSec) / T.spawnerFxSec;
+    if (k >= 1) return;
+    const fade = 1 - k;
+    const e = introEaseOutCubic(k);
+
+    const flash = R * (1.6 + 2.8 * e);
+    ctx.globalAlpha = baseAlpha * fade * fade;
+    ctx.drawImage(this._getPathIntroWhiteGlow(), cx - flash / 2, cy - flash / 2, flash, flash);
+    const glowSize = R * (2.6 + 2.4 * e);
+    ctx.globalAlpha = baseAlpha * fade;
+    ctx.drawImage(glow, cx - glowSize / 2, cy - glowSize / 2, glowSize, glowSize);
+
+    for (let ring = 0; ring < 2; ring++) {
+      const delay = ring * 0.14;
+      const kk = (k - delay) / (1 - delay);
+      if (kk <= 0) continue;
+      this._tracePathIntroHex(cx, cy, R * (1 + 2.1 * introEaseOutCubic(kk)));
+      ctx.strokeStyle = ring ? '#ffffff' : color;
+      strokeBloom(baseAlpha * (1 - kk) * (ring ? 0.55 : 1), 4 * (1 - kk) + 0.6);
+    }
+
+    if (style === 'rift') {
+      if (k < 0.7) {
+        const rk = k / 0.7;
+        const re = introEaseOutCubic(rk);
+        ctx.beginPath();
+        for (let v = 0; v < 6; v++) {
+          const r0 = R * (0.75 + 1.1 * re);
+          const r1 = R * (1.05 + 2.3 * re);
+          ctx.moveTo(cx + r0 * INTRO_HEX_COS[v], cy + r0 * INTRO_HEX_SIN[v]);
+          ctx.lineTo(cx + r1 * INTRO_HEX_COS[v], cy + r1 * INTRO_HEX_SIN[v]);
+        }
+        const rayWidth = 3 * (1 - rk) + 0.5;
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = baseAlpha * (1 - rk) * 0.35;
+        ctx.lineWidth = rayWidth * 3.5;
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.globalAlpha = baseAlpha * (1 - rk);
+        ctx.lineWidth = rayWidth;
+        ctx.stroke();
+      }
+      return;
+    }
+
+    // Splash droplets (portal) or debris (unearth): up-and-out arcs that fall away.
+    const count = style === 'portal' ? 12 : 10;
+    const lift = style === 'portal' ? 1.3 : 0.9;
+    const reach = style === 'portal' ? 2.3 : 1.9;
+    for (let m = 0; m < count; m++) {
+      const a = (m / count) * TAU + (m % 3) * 0.21;
+      const dist = R * (reach + (m % 3) * 0.35) * e;
+      const px = cx + Math.cos(a) * dist;
+      const py = cy + Math.sin(a) * dist * 0.62 + R * (1.7 * k * k - lift * k);
+      const size = R * (style === 'portal' ? 0.3 : 0.36) * (1 - 0.6 * k);
+      ctx.globalAlpha = baseAlpha * fade;
+      ctx.drawImage(m % 4 === 0 ? this._getPathIntroWhiteGlow() : glow, px - size / 2, py - size / 2, size, size);
+    }
+  }
+
+  /**
+   * Overshoot scale-in for a sprite once its entrance gathers. Pushes a ctx state that the
+   * caller must pop with ctx.restore() when this returns true.
+   * @param {number} age seconds since the entrance began
+   * @param {{ twist?: number, drop?: number }} [opts]
+   */
+  _pushMapEntrancePop(cx, cy, age, opts = {}) {
+    const popT = (age - PATH_INTRO.spawnerRiftSec) / PATH_INTRO.spawnerPopSec;
+    if (!(popT < 1)) return false;
+    const ctx = this.ctx;
+    const s = Math.max(0.001, introEaseOutBack(introClamp01(popT)));
+    const settle = 1 - introEaseOutCubic(introClamp01(popT));
+    ctx.save();
+    ctx.globalAlpha *= introClamp01(popT * 4);
+    ctx.translate(cx, cy - (opts.drop || 0) * settle);
+    ctx.rotate((opts.twist || 0) * settle);
+    ctx.scale(s, s);
+    ctx.translate(-cx, -cy);
+    return true;
+  }
+
+  // ── Dungeon entrance / dig site entrances ─────────────────────────────
+
+  /** Live spawns made while a placement screen covers the map wait for {@link releaseMapItemEntrances}. */
+  holdMapItemEntrances() {
+    this._mapItemEntranceHold = true;
+  }
+
+  /**
+   * Map is on stage: queue every waiting entrance — after the fire spawners during the
+   * wave-group intro, otherwise right away. Dungeon entrances go first, then dig sites.
+   */
+  releaseMapItemEntrances() {
+    this._mapItemEntranceHold = false;
+    const entries = this._mapItemEntrances;
+    if (!entries || !entries.size) return;
+    const pending = [];
+    entries.forEach((entry) => {
+      if (entry.startMs == null && entry.introSec == null) pending.push(entry);
+    });
+    if (!pending.length) return;
+    pending.sort((a, b) => (a.kind === b.kind ? a.seq - b.seq : a.kind === 'dungeon' ? -1 : 1));
+
+    const T = PATH_INTRO;
+    const intro = this.pathIntro;
+    if (intro) {
+      const introNow = (Date.now() - intro.startMs) / 1000;
+      const base = Math.max(intro.itemsAtSec ?? 0, introNow + T.itemLiveLeadSec);
+      pending.forEach((entry, i) => {
+        entry.introSec = base + i * T.itemGapSec;
+        entry.startMs = intro.startMs + entry.introSec * 1000;
+      });
+      intro.end = Math.max(intro.end, base + (pending.length - 1) * T.itemGapSec + T.spawnerRiftSec + T.spawnerFxSec);
+      return;
+    }
+    const now = Date.now();
+    pending.forEach((entry, i) => {
+      entry.startMs = now + (T.itemLiveLeadSec + i * T.itemGapSec) * 1000;
+    });
+  }
+
+  /**
+   * A dungeon entrance or dig site just spawned live (not from a save or rewind).
+   * @param {'dungeon'|'dig'} kind
+   * @param {{ id: string, q: number, r: number }} item
+   */
+  noteMapItemSpawn(kind, item) {
+    if (!item?.id) return;
+    if (!this._mapItemEntrances) this._mapItemEntrances = new Map();
+    const { x, y } = axialToPixel(item.q, item.r);
+    this._mapItemEntranceSeq = (this._mapItemEntranceSeq || 0) + 1;
+    this._mapItemEntrances.set(item.id, {
+      kind,
+      id: item.id,
+      x,
+      y,
+      seq: this._mapItemEntranceSeq,
+      startMs: null,
+      introSec: null,
+      played: false,
+    });
+    const onStage = !this._mapItemEntranceHold || !!this.gameState?.wave?.isActive;
+    if (onStage) this.releaseMapItemEntrances();
+  }
+
+  _getMapItemEntranceGlow(kind) {
+    if (!this._mapItemEntranceGlows) this._mapItemEntranceGlows = {};
+    if (!this._mapItemEntranceGlows[kind]) {
+      this._mapItemEntranceGlows[kind] = this._makePathIntroGlowSprite(MAP_ITEM_ENTRANCE_STYLE[kind].color);
+    }
+    return this._mapItemEntranceGlows[kind];
+  }
+
+  /**
+   * Seconds since this item's entrance began; -Infinity while it is still waiting to start;
+   * null when no entrance is holding it.
+   */
+  _getMapItemEntranceAge(id) {
+    const entry = this._mapItemEntrances?.get(id);
+    if (!entry) return null;
+    const intro = this.pathIntro;
+    const startMs = entry.introSec != null && intro ? intro.startMs + entry.introSec * 1000 : entry.startMs;
+    if (startMs == null) return -Infinity;
+    return (Date.now() - startMs) / 1000;
+  }
+
+  /** Sprite, border and bars stay off until the entrance has gathered. */
+  _isMapItemEntranceHidden(id) {
+    const age = this._getMapItemEntranceAge(id);
+    return age !== null && age < PATH_INTRO.spawnerRiftSec;
+  }
+
+  /** Entrance bursts for dungeon entrances and dig sites, drawn after both item layers. */
+  drawMapItemEntranceFx() {
+    const entries = this._mapItemEntrances;
+    if (!entries || !entries.size) return;
+    if (this._mapItemEntranceHold && this.gameState?.wave?.isActive) this.releaseMapItemEntrances();
+
+    const T = PATH_INTRO;
+    const gs = this.gameState;
+    const ctx = this.ctx;
+    const baseAlpha = ctx.globalAlpha;
+    let drawing = false;
+
+    entries.forEach((entry, id) => {
+      const item = entry.kind === 'dungeon'
+        ? gs?.dungeonEntranceSystem?.getItem?.(id)
+        : gs?.digSiteSystem?.getDigSite?.(id);
+      if (!item || item.isActive === false) {
+        entries.delete(id);
+        return;
+      }
+      const age = this._getMapItemEntranceAge(id);
+      if (age === null || age < 0) return;
+      if (age > T.spawnerRiftSec + T.spawnerFxSec) {
+        entries.delete(id);
+        return;
+      }
+
+      const style = MAP_ITEM_ENTRANCE_STYLE[entry.kind];
+      if (age >= T.spawnerRiftSec && !entry.played) {
+        entry.played = true;
+        if (age - T.spawnerRiftSec < T.spawnerFxSec * 0.6) {
+          const sfxOpts =
+            entry.kind === 'dungeon'
+              ? { volume: 0.72, maxConcurrent: 4, dedupeMs: 200 }
+              : { maxConcurrent: 4 };
+          this._playPathIntroSfx(style.sfx, sfxOpts);
+        }
+      }
+
+      const cx = entry.x + this.offsetX;
+      const cy = entry.y + this.offsetY;
+      if (!this.isHexInViewport(cx, cy)) return;
+      if (!drawing) {
+        drawing = true;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+      }
+      this._drawMapEntranceFx(cx, cy, age, style.color, this._getMapItemEntranceGlow(entry.kind), style.fx, baseAlpha);
+    });
+    if (drawing) ctx.restore();
   }
 
   /** Begin fading in hero name + power plates after Start Wave is clicked. */
@@ -2574,7 +3975,7 @@ export class Renderer {
     return extra * t;
   }
 
-  _drawBossPortraitLayer({
+  _computeBossPortraitLayout({
     bossSprite,
     canvasWidth,
     canvasHeight,
@@ -2626,15 +4027,131 @@ export class Renderer {
     const x = canvasWidth - imageWidth + overflowX + xOffset + this.bossSidebarOffset + positionOffsetX;
     const y = canvasHeight - visibleHeight + pulseOffset + positionOffsetY;
 
-    this.ctx.save();
-    this.ctx.imageSmoothingEnabled = true;
     const scaledWidth = imageWidth * scale;
     const scaledHeight = imageHeight * scale;
     const scaleOffsetX = (scaledWidth - imageWidth) / 2;
     const scaleOffsetY = (scaledHeight - imageHeight) / 2;
-    this.ctx.translate(x + imageWidth + scaleOffsetX, y - scaleOffsetY);
-    this.ctx.scale(-scale, scale);
-    this.ctx.drawImage(bossSprite, 0, 0, imageWidth, imageHeight);
+    const translateX = x + imageWidth + scaleOffsetX;
+    const translateY = y - scaleOffsetY;
+
+    return {
+      imageWidth,
+      imageHeight,
+      visibleHeight,
+      scale,
+      translateX,
+      translateY,
+      scaledWidth,
+      scaledHeight,
+      bossLeft: translateX - scaledWidth,
+      bossRight: translateX,
+      bossTop: translateY,
+      bossBottom: translateY + (visibleHeight * scale),
+    };
+  }
+
+  _getBossPortraitHitPadding() {
+    return {
+      paddingRight: 10,
+      paddingBottom: 10,
+      paddingTop: -70,
+      paddingLeft: -120,
+    };
+  }
+
+  /**
+   * Hit-test boss portrait (main or summoned) — matches `_drawBossPortraitLayer` bounds.
+   * @param {number} canvasMouseX
+   * @param {number} canvasMouseY
+   * @param {'main'|'summoned'} [layer]
+   * @returns {boolean}
+   */
+  isCanvasPointOverBossPortrait(canvasMouseX, canvasMouseY, layer = 'main') {
+    if (!this.gameState?.waveSystem) return false;
+    const waveInGroup = this.gameState.waveSystem.waveInGroup || 1;
+    const isBossWave = waveInGroup === CONFIG.WAVES_PER_GROUP;
+    if (!isBossWave) return false;
+    const waveCompleteModal = document.getElementById('waveCompleteModal');
+    if (waveCompleteModal?.classList.contains('active')) return false;
+
+    const isSummoned = layer === 'summoned';
+    const summonedBoss = this.gameState?.bossSystem?.summonedBoss;
+    if (isSummoned && !summonedBoss?.waveGroup) return false;
+
+    const portraitGroup = isSummoned
+      ? summonedBoss.waveGroup
+      : (this.gameState.waveSystem.currentWaveGroup || 1);
+    const sizeScale = isSummoned ? this.summonedBossScale : 1;
+    const bossSpriteKey = this.getEffectiveBossGroupKey(portraitGroup);
+    const bossSprite = this.bossSprites.get(bossSpriteKey);
+    if (!bossSprite?.complete || bossSprite.naturalWidth === 0) return false;
+
+    const bossSystem = this.gameState?.bossSystem;
+    const canvasWidth = this.canvasCssWidth ?? (this.canvas.width / (this.dpr || 1));
+    const canvasHeight = this.canvasCssHeight ?? (this.canvas.height / (this.dpr || 1));
+    const castingState = isSummoned
+      ? (summonedBoss.castingState || 'idle')
+      : (bossSystem?.castingState || 'idle');
+    const animationStart = isSummoned
+      ? (summonedBoss.castingAnimationStart || 0)
+      : (bossSystem?.castingAnimationStart || 0);
+
+    let positionOffsetY = isSummoned ? this.summonedBossOffsetY : 0;
+    if (!isSummoned) {
+      const imageHeight = (canvasWidth * 0.3) / (bossSprite.naturalWidth / bossSprite.naturalHeight);
+      positionOffsetY += this._getBossPlacementRevealOffsetY(imageHeight, castingState);
+    }
+
+    const layout = this._computeBossPortraitLayout({
+      bossSprite,
+      canvasWidth,
+      canvasHeight,
+      castingState,
+      animationStart,
+      positionOffsetX: isSummoned ? this.summonedBossOffsetX : 0,
+      positionOffsetY,
+      sizeScale,
+      enablePulse: true,
+      pulsePhaseOffsetSec: isSummoned ? this.summonedBossPulsePhaseOffsetSec : 0,
+    });
+
+    const { paddingLeft, paddingRight, paddingTop, paddingBottom } = this._getBossPortraitHitPadding();
+    return canvasMouseX >= (layout.bossLeft - paddingLeft)
+      && canvasMouseX <= (layout.bossRight + paddingRight)
+      && canvasMouseY >= (layout.bossTop - paddingTop)
+      && canvasMouseY <= (layout.bossBottom + paddingBottom);
+  }
+
+  _drawBossPortraitLayer({
+    bossSprite,
+    canvasWidth,
+    canvasHeight,
+    castingState,
+    animationStart,
+    positionOffsetX = 0,
+    positionOffsetY = 0,
+    sizeScale = 1,
+    enablePulse = true,
+    pulsePhaseOffsetSec = 0,
+  }) {
+    const layout = this._computeBossPortraitLayout({
+      bossSprite,
+      canvasWidth,
+      canvasHeight,
+      castingState,
+      animationStart,
+      positionOffsetX,
+      positionOffsetY,
+      sizeScale,
+      enablePulse,
+      pulsePhaseOffsetSec,
+    });
+
+    this.ctx.save();
+    this.ctx.imageSmoothingEnabled = true;
+    this.ctx.translate(layout.translateX, layout.translateY);
+    this.ctx.scale(-layout.scale, layout.scale);
+    this.ctx.drawImage(bossSprite, 0, 0, layout.imageWidth, layout.imageHeight);
     this.ctx.restore();
   }
 
@@ -2648,14 +4165,6 @@ export class Renderer {
       viewportOptions: { syncCasting: true, layer: 'summoned' },
       extraClass: 'boss-power-speech-bubble boss-power-speech-bubble-summoned',
     });
-  }
-
-  _clampBossSpeechBubbleCenterX(centerX, bubbleWidth, scale = 1, padding = 12) {
-    const halfVisual = (bubbleWidth * scale) / 2;
-    const minCenterX = halfVisual + padding;
-    const maxCenterX = window.innerWidth - halfVisual - padding;
-    if (minCenterX > maxCenterX) return centerX;
-    return Math.max(minCenterX, Math.min(maxCenterX, centerX));
   }
 
   /** Minimum `right` inset (px) so ability labels stay left of the shop sidebar when it is open. */
@@ -2711,7 +4220,7 @@ export class Renderer {
   }) {
     const speeches = this._resolvePowerActivationSpeeches(speechPattern, viewportOptions);
     const hasSpeeches = Array.isArray(speeches) && speeches.length > 0;
-    const FADE_OUT_DURATION = 200;
+    const FADE_OUT_DURATION = SPEECH_BUBBLE_OUT_MS;
 
     const fadeOutStart = this[fadeRef];
     if (fadeOutStart !== null && fadeOutStart !== undefined) {
@@ -2728,8 +4237,7 @@ export class Renderer {
       const bubble = this[bubbleRef];
       if (bubble && (this[fadeRef] === null || this[fadeRef] === undefined)) {
         this[fadeRef] = Date.now();
-        bubble.style.transition = `opacity ${FADE_OUT_DURATION}ms ease-out`;
-        bubble.style.opacity = '0';
+        dismissSpeechBubble(bubble, { remove: false });
       }
       return;
     }
@@ -2739,21 +4247,8 @@ export class Renderer {
         ? speeches[0]
         : speeches[Math.floor(Math.random() * speeches.length)];
       noteBestiarySpeech(text);
-      const bubble = document.createElement('div');
-      bubble.className = `character-speech-bubble character-speech-bubble-boss ${extraClass}`;
-      bubble.innerHTML = text;
-      bubble.style.cssText = 'margin: 0; padding: 15px 20px; font-size: 32px; transition: opacity 0.3s ease-in; opacity: 0; transform-origin: bottom center;';
-      document.body.appendChild(bubble);
-      this[bubbleRef] = bubble;
+      this[bubbleRef] = this._createPowerSpeechBubble(`character-speech-bubble character-speech-bubble-boss ${extraClass}`, text);
       this[fadeRef] = null;
-      requestAnimationFrame(() => {
-        if (bubble.parentElement) bubble.style.opacity = '1';
-      });
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          lockSpeechBubbleWidth(bubble, this.bossSpeechBubbleMinWidth, { unconstrained: true });
-        });
-      });
     }
 
     const activeBubble = this[bubbleRef];
@@ -2762,23 +4257,31 @@ export class Renderer {
       activeBubble
     ) {
       const pos = this.getBossViewportPosition(0.5, viewportOptions);
-      if (pos) {
-        const bubbleWidth = activeBubble.offsetWidth || 340;
-        const gapAbove = 20;
-        const scale = pos.castingScale ?? 1;
-        const centerX = this._clampBossSpeechBubbleCenterX(pos.centerX, bubbleWidth, scale);
-        activeBubble.style.left = `${centerX - bubbleWidth / 2}px`;
-        activeBubble.style.bottom = `${window.innerHeight - pos.top + gapAbove}px`;
-        activeBubble.style.transform = `scale(${scale})`;
-        activeBubble.style.transformOrigin = 'bottom center';
-      }
+      if (pos) this._placePowerSpeechBubble(activeBubble, pos);
     }
 
     if (castingState === 'exiting' && this[bubbleRef] && (this[fadeRef] === null || this[fadeRef] === undefined)) {
       this[fadeRef] = Date.now();
-      this[bubbleRef].style.transition = `opacity ${FADE_OUT_DURATION}ms ease-out`;
-      this[bubbleRef].style.opacity = '0';
+      dismissSpeechBubble(this[bubbleRef], { remove: false });
     }
+  }
+
+  /** Ability-cast shout: measured and placed before the pop so the first frame lands on the speaker. */
+  _createPowerSpeechBubble(className, text) {
+    const bubble = createSpeechBubble(className, text);
+    requestAnimationFrame(() => {
+      if (!bubble.parentElement) return;
+      lockSpeechBubbleWidth(bubble, this.bossSpeechBubbleMinWidth, { unconstrained: true });
+      bubble._csbPlaceKey = null;
+      if (bubble._csbPos) this._placePowerSpeechBubble(bubble, bubble._csbPos);
+      revealSpeechBubble(bubble);
+    });
+    return bubble;
+  }
+
+  _placePowerSpeechBubble(bubble, pos) {
+    bubble._csbPos = pos;
+    placeSpeechBubble(bubble, pos.centerX, pos.top - 20, { scale: pos.castingScale ?? 1 });
   }
 
   /**
@@ -2834,7 +4337,7 @@ export class Renderer {
     const castingState = this.gameState?.heroAbilitySystem?.castingState || 'idle';
     const speeches = this._resolveHeroPowerActivationSpeeches();
     const hasSpeeches = speeches.length > 0;
-    const FADE_OUT_DURATION = 200;
+    const FADE_OUT_DURATION = SPEECH_BUBBLE_OUT_MS;
     const bubbleRef = 'heroPowerSpeechBubble';
     const fadeRef = 'heroPowerSpeechBubbleFadeOutStart';
 
@@ -2854,8 +4357,7 @@ export class Renderer {
       const bubble = this[bubbleRef];
       if (bubble && this[fadeRef] == null) {
         this[fadeRef] = Date.now();
-        bubble.style.transition = `opacity ${FADE_OUT_DURATION}ms ease-out`;
-        bubble.style.opacity = '0';
+        dismissSpeechBubble(bubble, { remove: false });
       }
       return;
     }
@@ -2865,21 +4367,8 @@ export class Renderer {
         ? speeches[0]
         : speeches[Math.floor(Math.random() * speeches.length)];
       noteBestiarySpeech(text);
-      const bubble = document.createElement('div');
-      bubble.className = 'character-speech-bubble character-speech-bubble-hero hero-ability-speech-bubble';
-      bubble.innerHTML = text;
-      bubble.style.cssText = 'margin: 0; padding: 15px 20px; font-size: 32px; transition: opacity 0.3s ease-in; opacity: 0; transform-origin: bottom center;';
-      document.body.appendChild(bubble);
-      this[bubbleRef] = bubble;
+      this[bubbleRef] = this._createPowerSpeechBubble('character-speech-bubble character-speech-bubble-hero hero-ability-speech-bubble', text);
       this[fadeRef] = null;
-      requestAnimationFrame(() => {
-        if (bubble.parentElement) bubble.style.opacity = '1';
-      });
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          lockSpeechBubbleWidth(bubble, this.bossSpeechBubbleMinWidth, { unconstrained: true });
-        });
-      });
     }
 
     const activeBubble = this[bubbleRef];
@@ -2887,20 +4376,12 @@ export class Renderer {
       (castingState === 'entering' || castingState === 'active' || castingState === 'exiting') &&
       activeBubble
     ) {
-      const bubbleWidth = activeBubble.offsetWidth || 340;
-      const gapAbove = 20;
-      const scale = pos.castingScale ?? 1;
-      const centerX = this._clampBossSpeechBubbleCenterX(pos.centerX, bubbleWidth, scale);
-      activeBubble.style.left = `${centerX - bubbleWidth / 2}px`;
-      activeBubble.style.bottom = `${window.innerHeight - pos.top + gapAbove}px`;
-      activeBubble.style.transform = `scale(${scale})`;
-      activeBubble.style.transformOrigin = 'bottom center';
+      this._placePowerSpeechBubble(activeBubble, pos);
     }
 
     if (castingState === 'exiting' && this[bubbleRef] && this[fadeRef] == null) {
       this[fadeRef] = Date.now();
-      this[bubbleRef].style.transition = `opacity ${FADE_OUT_DURATION}ms ease-out`;
-      this[bubbleRef].style.opacity = '0';
+      dismissSpeechBubble(this[bubbleRef], { remove: false });
     }
   }
 
@@ -3055,7 +4536,8 @@ export class Renderer {
     const verticalOffset = (this.nameplateVerticalOffsetPx ?? 0) + extraOffsetPx;
     const controlsBottom = this._getControlsBottomCanvasY();
     if (controlsBottom != null) {
-      return controlsBottom - frameHeight + verticalOffset;
+      // Drop by the plate's bottom inset so the drawn frame (not its layout box) meets the buttons' bottom.
+      return controlsBottom - frameHeight * (1 - NAMEPLATE_INSETS.nameplate[3]) + verticalOffset;
     }
     const bottomInset = this.nameplateBottomInsetPx ?? 0;
     return canvasHeight - frameHeight - bottomInset + verticalOffset;
@@ -3200,7 +4682,16 @@ export class Renderer {
     const displayTertiary = hasTertiary ? String(tertiaryLine).toUpperCase() : '';
 
     if (options.fixedSize === 'standard') {
-      const { frameWidth, frameHeight } = this._getStandardNameplateDimensions(frameKey);
+      const standard = this._getStandardNameplateDimensions(frameKey);
+      const { frameHeight } = standard;
+      let frameWidth = standard.frameWidth;
+      if (options.growToFitTertiary && hasTertiary) {
+        this.ctx.save();
+        this.ctx.font = `bold ${tertiaryFontMax}px "Exo 2", sans-serif`;
+        const tertiaryWidth = this.ctx.measureText(displayTertiary).width;
+        this.ctx.restore();
+        frameWidth = Math.max(frameWidth, Math.ceil(tertiaryWidth + labelPaddingX * 2));
+      }
       const maxTextWidth = frameWidth - labelPaddingX * 2;
       const primaryFontSize = this._fitFontSizeForWidth(displayPrimary, primaryFontMax, primaryFontMin, maxTextWidth, true);
       let secondaryFontSize = secondaryFontMax;
@@ -3323,6 +4814,7 @@ export class Renderer {
         : 'nameplate';
     const measureOptions = { frame: frameKey };
     if (options.fixedSize) measureOptions.fixedSize = options.fixedSize;
+    if (options.growToFitTertiary) measureOptions.growToFitTertiary = true;
     if (options.tertiaryLine) measureOptions.tertiaryLine = options.tertiaryLine;
     const metrics = this._measureNameTitlePill(primaryLine, secondaryLine, measureOptions);
     const {
@@ -3503,6 +4995,7 @@ export class Renderer {
 
     const metrics = this._drawNameTitlePillAt(leftX, y, heroName, heroTitle, {
       fixedSize: 'standard',
+      growToFitTertiary: true,
       tertiaryLine: powerName,
       animatedTertiaryGradient: 'hero',
     });
@@ -7396,6 +8889,24 @@ export class Renderer {
   }
 
   /**
+   * Persistent firelight + embers over wave-group background art (call after clear, before map hexes).
+   */
+  drawMapAmbientFx() {
+    if (CONFIG.MAP_AMBIENT_FX_ENABLED === false) return;
+    const w = this.canvasCssWidth ?? (this.canvas.width / (this.dpr || 1));
+    const h = this.canvasCssHeight ?? (this.canvas.height / (this.dpr || 1));
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.mapAmbientFx.draw(
+      this.ctx,
+      w,
+      h,
+      now,
+      Number(CONFIG.MAP_AMBIENT_FX_INTENSITY ?? 1),
+      Number(CONFIG.MAP_AMBIENT_GLOW_INTENSITY ?? 1.85),
+    );
+  }
+
+  /**
    * Draw transient FX over wave-group background art only (call after clear, before map hexes).
    */
   drawMapBackgroundFx() {
@@ -9164,6 +10675,7 @@ export class Renderer {
     const outlines = this._getPathSilhouetteOutlines(gridSystem, pathIndexByHex);
     const pathSystem = this.gameState?.pathSystem;
     const ctx = this.ctx;
+    const intro = this.pathIntro;
 
     ctx.save();
     ctx.lineCap = 'round';
@@ -9171,7 +10683,11 @@ export class Renderer {
     ctx.lineWidth = 2.5;
     ctx.translate(this.offsetX, this.offsetY);
     for (let i = 0; i < outlines.length; i++) {
-      const { pathIndex, path } = outlines[i];
+      const { pathIndex } = outlines[i];
+      // Lane outlines grow with the build-out; the grove stays sealed until it ends.
+      if (intro && pathIndex >= 0) continue;
+      if (pathIndex < 0 && this._isGroveOutlineHeld()) continue;
+      const path = intro && intro.groveOutline ? intro.groveOutline : outlines[i].path;
       const color = pathIndex < 0
         ? (pathSystem?.getPathColor(0) || 'hsl(145, 100.00%, 50.00%)')
         : pathSystem?.getPathColor(pathIndex);
@@ -9300,6 +10816,7 @@ export class Renderer {
    * @param {GridSystem} gridSystem - The grid system
    */
   drawGrid(gridSystem) {
+    const groveHidden = this._isGroveIntroHidden();
     if (!this.isBuildingGridCache) {
       // Failsafe: if the static cache was built while the grove was burning, red fire
       // borders can be baked into it. When burning ends, drop the cache so the next
@@ -9339,7 +10856,9 @@ export class Renderer {
         cache.width !== (this.canvasCssWidth ?? (this.canvas.width / (this.dpr || 1))) ||
         cache.height !== (this.canvasCssHeight ?? (this.canvas.height / (this.dpr || 1))) ||
         cache.offsetX !== this.offsetX ||
-        cache.offsetY !== this.offsetY
+        cache.offsetY !== this.offsetY ||
+        cache.pathIntroHidden !== !!this.pathIntro ||
+        cache.groveIntroHidden !== groveHidden
         );
 
       if (needsStaticCache) {
@@ -9356,6 +10875,11 @@ export class Renderer {
           this.gridStaticCache.height
         );
         this.ctx.restore();
+
+        if (groveHidden) {
+          this.drawPathSilhouetteOutlines(gridSystem);
+          return;
+        }
 
         // Always redraw town hex borders (cache may have stale red from when town was burning)
         // Draw white first, then drawTownHexFireBorders adds red only when actually burning
@@ -9407,6 +10931,9 @@ export class Renderer {
       });
     }
     
+    // Path build-out intro: path hexes read as plain terrain until drawMapPathIntro lands them.
+    const introHiddenKeys = this.pathIntro?.hiddenKeys || null;
+
     // Viewport culling: only render hexes that are visible (with margin for smooth scrolling)
     this.gridRenderCache.hexPositions.forEach(({ q, r, worldX, worldY }) => {
       const screenX = worldX + this.offsetX;
@@ -9421,7 +10948,14 @@ export class Renderer {
         return;
       }
 
-      const livePathColor = hex.isPath
+      if (groveHidden && hex.isTown && !hex.hasTower) {
+        const bare = this.getHexBackgroundSprite('normal', this.getHexVariation(q, r, 13));
+        this.drawHex(screenX, screenY, CONFIG.COLOR_HEX_NORMAL, 'rgba(255, 255, 255, 0.125)', 2, bare);
+        return;
+      }
+
+      const isPathTile = hex.isPath && !(introHiddenKeys && introHiddenKeys.has(`${q},${r}`));
+      const livePathColor = isPathTile
         ? (pathColorByHex.get(`${q},${r}`) || hex.pathColor || CONFIG.COLOR_PATH)
         : null;
       
@@ -9430,7 +10964,7 @@ export class Renderer {
       // Default borders are white with 50% opacity for all hexes
       let strokeColor = 'rgba(255, 255, 255, 0.125)';
       
-      if (hex.isPath) {
+      if (isPathTile) {
         fillColor = livePathColor;
         // Path identity is the silhouette outline drawn after all hex fills, not a full hex stroke.
         strokeColor = null;
@@ -9448,7 +10982,7 @@ export class Renderer {
         // Get background image for tower hex (based on path/normal/town_ring type)
         let hexType = 'normal';
         let maxVariations = 13; // Normal hexes have 13 variations
-        if (hex.isPath) {
+        if (isPathTile) {
           hexType = 'path';
           maxVariations = 10; // Path hexes have 10 variations
         } else if (hex.isTown) {
@@ -9489,20 +11023,20 @@ export class Renderer {
       
       // For path hexes, always use white with 50% opacity (don't override with white for center neighbors)
       let lineWidth = 2;
-      if (centerNeighbors.includes(`${hex.q},${hex.r}`) && !hex.isPath) {
+      if (centerNeighbors.includes(`${hex.q},${hex.r}`) && !isPathTile) {
         strokeColor = 'rgba(255, 255, 255, 0.125)'; // White with 50% opacity
         lineWidth = 3;
       }
       
       // Path hexes skip the faint white grid stroke; silhouette outlines are drawn after fills.
-      if (hex.isPath) {
+      if (isPathTile) {
         strokeColor = null;
       }
       
       // Determine hex type and get background image
       let hexType = 'normal';
       let maxVariations = 13; // Normal hexes have 13 variations
-      if (hex.isPath) {
+      if (isPathTile) {
         hexType = 'path';
         maxVariations = 10; // Path hexes have 10 variations
       } else {
@@ -9530,7 +11064,7 @@ export class Renderer {
     // This prevents adjacent non-path/non-town hexes from overwriting borders on shared edges
     const townHexesToRedraw = new Set();
       
-    const townHexes = gridSystem.getAllTownHexes();
+    const townHexes = groveHidden ? [] : gridSystem.getAllTownHexes();
     townHexes.forEach(hex => {
         townHexesToRedraw.add(`${hex.q},${hex.r}`);
     });
@@ -9557,14 +11091,14 @@ export class Renderer {
     
     // Dynamic only — never bake red fire borders into the static grid cache (they linger
     // as faint "half red" outlines after the grove stops taking damage).
-    if (!this.isBuildingGridCache) {
+    if (!this.isBuildingGridCache && !groveHidden) {
       this.drawTownHexFireBorders(gridSystem);
     }
     
     // Draw town graphic on center hex AFTER all borders are redrawn (HP bar after particles)
     // This ensures the graphic is always above hex borders
     const centerHex = gridSystem.getHex(0, 0);
-    if (centerHex && centerHex.isTown && this.gameState) {
+    if (centerHex && centerHex.isTown && this.gameState && !groveHidden) {
       const { x, y } = axialToPixel(0, 0);
       const screenX = x + this.offsetX;
       const screenY = y + this.offsetY;
@@ -9617,9 +11151,13 @@ export class Renderer {
       const hex = gridSystem.getHex(sp.q, sp.r);
       if (!hex) continue;
       if (hex.hasFireSpawner && !hex.isBurning) {
+        const introAge = this._getSpawnerIntroAge(hex.q, hex.r);
+        if (introAge !== null && introAge < PATH_INTRO.spawnerRiftSec) continue;
         const { x, y } = axialToPixel(hex.q, hex.r);
         const screenX = x + this.offsetX;
         const screenY = y + this.offsetY;
+
+        const popping = introAge !== null && this._pushMapEntrancePop(screenX, screenY, introAge, { twist: -0.45 });
         
         // Calculate pulsing effect (makes spawner look "alive")
         const pulseSpeed = 10.125; // Increased by 50% from 6.75 (6.75 * 1.5 = 10.125)
@@ -9667,7 +11205,7 @@ export class Renderer {
           const iconSize = CONFIG.HEX_RADIUS * 1.594176; // 159.4176% of hex radius (reduced by another 5% from 1.67808)
           
           this.ctx.save();
-          this.ctx.globalAlpha = iconOpacity;
+          this.ctx.globalAlpha *= iconOpacity;
           this.ctx.imageSmoothingEnabled = true;
           this.ctx.imageSmoothingQuality = 'high';
           
@@ -9701,7 +11239,7 @@ export class Renderer {
           // Fallback to emoji if sprite not loaded
           const iconOpacity = 0.9 + Math.sin(pulsePhase) * 0.1;
           this.ctx.save();
-          this.ctx.globalAlpha = iconOpacity;
+          this.ctx.globalAlpha *= iconOpacity;
           this.ctx.fillStyle = '#000000';
           this.ctx.strokeStyle = '#FFFFFF';
           this.ctx.lineWidth = 2;
@@ -9712,6 +11250,7 @@ export class Renderer {
           this.ctx.fillText('⚡', screenX, screenY);
           this.ctx.restore();
         }
+        if (popping) this.ctx.restore();
       }
     }
   }
@@ -9748,6 +11287,7 @@ export class Renderer {
       const sp = spawners[si];
       const hex = gridSystem.getHex(sp.q, sp.r);
       if (!hex || !hex.hasFireSpawner || hex.isBurning) continue;
+      if (this._isSpawnerIntroPending(hex.q, hex.r)) continue;
       const { x, y } = axialToPixel(hex.q, hex.r);
       const screenX = x + this.offsetX;
       const screenY = y + this.offsetY;
@@ -12161,6 +13701,8 @@ export class Renderer {
       offsetY: this.offsetY,
       structureVersion: gridSystem.structureVersion || 0,
       hexRadius: CONFIG.HEX_RADIUS,
+      pathIntroHidden: !!this.pathIntro,
+      groveIntroHidden: this._isGroveIntroHidden(),
     };
   }
 
@@ -15129,70 +16671,6 @@ export class Renderer {
   }
 
   /**
-   * Jagged bolt from a sky point down to the target, stored as offsets from the target.
-   * `kinkScale` 0 matches a standard bolt: one offset per segment. Above 0, each step
-   * breaks through an extra sideways kink so the edges read sharper.
-   * @returns {Array<{startOffsetX: number, startOffsetY: number, endOffsetX: number, endOffsetY: number}>}
-   */
-  _buildLightningBolt(targetX, targetY, startX, startY, numSegments, jagged, kinkScale) {
-    const segments = [];
-    const totalDistance = targetY - startY;
-    let currentX = startX;
-    let currentY = startY;
-
-    for (let i = 0; i < numSegments; i++) {
-      const progress = i / numSegments;
-      const nextProgress = (i + 1) / numSegments;
-      const targetSegmentX = startX + (targetX - startX) * nextProgress;
-      const targetSegmentY = startY + totalDistance * nextProgress;
-      const randomness = Math.sin(progress * Math.PI) * jagged;
-      const angle = Math.atan2(targetSegmentY - currentY, targetSegmentX - currentX);
-      const perpAngle = angle + Math.PI / 2;
-      const offset = (Math.random() - 0.5) * randomness;
-      const segmentX = targetSegmentX + Math.cos(perpAngle) * offset;
-      const segmentY = targetSegmentY + Math.sin(perpAngle) * offset;
-
-      if (kinkScale > 0) {
-        const midX = (currentX + segmentX) / 2;
-        const midY = (currentY + segmentY) / 2;
-        const kink = (Math.random() - 0.5) * randomness * kinkScale;
-        const kinkX = midX + Math.cos(perpAngle) * kink;
-        const kinkY = midY + Math.sin(perpAngle) * kink;
-        segments.push({
-          startOffsetX: currentX - targetX,
-          startOffsetY: currentY - targetY,
-          endOffsetX: kinkX - targetX,
-          endOffsetY: kinkY - targetY,
-        });
-        segments.push({
-          startOffsetX: kinkX - targetX,
-          startOffsetY: kinkY - targetY,
-          endOffsetX: segmentX - targetX,
-          endOffsetY: segmentY - targetY,
-        });
-      } else {
-        segments.push({
-          startOffsetX: currentX - targetX,
-          startOffsetY: currentY - targetY,
-          endOffsetX: segmentX - targetX,
-          endOffsetY: segmentY - targetY,
-        });
-      }
-
-      currentX = segmentX;
-      currentY = segmentY;
-    }
-
-    segments.push({
-      startOffsetX: currentX - targetX,
-      startOffsetY: currentY - targetY,
-      endOffsetX: 0,
-      endOffsetY: 0,
-    });
-    return segments;
-  }
-
-  /**
    * Impact debris for a boss-vortex super bolt: sparks off the forks, embers and ash
    * at the strike point, scorched cracks, and two expanding shock rings.
    * Positions are offsets from the target hex so they follow map scroll.
@@ -15283,58 +16761,7 @@ export class Renderer {
   }
 
   /**
-   * Boss-vortex bolt impact rings (radial only — glow follows the bolt strokes, not a sky box).
-   */
-  _drawSuperLightningBeacon(strike, targetX, targetY, _startX, _startY, elapsed, boltAlpha) {
-    const ctx = this.ctx;
-    const hexR = CONFIG.HEX_RADIUS || 28;
-    const thickness = strike.lineScale || 1;
-    const boltDuration = strike.boltDuration || 450;
-    const boltLife = Math.min(elapsed / boltDuration, 1);
-    const pop = elapsed < 220 ? 1 - (elapsed / 220) * 0.35 : Math.max(0, 1 - (boltLife - 0.15) / 0.85) * 0.55;
-    if (pop <= 0) return;
-    const p = this.getVortexSuperBoltPalette();
-
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-
-    if (elapsed < 200) {
-      const u = elapsed / 200;
-      const popAlpha = (1 - u * u) * boltAlpha;
-      const popR = hexR * (2.4 + u * 1.8);
-      const g = ctx.createRadialGradient(targetX, targetY, 0, targetX, targetY, popR);
-      g.addColorStop(0, `rgba(255, 255, 255, ${popAlpha * 0.95})`);
-      g.addColorStop(0.4, `rgba(${p.vortex.join(',')}, ${popAlpha * 0.35})`);
-      g.addColorStop(0.75, `rgba(${p.vortexDeep.join(',')}, ${popAlpha * 0.12})`);
-      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(targetX, targetY, popR, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    const pulse = 0.72 + 0.28 * Math.sin(elapsed * 0.028);
-    for (let ring = 0; ring < 2; ring++) {
-      const phase = ((elapsed * 0.0018) + ring * 0.38) % 1;
-      const radius = hexR * (1.1 + phase * 3.4);
-      const ringAlpha = pop * boltAlpha * pulse * (1 - phase) * (ring === 0 ? 0.85 : 0.42);
-      ctx.beginPath();
-      ctx.arc(targetX, targetY, radius, 0, Math.PI * 2);
-      ctx.lineWidth = (ring === 0 ? 3.8 : 2) * thickness;
-      ctx.strokeStyle = `rgba(${p.vortex.join(',')}, ${ringAlpha})`;
-      ctx.stroke();
-      ctx.lineWidth = (ring === 0 ? 6 : 3.5) * thickness;
-      ctx.strokeStyle = `rgba(255, 255, 255, ${ringAlpha * 0.38})`;
-      ctx.stroke();
-    }
-
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.restore();
-  }
-
-  /**
-   * Draw the lingering half of a super bolt: ghost already drawn with the bolt,
-   * plus shock rings, scorch cracks, and the spark / ember / ash burst.
+   * Draw the lingering half of a super bolt: shock rings, scorch cracks, and the spark / ember / ash burst.
    * @param {object} strike
    * @param {number} elapsed
    */
@@ -15342,14 +16769,8 @@ export class Renderer {
     const { x, y } = axialToPixel(strike.hexQ, strike.hexR);
     const targetX = x + this.offsetX;
     const targetY = y + this.offsetY;
-    const vortex = strike.super ? this.getVortexSuperBoltPalette() : null;
-    const colors = strike.super
-      ? {
-        outerGlow: vortex.vortexDeep,
-        main: vortex.vortex,
-        core: [255, 255, 255],
-      }
-      : this.getLightningColors(strike.fireType || CONFIG.FIRE_TYPE_CINDER);
+    const vortex = this.getVortexSuperBoltPalette();
+    const colors = { outerGlow: vortex.vortexDeep, main: vortex.vortex, core: [255, 255, 255] };
     const ctx = this.ctx;
 
     ctx.save();
@@ -15364,7 +16785,7 @@ export class Renderer {
         : Math.max(0, 1 - (crackT - 0.12) / 0.88);
     if (crackAlpha > 0 && strike.cracks) {
       ctx.lineWidth = 3.2 * (strike.lineScale || 1);
-      const crackOuter = strike.super ? vortex.vortexDeep : colors.outerGlow;
+      const crackOuter = colors.outerGlow;
       ctx.strokeStyle = `rgba(${crackOuter[0]}, ${crackOuter[1]}, ${crackOuter[2]}, ${crackAlpha * 0.45})`;
       for (const segs of strike.cracks) {
         ctx.beginPath();
@@ -15447,8 +16868,8 @@ export class Renderer {
 
   /**
    * Spawn a lightning strike effect when a fire spawns.
-   * `options.super` is the boss-vortex bolt: same geometry as a normal strike, held 3× longer,
-   * white/purple styling, scorch cracks, shock rings, and a spark burst.
+   * `options.super` is the boss-vortex bolt: a thicker violet channel that restrikes in place,
+   * a converging twin bolt, a forming swirl, scorch cracks, shock rings, and a debris burst.
    * @param {number} q - Hex q coordinate
    * @param {number} r - Hex r coordinate
    * @param {string} fireType - Type of fire (for color matching)
@@ -15456,175 +16877,434 @@ export class Renderer {
    */
   spawnLightningEffect(q, r, fireType = CONFIG.FIRE_TYPE_CINDER, options = null) {
     const hexKey = `${q},${r}`;
-    const { x, y } = axialToPixel(q, r);
-    const targetX = x + this.offsetX;
+    const { y } = axialToPixel(q, r);
     const targetY = y + this.offsetY;
-    
-    // Store hex coordinates for recalculation on scroll
-    const hexQ = q;
-    const hexR = r;
-    
-    // Boss-vortex bolts stay visible 2× normal (900ms vs 300ms) with standard-ish geometry.
-    const isSuper = options?.super === true;
-    const boltDuration = isSuper ? 900 : 300;
-    if (isSuper) this.impactFx.superBolt(q, r);
+    if (options?.super === true) {
+      this.impactFx.superBolt(q, r);
+      this._spawnVortexLightning(hexKey, q, r, targetY, fireType);
+    } else {
+      this._spawnFractalLightning(hexKey, q, r, targetY, fireType);
+    }
+  }
 
-    // Calculate starting point from top of screen (above viewport)
-    // Start from y=0 (top of canvas) or slightly above for better visual
-    const startY = -50; // Start above the visible area
-    const startX = targetX + (Math.random() - 0.5) * 60;
-    
-    // Store start position relative to target (for recalculation)
-    const startOffsetX = startX - targetX;
-    const startOffsetY = startY - targetY;
-    
-    // Standard bolts: 8-12 segments, peak jag 40px. Super uses the same silhouette (white/purple styling only).
-    const segments = this._buildLightningBolt(
-      targetX,
-      targetY,
-      startX,
-      startY,
-      8 + Math.floor(Math.random() * 5),
-      isSuper ? 44 : 40,
-      0,
-    );
-    const ghostSegments = null;
-    
-    // Generate random branches (fingers) off the main bolt
-    // 1-10 branches per bolt, each branching from a random point along the main path
-    // Doubled from 1-5 to 1-10 for overkill effect (can dial back if needed)
+  /** Fire-type aura color (bright enough to read under additive blending) + cached glow sprite. */
+  _getLightningTint(fireType) {
+    if (!this._lightningTints) this._lightningTints = new Map();
+    let tint = this._lightningTints.get(fireType);
+    if (tint) return tint;
+    const source = fireType === CONFIG.FIRE_TYPE_BLACKFYRE
+      ? CONFIG.COLOR_FIRE_CATACLYSM
+      : getFireTypeDisplayColor(fireType);
+    const c = this.colorToRgb(source || CONFIG.COLOR_FIRE_CINDER);
+    const lift = 215 / Math.max(1, c.r, c.g, c.b);
+    const rgb = lift > 1
+      ? [c.r, c.g, c.b].map((v) => Math.min(255, Math.round(v * lift)))
+      : [c.r, c.g, c.b];
+    tint = { rgb: rgb.join(','), glow: this._makePathIntroGlowSprite(`rgb(${rgb.join(',')})`) };
+    this._lightningTints.set(fireType, tint);
+    return tint;
+  }
+
+  _getLightningBlueGlow() {
+    if (!this._lightningBlueGlow) this._lightningBlueGlow = this._makePathIntroGlowSprite('rgb(150,190,255)');
+    return this._lightningBlueGlow;
+  }
+
+  /** Standard strike: fractal blue-white bolt (story-panel style) with a fire-tinted aura and impact. */
+  _spawnFractalLightning(hexKey, q, r, targetY, fireType) {
+    const L = LIGHTNING_STRIKE;
+    const simple = this.isSimplifiedFireVisualsEnabled();
+    const R = CONFIG.HEX_RADIUS;
+    const sx = (Math.random() - 0.5) * 70;
+    const sy = -50 - targetY;
+    const length = Math.hypot(sx, sy);
+    const pts = buildFractalBolt(sx, sy, 0, 0, simple ? L.simpleLevels : L.levels, Math.min(0.18, 150 / Math.max(1, length)));
+
+    const n = pts.length / 2;
     const branches = [];
-    // Super bolts skip branches — short forks read as stray gray arms beside the main beam.
-    const numBranches = isSuper ? 0 : 1 + Math.floor(Math.random() * 10);
-    
+    const numBranches = simple ? 1 + (Math.random() < 0.5 ? 1 : 0) : 2 + Math.floor(Math.random() * 3);
     for (let b = 0; b < numBranches; b++) {
-      // Choose a random segment to branch from (skip first and last segments)
-      const branchFromSegmentIndex = 2 + Math.floor(Math.random() * (segments.length - 3));
-      const branchFromSegment = segments[branchFromSegmentIndex];
-      
-      // Branch from a random point along this segment (using relative offsets)
-      const branchPointProgress = 0.3 + Math.random() * 0.4; // 30-70% along the segment
-      const branchStartOffsetX = branchFromSegment.startOffsetX + (branchFromSegment.endOffsetX - branchFromSegment.startOffsetX) * branchPointProgress;
-      const branchStartOffsetY = branchFromSegment.startOffsetY + (branchFromSegment.endOffsetY - branchFromSegment.startOffsetY) * branchPointProgress;
-      
-      // Calculate branch direction - always point downward (towards ground)
-      // Calculate direction from relative offsets
-      const mainDirection = Math.atan2(
-        branchFromSegment.endOffsetY - branchFromSegment.startOffsetY,
-        branchFromSegment.endOffsetX - branchFromSegment.startOffsetX
-      );
-      
-      // Branch should angle downward but with some horizontal variation
-      // Angle should be between 15-45 degrees from vertical (pointing down)
-      // Add some left/right variation but always downward
-      const verticalAngle = Math.PI / 2; // Straight down (90 degrees)
-      const horizontalVariation = (Math.random() - 0.5) * (Math.PI / 6); // ±30 degrees horizontal
-      const downwardAngle = verticalAngle + horizontalVariation; // Always points down with some horizontal spread
-      
-      // Branch length (shorter than main bolt). Super forks reach farther.
-      const branchLength = 30 + Math.random() * 50;
-      const branchEndOffsetX = branchStartOffsetX + Math.cos(downwardAngle) * branchLength;
-      const branchEndOffsetY = branchStartOffsetY + Math.sin(downwardAngle) * branchLength;
-      
-      // Create 2-4 segments for the branch (shorter than main bolt)
-      // Store as relative offsets from target hex
-      const branchSegments = [];
-      const branchNumSegments = 2 + Math.floor(Math.random() * 3);
-      let branchCurrentOffsetX = branchStartOffsetX;
-      let branchCurrentOffsetY = branchStartOffsetY;
-      
-      for (let i = 0; i < branchNumSegments; i++) {
-        const branchProgress = i / branchNumSegments;
-        const branchNextProgress = (i + 1) / branchNumSegments;
-        
-        const branchTargetOffsetX = branchStartOffsetX + (branchEndOffsetX - branchStartOffsetX) * branchNextProgress;
-        const branchTargetOffsetY = branchStartOffsetY + (branchEndOffsetY - branchStartOffsetY) * branchNextProgress;
-        
-        // Add some randomness to branch segments
-        const branchRandomness = 15 + Math.random() * 10;
-        const branchSegmentAngle = Math.atan2(branchTargetOffsetY - branchCurrentOffsetY, branchTargetOffsetX - branchCurrentOffsetX);
-        const branchPerpAngle = branchSegmentAngle + Math.PI / 2;
-        const branchOffset = (Math.random() - 0.5) * branchRandomness;
-        
-        const branchSegmentOffsetX = branchTargetOffsetX + Math.cos(branchPerpAngle) * branchOffset;
-        const branchSegmentOffsetY = branchTargetOffsetY + Math.sin(branchPerpAngle) * branchOffset;
-        
-        branchSegments.push({
-          startOffsetX: branchCurrentOffsetX,
-          startOffsetY: branchCurrentOffsetY,
-          endOffsetX: branchSegmentOffsetX,
-          endOffsetY: branchSegmentOffsetY
-        });
-        
-        branchCurrentOffsetX = branchSegmentOffsetX;
-        branchCurrentOffsetY = branchSegmentOffsetY;
-      }
-      
-      // Add strobe timing for this branch (1-2 flashes during the bolt's lifetime)
-      const numStrobes = 1 + Math.floor(Math.random() * 2); // 1-2 strobes
-      const strobeTimings = [];
-      for (let s = 0; s < numStrobes; s++) {
-        // Strobe happens at random times during the first 60% of the bolt's duration
-        const strobeTime = Math.random() * 0.6 * boltDuration;
-        const strobeDuration = 20 + Math.random() * 30; // 20-50ms flash duration
-        strobeTimings.push({
-          startTime: strobeTime,
-          duration: strobeDuration
-        });
-      }
-      // Sort strobes by start time
-      strobeTimings.sort((a, b) => a.startTime - b.startTime);
-      
-      branches.push({
-        segments: branchSegments,
-        strobeTimings: strobeTimings
-      });
+      const i = Math.floor((0.3 + Math.random() * 0.55) * (n - 5));
+      const ax = pts[i * 2];
+      const ay = pts[i * 2 + 1];
+      const dir = Math.atan2(pts[(i + 4) * 2 + 1] - ay, pts[(i + 4) * 2] - ax)
+        + (0.45 + Math.random() * 0.6) * (Math.random() < 0.5 ? -1 : 1);
+      const len = R * (1 + Math.random() * 1.6);
+      branches.push(buildFractalBolt(ax, ay, ax + Math.cos(dir) * len, ay + Math.sin(dir) * len, 4, 0.22));
     }
 
-    
-    // Random flash cycles (0-3) for standard bolts. Super bolts skip off-periods so they
-    // stay readable when dozens of normal strikes crowd the map (e.g. Purify triple).
-    const flashCycles = [];
-    if (!isSuper) {
-      const numFlashes = Math.floor(Math.random() * 4);
-      if (numFlashes > 0) {
-        const flashOnDuration = 15 + Math.random() * 10;
-        const flashOffDuration = 20 + Math.random() * 15;
-        let currentTime = 10;
-        for (let i = 0; i < numFlashes; i++) {
-          flashCycles.push({
-            onStart: currentTime,
-            onDuration: flashOnDuration,
-            offDuration: flashOffDuration,
-          });
-          currentTime += flashOnDuration + flashOffDuration;
+    let sparks = null;
+    if (!simple) {
+      sparks = new Float32Array(L.sparkCount * 4);
+      for (let s = 0; s < L.sparkCount; s++) {
+        const a = -Math.PI * (0.08 + Math.random() * 0.84);
+        const v = 90 + Math.random() * 190;
+        sparks[s * 4] = Math.cos(a) * v;
+        sparks[s * 4 + 1] = Math.sin(a) * v;
+        sparks[s * 4 + 2] = 260 + Math.random() * 300;
+        sparks[s * 4 + 3] = 4 + Math.random() * 5;
+      }
+    }
+
+    this.lightningStrikes.set(hexKey, {
+      fractal: true,
+      simple,
+      startTime: performance.now(),
+      duration: L.leaderMs + L.impactMs,
+      hexQ: q,
+      hexR: r,
+      pts,
+      branches,
+      branchFlick: 0.35 + Math.random() * 0.35,
+      sparks,
+      ringTurn: Math.random() * 0.5,
+      tint: this._getLightningTint(fireType),
+      fireType,
+    });
+  }
+
+  _getVortexStrikeGlow() {
+    if (!this._vortexStrikeGlow) this._vortexStrikeGlow = this._makePathIntroGlowSprite('rgb(170,110,255)');
+    return this._vortexStrikeGlow;
+  }
+
+  /** Boss-vortex strike: one channel that restrikes 3–4 times, a twin bolt, and pulse-gated forks. */
+  _spawnVortexLightning(hexKey, q, r, targetY, fireType) {
+    const simple = this.isSimplifiedFireVisualsEnabled();
+    const R = CONFIG.HEX_RADIUS;
+    const sy = -50 - targetY;
+    const sx = (Math.random() - 0.5) * 90;
+    const roughness = Math.min(0.2, 170 / Math.max(1, Math.hypot(sx, sy)));
+    const pts = buildFractalBolt(sx, sy, 0, 0, LIGHTNING_STRIKE.levels, roughness);
+    const n = pts.length / 2;
+
+    // Restrikes reuse the channel; the alternate copy crawls a few px so the bolt reads alive.
+    const alt = new Float32Array(pts);
+    for (let i = 1; i < n - 1; i++) {
+      const k = Math.sin((i / (n - 1)) * Math.PI);
+      alt[i * 2] += (Math.random() - 0.5) * 12 * k;
+      alt[i * 2 + 1] += (Math.random() - 0.5) * 5 * k;
+    }
+
+    const pulses = [];
+    const count = 3 + (Math.random() < 0.6 ? 1 : 0);
+    let at = 0;
+    for (let p = 0; p < count; p++) {
+      const len = p === 0 ? 130 : 70 + Math.random() * 60;
+      pulses.push(at, len);
+      at += len + 40 + Math.random() * 90;
+    }
+
+    const twin = simple ? null : buildFractalBolt(
+      (Math.random() < 0.5 ? -1 : 1) * (120 + Math.random() * 120), sy, 0, 0, 5, roughness,
+    );
+
+    const branches = [];
+    const masks = [];
+    const numBranches = simple ? 3 : 5 + Math.floor(Math.random() * 3);
+    for (let b = 0; b < numBranches; b++) {
+      const i = Math.floor((0.25 + Math.random() * 0.62) * (n - 5));
+      const ax = pts[i * 2];
+      const ay = pts[i * 2 + 1];
+      const dir = Math.atan2(pts[(i + 4) * 2 + 1] - ay, pts[(i + 4) * 2] - ax)
+        + (0.4 + Math.random() * 0.7) * (Math.random() < 0.5 ? -1 : 1);
+      const len = R * (1.4 + Math.random() * 2);
+      const br = buildFractalBolt(ax, ay, ax + Math.cos(dir) * len, ay + Math.sin(dir) * len, 4, 0.24);
+      branches.push(br);
+      masks.push(1 | (Math.random() * 16));
+      if (!simple && Math.random() < 0.5) {
+        const m = br.length / 2;
+        const j = Math.floor(m * (0.35 + Math.random() * 0.3));
+        const bx = br[j * 2];
+        const by = br[j * 2 + 1];
+        const d2 = dir + (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 0.5);
+        const l2 = len * (0.35 + Math.random() * 0.3);
+        branches.push(buildFractalBolt(bx, by, bx + Math.cos(d2) * l2, by + Math.sin(d2) * l2, 3, 0.24));
+        masks.push(masks[masks.length - 1]);
+      }
+    }
+
+    const sparkSource = [];
+    for (let i = 0; i < n - 1; i += 4) {
+      sparkSource.push({
+        startOffsetX: pts[i * 2],
+        startOffsetY: pts[i * 2 + 1],
+        endOffsetX: pts[(i + 1) * 2],
+        endOffsetY: pts[(i + 1) * 2 + 1],
+      });
+    }
+    const superFx = this._buildSuperLightningFx(sparkSource);
+
+    this.lightningStrikes.set(hexKey, {
+      vortex: true,
+      super: true,
+      simple,
+      startTime: performance.now(),
+      duration: VORTEX_STRIKE.durationMs,
+      lineScale: 1.4,
+      hexQ: q,
+      hexR: r,
+      pts,
+      alt,
+      twin,
+      branches,
+      masks,
+      pulses,
+      boltEnd: pulses[pulses.length - 2] + pulses[pulses.length - 1],
+      swirlTurn: Math.random() * Math.PI * 2,
+      cracks: superFx.cracks,
+      shockRings: superFx.shockRings,
+      particles: superFx.particles,
+      fireType,
+    });
+  }
+
+  /** Brightness of the vortex channel at `elapsed`: sharp restrike pulses over a dim residual glow. */
+  _getVortexStrikeIntensity(strike, elapsed) {
+    const pulses = strike.pulses;
+    let level = 0;
+    let index = -1;
+    for (let i = 0; i < pulses.length; i += 2) {
+      const u = (elapsed - pulses[i]) / pulses[i + 1];
+      if (u < 0 || u >= 1) continue;
+      const v = u < 0.18 ? 1 : Math.pow(1 - (u - 0.18) / 0.82, 0.7);
+      if (v > level) {
+        level = v;
+        index = i / 2;
+      }
+    }
+    const after = elapsed - strike.boltEnd;
+    const residual = elapsed < pulses[0] ? 0 : after < 0 ? 0.16 : 0.16 * Math.max(0, 1 - after / VORTEX_STRIKE.residualMs);
+    return { level: Math.max(level, residual), index, flash: level };
+  }
+
+  _drawVortexLightningStrike(strike, elapsed, ctxAlpha) {
+    const V = VORTEX_STRIKE;
+    const ctx = this.ctx;
+    const R = CONFIG.HEX_RADIUS;
+    const { x, y } = axialToPixel(strike.hexQ, strike.hexR);
+    const tx = x + this.offsetX;
+    const ty = y + this.offsetY;
+    const { level, index, flash } = this._getVortexStrikeIntensity(strike, elapsed);
+    const glow = this._getVortexStrikeGlow();
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (level > 0.01) {
+      const geom = index > 0 && index % 2 === 1 ? strike.alt : strike.pts;
+      const n = geom.length / 2;
+      const shown = elapsed < V.leaderMs ? Math.max(2, Math.ceil(n * (elapsed / V.leaderMs))) : n;
+
+      ctx.beginPath();
+      this._strokeLightningPolyline(geom, shown, tx, ty);
+      ctx.globalAlpha = ctxAlpha * 0.5 * level;
+      ctx.strokeStyle = `rgb(${V.shadowRgb})`;
+      ctx.lineWidth = 50;
+      ctx.stroke();
+
+      ctx.globalCompositeOperation = 'lighter';
+      const layers = [[60, V.auraRgb, 0.3], [26, V.glowRgb, 0.48], [11, V.midRgb, 0.85], [4.2, '255,255,255', 1]];
+      for (const [w, rgb, a] of layers) {
+        ctx.globalAlpha = ctxAlpha * a * level;
+        ctx.strokeStyle = `rgb(${rgb})`;
+        ctx.lineWidth = w;
+        ctx.stroke();
+      }
+
+      if (flash > 0.05 && shown === n) {
+        if (strike.twin && index >= 1) {
+          ctx.beginPath();
+          this._strokeLightningPolyline(strike.twin, strike.twin.length / 2, tx, ty);
+          for (const [w, rgb, a] of [[28, V.auraRgb, 0.28], [8, V.midRgb, 0.7], [2.6, '255,255,255', 1]]) {
+            ctx.globalAlpha = ctxAlpha * a * flash;
+            ctx.strokeStyle = `rgb(${rgb})`;
+            ctx.lineWidth = w;
+            ctx.stroke();
+          }
+        }
+        const bit = 1 << Math.min(index, 3);
+        ctx.beginPath();
+        let any = false;
+        for (let b = 0; b < strike.branches.length; b++) {
+          if (!(strike.masks[b] & bit)) continue;
+          const br = strike.branches[b];
+          this._strokeLightningPolyline(br, br.length / 2, tx, ty);
+          any = true;
+        }
+        if (any) {
+          for (const [w, rgb, a] of [[18, V.auraRgb, 0.28], [5.5, V.midRgb, 0.7], [2, '255,255,255', 0.9]]) {
+            ctx.globalAlpha = ctxAlpha * a * flash;
+            ctx.strokeStyle = `rgb(${rgb})`;
+            ctx.lineWidth = w;
+            ctx.stroke();
+          }
+        }
+
+        const sky = R * 9;
+        ctx.globalAlpha = ctxAlpha * 0.22 * flash;
+        ctx.drawImage(glow, tx - sky / 2, ty - sky / 2, sky, sky);
+        const hot = R * 3.8;
+        ctx.globalAlpha = ctxAlpha * flash;
+        ctx.drawImage(this._getPathIntroWhiteGlow(), tx - hot / 2, ty - hot / 2, hot, hot);
+      }
+    }
+
+    const impact = elapsed - V.leaderMs;
+    if (impact < 0) {
+      ctx.restore();
+      return;
+    }
+    ctx.globalCompositeOperation = 'lighter';
+    const life = impact / (strike.boltEnd + V.residualMs);
+    if (life < 1) {
+      const fade = 1 - life;
+      const ground = R * 4.6 * (0.8 + 0.25 * life);
+      ctx.globalAlpha = ctxAlpha * 0.55 * fade;
+      ctx.drawImage(glow, tx - ground / 2, ty - ground / 2, ground, ground);
+
+      if (!strike.simple) {
+        const tighten = introEaseOutCubic(Math.min(1, life * 1.15));
+        const swirlR = R * (1.8 - 0.95 * tighten);
+        const rot = strike.swirlTurn + elapsed * 0.009;
+        ctx.beginPath();
+        for (let k = 0; k < 3; k++) {
+          const a0 = rot + (k * Math.PI * 2) / 3;
+          ctx.moveTo(tx + Math.cos(a0) * swirlR, ty + Math.sin(a0) * swirlR * 0.62);
+          for (let s = 1; s <= 8; s++) {
+            const a = a0 + s * 0.2;
+            const rr = swirlR * (1 - s * 0.045);
+            ctx.lineTo(tx + Math.cos(a) * rr, ty + Math.sin(a) * rr * 0.62);
+          }
+        }
+        ctx.globalAlpha = ctxAlpha * 0.5 * fade;
+        ctx.strokeStyle = `rgb(${V.glowRgb})`;
+        ctx.lineWidth = 6;
+        ctx.stroke();
+        ctx.globalAlpha = ctxAlpha * 0.9 * fade;
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+    this._drawSuperLightningFx(strike, impact);
+  }
+
+  _strokeLightningPolyline(pts, count, tx, ty) {
+    const ctx = this.ctx;
+    ctx.moveTo(tx + pts[0], ty + pts[1]);
+    for (let i = 2; i < count * 2; i += 2) ctx.lineTo(tx + pts[i], ty + pts[i + 1]);
+  }
+
+  _drawFractalLightningStrike(strike, elapsed, baseAlpha) {
+    const L = LIGHTNING_STRIKE;
+    const ctx = this.ctx;
+    const R = CONFIG.HEX_RADIUS;
+    const { x, y } = axialToPixel(strike.hexQ, strike.hexR);
+    const tx = x + this.offsetX;
+    const ty = y + this.offsetY;
+    const tint = strike.tint;
+    const simple = strike.simple;
+
+    const boltT = elapsed / L.boltMs;
+    if (boltT < 1) {
+      const flick = lightningFlicker(boltT);
+      const n = strike.pts.length / 2;
+      const shown = elapsed < L.leaderMs ? Math.max(2, Math.ceil(n * (elapsed / L.leaderMs))) : n;
+      const layers = simple
+        ? [[16, tint.rgb, 0.28], [3, L.midRgb, 0.65], [1.5, '255,255,255', 1]]
+        : [[19, tint.rgb, 0.3], [7, L.glowRgb, 0.32], [3.2, L.midRgb, 0.65], [1.5, '255,255,255', 1]];
+      ctx.beginPath();
+      this._strokeLightningPolyline(strike.pts, shown, tx, ty);
+      for (const [w, rgb, a] of layers) {
+        ctx.globalAlpha = baseAlpha * a * flick;
+        ctx.strokeStyle = `rgb(${rgb})`;
+        ctx.lineWidth = w;
+        ctx.stroke();
+      }
+
+      if (shown === n && strike.branches.length) {
+        const bf = flick * (boltT < strike.branchFlick ? 1 : Math.max(0, 1 - (boltT - strike.branchFlick) * 3));
+        if (bf > 0.01) {
+          ctx.beginPath();
+          for (const br of strike.branches) this._strokeLightningPolyline(br, br.length / 2, tx, ty);
+          ctx.globalAlpha = baseAlpha * 0.26 * bf;
+          ctx.strokeStyle = `rgb(${tint.rgb})`;
+          ctx.lineWidth = 8;
+          ctx.stroke();
+          ctx.globalAlpha = baseAlpha * 0.5 * bf;
+          ctx.strokeStyle = `rgb(${L.midRgb})`;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.globalAlpha = baseAlpha * 0.85 * bf;
+          ctx.strokeStyle = '#fff';
+          ctx.lineWidth = 0.9;
+          ctx.stroke();
         }
       }
     }
-    
-    const superFx = isSuper ? this._buildSuperLightningFx(segments) : null;
 
-    // Store lightning strike with duration
-    // Store hex coordinates and offsets so we can recalculate positions on scroll
-    this.lightningStrikes.set(hexKey, {
-      startTime: performance.now(),
-      duration: isSuper ? 2200 : boltDuration,
-      boltDuration,
-      super: isSuper,
-      lineScale: isSuper ? 1.4 : 1,
-      hexQ: hexQ,
-      hexR: hexR,
-      startOffsetX: startOffsetX,
-      startOffsetY: startOffsetY,
-      segments: segments,
-      ghostSegments,
-      branches: branches,
-      cracks: superFx?.cracks || null,
-      shockRings: superFx?.shockRings || null,
-      particles: superFx?.particles || null,
-      flashCycles: flashCycles, // Array of {onStart, onDuration, offDuration} for strobe effect
-      fireType: fireType // Store fire type for color matching
-    });
+    const impact = elapsed - L.leaderMs;
+    if (impact < 0) return;
+    const u = impact / L.impactMs;
+    const fade = (1 - u) * (1 - u);
+
+    const tintSize = R * 3.4 * (0.75 + 0.35 * u);
+    ctx.globalAlpha = baseAlpha * 0.6 * fade;
+    ctx.drawImage(tint.glow, tx - tintSize / 2, ty - tintSize / 2, tintSize, tintSize);
+    const hot = Math.max(0, 1 - impact / 320);
+    if (hot > 0) {
+      const hotSize = R * 1.9 * (0.85 + 0.3 * (1 - hot));
+      ctx.globalAlpha = baseAlpha * 0.95 * hot * hot * (boltT < 1 ? 0.55 + 0.45 * lightningFlicker(boltT) : 1);
+      ctx.drawImage(this._getLightningBlueGlow(), tx - hotSize / 2, ty - hotSize / 2, hotSize, hotSize);
+    }
+    if (simple) return;
+
+    const ringU = Math.min(1, impact / 420);
+    if (ringU < 1) {
+      const ringR = R * (0.35 + 1.25 * introEaseOutCubic(ringU));
+      const ringA = (1 - ringU) * (1 - ringU);
+      const rot = strike.ringTurn + ringU * 0.25;
+      const cos = Math.cos(rot);
+      const sin = Math.sin(rot);
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const vx = INTRO_HEX_COS[i] * ringR;
+        const vy = INTRO_HEX_SIN[i] * ringR;
+        const px = tx + vx * cos - vy * sin;
+        const py = ty + vx * sin + vy * cos;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.globalAlpha = baseAlpha * 0.4 * ringA;
+      ctx.strokeStyle = `rgb(${tint.rgb})`;
+      ctx.lineWidth = 7 * (1 - ringU) + 1;
+      ctx.stroke();
+      ctx.globalAlpha = baseAlpha * 0.85 * ringA;
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.6 * (1 - ringU) + 0.4;
+      ctx.stroke();
+    }
+
+    const sparks = strike.sparks;
+    if (sparks) {
+      const blue = this._getLightningBlueGlow();
+      const ts = impact / 1000;
+      for (let s = 0; s < sparks.length; s += 4) {
+        const life = sparks[s + 2];
+        if (impact >= life) continue;
+        const k = impact / life;
+        const px = tx + sparks[s] * ts;
+        const py = ty + sparks[s + 1] * ts + 0.5 * L.sparkGravity * ts * ts;
+        const size = sparks[s + 3] * (1.4 - k * 0.8);
+        ctx.globalAlpha = baseAlpha * (1 - k);
+        ctx.drawImage(s % 8 === 0 ? blue : tint.glow, px - size, py - size, size * 2, size * 2);
+      }
+    }
   }
 
   /**
@@ -15690,86 +17370,12 @@ export class Renderer {
     } : { r: 255, g: 255, b: 255 };
   }
 
-  /**
-   * Get lightning colors based on fire type
-   * @param {string} fireType - Fire type
-   * @returns {Object} Object with outerGlow, main, core, and flash colors as RGB arrays
-   */
-  getLightningColors(fireType) {
-    const fireColor = getFireTypeDisplayColor(fireType);
-
-    const rgb = this.colorToRgb(fireColor);
-    
-    // Return colors with appropriate brightness levels
-    // Outer glow: dimmer version of fire color
-    // Main: bright version of fire color
-    // Core: brightest version
-    // Flash: white with fire color tint
-    return {
-      outerGlow: [rgb.r, rgb.g, rgb.b],
-      main: [Math.min(255, rgb.r + 50), Math.min(255, rgb.g + 50), Math.min(255, rgb.b + 50)],
-      core: [Math.min(255, rgb.r + 100), Math.min(255, rgb.g + 100), Math.min(255, rgb.b + 100)],
-      flash: [Math.min(255, rgb.r + 100), Math.min(255, rgb.g + 100), Math.min(255, rgb.b + 100)]
-    };
-  }
-
   /** White vortex super-bolt colors (Purify path-end / Hell Stoke fast vortex). */
   getVortexSuperBoltPalette() {
     return {
-      outerWhite: [255, 255, 255],
       vortex: [162, 98, 255],
       vortexDeep: [92, 38, 168],
-      shadow: [4, 2, 10],
-      shadowPurple: [32, 8, 56],
     };
-  }
-
-  /**
-   * Layered stroke along bolt segments: soft white halo → purple edge → dark shadow → white core.
-   * @param {CanvasRenderingContext2D} ctx
-   * @param {Array} segments
-   * @param {number} targetX
-   * @param {number} targetY
-   * @param {number} alpha
-   * @param {number} thickness
-   * @param {number} [intensityScale]
-   */
-  _drawVortexSuperBoltLayers(ctx, segments, targetX, targetY, alpha, thickness, intensityScale = 1) {
-    if (!segments?.length || alpha <= 0) return;
-    const p = this.getVortexSuperBoltPalette();
-    const a = alpha * intensityScale;
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    // One polyline per layer — per-segment strokes with thick round caps were leaving
-    // gray "capsule" stubs (the horizontal arms on sharp zig-zags).
-    const strokePolyline = (rgba, width, glowBlur = 0) => {
-      ctx.strokeStyle = rgba;
-      ctx.lineWidth = width * thickness;
-      ctx.shadowBlur = glowBlur;
-      ctx.shadowColor = glowBlur > 0 ? `rgba(255, 255, 255, ${Math.min(1, a * 0.7)})` : 'transparent';
-      ctx.beginPath();
-      const first = segments[0];
-      ctx.moveTo(targetX + first.startOffsetX, targetY + first.startOffsetY);
-      for (let i = 0; i < segments.length; i++) {
-        const seg = segments[i];
-        ctx.lineTo(targetX + seg.endOffsetX, targetY + seg.endOffsetY);
-      }
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-    };
-
-    const blur = 18 * thickness;
-    strokePolyline(`rgba(255, 255, 255, ${a * 0.16})`, 54, blur * 1.35);
-    strokePolyline(`rgba(255, 255, 255, ${a * 0.38})`, 38, blur);
-    strokePolyline(`rgba(${p.vortex.join(',')}, ${a * 0.32})`, 24, blur * 0.45);
-    strokePolyline(`rgba(${p.vortexDeep.join(',')}, ${a * 0.24})`, 16);
-    strokePolyline(`rgba(${p.shadowPurple.join(',')}, ${a * 0.85})`, 12.4);
-    strokePolyline(`rgba(${p.shadow.join(',')}, ${a * 0.9})`, 9.6);
-    strokePolyline(`rgba(255, 255, 255, ${a})`, 6.75);
-    strokePolyline(`rgba(255, 255, 255, ${a * 0.98})`, 3.26);
-    ctx.restore();
   }
 
   /**
@@ -16174,271 +17780,36 @@ export class Renderer {
    * Draw all active lightning strikes
    */
   drawLightningStrikes() {
+    if (!this.lightningStrikes.size) return;
+    const ctx = this.ctx;
     const now = performance.now();
-    const expiredKeys = [];
-    
+    const ctxAlpha = ctx.globalAlpha;
+    let fractalOpen = false;
+
     this.lightningStrikes.forEach((strike, hexKey) => {
       const elapsed = now - strike.startTime;
-      const boltDuration = strike.boltDuration || strike.duration;
       if (elapsed >= strike.duration) {
-        expiredKeys.push(hexKey);
+        this.lightningStrikes.delete(hexKey);
         return;
       }
-
-      // Bolt fade uses boltDuration (300ms normally, 900ms for boss-vortex super bolts).
-      // Super strikes keep their cracks and embers alive after the bolt itself is gone.
-      const progress = Math.min(elapsed / boltDuration, 1);
-      const baseAlpha = Math.max(0, 1 - (progress * progress * progress));
-      
-      if (baseAlpha <= 0 && !strike.super) {
-        expiredKeys.push(hexKey);
+      if (strike.vortex) {
+        if (fractalOpen) {
+          fractalOpen = false;
+          ctx.restore();
+        }
+        this._drawVortexLightningStrike(strike, elapsed, ctxAlpha);
         return;
       }
-      
-      // Apply strobe/flash effect if flash cycles exist
-      let alpha = baseAlpha;
-      
-      if (strike.flashCycles && strike.flashCycles.length > 0) {
-        // Check if we're in an "off" period of any flash cycle
-        let isInFlashOff = false;
-        
-        for (const cycle of strike.flashCycles) {
-          const cycleElapsed = elapsed - cycle.onStart;
-          
-          // If we're in the "off" period, bolt disappears
-          if (cycleElapsed >= cycle.onDuration && cycleElapsed < cycle.onDuration + cycle.offDuration) {
-            isInFlashOff = true;
-            break;
-          }
-        }
-        
-        // If we're in an "off" period, make bolt invisible
-        if (isInFlashOff) {
-          alpha = 0;
-        }
-        // Otherwise, bolt is visible (during "on" periods or outside cycle periods)
+      if (!fractalOpen) {
+        fractalOpen = true;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
       }
-      
-      // Strobe-off hides the bolt. Super debris still draws so sparks don't blink with it.
-      if (alpha <= 0) {
-        if (strike.super) this._drawSuperLightningFx(strike, elapsed);
-        return;
-      }
-      
-      // Recalculate target position from hex coordinates (accounts for scrolling)
-      const { x, y } = axialToPixel(strike.hexQ, strike.hexR);
-      const targetX = x + this.offsetX;
-      const targetY = y + this.offsetY;
-      
-      // Recalculate start position
-      const startX = targetX + strike.startOffsetX;
-      const startY = targetY + strike.startOffsetY;
-      
-      // Get lightning colors based on fire type
-      const fireType = strike.fireType || CONFIG.FIRE_TYPE_CINDER;
-      const colors = this.getLightningColors(fireType);
-      
-      this.ctx.save();
-      const thickness = strike.lineScale || 1;
-      this.ctx.lineCap = 'round';
-      this.ctx.lineJoin = 'round';
-
-      if (strike.super) {
-        this._drawSuperLightningBeacon(strike, targetX, targetY, startX, startY, elapsed, alpha);
-      }
-
-      const strokeBolt = (boltSegments) => {
-        boltSegments.forEach(segment => {
-          this.ctx.beginPath();
-          this.ctx.moveTo(targetX + segment.startOffsetX, targetY + segment.startOffsetY);
-          this.ctx.lineTo(targetX + segment.endOffsetX, targetY + segment.endOffsetY);
-          this.ctx.stroke();
-        });
-      };
-
-      if (strike.super) {
-        if (strike.ghostSegments) {
-          const flicker = 0.45 + 0.55 * Math.abs(Math.sin(elapsed * 0.05));
-          this._drawVortexSuperBoltLayers(
-            this.ctx,
-            strike.ghostSegments,
-            targetX,
-            targetY,
-            alpha,
-            thickness,
-            0.3 * flicker,
-          );
-        }
-        this._drawVortexSuperBoltLayers(this.ctx, strike.segments, targetX, targetY, alpha, thickness, 1);
-      } else {
-        if (strike.ghostSegments) {
-          const flicker = 0.4 + 0.6 * Math.abs(Math.sin(elapsed * 0.05));
-          this.ctx.strokeStyle = `rgba(${colors.outerGlow[0]}, ${colors.outerGlow[1]}, ${colors.outerGlow[2]}, ${alpha * 0.28 * flicker})`;
-          this.ctx.lineWidth = 5 * thickness;
-          strokeBolt(strike.ghostSegments);
-          this.ctx.strokeStyle = `rgba(${colors.core[0]}, ${colors.core[1]}, ${colors.core[2]}, ${alpha * 0.7 * flicker})`;
-          this.ctx.lineWidth = 1.7 * thickness;
-          strokeBolt(strike.ghostSegments);
-        }
-
-        this.ctx.strokeStyle = `rgba(${colors.outerGlow[0]}, ${colors.outerGlow[1]}, ${colors.outerGlow[2]}, ${alpha * 0.3})`;
-        this.ctx.lineWidth = 6 * thickness;
-        strike.segments.forEach((segment) => {
-          this.ctx.beginPath();
-          this.ctx.moveTo(targetX + segment.startOffsetX, targetY + segment.startOffsetY);
-          this.ctx.lineTo(targetX + segment.endOffsetX, targetY + segment.endOffsetY);
-          this.ctx.stroke();
-        });
-
-        this.ctx.strokeStyle = `rgba(${colors.main[0]}, ${colors.main[1]}, ${colors.main[2]}, ${alpha})`;
-        this.ctx.lineWidth = 3 * thickness;
-        strike.segments.forEach((segment) => {
-          this.ctx.beginPath();
-          this.ctx.moveTo(targetX + segment.startOffsetX, targetY + segment.startOffsetY);
-          this.ctx.lineTo(targetX + segment.endOffsetX, targetY + segment.endOffsetY);
-          this.ctx.stroke();
-        });
-
-        this.ctx.strokeStyle = `rgba(${colors.core[0]}, ${colors.core[1]}, ${colors.core[2]}, ${alpha * 0.9})`;
-        this.ctx.lineWidth = 1.5 * thickness;
-        strike.segments.forEach((segment) => {
-          this.ctx.beginPath();
-          this.ctx.moveTo(targetX + segment.startOffsetX, targetY + segment.startOffsetY);
-          this.ctx.lineTo(targetX + segment.endOffsetX, targetY + segment.endOffsetY);
-          this.ctx.stroke();
-        });
-      }
-      
-      // Draw branches (fingers) - thinner and slightly less bright, with strobe effect
-      if (strike.branches && strike.branches.length > 0) {
-        strike.branches.forEach(branch => {
-          const branchSegments = branch.segments;
-          const strobeTimings = branch.strobeTimings || [];
-          
-          // Check if we're in a strobe flash moment
-          let isStrobing = false;
-          let strobeIntensity = 1.0;
-          
-          if (strobeTimings.length > 0) {
-            for (const strobe of strobeTimings) {
-              const strobeElapsed = elapsed - strobe.startTime;
-              if (strobeElapsed >= 0 && strobeElapsed < strobe.duration) {
-                // Within strobe window - calculate flash intensity (quick flash)
-                const strobeProgress = strobeElapsed / strobe.duration;
-                // Quick bright flash that fades - more pronounced at the start
-                // Use exponential decay for a more realistic lightning flash
-                strobeIntensity = 1.0 + (1.0 - strobeProgress) * (1.0 - strobeProgress) * 2.0; // 1.0 to 3.0 intensity, fading quickly
-                isStrobing = true;
-                break;
-              }
-            }
-          }
-          
-          const branchAlpha = alpha * 0.7;
-          const strobeMultiplier = isStrobing ? strobeIntensity : 1.0;
-
-          if (strike.super) {
-            this._drawVortexSuperBoltLayers(
-              this.ctx,
-              branchSegments,
-              targetX,
-              targetY,
-              branchAlpha,
-              thickness,
-              0.55 * strobeMultiplier,
-            );
-          } else {
-            this.ctx.strokeStyle = `rgba(${colors.outerGlow[0]}, ${colors.outerGlow[1]}, ${colors.outerGlow[2]}, ${branchAlpha * 0.2 * strobeMultiplier})`;
-            this.ctx.lineWidth = 4 * thickness;
-            branchSegments.forEach((segment) => {
-              this.ctx.beginPath();
-              this.ctx.moveTo(targetX + segment.startOffsetX, targetY + segment.startOffsetY);
-              this.ctx.lineTo(targetX + segment.endOffsetX, targetY + segment.endOffsetY);
-              this.ctx.stroke();
-            });
-            this.ctx.strokeStyle = `rgba(${colors.main[0]}, ${colors.main[1]}, ${colors.main[2]}, ${branchAlpha * strobeMultiplier})`;
-            this.ctx.lineWidth = 2 * thickness;
-            branchSegments.forEach((segment) => {
-              this.ctx.beginPath();
-              this.ctx.moveTo(targetX + segment.startOffsetX, targetY + segment.startOffsetY);
-              this.ctx.lineTo(targetX + segment.endOffsetX, targetY + segment.endOffsetY);
-              this.ctx.stroke();
-            });
-            this.ctx.strokeStyle = `rgba(${colors.core[0]}, ${colors.core[1]}, ${colors.core[2]}, ${branchAlpha * 0.8 * strobeMultiplier})`;
-            this.ctx.lineWidth = 1 * thickness;
-            branchSegments.forEach((segment) => {
-              this.ctx.beginPath();
-              this.ctx.moveTo(targetX + segment.startOffsetX, targetY + segment.startOffsetY);
-              this.ctx.lineTo(targetX + segment.endOffsetX, targetY + segment.endOffsetY);
-              this.ctx.stroke();
-            });
-          }
-        });
-      }
-      
-      // Draw impact flash at the target hex (using recalculated position)
-      const flashReach = strike.super ? 4.2 : 1.5;
-      const flashSize = CONFIG.HEX_RADIUS * (flashReach - progress * (strike.super ? 0.35 : 0.5));
-      const flashAlpha = alpha * (strike.super ? 0.9 : 0.6);
-      
-      // Outer flash - use fire color
-      const flashGradient = this.ctx.createRadialGradient(
-        targetX, targetY, 0,
-        targetX, targetY, flashSize
-      );
-      const vortexPal = strike.super ? this.getVortexSuperBoltPalette() : null;
-      const flashCoreRgb = strike.super ? [255, 255, 255] : colors.flash;
-      flashGradient.addColorStop(0, `rgba(${flashCoreRgb[0]}, ${flashCoreRgb[1]}, ${flashCoreRgb[2]}, ${flashAlpha})`);
-      if (strike.super && vortexPal) {
-        flashGradient.addColorStop(0.45, `rgba(${vortexPal.vortex.join(',')}, ${flashAlpha * 0.38})`);
-        flashGradient.addColorStop(0.78, `rgba(${vortexPal.vortexDeep.join(',')}, ${flashAlpha * 0.15})`);
-      } else {
-        flashGradient.addColorStop(0.5, `rgba(${colors.main[0]}, ${colors.main[1]}, ${colors.main[2]}, ${flashAlpha * 0.5})`);
-      }
-      flashGradient.addColorStop(1, strike.super && vortexPal
-        ? `rgba(${vortexPal.shadowPurple.join(',')}, 0)`
-        : `rgba(${colors.outerGlow[0]}, ${colors.outerGlow[1]}, ${colors.outerGlow[2]}, 0)`);
-      
-      this.ctx.fillStyle = flashGradient;
-      this.ctx.beginPath();
-      this.ctx.arc(targetX, targetY, flashSize, 0, Math.PI * 2);
-      this.ctx.fill();
-
-      if (strike.super) {
-        this.ctx.globalCompositeOperation = 'lighter';
-        const whiteBurst = this.ctx.createRadialGradient(
-          targetX, targetY, 0,
-          targetX, targetY, flashSize * 0.55,
-        );
-        whiteBurst.addColorStop(0, `rgba(255, 255, 255, ${flashAlpha * 0.7})`);
-        whiteBurst.addColorStop(0.35, `rgba(240, 220, 255, ${flashAlpha * 0.3})`);
-        whiteBurst.addColorStop(1, 'rgba(255, 255, 255, 0)');
-        this.ctx.fillStyle = whiteBurst;
-        this.ctx.beginPath();
-        this.ctx.arc(targetX, targetY, flashSize * 0.55, 0, Math.PI * 2);
-        this.ctx.fill();
-        this.ctx.globalCompositeOperation = 'source-over';
-      }
-      
-      // Inner bright core - use fire color
-      const coreGradient = this.ctx.createRadialGradient(
-        targetX, targetY, 0,
-        targetX, targetY, flashSize * 0.4
-      );
-      coreGradient.addColorStop(0, `rgba(${flashCoreRgb[0]}, ${flashCoreRgb[1]}, ${flashCoreRgb[2]}, ${flashAlpha * 1.2})`);
-      coreGradient.addColorStop(1, `rgba(${flashCoreRgb[0]}, ${flashCoreRgb[1]}, ${flashCoreRgb[2]}, 0)`);
-      
-      this.ctx.fillStyle = coreGradient;
-      this.ctx.beginPath();
-      this.ctx.arc(targetX, targetY, flashSize * 0.4, 0, Math.PI * 2);
-      this.ctx.fill();
-      
-      this.ctx.restore();
-      if (strike.super) this._drawSuperLightningFx(strike, elapsed);
+      this._drawFractalLightningStrike(strike, elapsed, ctxAlpha);
     });
-    
-    // Clean up expired strikes
-    expiredKeys.forEach(key => this.lightningStrikes.delete(key));
+    if (fractalOpen) ctx.restore();
   }
 
   /**
@@ -17752,6 +19123,9 @@ export class Renderer {
       if (!this.isHexInViewport(screenX, screenY)) {
         return;
       }
+
+      const entranceAge = this._getMapItemEntranceAge(site.id);
+      if (entranceAge !== null && entranceAge < PATH_INTRO.spawnerRiftSec) return;
       
       const siteHex = this.gameState?.gridSystem?.getHex(site.q, site.r);
       const { isBurning: isSiteOnFire, isSprayed: isBeingHitByWater } = this._drawHexBorderDigSiteStyle(
@@ -17768,8 +19142,10 @@ export class Renderer {
       
       // Draw dig site graphic if loaded
       if (digSiteSprite.complete && digSiteSprite.naturalWidth > 0) {
+        const popping = entranceAge !== null &&
+          this._pushMapEntrancePop(screenX, screenY, entranceAge, MAP_ITEM_ENTRANCE_STYLE.dig);
         this.ctx.save();
-        const digLandY = this.getMapSpawnLandDropYOffsetMs(site.mysteryLandDropAtMs);
+        const digLandY = entranceAge !== null ? 0 : this.getMapSpawnLandDropYOffsetMs(site.mysteryLandDropAtMs);
         this.ctx.translate(screenX, screenY + digLandY);
         
         this._setCtxGlobalAlphaDigSiteStyleItemPulse(this.ctx, isSiteOnFire, isBeingHitByWater);
@@ -17794,6 +19170,7 @@ export class Renderer {
         this._resetCtxGlobalAlphaAfterDigSiteStyleItemPulse(this.ctx, isSiteOnFire, isBeingHitByWater);
         
         this.ctx.restore();
+        if (popping) this.ctx.restore();
       }
 
       // Health bar drawn in drawAllWorldHealthBarsAfterParticles()
@@ -19165,7 +20542,7 @@ export class Renderer {
     if (!gridSystem || !this.gameState) return;
 
     const centerHex = gridSystem.getHex(0, 0);
-    if (!centerHex || !centerHex.isTown) return;
+    if (!centerHex || !centerHex.isTown || this._isGroveOutlineHeld()) return;
 
     const { x, y } = axialToPixel(0, 0);
     const screenX = x + this.offsetX;
@@ -19223,6 +20600,7 @@ export class Renderer {
     digSiteSystem.getAllDigSites().forEach((site) => {
       const siteConfig = CONFIG.DIG_SITE_TYPES[site.type];
       if (!siteConfig) return;
+      if (this._isMapItemEntranceHidden(site.id)) return;
 
       const { x, y } = axialToPixel(site.q, site.r);
       const screenX = x + this.offsetX;
@@ -20880,6 +22258,9 @@ export class Renderer {
       const screenY = y + this.offsetY;
       if (!this.isHexInViewport(screenX, screenY)) return;
 
+      const entranceAge = this._getMapItemEntranceAge(item.id);
+      if (entranceAge !== null && entranceAge < PATH_INTRO.spawnerRiftSec) return;
+
       const itemHex = this.gameState?.gridSystem?.getHex(item.q, item.r);
       const isSprayed = !!(itemHex && itemHex.isBeingSprayed && this.isWaveActiveForSprayHitVisuals());
 
@@ -20892,8 +22273,10 @@ export class Renderer {
       const dungeonSprite = this.getItemSprite(spriteKey);
 
       if (dungeonSprite.complete && dungeonSprite.naturalWidth > 0) {
+        const popping = entranceAge !== null &&
+          this._pushMapEntrancePop(screenX, screenY, entranceAge, MAP_ITEM_ENTRANCE_STYLE.dungeon);
         this.ctx.save();
-        const landY = this.getMapSpawnLandDropYOffsetMs(item.mysteryLandDropAtMs);
+        const landY = entranceAge !== null ? 0 : this.getMapSpawnLandDropYOffsetMs(item.mysteryLandDropAtMs);
         const tremor = item.floodLocked ? this.impactFx.getTremor(item.q, item.r) : null;
         if (tremor) {
           this.ctx.translate(screenX + tremor.x, screenY + landY + tremor.y);
@@ -20922,6 +22305,7 @@ export class Renderer {
 
         this._resetCtxGlobalAlphaAfterDigSiteStyleItemPulse(this.ctx, false, isSprayed);
         this.ctx.restore();
+        if (popping) this.ctx.restore();
       }
     });
   }
@@ -21610,13 +22994,17 @@ export class Renderer {
     const dungeonMap = this.gameState?.dungeonEntranceSystem?.items;
     if (dungeonMap) {
       for (const item of dungeonMap.values()) {
-        if (item?.isActive) sources.push({ id: `dungeon_${item.id}`, q: item.q, r: item.r });
+        if (item?.isActive && !this._isMapItemEntranceHidden(item.id)) {
+          sources.push({ id: `dungeon_${item.id}`, q: item.q, r: item.r });
+        }
       }
     } else {
       const dungeons = this.gameState?.dungeonEntranceSystem?.getAllItems?.() || [];
       for (let i = 0; i < dungeons.length; i++) {
         const item = dungeons[i];
-        if (item?.isActive) sources.push({ id: `dungeon_${item.id}`, q: item.q, r: item.r });
+        if (item?.isActive && !this._isMapItemEntranceHidden(item.id)) {
+          sources.push({ id: `dungeon_${item.id}`, q: item.q, r: item.r });
+        }
       }
     }
 
@@ -21945,7 +23333,7 @@ export class Renderer {
 
     for (let i = 0; i < spawners.length; i++) {
       const sp = spawners[i];
-      if (!sp) continue;
+      if (!sp || this._isSpawnerIntroPending(sp.q, sp.r)) continue;
       const id = `spawner_${sp.q},${sp.r}`;
       activeIds.add(id);
 
@@ -22089,7 +23477,7 @@ export class Renderer {
     if (spawners.length) {
       for (let i = 0; i < spawners.length; i++) {
         const sp = spawners[i];
-        if (!sp) continue;
+        if (!sp || this._isSpawnerIntroPending(sp.q, sp.r)) continue;
         const base = this._hexScreenCached(sp.q, sp.r, hexCache);
         const screenX = base.x;
         const screenY = base.y + hexR * 0.08;
@@ -23746,7 +25134,7 @@ export class Renderer {
     const mm = CONFIG.MINIMAP || {};
     const mmVortexDot = mm.VORTEX_DOT || 'hsl(0, 0%, 0%)';
     const mmTemp = mm.TEMP_POWER_UP || 'hsl(205, 100%, 56%)';
-    const mmWater = mm.WATER || 'hsl(228, 100%, 32%)';
+    const mmWater = mm.WATER || 'hsl(220, 100%, 53%)';
     const mmDig = mm.DIG_SITE || 'hsl(30, 100%, 58%)';
     const mmBurningBase = mm.BURNING_CONTAINER || 'hsl(0, 100%, 50%)';
     const mmBurningPulseCps = Number(mm.BURNING_CONTAINER_PULSE_CHANGES_PER_SECOND) || 4;

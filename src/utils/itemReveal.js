@@ -475,7 +475,7 @@ function ensureOverlay() {
   title.textContent = TITLE;
 
   const frame = document.createElement('div');
-  frame.className = 'item-reveal-frame';
+  frame.className = 'hud-card hud-card--gold hud-card--feature item-reveal-frame';
 
   const raysWash = document.createElement('div');
   raysWash.className = 'item-reveal-rays item-reveal-rays-wash';
@@ -521,12 +521,12 @@ function ensureOverlay() {
 
   dismissBtn = document.createElement('button');
   dismissBtn.type = 'button';
-  dismissBtn.className = 'item-reveal-dismiss item-reveal-primary choice-btn cta-button cta-blue';
+  dismissBtn.className = 'item-reveal-dismiss item-reveal-primary choice-btn cta-button cta-yellow';
   dismissBtn.textContent = 'Let\'s go!';
 
   specialtyBtn = document.createElement('button');
   specialtyBtn.type = 'button';
-  specialtyBtn.className = 'item-reveal-use-specialty item-reveal-primary choice-btn cta-button cta-blue';
+  specialtyBtn.className = 'item-reveal-use-specialty item-reveal-primary choice-btn cta-button cta-purple';
   specialtyBtn.textContent = 'Use Specialty Plans';
   specialtyBtn.hidden = true;
 
@@ -558,12 +558,12 @@ function configureRevealActions(itemId) {
   specialtyBtn.hidden = !isSpecialty;
   if (isSpecialty) {
     dismissBtn.textContent = 'Not now';
-    dismissBtn.className = 'item-reveal-dismiss choice-btn cta-button cta-red';
-    specialtyBtn.className = 'item-reveal-use-specialty item-reveal-primary choice-btn cta-button cta-blue';
+    dismissBtn.className = 'item-reveal-dismiss choice-btn cta-button';
+    specialtyBtn.className = 'item-reveal-use-specialty item-reveal-primary choice-btn cta-button cta-purple';
   } else {
     dismissBtn.textContent = 'Let\'s go!';
-    dismissBtn.className = 'item-reveal-dismiss item-reveal-primary choice-btn cta-button cta-blue';
-    specialtyBtn.className = 'item-reveal-use-specialty choice-btn cta-button cta-blue';
+    dismissBtn.className = 'item-reveal-dismiss item-reveal-primary choice-btn cta-button cta-yellow';
+    specialtyBtn.className = 'item-reveal-use-specialty choice-btn cta-button cta-purple';
   }
 }
 

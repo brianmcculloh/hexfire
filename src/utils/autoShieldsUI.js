@@ -2,6 +2,7 @@ import { CONFIG, getShieldItemSpriteFilename, clampShieldLevel } from '../config
 
 const SHIELD_PANEL_TITLE_ICON = () => `assets/images/items/${getShieldItemSpriteFilename()}`;
 import { showConfirmModal } from './modal.js';
+import { tutorialPointerArrowOuterHtml } from './tutorialPointerArrow.js';
 import {
   hasPendingAutoShieldTosses,
   scheduleAutoShieldApplications,
@@ -277,7 +278,7 @@ function buildAutoShieldConfirmIconHtml(gameState) {
   return `
     <div class="auto-shields-confirm-exchange">
       <img src="assets/images/misc/autoshields.png" alt="" class="auto-shields-confirm-target" draggable="false" />
-      <img src="assets/images/ui/trade-arrow.png" alt="" class="auto-shields-confirm-arrow" draggable="false" />
+      ${tutorialPointerArrowOuterHtml({ direction: 'right', className: 'auto-shields-confirm-arrow', sizePx: 60 })}
       <div class="auto-shields-confirm-stacks">${shieldHtml}</div>
     </div>
   `;

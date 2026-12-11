@@ -326,6 +326,7 @@ export class DigSiteSystem {
     }
 
     if (!options.skipSpawnBounce) {
+      this.gameState.renderer?.noteMapItemSpawn?.('dig', site);
       this.gameState.hintSystem?.notify?.('digSiteSpawned', { q, r, digSiteId: siteId });
     }
     

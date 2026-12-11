@@ -1,0 +1,1808 @@
+{
+  "artifacts": {
+    "used": [
+      "assets/images/artifacts/ace_of_clubs.png",
+      "assets/images/artifacts/ace_of_diamonds.png",
+      "assets/images/artifacts/ace_of_hearts.png",
+      "assets/images/artifacts/ace_of_spades.png",
+      "assets/images/artifacts/animal_bird.png",
+      "assets/images/artifacts/animal_cat.png",
+      "assets/images/artifacts/animal_dog.png",
+      "assets/images/artifacts/animal_fish.png",
+      "assets/images/artifacts/armor_1.png",
+      "assets/images/artifacts/armor_2.png",
+      "assets/images/artifacts/armor_3.png",
+      "assets/images/artifacts/armor_4.png",
+      "assets/images/artifacts/artifact.png",
+      "assets/images/artifacts/backpack_blue.png",
+      "assets/images/artifacts/backpack_green.png",
+      "assets/images/artifacts/backpack_red.png",
+      "assets/images/artifacts/book_blue.png",
+      "assets/images/artifacts/book_green.png",
+      "assets/images/artifacts/book_red.png",
+      "assets/images/artifacts/die_black.png",
+      "assets/images/artifacts/die_blue.png",
+      "assets/images/artifacts/die_red.png",
+      "assets/images/artifacts/die_white.png",
+      "assets/images/artifacts/flag_blue.png",
+      "assets/images/artifacts/flag_green.png",
+      "assets/images/artifacts/flag_red.png",
+      "assets/images/artifacts/flag_yellow.png",
+      "assets/images/artifacts/fruit_apple.png",
+      "assets/images/artifacts/fruit_banana.png",
+      "assets/images/artifacts/fruit_grapes.png",
+      "assets/images/artifacts/fruit_orange.png",
+      "assets/images/artifacts/hourgladd-bronze.png",
+      "assets/images/artifacts/hourglass-emerald.png",
+      "assets/images/artifacts/hourglass-silver.png",
+      "assets/images/artifacts/key_1.png",
+      "assets/images/artifacts/key_2.png",
+      "assets/images/artifacts/key_3.png",
+      "assets/images/artifacts/medal_1.png",
+      "assets/images/artifacts/medal_2.png",
+      "assets/images/artifacts/medal_3.png",
+      "assets/images/artifacts/potion_green.png",
+      "assets/images/artifacts/potion_pink.png",
+      "assets/images/artifacts/potion_red.png",
+      "assets/images/artifacts/potion_yellow.png"
+    ],
+    "unused": []
+  },
+  "backgrounds": {
+    "used": [
+      "assets/images/backgrounds/group1.png",
+      "assets/images/backgrounds/group10.png",
+      "assets/images/backgrounds/group11.png",
+      "assets/images/backgrounds/group12.png",
+      "assets/images/backgrounds/group13.png",
+      "assets/images/backgrounds/group14.png",
+      "assets/images/backgrounds/group15.png",
+      "assets/images/backgrounds/group16.png",
+      "assets/images/backgrounds/group17.png",
+      "assets/images/backgrounds/group18.png",
+      "assets/images/backgrounds/group19.png",
+      "assets/images/backgrounds/group2.png",
+      "assets/images/backgrounds/group20.png",
+      "assets/images/backgrounds/group21.png",
+      "assets/images/backgrounds/group22.png",
+      "assets/images/backgrounds/group23.png",
+      "assets/images/backgrounds/group24.png",
+      "assets/images/backgrounds/group25.png",
+      "assets/images/backgrounds/group26.png",
+      "assets/images/backgrounds/group27.png",
+      "assets/images/backgrounds/group28.png",
+      "assets/images/backgrounds/group29.png",
+      "assets/images/backgrounds/group3.png",
+      "assets/images/backgrounds/group30.png",
+      "assets/images/backgrounds/group4.png",
+      "assets/images/backgrounds/group5.png",
+      "assets/images/backgrounds/group6.png",
+      "assets/images/backgrounds/group7.png",
+      "assets/images/backgrounds/group8.png",
+      "assets/images/backgrounds/group9.png"
+    ],
+    "unused": []
+  },
+  "creatures": {
+    "used": [
+      "assets/images/creatures/artifact-trader.png",
+      "assets/images/creatures/cheebry.png",
+      "assets/images/creatures/group1.png",
+      "assets/images/creatures/group10.png",
+      "assets/images/creatures/group11.png",
+      "assets/images/creatures/group12.png",
+      "assets/images/creatures/group13.png",
+      "assets/images/creatures/group14.png",
+      "assets/images/creatures/group15.png",
+      "assets/images/creatures/group16.png",
+      "assets/images/creatures/group17.png",
+      "assets/images/creatures/group18.png",
+      "assets/images/creatures/group19.png",
+      "assets/images/creatures/group2.png",
+      "assets/images/creatures/group20.png",
+      "assets/images/creatures/group21.png",
+      "assets/images/creatures/group22.png",
+      "assets/images/creatures/group3.png",
+      "assets/images/creatures/group4.png",
+      "assets/images/creatures/group5.png",
+      "assets/images/creatures/group6.png",
+      "assets/images/creatures/group7.png",
+      "assets/images/creatures/group8.png",
+      "assets/images/creatures/group9.png",
+      "assets/images/creatures/hero1.png",
+      "assets/images/creatures/hero10.png",
+      "assets/images/creatures/hero11.png",
+      "assets/images/creatures/hero12.png",
+      "assets/images/creatures/hero13.png",
+      "assets/images/creatures/hero14.png",
+      "assets/images/creatures/hero15.png",
+      "assets/images/creatures/hero16.png",
+      "assets/images/creatures/hero17.png",
+      "assets/images/creatures/hero18.png",
+      "assets/images/creatures/hero19.png",
+      "assets/images/creatures/hero2.png",
+      "assets/images/creatures/hero20.png",
+      "assets/images/creatures/hero21.png",
+      "assets/images/creatures/hero22.png",
+      "assets/images/creatures/hero3.png",
+      "assets/images/creatures/hero4.png",
+      "assets/images/creatures/hero5.png",
+      "assets/images/creatures/hero6.png",
+      "assets/images/creatures/hero7.png",
+      "assets/images/creatures/hero8.png",
+      "assets/images/creatures/hero9.png"
+    ],
+    "unused": []
+  },
+  "hexes": {
+    "used": [
+      "assets/images/hexes/hex_mask.svg",
+      "assets/images/hexes/hex_normal_1.png",
+      "assets/images/hexes/hex_normal_10.png",
+      "assets/images/hexes/hex_normal_11.png",
+      "assets/images/hexes/hex_normal_12.png",
+      "assets/images/hexes/hex_normal_13.png",
+      "assets/images/hexes/hex_normal_2.png",
+      "assets/images/hexes/hex_normal_3.png",
+      "assets/images/hexes/hex_normal_4.png",
+      "assets/images/hexes/hex_normal_5.png",
+      "assets/images/hexes/hex_normal_6.png",
+      "assets/images/hexes/hex_normal_7.png",
+      "assets/images/hexes/hex_normal_8.png",
+      "assets/images/hexes/hex_normal_9.png",
+      "assets/images/hexes/hex_path_1.png",
+      "assets/images/hexes/hex_path_10.png",
+      "assets/images/hexes/hex_path_2.png",
+      "assets/images/hexes/hex_path_3.png",
+      "assets/images/hexes/hex_path_4.png",
+      "assets/images/hexes/hex_path_5.png",
+      "assets/images/hexes/hex_path_6.png",
+      "assets/images/hexes/hex_path_7.png",
+      "assets/images/hexes/hex_path_8.png",
+      "assets/images/hexes/hex_path_9.png",
+      "assets/images/hexes/hex_town_ring_1.png",
+      "assets/images/hexes/hex_town_ring_2.png",
+      "assets/images/hexes/hex_town_ring_3.png",
+      "assets/images/hexes/hex_town_ring_4.png",
+      "assets/images/hexes/hex_town_ring_5.png"
+    ],
+    "unused": []
+  },
+  "items": {
+    "used": [
+      "assets/images/items/award-defender.png",
+      "assets/images/items/award-hunter.png",
+      "assets/images/items/award-protector.png",
+      "assets/images/items/blackfyre_spawner.png",
+      "assets/images/items/blaze_spawner.png",
+      "assets/images/items/burning_chest.png",
+      "assets/images/items/burning_crate.png",
+      "assets/images/items/burning_vault.png",
+      "assets/images/items/cataclysm_spawner.png",
+      "assets/images/items/cinder_spawner.png",
+      "assets/images/items/currency.png",
+      "assets/images/items/dig_site_1.png",
+      "assets/images/items/dig_site_2.png",
+      "assets/images/items/dig_site_3.png",
+      "assets/images/items/dungeon_1.png",
+      "assets/images/items/dungeon_2.png",
+      "assets/images/items/dungeon_3.png",
+      "assets/images/items/dungeon_4.png",
+      "assets/images/items/dungeon_5.png",
+      "assets/images/items/emp.png",
+      "assets/images/items/firestorm_spawner.png",
+      "assets/images/items/flame_spawner.png",
+      "assets/images/items/hexalon_sample.png",
+      "assets/images/items/hexelixir.png",
+      "assets/images/items/inferno_spawner.png",
+      "assets/images/items/item_pass.png",
+      "assets/images/items/juice_pass.png",
+      "assets/images/items/movement_token.png",
+      "assets/images/items/mystery_common.png",
+      "assets/images/items/mystery_rare.png",
+      "assets/images/items/mystery_uncommon.png",
+      "assets/images/items/parts_voucher.png",
+      "assets/images/items/powerup_pass.png",
+      "assets/images/items/repair.png",
+      "assets/images/items/repairs_pass.png",
+      "assets/images/items/sellback.png",
+      "assets/images/items/shield.png",
+      "assets/images/items/sixagon.png",
+      "assets/images/items/special.png",
+      "assets/images/items/supercharged.png",
+      "assets/images/items/supercharger.png",
+      "assets/images/items/suppression_1.png",
+      "assets/images/items/suppression_2.png",
+      "assets/images/items/suppression_3.png",
+      "assets/images/items/suppression_4.png",
+      "assets/images/items/suppression_bundle.png",
+      "assets/images/items/timepiece.png",
+      "assets/images/items/token_voucher.png",
+      "assets/images/items/tower_pass.png",
+      "assets/images/items/town.png",
+      "assets/images/items/town_defense.png",
+      "assets/images/items/upgrade_pass.png",
+      "assets/images/items/upgrade_token.png",
+      "assets/images/items/vortex_cyclone.png",
+      "assets/images/items/vortex_extinguished.png",
+      "assets/images/items/vortex_level6.png",
+      "assets/images/items/vortex_squall.png",
+      "assets/images/items/vortex_tornado.png",
+      "assets/images/items/vortex_twister.png",
+      "assets/images/items/vortex_whirlwind.png",
+      "assets/images/items/water_bucket.png",
+      "assets/images/items/water_tank.png",
+      "assets/images/items/water_vat.png",
+      "assets/images/items/xp.png"
+    ],
+    "unused": []
+  },
+  "map-progression": {
+    "used": [
+      "assets/images/map-progression/backgrounds/group1.png",
+      "assets/images/map-progression/backgrounds/group10.png",
+      "assets/images/map-progression/backgrounds/group11.png",
+      "assets/images/map-progression/backgrounds/group12.png",
+      "assets/images/map-progression/backgrounds/group13.png",
+      "assets/images/map-progression/backgrounds/group14.png",
+      "assets/images/map-progression/backgrounds/group15.png",
+      "assets/images/map-progression/backgrounds/group16.png",
+      "assets/images/map-progression/backgrounds/group17.png",
+      "assets/images/map-progression/backgrounds/group18.png",
+      "assets/images/map-progression/backgrounds/group19.png",
+      "assets/images/map-progression/backgrounds/group2.png",
+      "assets/images/map-progression/backgrounds/group20.png",
+      "assets/images/map-progression/backgrounds/group21.png",
+      "assets/images/map-progression/backgrounds/group22.png",
+      "assets/images/map-progression/backgrounds/group3.png",
+      "assets/images/map-progression/backgrounds/group4.png",
+      "assets/images/map-progression/backgrounds/group5.png",
+      "assets/images/map-progression/backgrounds/group6.png",
+      "assets/images/map-progression/backgrounds/group7.png",
+      "assets/images/map-progression/backgrounds/group8.png",
+      "assets/images/map-progression/backgrounds/group9.png",
+      "assets/images/map-progression/bosses/group1.png",
+      "assets/images/map-progression/bosses/group10.png",
+      "assets/images/map-progression/bosses/group11.png",
+      "assets/images/map-progression/bosses/group12.png",
+      "assets/images/map-progression/bosses/group13.png",
+      "assets/images/map-progression/bosses/group14.png",
+      "assets/images/map-progression/bosses/group15.png",
+      "assets/images/map-progression/bosses/group16.png",
+      "assets/images/map-progression/bosses/group17.png",
+      "assets/images/map-progression/bosses/group18.png",
+      "assets/images/map-progression/bosses/group19.png",
+      "assets/images/map-progression/bosses/group2.png",
+      "assets/images/map-progression/bosses/group20.png",
+      "assets/images/map-progression/bosses/group21.png",
+      "assets/images/map-progression/bosses/group22.png",
+      "assets/images/map-progression/bosses/group3.png",
+      "assets/images/map-progression/bosses/group4.png",
+      "assets/images/map-progression/bosses/group5.png",
+      "assets/images/map-progression/bosses/group6.png",
+      "assets/images/map-progression/bosses/group7.png",
+      "assets/images/map-progression/bosses/group8.png",
+      "assets/images/map-progression/bosses/group9.png",
+      "assets/images/map-progression/heroes/hero1.png",
+      "assets/images/map-progression/heroes/hero10.png",
+      "assets/images/map-progression/heroes/hero11.png",
+      "assets/images/map-progression/heroes/hero12.png",
+      "assets/images/map-progression/heroes/hero13.png",
+      "assets/images/map-progression/heroes/hero14.png",
+      "assets/images/map-progression/heroes/hero15.png",
+      "assets/images/map-progression/heroes/hero16.png",
+      "assets/images/map-progression/heroes/hero17.png",
+      "assets/images/map-progression/heroes/hero18.png",
+      "assets/images/map-progression/heroes/hero19.png",
+      "assets/images/map-progression/heroes/hero2.png",
+      "assets/images/map-progression/heroes/hero20.png",
+      "assets/images/map-progression/heroes/hero21.png",
+      "assets/images/map-progression/heroes/hero22.png",
+      "assets/images/map-progression/heroes/hero3.png",
+      "assets/images/map-progression/heroes/hero4.png",
+      "assets/images/map-progression/heroes/hero5.png",
+      "assets/images/map-progression/heroes/hero6.png",
+      "assets/images/map-progression/heroes/hero7.png",
+      "assets/images/map-progression/heroes/hero8.png",
+      "assets/images/map-progression/heroes/hero9.png"
+    ],
+    "unused": []
+  },
+  "misc": {
+    "used": [
+      "assets/images/misc/autoshields.png",
+      "assets/images/misc/clock.png",
+      "assets/images/misc/combo_fire.png",
+      "assets/images/misc/combo_vortex.png",
+      "assets/images/misc/damage.png",
+      "assets/images/misc/death.png",
+      "assets/images/misc/discount.png",
+      "assets/images/misc/feedback.png",
+      "assets/images/misc/fire_blue.png",
+      "assets/images/misc/fire_green.png",
+      "assets/images/misc/fire_orange.png",
+      "assets/images/misc/fire_red.png",
+      "assets/images/misc/fires_extinguished.png",
+      "assets/images/misc/group_bonus.png",
+      "assets/images/misc/hammer.png",
+      "assets/images/misc/health.png",
+      "assets/images/misc/hexfire-logo.png",
+      "assets/images/misc/hexfire-logomark.png",
+      "assets/images/misc/hp.png",
+      "assets/images/misc/impact.png",
+      "assets/images/misc/inventory.png",
+      "assets/images/misc/level1.png",
+      "assets/images/misc/level10.png",
+      "assets/images/misc/level11.png",
+      "assets/images/misc/level2.png",
+      "assets/images/misc/level3.png",
+      "assets/images/misc/level4.png",
+      "assets/images/misc/level5.png",
+      "assets/images/misc/level6.png",
+      "assets/images/misc/level7.png",
+      "assets/images/misc/level8.png",
+      "assets/images/misc/level9.png",
+      "assets/images/misc/lock.png",
+      "assets/images/misc/perfect.png",
+      "assets/images/misc/power.png",
+      "assets/images/misc/range.png",
+      "assets/images/misc/score.png",
+      "assets/images/misc/sellback.png",
+      "assets/images/misc/specialty-health.png",
+      "assets/images/misc/specialty-money.png",
+      "assets/images/misc/specialty-power.png",
+      "assets/images/misc/specialty-time.png",
+      "assets/images/misc/speed.png",
+      "assets/images/misc/star_empty.png",
+      "assets/images/misc/star_full.png",
+      "assets/images/misc/star_perfect.png",
+      "assets/images/misc/star_score.png",
+      "assets/images/misc/torch.png",
+      "assets/images/misc/total_earned.png"
+    ],
+    "unused": []
+  },
+  "old - unused": {
+    "used": [],
+    "unused": []
+  },
+  "power_ups": {
+    "used": [
+      "assets/images/power_ups/fire_resistance.png",
+      "assets/images/power_ups/increased_rares.png",
+      "assets/images/power_ups/power_up_magnet.png",
+      "assets/images/power_ups/range_extender.png",
+      "assets/images/power_ups/spread_resistance.png",
+      "assets/images/power_ups/tower_durability.png",
+      "assets/images/power_ups/tower_speed.png",
+      "assets/images/power_ups/water_pressure.png",
+      "assets/images/power_ups/xp_boost.png"
+    ],
+    "unused": []
+  },
+  "specialties": {
+    "used": [
+      "assets/images/specialties/health_1.png",
+      "assets/images/specialties/health_2.png",
+      "assets/images/specialties/health_3.png",
+      "assets/images/specialties/health_4.png",
+      "assets/images/specialties/health_5.png",
+      "assets/images/specialties/health_6.png",
+      "assets/images/specialties/health_7.png",
+      "assets/images/specialties/money_1.png",
+      "assets/images/specialties/money_2.png",
+      "assets/images/specialties/money_3.png",
+      "assets/images/specialties/money_4.png",
+      "assets/images/specialties/money_5.png",
+      "assets/images/specialties/money_6.png",
+      "assets/images/specialties/money_7.png",
+      "assets/images/specialties/power_1.png",
+      "assets/images/specialties/power_2.png",
+      "assets/images/specialties/power_3.png",
+      "assets/images/specialties/power_4.png",
+      "assets/images/specialties/power_5.png",
+      "assets/images/specialties/power_6.png",
+      "assets/images/specialties/power_7.png",
+      "assets/images/specialties/time_1.png",
+      "assets/images/specialties/time_2.png",
+      "assets/images/specialties/time_3.png",
+      "assets/images/specialties/time_4.png",
+      "assets/images/specialties/time_5.png",
+      "assets/images/specialties/time_6.png",
+      "assets/images/specialties/time_7.png"
+    ],
+    "unused": []
+  },
+  "towers": {
+    "used": [
+      "assets/images/towers/bomber_power_1.png",
+      "assets/images/towers/bomber_power_2.png",
+      "assets/images/towers/bomber_power_3.png",
+      "assets/images/towers/bomber_power_4.png",
+      "assets/images/towers/bomber_range_1.png",
+      "assets/images/towers/bomber_range_2.png",
+      "assets/images/towers/bomber_range_3.png",
+      "assets/images/towers/bomber_range_4.png",
+      "assets/images/towers/charge_power_1.png",
+      "assets/images/towers/charge_power_2.png",
+      "assets/images/towers/charge_power_3.png",
+      "assets/images/towers/charge_power_4.png",
+      "assets/images/towers/charge_range_1.png",
+      "assets/images/towers/charge_range_2.png",
+      "assets/images/towers/charge_range_3.png",
+      "assets/images/towers/charge_range_4.png",
+      "assets/images/towers/jet_power_1.png",
+      "assets/images/towers/jet_power_2.png",
+      "assets/images/towers/jet_power_3.png",
+      "assets/images/towers/jet_power_4.png",
+      "assets/images/towers/jet_range_1.png",
+      "assets/images/towers/jet_range_2.png",
+      "assets/images/towers/jet_range_3.png",
+      "assets/images/towers/jet_range_4.png",
+      "assets/images/towers/perimeter_power_1.png",
+      "assets/images/towers/perimeter_power_2.png",
+      "assets/images/towers/perimeter_power_3.png",
+      "assets/images/towers/perimeter_power_4.png",
+      "assets/images/towers/perimeter_range_1.png",
+      "assets/images/towers/perimeter_range_2.png",
+      "assets/images/towers/perimeter_range_3.png",
+      "assets/images/towers/perimeter_range_4.png",
+      "assets/images/towers/pulsing_power_1.png",
+      "assets/images/towers/pulsing_power_2.png",
+      "assets/images/towers/pulsing_power_3.png",
+      "assets/images/towers/pulsing_power_4.png",
+      "assets/images/towers/pulsing_range_1.png",
+      "assets/images/towers/pulsing_range_2.png",
+      "assets/images/towers/pulsing_range_3.png",
+      "assets/images/towers/pulsing_range_4.png",
+      "assets/images/towers/rain_power_1.png",
+      "assets/images/towers/rain_power_2.png",
+      "assets/images/towers/rain_power_3.png",
+      "assets/images/towers/rain_power_4.png",
+      "assets/images/towers/rain_range_1.png",
+      "assets/images/towers/rain_range_2.png",
+      "assets/images/towers/rain_range_3.png",
+      "assets/images/towers/rain_range_4.png",
+      "assets/images/towers/sentinel_power_1.png",
+      "assets/images/towers/sentinel_power_2.png",
+      "assets/images/towers/sentinel_power_3.png",
+      "assets/images/towers/sentinel_power_4.png",
+      "assets/images/towers/sentinel_range_1.png",
+      "assets/images/towers/sentinel_range_2.png",
+      "assets/images/towers/sentinel_range_3.png",
+      "assets/images/towers/sentinel_range_4.png",
+      "assets/images/towers/spread_power_1.png",
+      "assets/images/towers/spread_power_2.png",
+      "assets/images/towers/spread_power_3.png",
+      "assets/images/towers/spread_power_4.png",
+      "assets/images/towers/spread_range_1.png",
+      "assets/images/towers/spread_range_2.png",
+      "assets/images/towers/spread_range_3.png",
+      "assets/images/towers/spread_range_4.png"
+    ],
+    "unused": []
+  },
+  "ui": {
+    "used": [
+      "assets/images/ui/achievements.png",
+      "assets/images/ui/bug-inbox.png",
+      "assets/images/ui/chevron.png",
+      "assets/images/ui/controls.png",
+      "assets/images/ui/countdown-arrow.png",
+      "assets/images/ui/cursor-default.png",
+      "assets/images/ui/cursor-drag.png",
+      "assets/images/ui/cursor-plus.png",
+      "assets/images/ui/cursor-x.png",
+      "assets/images/ui/divider-yellow.png",
+      "assets/images/ui/frame-boss.png",
+      "assets/images/ui/frame-fire-type.png",
+      "assets/images/ui/hex-blue.png",
+      "assets/images/ui/hex-dim.png",
+      "assets/images/ui/hex-gold.png",
+      "assets/images/ui/hex-green.png",
+      "assets/images/ui/hex-red.png",
+      "assets/images/ui/hex-yellow.png",
+      "assets/images/ui/icon-boss-fire.png",
+      "assets/images/ui/icon-boss.png",
+      "assets/images/ui/icon-details.png",
+      "assets/images/ui/icon-fire-type.png",
+      "assets/images/ui/icon-load-scenario.png",
+      "assets/images/ui/icon-power.png",
+      "assets/images/ui/icon-settings.png",
+      "assets/images/ui/icon-trophy.png",
+      "assets/images/ui/icon-tutorial-arrow.png",
+      "assets/images/ui/icon-zoom-in.png",
+      "assets/images/ui/icon-zoom-out.png",
+      "assets/images/ui/inbox.png",
+      "assets/images/ui/insights.png",
+      "assets/images/ui/level-up.png",
+      "assets/images/ui/plus.png",
+      "assets/images/ui/question-mark.png",
+      "assets/images/ui/slider_handle.png",
+      "assets/images/ui/toggle_check.png",
+      "assets/images/ui/tower-settings.png",
+      "assets/images/ui/trade-arrow.png",
+      "assets/images/ui/trade-checkmark.png",
+      "assets/images/ui/water-toggle.png"
+    ],
+    "unused": []
+  },
+  "_audit": {
+    "updatedAt": "2026-12-09T19:00:19.701Z",
+    "note": "Files listed under removed were deleted from disk. unused arrays were cleared for categories that were cleaned up.",
+    "removed": {
+      "pass1_ui_and_misc": {
+        "when": "2025-12-09 (initial cleanup)",
+        "totalCount": 124,
+        "byFolder": {
+          "ui": [
+            {
+              "path": "assets/images/ui/arrow-toggle.png",
+              "filename": "arrow-toggle.png"
+            },
+            {
+              "path": "assets/images/ui/arrow.png",
+              "filename": "arrow.png"
+            },
+            {
+              "path": "assets/images/ui/button_blue_dim_left.png",
+              "filename": "button_blue_dim_left.png"
+            },
+            {
+              "path": "assets/images/ui/button_blue_dim_middle.png",
+              "filename": "button_blue_dim_middle.png"
+            },
+            {
+              "path": "assets/images/ui/button_blue_dim_right.png",
+              "filename": "button_blue_dim_right.png"
+            },
+            {
+              "path": "assets/images/ui/button_blue_left.png",
+              "filename": "button_blue_left.png"
+            },
+            {
+              "path": "assets/images/ui/button_blue_middle.png",
+              "filename": "button_blue_middle.png"
+            },
+            {
+              "path": "assets/images/ui/button_blue_right.png",
+              "filename": "button_blue_right.png"
+            },
+            {
+              "path": "assets/images/ui/button_green_left.png",
+              "filename": "button_green_left.png"
+            },
+            {
+              "path": "assets/images/ui/button_green_middle.png",
+              "filename": "button_green_middle.png"
+            },
+            {
+              "path": "assets/images/ui/button_green_right.png",
+              "filename": "button_green_right.png"
+            },
+            {
+              "path": "assets/images/ui/button_lime_dim_left.png",
+              "filename": "button_lime_dim_left.png"
+            },
+            {
+              "path": "assets/images/ui/button_lime_dim_middle.png",
+              "filename": "button_lime_dim_middle.png"
+            },
+            {
+              "path": "assets/images/ui/button_lime_dim_right.png",
+              "filename": "button_lime_dim_right.png"
+            },
+            {
+              "path": "assets/images/ui/button_lime_left.png",
+              "filename": "button_lime_left.png"
+            },
+            {
+              "path": "assets/images/ui/button_lime_middle.png",
+              "filename": "button_lime_middle.png"
+            },
+            {
+              "path": "assets/images/ui/button_lime_right.png",
+              "filename": "button_lime_right.png"
+            },
+            {
+              "path": "assets/images/ui/button_orange_dim_left.png",
+              "filename": "button_orange_dim_left.png"
+            },
+            {
+              "path": "assets/images/ui/button_orange_dim_middle.png",
+              "filename": "button_orange_dim_middle.png"
+            },
+            {
+              "path": "assets/images/ui/button_orange_dim_right.png",
+              "filename": "button_orange_dim_right.png"
+            },
+            {
+              "path": "assets/images/ui/button_orange_left.png",
+              "filename": "button_orange_left.png"
+            },
+            {
+              "path": "assets/images/ui/button_orange_middle.png",
+              "filename": "button_orange_middle.png"
+            },
+            {
+              "path": "assets/images/ui/button_orange_right.png",
+              "filename": "button_orange_right.png"
+            },
+            {
+              "path": "assets/images/ui/button_purple_dim_left.png",
+              "filename": "button_purple_dim_left.png"
+            },
+            {
+              "path": "assets/images/ui/button_purple_dim_middle.png",
+              "filename": "button_purple_dim_middle.png"
+            },
+            {
+              "path": "assets/images/ui/button_purple_dim_right.png",
+              "filename": "button_purple_dim_right.png"
+            },
+            {
+              "path": "assets/images/ui/button_purple_left.png",
+              "filename": "button_purple_left.png"
+            },
+            {
+              "path": "assets/images/ui/button_purple_middle.png",
+              "filename": "button_purple_middle.png"
+            },
+            {
+              "path": "assets/images/ui/button_purple_right.png",
+              "filename": "button_purple_right.png"
+            },
+            {
+              "path": "assets/images/ui/button_red_dim_left.png",
+              "filename": "button_red_dim_left.png"
+            },
+            {
+              "path": "assets/images/ui/button_red_dim_middle.png",
+              "filename": "button_red_dim_middle.png"
+            },
+            {
+              "path": "assets/images/ui/button_red_dim_right.png",
+              "filename": "button_red_dim_right.png"
+            },
+            {
+              "path": "assets/images/ui/button_red_left.png",
+              "filename": "button_red_left.png"
+            },
+            {
+              "path": "assets/images/ui/button_red_middle.png",
+              "filename": "button_red_middle.png"
+            },
+            {
+              "path": "assets/images/ui/button_red_right.png",
+              "filename": "button_red_right.png"
+            },
+            {
+              "path": "assets/images/ui/button_special_left.png",
+              "filename": "button_special_left.png"
+            },
+            {
+              "path": "assets/images/ui/button_special_middle.png",
+              "filename": "button_special_middle.png"
+            },
+            {
+              "path": "assets/images/ui/button_special_right.png",
+              "filename": "button_special_right.png"
+            },
+            {
+              "path": "assets/images/ui/button_yellow_left.png",
+              "filename": "button_yellow_left.png"
+            },
+            {
+              "path": "assets/images/ui/button_yellow_middle.png",
+              "filename": "button_yellow_middle.png"
+            },
+            {
+              "path": "assets/images/ui/button_yellow_right.png",
+              "filename": "button_yellow_right.png"
+            },
+            {
+              "path": "assets/images/ui/clear.png",
+              "filename": "clear.png"
+            },
+            {
+              "path": "assets/images/ui/compendium.png",
+              "filename": "compendium.png"
+            },
+            {
+              "path": "assets/images/ui/daily.png",
+              "filename": "daily.png"
+            },
+            {
+              "path": "assets/images/ui/dungeon_reward_frame.png",
+              "filename": "dungeon_reward_frame.png"
+            },
+            {
+              "path": "assets/images/ui/frame_bottom_left.png",
+              "filename": "frame_bottom_left.png"
+            },
+            {
+              "path": "assets/images/ui/frame_bottom_middle.png",
+              "filename": "frame_bottom_middle.png"
+            },
+            {
+              "path": "assets/images/ui/frame_bottom_right.png",
+              "filename": "frame_bottom_right.png"
+            },
+            {
+              "path": "assets/images/ui/frame_green_left.png",
+              "filename": "frame_green_left.png"
+            },
+            {
+              "path": "assets/images/ui/frame_green_middle.png",
+              "filename": "frame_green_middle.png"
+            },
+            {
+              "path": "assets/images/ui/frame_green_right.png",
+              "filename": "frame_green_right.png"
+            },
+            {
+              "path": "assets/images/ui/frame_middle_left.png",
+              "filename": "frame_middle_left.png"
+            },
+            {
+              "path": "assets/images/ui/frame_middle_right.png",
+              "filename": "frame_middle_right.png"
+            },
+            {
+              "path": "assets/images/ui/frame_top_left.png",
+              "filename": "frame_top_left.png"
+            },
+            {
+              "path": "assets/images/ui/frame_top_middle.png",
+              "filename": "frame_top_middle.png"
+            },
+            {
+              "path": "assets/images/ui/frame_top_right.png",
+              "filename": "frame_top_right.png"
+            },
+            {
+              "path": "assets/images/ui/frame-black.png",
+              "filename": "frame-black.png"
+            },
+            {
+              "path": "assets/images/ui/frame-blue.png",
+              "filename": "frame-blue.png"
+            },
+            {
+              "path": "assets/images/ui/frame-boss-info.png",
+              "filename": "frame-boss-info.png"
+            },
+            {
+              "path": "assets/images/ui/frame-dark.png",
+              "filename": "frame-dark.png"
+            },
+            {
+              "path": "assets/images/ui/frame-dim.png",
+              "filename": "frame-dim.png"
+            },
+            {
+              "path": "assets/images/ui/frame-fire-types.png",
+              "filename": "frame-fire-types.png"
+            },
+            {
+              "path": "assets/images/ui/frame-gray.png",
+              "filename": "frame-gray.png"
+            },
+            {
+              "path": "assets/images/ui/frame-green.png",
+              "filename": "frame-green.png"
+            },
+            {
+              "path": "assets/images/ui/frame-hero-power.png",
+              "filename": "frame-hero-power.png"
+            },
+            {
+              "path": "assets/images/ui/frame-highlight.png",
+              "filename": "frame-highlight.png"
+            },
+            {
+              "path": "assets/images/ui/frame-hover.png",
+              "filename": "frame-hover.png"
+            },
+            {
+              "path": "assets/images/ui/frame-nameplate-boss.png",
+              "filename": "frame-nameplate-boss.png"
+            },
+            {
+              "path": "assets/images/ui/frame-nameplate.png",
+              "filename": "frame-nameplate.png"
+            },
+            {
+              "path": "assets/images/ui/frame-new-fire-type.png",
+              "filename": "frame-new-fire-type.png"
+            },
+            {
+              "path": "assets/images/ui/frame-new-item.png",
+              "filename": "frame-new-item.png"
+            },
+            {
+              "path": "assets/images/ui/frame-orange.png",
+              "filename": "frame-orange.png"
+            },
+            {
+              "path": "assets/images/ui/frame-pink.png",
+              "filename": "frame-pink.png"
+            },
+            {
+              "path": "assets/images/ui/frame-purple.png",
+              "filename": "frame-purple.png"
+            },
+            {
+              "path": "assets/images/ui/frame-red.png",
+              "filename": "frame-red.png"
+            },
+            {
+              "path": "assets/images/ui/frame-round-blue.png",
+              "filename": "frame-round-blue.png"
+            },
+            {
+              "path": "assets/images/ui/frame-yellow-large.png",
+              "filename": "frame-yellow-large.png"
+            },
+            {
+              "path": "assets/images/ui/frame-yellow.png",
+              "filename": "frame-yellow.png"
+            },
+            {
+              "path": "assets/images/ui/header-bg-blue.png",
+              "filename": "header-bg-blue.png"
+            },
+            {
+              "path": "assets/images/ui/header-bg-orange.png",
+              "filename": "header-bg-orange.png"
+            },
+            {
+              "path": "assets/images/ui/header-bg-red.png",
+              "filename": "header-bg-red.png"
+            },
+            {
+              "path": "assets/images/ui/hexfire-logo.png",
+              "filename": "hexfire-logo.png"
+            },
+            {
+              "path": "assets/images/ui/icon-delete.png",
+              "filename": "icon-delete.png"
+            },
+            {
+              "path": "assets/images/ui/icon-edit.png",
+              "filename": "icon-edit.png"
+            },
+            {
+              "path": "assets/images/ui/icon-gear.png",
+              "filename": "icon-gear.png"
+            },
+            {
+              "path": "assets/images/ui/icon-load.png",
+              "filename": "icon-load.png"
+            },
+            {
+              "path": "assets/images/ui/icon-new-game.png",
+              "filename": "icon-new-game.png"
+            },
+            {
+              "path": "assets/images/ui/icon-restart.png",
+              "filename": "icon-restart.png"
+            },
+            {
+              "path": "assets/images/ui/icon-save.png",
+              "filename": "icon-save.png"
+            },
+            {
+              "path": "assets/images/ui/label_blue_left.png",
+              "filename": "label_blue_left.png"
+            },
+            {
+              "path": "assets/images/ui/label_blue_middle.png",
+              "filename": "label_blue_middle.png"
+            },
+            {
+              "path": "assets/images/ui/label_blue_right.png",
+              "filename": "label_blue_right.png"
+            },
+            {
+              "path": "assets/images/ui/label_green_left.png",
+              "filename": "label_green_left.png"
+            },
+            {
+              "path": "assets/images/ui/label_green_middle.png",
+              "filename": "label_green_middle.png"
+            },
+            {
+              "path": "assets/images/ui/label_green_right.png",
+              "filename": "label_green_right.png"
+            },
+            {
+              "path": "assets/images/ui/label_orange_left.png",
+              "filename": "label_orange_left.png"
+            },
+            {
+              "path": "assets/images/ui/label_orange_middle.png",
+              "filename": "label_orange_middle.png"
+            },
+            {
+              "path": "assets/images/ui/label_orange_right.png",
+              "filename": "label_orange_right.png"
+            },
+            {
+              "path": "assets/images/ui/label_purple_left.png",
+              "filename": "label_purple_left.png"
+            },
+            {
+              "path": "assets/images/ui/label_purple_middle.png",
+              "filename": "label_purple_middle.png"
+            },
+            {
+              "path": "assets/images/ui/label_purple_right.png",
+              "filename": "label_purple_right.png"
+            },
+            {
+              "path": "assets/images/ui/label_red_left.png",
+              "filename": "label_red_left.png"
+            },
+            {
+              "path": "assets/images/ui/label_red_middle.png",
+              "filename": "label_red_middle.png"
+            },
+            {
+              "path": "assets/images/ui/label_red_right.png",
+              "filename": "label_red_right.png"
+            },
+            {
+              "path": "assets/images/ui/label_white_left.png",
+              "filename": "label_white_left.png"
+            },
+            {
+              "path": "assets/images/ui/label_white_middle.png",
+              "filename": "label_white_middle.png"
+            },
+            {
+              "path": "assets/images/ui/label_white_right.png",
+              "filename": "label_white_right.png"
+            },
+            {
+              "path": "assets/images/ui/modal1.png",
+              "filename": "modal1.png"
+            },
+            {
+              "path": "assets/images/ui/modal2.png",
+              "filename": "modal2.png"
+            },
+            {
+              "path": "assets/images/ui/modal3.png",
+              "filename": "modal3.png"
+            },
+            {
+              "path": "assets/images/ui/modal4.png",
+              "filename": "modal4.png"
+            },
+            {
+              "path": "assets/images/ui/modal5.png",
+              "filename": "modal5.png"
+            },
+            {
+              "path": "assets/images/ui/modal6.png",
+              "filename": "modal6.png"
+            },
+            {
+              "path": "assets/images/ui/modal7.png",
+              "filename": "modal7.png"
+            },
+            {
+              "path": "assets/images/ui/modal8.png",
+              "filename": "modal8.png"
+            },
+            {
+              "path": "assets/images/ui/pause.png",
+              "filename": "pause.png"
+            },
+            {
+              "path": "assets/images/ui/resume.png",
+              "filename": "resume.png"
+            },
+            {
+              "path": "assets/images/ui/sidebar-bottom.png",
+              "filename": "sidebar-bottom.png"
+            },
+            {
+              "path": "assets/images/ui/sidebar-middle.png",
+              "filename": "sidebar-middle.png"
+            },
+            {
+              "path": "assets/images/ui/sidebar-top.png",
+              "filename": "sidebar-top.png"
+            },
+            {
+              "path": "assets/images/ui/title_divider.png",
+              "filename": "title_divider.png"
+            },
+            {
+              "path": "assets/images/ui/total_earned.png",
+              "filename": "total_earned.png"
+            }
+          ],
+          "misc": [
+            {
+              "path": "assets/images/misc/special_rewards.png",
+              "filename": "special_rewards.png"
+            },
+            {
+              "path": "assets/images/misc/xp.png",
+              "filename": "xp.png"
+            }
+          ]
+        },
+        "paths": [
+          "assets/images/misc/special_rewards.png",
+          "assets/images/misc/xp.png",
+          "assets/images/ui/arrow-toggle.png",
+          "assets/images/ui/arrow.png",
+          "assets/images/ui/button_blue_dim_left.png",
+          "assets/images/ui/button_blue_dim_middle.png",
+          "assets/images/ui/button_blue_dim_right.png",
+          "assets/images/ui/button_blue_left.png",
+          "assets/images/ui/button_blue_middle.png",
+          "assets/images/ui/button_blue_right.png",
+          "assets/images/ui/button_green_left.png",
+          "assets/images/ui/button_green_middle.png",
+          "assets/images/ui/button_green_right.png",
+          "assets/images/ui/button_lime_dim_left.png",
+          "assets/images/ui/button_lime_dim_middle.png",
+          "assets/images/ui/button_lime_dim_right.png",
+          "assets/images/ui/button_lime_left.png",
+          "assets/images/ui/button_lime_middle.png",
+          "assets/images/ui/button_lime_right.png",
+          "assets/images/ui/button_orange_dim_left.png",
+          "assets/images/ui/button_orange_dim_middle.png",
+          "assets/images/ui/button_orange_dim_right.png",
+          "assets/images/ui/button_orange_left.png",
+          "assets/images/ui/button_orange_middle.png",
+          "assets/images/ui/button_orange_right.png",
+          "assets/images/ui/button_purple_dim_left.png",
+          "assets/images/ui/button_purple_dim_middle.png",
+          "assets/images/ui/button_purple_dim_right.png",
+          "assets/images/ui/button_purple_left.png",
+          "assets/images/ui/button_purple_middle.png",
+          "assets/images/ui/button_purple_right.png",
+          "assets/images/ui/button_red_dim_left.png",
+          "assets/images/ui/button_red_dim_middle.png",
+          "assets/images/ui/button_red_dim_right.png",
+          "assets/images/ui/button_red_left.png",
+          "assets/images/ui/button_red_middle.png",
+          "assets/images/ui/button_red_right.png",
+          "assets/images/ui/button_special_left.png",
+          "assets/images/ui/button_special_middle.png",
+          "assets/images/ui/button_special_right.png",
+          "assets/images/ui/button_yellow_left.png",
+          "assets/images/ui/button_yellow_middle.png",
+          "assets/images/ui/button_yellow_right.png",
+          "assets/images/ui/clear.png",
+          "assets/images/ui/compendium.png",
+          "assets/images/ui/daily.png",
+          "assets/images/ui/dungeon_reward_frame.png",
+          "assets/images/ui/frame-black.png",
+          "assets/images/ui/frame-blue.png",
+          "assets/images/ui/frame-boss-info.png",
+          "assets/images/ui/frame-dark.png",
+          "assets/images/ui/frame-dim.png",
+          "assets/images/ui/frame-fire-types.png",
+          "assets/images/ui/frame-gray.png",
+          "assets/images/ui/frame-green.png",
+          "assets/images/ui/frame-hero-power.png",
+          "assets/images/ui/frame-highlight.png",
+          "assets/images/ui/frame-hover.png",
+          "assets/images/ui/frame-nameplate-boss.png",
+          "assets/images/ui/frame-nameplate.png",
+          "assets/images/ui/frame-new-fire-type.png",
+          "assets/images/ui/frame-new-item.png",
+          "assets/images/ui/frame-orange.png",
+          "assets/images/ui/frame-pink.png",
+          "assets/images/ui/frame-purple.png",
+          "assets/images/ui/frame-red.png",
+          "assets/images/ui/frame-round-blue.png",
+          "assets/images/ui/frame-yellow-large.png",
+          "assets/images/ui/frame-yellow.png",
+          "assets/images/ui/frame_bottom_left.png",
+          "assets/images/ui/frame_bottom_middle.png",
+          "assets/images/ui/frame_bottom_right.png",
+          "assets/images/ui/frame_green_left.png",
+          "assets/images/ui/frame_green_middle.png",
+          "assets/images/ui/frame_green_right.png",
+          "assets/images/ui/frame_middle_left.png",
+          "assets/images/ui/frame_middle_right.png",
+          "assets/images/ui/frame_top_left.png",
+          "assets/images/ui/frame_top_middle.png",
+          "assets/images/ui/frame_top_right.png",
+          "assets/images/ui/header-bg-blue.png",
+          "assets/images/ui/header-bg-orange.png",
+          "assets/images/ui/header-bg-red.png",
+          "assets/images/ui/hexfire-logo.png",
+          "assets/images/ui/icon-delete.png",
+          "assets/images/ui/icon-edit.png",
+          "assets/images/ui/icon-gear.png",
+          "assets/images/ui/icon-load.png",
+          "assets/images/ui/icon-new-game.png",
+          "assets/images/ui/icon-restart.png",
+          "assets/images/ui/icon-save.png",
+          "assets/images/ui/label_blue_left.png",
+          "assets/images/ui/label_blue_middle.png",
+          "assets/images/ui/label_blue_right.png",
+          "assets/images/ui/label_green_left.png",
+          "assets/images/ui/label_green_middle.png",
+          "assets/images/ui/label_green_right.png",
+          "assets/images/ui/label_orange_left.png",
+          "assets/images/ui/label_orange_middle.png",
+          "assets/images/ui/label_orange_right.png",
+          "assets/images/ui/label_purple_left.png",
+          "assets/images/ui/label_purple_middle.png",
+          "assets/images/ui/label_purple_right.png",
+          "assets/images/ui/label_red_left.png",
+          "assets/images/ui/label_red_middle.png",
+          "assets/images/ui/label_red_right.png",
+          "assets/images/ui/label_white_left.png",
+          "assets/images/ui/label_white_middle.png",
+          "assets/images/ui/label_white_right.png",
+          "assets/images/ui/modal1.png",
+          "assets/images/ui/modal2.png",
+          "assets/images/ui/modal3.png",
+          "assets/images/ui/modal4.png",
+          "assets/images/ui/modal5.png",
+          "assets/images/ui/modal6.png",
+          "assets/images/ui/modal7.png",
+          "assets/images/ui/modal8.png",
+          "assets/images/ui/pause.png",
+          "assets/images/ui/resume.png",
+          "assets/images/ui/sidebar-bottom.png",
+          "assets/images/ui/sidebar-middle.png",
+          "assets/images/ui/sidebar-top.png",
+          "assets/images/ui/title_divider.png",
+          "assets/images/ui/total_earned.png"
+        ]
+      },
+      "pass2_other_folders": {
+        "when": "2026-12-09T19:00:19.711Z",
+        "totalCount": 123,
+        "missingOnDisk": [],
+        "failed": [],
+        "byFolder": {
+          "items": [
+            {
+              "path": "assets/images/items/sixagon-old.png",
+              "filename": "sixagon-old.png"
+            }
+          ],
+          "backgrounds/originals": [
+            {
+              "path": "assets/images/backgrounds/originals/group1.png",
+              "filename": "group1.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group10.png",
+              "filename": "group10.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group11.png",
+              "filename": "group11.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group12.png",
+              "filename": "group12.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group13.png",
+              "filename": "group13.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group14.png",
+              "filename": "group14.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group15.png",
+              "filename": "group15.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group16.png",
+              "filename": "group16.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group17.png",
+              "filename": "group17.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group18.png",
+              "filename": "group18.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group19.png",
+              "filename": "group19.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group2.png",
+              "filename": "group2.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group20.png",
+              "filename": "group20.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group21.png",
+              "filename": "group21.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group22.png",
+              "filename": "group22.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group3.png",
+              "filename": "group3.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group31.png",
+              "filename": "group31.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group4.png",
+              "filename": "group4.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group5.png",
+              "filename": "group5.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group6.png",
+              "filename": "group6.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group7.png",
+              "filename": "group7.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group8.png",
+              "filename": "group8.png"
+            },
+            {
+              "path": "assets/images/backgrounds/originals/group9.png",
+              "filename": "group9.png"
+            }
+          ],
+          "backgrounds": [
+            {
+              "path": "assets/images/backgrounds/unused1.png",
+              "filename": "unused1.png"
+            },
+            {
+              "path": "assets/images/backgrounds/unused2.png",
+              "filename": "unused2.png"
+            },
+            {
+              "path": "assets/images/backgrounds/unused3.png",
+              "filename": "unused3.png"
+            },
+            {
+              "path": "assets/images/backgrounds/unused4.png",
+              "filename": "unused4.png"
+            },
+            {
+              "path": "assets/images/backgrounds/unused5.png",
+              "filename": "unused5.png"
+            },
+            {
+              "path": "assets/images/backgrounds/unused6.png",
+              "filename": "unused6.png"
+            },
+            {
+              "path": "assets/images/backgrounds/unused8.png",
+              "filename": "unused8.png"
+            }
+          ],
+          "map-progression/backgrounds": [
+            {
+              "path": "assets/images/map-progression/backgrounds/group23.png",
+              "filename": "group23.png"
+            },
+            {
+              "path": "assets/images/map-progression/backgrounds/group24.png",
+              "filename": "group24.png"
+            },
+            {
+              "path": "assets/images/map-progression/backgrounds/group25.png",
+              "filename": "group25.png"
+            },
+            {
+              "path": "assets/images/map-progression/backgrounds/group26.png",
+              "filename": "group26.png"
+            },
+            {
+              "path": "assets/images/map-progression/backgrounds/group27.png",
+              "filename": "group27.png"
+            },
+            {
+              "path": "assets/images/map-progression/backgrounds/group28.png",
+              "filename": "group28.png"
+            },
+            {
+              "path": "assets/images/map-progression/backgrounds/group29.png",
+              "filename": "group29.png"
+            },
+            {
+              "path": "assets/images/map-progression/backgrounds/group30.png",
+              "filename": "group30.png"
+            },
+            {
+              "path": "assets/images/map-progression/backgrounds/group31.png",
+              "filename": "group31.png"
+            }
+          ],
+          "old - unused": [
+            {
+              "path": "assets/images/old - unused/bomber_power_2.png",
+              "filename": "bomber_power_2.png"
+            },
+            {
+              "path": "assets/images/old - unused/bomber_power_3.png",
+              "filename": "bomber_power_3.png"
+            },
+            {
+              "path": "assets/images/old - unused/bomber_power_4.png",
+              "filename": "bomber_power_4.png"
+            },
+            {
+              "path": "assets/images/old - unused/bomber_range_1.png",
+              "filename": "bomber_range_1.png"
+            },
+            {
+              "path": "assets/images/old - unused/bomber_range_2.png",
+              "filename": "bomber_range_2.png"
+            },
+            {
+              "path": "assets/images/old - unused/bomber_range_3.png",
+              "filename": "bomber_range_3.png"
+            },
+            {
+              "path": "assets/images/old - unused/bomber_range_4.png",
+              "filename": "bomber_range_4.png"
+            },
+            {
+              "path": "assets/images/old - unused/charge_power_2.png",
+              "filename": "charge_power_2.png"
+            },
+            {
+              "path": "assets/images/old - unused/charge_power_3.png",
+              "filename": "charge_power_3.png"
+            },
+            {
+              "path": "assets/images/old - unused/charge_power_4.png",
+              "filename": "charge_power_4.png"
+            },
+            {
+              "path": "assets/images/old - unused/charge_range_1.png",
+              "filename": "charge_range_1.png"
+            },
+            {
+              "path": "assets/images/old - unused/charge_range_2.png",
+              "filename": "charge_range_2.png"
+            },
+            {
+              "path": "assets/images/old - unused/charge_range_3.png",
+              "filename": "charge_range_3.png"
+            },
+            {
+              "path": "assets/images/old - unused/charge_range_4.png",
+              "filename": "charge_range_4.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_normal_1.png",
+              "filename": "hex_normal_1.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_normal_10.png",
+              "filename": "hex_normal_10.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_normal_11.png",
+              "filename": "hex_normal_11.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_normal_12.png",
+              "filename": "hex_normal_12.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_normal_13.png",
+              "filename": "hex_normal_13.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_normal_2.png",
+              "filename": "hex_normal_2.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_normal_4.png",
+              "filename": "hex_normal_4.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_normal_5.png",
+              "filename": "hex_normal_5.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_normal_6.png",
+              "filename": "hex_normal_6.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_normal_7.png",
+              "filename": "hex_normal_7.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_normal_8.png",
+              "filename": "hex_normal_8.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_normal_9.png",
+              "filename": "hex_normal_9.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_path_1.png",
+              "filename": "hex_path_1.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_path_10.png",
+              "filename": "hex_path_10.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_path_2.png",
+              "filename": "hex_path_2.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_path_3.png",
+              "filename": "hex_path_3.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_path_4.png",
+              "filename": "hex_path_4.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_path_5.png",
+              "filename": "hex_path_5.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_path_6.png",
+              "filename": "hex_path_6.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_path_7.png",
+              "filename": "hex_path_7.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_path_8.png",
+              "filename": "hex_path_8.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_path_9.png",
+              "filename": "hex_path_9.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_town_ring_1.png",
+              "filename": "hex_town_ring_1.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_town_ring_2.png",
+              "filename": "hex_town_ring_2.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_town_ring_3.png",
+              "filename": "hex_town_ring_3.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_town_ring_4.png",
+              "filename": "hex_town_ring_4.png"
+            },
+            {
+              "path": "assets/images/old - unused/hex_town_ring_5.png",
+              "filename": "hex_town_ring_5.png"
+            },
+            {
+              "path": "assets/images/old - unused/jet_power_2.png",
+              "filename": "jet_power_2.png"
+            },
+            {
+              "path": "assets/images/old - unused/jet_power_3.png",
+              "filename": "jet_power_3.png"
+            },
+            {
+              "path": "assets/images/old - unused/jet_power_4.png",
+              "filename": "jet_power_4.png"
+            },
+            {
+              "path": "assets/images/old - unused/jet_range_1.png",
+              "filename": "jet_range_1.png"
+            },
+            {
+              "path": "assets/images/old - unused/jet_range_2.png",
+              "filename": "jet_range_2.png"
+            },
+            {
+              "path": "assets/images/old - unused/jet_range_3.png",
+              "filename": "jet_range_3.png"
+            },
+            {
+              "path": "assets/images/old - unused/jet_range_4.png",
+              "filename": "jet_range_4.png"
+            },
+            {
+              "path": "assets/images/old - unused/perimeter_power_2.png",
+              "filename": "perimeter_power_2.png"
+            },
+            {
+              "path": "assets/images/old - unused/perimeter_power_3.png",
+              "filename": "perimeter_power_3.png"
+            },
+            {
+              "path": "assets/images/old - unused/perimeter_power_4.png",
+              "filename": "perimeter_power_4.png"
+            },
+            {
+              "path": "assets/images/old - unused/perimeter_range_1.png",
+              "filename": "perimeter_range_1.png"
+            },
+            {
+              "path": "assets/images/old - unused/perimeter_range_2.png",
+              "filename": "perimeter_range_2.png"
+            },
+            {
+              "path": "assets/images/old - unused/perimeter_range_3.png",
+              "filename": "perimeter_range_3.png"
+            },
+            {
+              "path": "assets/images/old - unused/perimeter_range_4.png",
+              "filename": "perimeter_range_4.png"
+            },
+            {
+              "path": "assets/images/old - unused/pulsing_power_2.png",
+              "filename": "pulsing_power_2.png"
+            },
+            {
+              "path": "assets/images/old - unused/pulsing_power_3.png",
+              "filename": "pulsing_power_3.png"
+            },
+            {
+              "path": "assets/images/old - unused/pulsing_power_4.png",
+              "filename": "pulsing_power_4.png"
+            },
+            {
+              "path": "assets/images/old - unused/pulsing_range_1.png",
+              "filename": "pulsing_range_1.png"
+            },
+            {
+              "path": "assets/images/old - unused/pulsing_range_2.png",
+              "filename": "pulsing_range_2.png"
+            },
+            {
+              "path": "assets/images/old - unused/pulsing_range_3.png",
+              "filename": "pulsing_range_3.png"
+            },
+            {
+              "path": "assets/images/old - unused/pulsing_range_4.png",
+              "filename": "pulsing_range_4.png"
+            },
+            {
+              "path": "assets/images/old - unused/rain_power_2.png",
+              "filename": "rain_power_2.png"
+            },
+            {
+              "path": "assets/images/old - unused/rain_power_3.png",
+              "filename": "rain_power_3.png"
+            },
+            {
+              "path": "assets/images/old - unused/rain_power_4.png",
+              "filename": "rain_power_4.png"
+            },
+            {
+              "path": "assets/images/old - unused/rain_range_1.png",
+              "filename": "rain_range_1.png"
+            },
+            {
+              "path": "assets/images/old - unused/rain_range_2.png",
+              "filename": "rain_range_2.png"
+            },
+            {
+              "path": "assets/images/old - unused/rain_range_3.png",
+              "filename": "rain_range_3.png"
+            },
+            {
+              "path": "assets/images/old - unused/rain_range_4.png",
+              "filename": "rain_range_4.png"
+            },
+            {
+              "path": "assets/images/old - unused/sentinel_power_2.png",
+              "filename": "sentinel_power_2.png"
+            },
+            {
+              "path": "assets/images/old - unused/sentinel_power_3.png",
+              "filename": "sentinel_power_3.png"
+            },
+            {
+              "path": "assets/images/old - unused/sentinel_power_4.png",
+              "filename": "sentinel_power_4.png"
+            },
+            {
+              "path": "assets/images/old - unused/sentinel_range_1.png",
+              "filename": "sentinel_range_1.png"
+            },
+            {
+              "path": "assets/images/old - unused/sentinel_range_2.png",
+              "filename": "sentinel_range_2.png"
+            },
+            {
+              "path": "assets/images/old - unused/sentinel_range_3.png",
+              "filename": "sentinel_range_3.png"
+            },
+            {
+              "path": "assets/images/old - unused/sentinel_range_4.png",
+              "filename": "sentinel_range_4.png"
+            },
+            {
+              "path": "assets/images/old - unused/spread_power_2.png",
+              "filename": "spread_power_2.png"
+            },
+            {
+              "path": "assets/images/old - unused/spread_power_3.png",
+              "filename": "spread_power_3.png"
+            },
+            {
+              "path": "assets/images/old - unused/spread_power_4.png",
+              "filename": "spread_power_4.png"
+            },
+            {
+              "path": "assets/images/old - unused/spread_range_1.png",
+              "filename": "spread_range_1.png"
+            },
+            {
+              "path": "assets/images/old - unused/spread_range_2.png",
+              "filename": "spread_range_2.png"
+            },
+            {
+              "path": "assets/images/old - unused/spread_range_3.png",
+              "filename": "spread_range_3.png"
+            },
+            {
+              "path": "assets/images/old - unused/spread_range_4.png",
+              "filename": "spread_range_4.png"
+            }
+          ]
+        },
+        "paths": [
+          "assets/images/backgrounds/originals/group1.png",
+          "assets/images/backgrounds/originals/group10.png",
+          "assets/images/backgrounds/originals/group11.png",
+          "assets/images/backgrounds/originals/group12.png",
+          "assets/images/backgrounds/originals/group13.png",
+          "assets/images/backgrounds/originals/group14.png",
+          "assets/images/backgrounds/originals/group15.png",
+          "assets/images/backgrounds/originals/group16.png",
+          "assets/images/backgrounds/originals/group17.png",
+          "assets/images/backgrounds/originals/group18.png",
+          "assets/images/backgrounds/originals/group19.png",
+          "assets/images/backgrounds/originals/group2.png",
+          "assets/images/backgrounds/originals/group20.png",
+          "assets/images/backgrounds/originals/group21.png",
+          "assets/images/backgrounds/originals/group22.png",
+          "assets/images/backgrounds/originals/group3.png",
+          "assets/images/backgrounds/originals/group31.png",
+          "assets/images/backgrounds/originals/group4.png",
+          "assets/images/backgrounds/originals/group5.png",
+          "assets/images/backgrounds/originals/group6.png",
+          "assets/images/backgrounds/originals/group7.png",
+          "assets/images/backgrounds/originals/group8.png",
+          "assets/images/backgrounds/originals/group9.png",
+          "assets/images/backgrounds/unused1.png",
+          "assets/images/backgrounds/unused2.png",
+          "assets/images/backgrounds/unused3.png",
+          "assets/images/backgrounds/unused4.png",
+          "assets/images/backgrounds/unused5.png",
+          "assets/images/backgrounds/unused6.png",
+          "assets/images/backgrounds/unused8.png",
+          "assets/images/items/sixagon-old.png",
+          "assets/images/map-progression/backgrounds/group23.png",
+          "assets/images/map-progression/backgrounds/group24.png",
+          "assets/images/map-progression/backgrounds/group25.png",
+          "assets/images/map-progression/backgrounds/group26.png",
+          "assets/images/map-progression/backgrounds/group27.png",
+          "assets/images/map-progression/backgrounds/group28.png",
+          "assets/images/map-progression/backgrounds/group29.png",
+          "assets/images/map-progression/backgrounds/group30.png",
+          "assets/images/map-progression/backgrounds/group31.png",
+          "assets/images/old - unused/bomber_power_2.png",
+          "assets/images/old - unused/bomber_power_3.png",
+          "assets/images/old - unused/bomber_power_4.png",
+          "assets/images/old - unused/bomber_range_1.png",
+          "assets/images/old - unused/bomber_range_2.png",
+          "assets/images/old - unused/bomber_range_3.png",
+          "assets/images/old - unused/bomber_range_4.png",
+          "assets/images/old - unused/charge_power_2.png",
+          "assets/images/old - unused/charge_power_3.png",
+          "assets/images/old - unused/charge_power_4.png",
+          "assets/images/old - unused/charge_range_1.png",
+          "assets/images/old - unused/charge_range_2.png",
+          "assets/images/old - unused/charge_range_3.png",
+          "assets/images/old - unused/charge_range_4.png",
+          "assets/images/old - unused/hex_normal_1.png",
+          "assets/images/old - unused/hex_normal_10.png",
+          "assets/images/old - unused/hex_normal_11.png",
+          "assets/images/old - unused/hex_normal_12.png",
+          "assets/images/old - unused/hex_normal_13.png",
+          "assets/images/old - unused/hex_normal_2.png",
+          "assets/images/old - unused/hex_normal_4.png",
+          "assets/images/old - unused/hex_normal_5.png",
+          "assets/images/old - unused/hex_normal_6.png",
+          "assets/images/old - unused/hex_normal_7.png",
+          "assets/images/old - unused/hex_normal_8.png",
+          "assets/images/old - unused/hex_normal_9.png",
+          "assets/images/old - unused/hex_path_1.png",
+          "assets/images/old - unused/hex_path_10.png",
+          "assets/images/old - unused/hex_path_2.png",
+          "assets/images/old - unused/hex_path_3.png",
+          "assets/images/old - unused/hex_path_4.png",
+          "assets/images/old - unused/hex_path_5.png",
+          "assets/images/old - unused/hex_path_6.png",
+          "assets/images/old - unused/hex_path_7.png",
+          "assets/images/old - unused/hex_path_8.png",
+          "assets/images/old - unused/hex_path_9.png",
+          "assets/images/old - unused/hex_town_ring_1.png",
+          "assets/images/old - unused/hex_town_ring_2.png",
+          "assets/images/old - unused/hex_town_ring_3.png",
+          "assets/images/old - unused/hex_town_ring_4.png",
+          "assets/images/old - unused/hex_town_ring_5.png",
+          "assets/images/old - unused/jet_power_2.png",
+          "assets/images/old - unused/jet_power_3.png",
+          "assets/images/old - unused/jet_power_4.png",
+          "assets/images/old - unused/jet_range_1.png",
+          "assets/images/old - unused/jet_range_2.png",
+          "assets/images/old - unused/jet_range_3.png",
+          "assets/images/old - unused/jet_range_4.png",
+          "assets/images/old - unused/perimeter_power_2.png",
+          "assets/images/old - unused/perimeter_power_3.png",
+          "assets/images/old - unused/perimeter_power_4.png",
+          "assets/images/old - unused/perimeter_range_1.png",
+          "assets/images/old - unused/perimeter_range_2.png",
+          "assets/images/old - unused/perimeter_range_3.png",
+          "assets/images/old - unused/perimeter_range_4.png",
+          "assets/images/old - unused/pulsing_power_2.png",
+          "assets/images/old - unused/pulsing_power_3.png",
+          "assets/images/old - unused/pulsing_power_4.png",
+          "assets/images/old - unused/pulsing_range_1.png",
+          "assets/images/old - unused/pulsing_range_2.png",
+          "assets/images/old - unused/pulsing_range_3.png",
+          "assets/images/old - unused/pulsing_range_4.png",
+          "assets/images/old - unused/rain_power_2.png",
+          "assets/images/old - unused/rain_power_3.png",
+          "assets/images/old - unused/rain_power_4.png",
+          "assets/images/old - unused/rain_range_1.png",
+          "assets/images/old - unused/rain_range_2.png",
+          "assets/images/old - unused/rain_range_3.png",
+          "assets/images/old - unused/rain_range_4.png",
+          "assets/images/old - unused/sentinel_power_2.png",
+          "assets/images/old - unused/sentinel_power_3.png",
+          "assets/images/old - unused/sentinel_power_4.png",
+          "assets/images/old - unused/sentinel_range_1.png",
+          "assets/images/old - unused/sentinel_range_2.png",
+          "assets/images/old - unused/sentinel_range_3.png",
+          "assets/images/old - unused/sentinel_range_4.png",
+          "assets/images/old - unused/spread_power_2.png",
+          "assets/images/old - unused/spread_power_3.png",
+          "assets/images/old - unused/spread_power_4.png",
+          "assets/images/old - unused/spread_range_1.png",
+          "assets/images/old - unused/spread_range_2.png",
+          "assets/images/old - unused/spread_range_3.png",
+          "assets/images/old - unused/spread_range_4.png"
+        ]
+      }
+    },
+    "totals": {
+      "pass1_ui_misc": 124,
+      "pass2_other": 123,
+      "allRemoved": 247
+    }
+  }
+}

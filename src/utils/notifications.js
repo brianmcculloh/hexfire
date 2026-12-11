@@ -111,6 +111,13 @@ export class NotificationSystem {
     toastElement.id = `toast-${toastId}`;
     toastElement.textContent = message;
     
+    // Keep the stack short: drop the oldest when spammed (e.g. repeated debug actions).
+    const MAX_TOASTS = 5;
+    while (this.activeToasts.length >= MAX_TOASTS) {
+      const oldest = this.activeToasts.shift();
+      oldest.element?.remove();
+    }
+
     // Add to container
     this.toastContainer.appendChild(toastElement);
     this.activeToasts.push({ ...toast, element: toastElement });

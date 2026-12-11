@@ -30,12 +30,6 @@ function wireHub(modalId, openBtnId, closeBtnId, beforeOpen) {
       if (modal) closeModalOverlay(modal);
     });
   }
-  if (modal && modal.dataset.menuHubBackdropBound !== '1') {
-    modal.dataset.menuHubBackdropBound = '1';
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal) closeModalOverlay(modal);
-    });
-  }
 }
 
 export function syncMenuHubSplashButtons(_fromMenu) {

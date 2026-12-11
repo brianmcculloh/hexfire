@@ -14,6 +14,7 @@ import {
 import { rngLoot } from '../utils/rng.js';
 import { noteBestiarySpeech } from '../utils/bestiaryUnlocks.js';
 import { lockSpeechBubbleWidth } from '../utils/textEffects.js';
+import { createSpeechBubble, placeSpeechBubble, revealSpeechBubble, dismissSpeechBubble, SPEECH_BUBBLE_OUT_MS } from '../utils/speechBubble.js';
 
 const TRANSITION_DURATION_SEC = 1.1;
 const SPEECH_DURATION_MS = 4000;
@@ -373,34 +374,20 @@ export class SurvivalHeroSystem {
     noteBestiarySpeech(text);
     this._dismissSpeechBubble();
 
-    const bubble = document.createElement('div');
-    bubble.className = 'character-speech-bubble character-speech-bubble-hero hero-power-speech-bubble survival-hero-speech-bubble';
-    bubble.innerHTML = text;
-    bubble.style.cssText = 'position: fixed; opacity: 0; transition: opacity 0.3s ease-in-out;';
-    document.body.appendChild(bubble);
+    const bubble = createSpeechBubble(
+      'character-speech-bubble character-speech-bubble-hero hero-power-speech-bubble survival-hero-speech-bubble',
+      text
+    );
     this.speechBubble = bubble;
 
     const positionBubble = () => {
-      const padding = 12;
-      const bubbleWidth = bubble.offsetWidth || 340;
-      const halfWidth = bubbleWidth / 2;
-      const minCenterX = halfWidth + padding;
-      const maxCenterX = window.innerWidth - halfWidth - padding;
-      let centerX;
-      let top;
       const pos = this.gameState?.renderer?.getSurvivalHeroViewportPosition?.();
       if (pos) {
-        centerX = Math.max(minCenterX, Math.min(maxCenterX, pos.centerX + 30));
-        top = pos.top - 10;
-      } else {
-        const canvas = document.getElementById('gameCanvas');
-        const rect = canvas?.getBoundingClientRect();
-        centerX = Math.max(minCenterX, Math.min(maxCenterX, (rect?.left ?? 0) + 160));
-        top = (rect?.bottom ?? window.innerHeight) - 200;
+        placeSpeechBubble(bubble, pos.centerX + 30, pos.top - 10);
+        return;
       }
-      bubble.style.left = `${centerX}px`;
-      bubble.style.top = `${top}px`;
-      bubble.style.transform = 'translate(-50%, -100%)';
+      const rect = document.getElementById('gameCanvas')?.getBoundingClientRect();
+      placeSpeechBubble(bubble, (rect?.left ?? 0) + 160, (rect?.bottom ?? window.innerHeight) - 200);
     };
 
     const updateLoop = () => {
@@ -410,14 +397,11 @@ export class SurvivalHeroSystem {
     };
 
     requestAnimationFrame(() => {
+      if (!bubble.parentElement) return;
+      lockSpeechBubbleWidth(bubble, 280);
       positionBubble();
-      bubble.style.opacity = '1';
-      requestAnimationFrame(() => {
-        if (!bubble.parentElement) return;
-        lockSpeechBubbleWidth(bubble, 280);
-        positionBubble();
-        this.speechRafId = requestAnimationFrame(updateLoop);
-      });
+      revealSpeechBubble(bubble);
+      this.speechRafId = requestAnimationFrame(updateLoop);
     });
 
     this.speechRemoveTimer = setTimeout(() => {
@@ -426,11 +410,10 @@ export class SurvivalHeroSystem {
         this.speechRafId = null;
       }
       if (bubble.parentElement) {
-        bubble.style.opacity = '0';
+        dismissSpeechBubble(bubble);
         setTimeout(() => {
-          if (bubble.parentElement) bubble.remove();
           if (this.speechBubble === bubble) this.speechBubble = null;
-        }, 300);
+        }, SPEECH_BUBBLE_OUT_MS);
       }
     }, SPEECH_DURATION_MS);
   }

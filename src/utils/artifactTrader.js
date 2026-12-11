@@ -49,6 +49,7 @@ import {
 import { grantSixagons } from '../systems/sixagonSystem.js';
 import { maybeRevealItem } from './itemReveal.js';
 import { assetUrl } from './assetUrl.js';
+import { createTutorialPointerArrow } from './tutorialPointerArrow.js';
 
 function shuffleInPlace(arr) {
   return rngLoot().shuffle(arr);
@@ -758,8 +759,8 @@ const TRADER_ARTIFACT_BOX_W_SINGLE = 108;
 const TRADER_ARTIFACT_BOX_W_PAIR = 196;
 const TRADER_ARTIFACT_BOX_W_TRIPLE = 244;
 const TRADER_ARTIFACT_BOX_W_QUAD = 308;
-const TRADER_ROW_ARROW_COL_W = 18;
-const TRADER_ROW_COL_GAP = 6;
+const TRADER_ROW_ARROW_COL_W = 48;
+const TRADER_ROW_COL_GAP = 12;
 const TRADER_REWARD_ICON_H_PX = 52;
 const TRADER_REWARD_COL_MAX_W_PX = 240;
 const TRADER_REWARD_UNIT_GAP_PX = 10;
@@ -778,7 +779,7 @@ const TRADER_WANT_BOX_H_PAD_PX = 3;
 const TRADER_WANT_BOX_INNER_W_SUB = TRADER_WANT_BOX_H_PAD_PX * 2;
 
 function artifactTraderBoxStyle(widthPx, heightPx) {
-  return `box-sizing: border-box; border: 1px solid rgba(148, 163, 184, 0.5); border-radius: 8px; padding: ${TRADER_WANT_BOX_H_PAD_PX}px; background: #000000; width: ${widthPx}px; height: ${heightPx}px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;`;
+  return `box-sizing: border-box; padding: ${TRADER_WANT_BOX_H_PAD_PX}px; width: ${widthPx}px; height: ${heightPx}px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;`;
 }
 
 function artifactImgElement(artifactId, maxWidthPx) {
@@ -823,7 +824,7 @@ function markTradeRowCompleted(gameState, key) {
 function createArtifactBoxInnerFlex(direction, gapPx) {
   const inner = document.createElement('div');
   inner.className = 'artifact-trader-want-box-inner';
-  inner.style.cssText = `display: flex; flex-direction: ${direction}; align-items: center; justify-content: center; gap: ${gapPx}px; width: 100%; height: 100%; background: #000000; border-radius: 4px;`;
+  inner.style.cssText = `display: flex; flex-direction: ${direction}; align-items: center; justify-content: center; gap: ${gapPx}px; width: 100%; height: 100%;`;
   return inner;
 }
 
@@ -831,7 +832,7 @@ function createArtifactWantBox(artifactIds, _gameState, layout, boxWidthPx, boxH
   const n = Math.max(1, artifactIds.length);
   const innerW = Math.max(40, boxWidthPx - TRADER_WANT_BOX_INNER_W_SUB);
   const box = document.createElement('div');
-  box.className = 'artifact-trader-want-box';
+  box.className = 'hud-card artifact-trader-want-box';
   box.style.cssText = artifactTraderBoxStyle(boxWidthPx, boxHeightPx);
   const g = layout.gap;
 
@@ -859,13 +860,7 @@ function createArtifactWantBox(artifactIds, _gameState, layout, boxWidthPx, boxH
 }
 
 function createTradeArrowElement() {
-  const img = document.createElement('img');
-  img.className = 'artifact-trader-trade-arrow';
-  img.src = 'assets/images/ui/trade-arrow.png';
-  img.alt = '';
-  img.setAttribute('aria-hidden', 'true');
-  img.style.cssText = 'height: 20px; width: auto; object-fit: contain; image-rendering: crisp-edges; flex-shrink: 0; cursor: inherit;';
-  return img;
+  return createTutorialPointerArrow({ direction: 'right', sizePx: 40 });
 }
 
 /**
@@ -1569,9 +1564,18 @@ function createTradeRow(artifactBoxEl, artifactIds, gameState, rowOpts = {}) {
   return row;
 }
 
-function createTraderColumn() {
+/** @param {string} title */
+function createTraderColumn(title) {
   const col = document.createElement('div');
+  col.className = 'artifact-trader-col';
   col.style.cssText = 'display: flex; flex-direction: column; gap: 10px; align-items: flex-start;';
+  const label = document.createElement('label');
+  label.className = 'label label-orange artifact-trader-col-label';
+  const text = document.createElement('span');
+  text.className = 'label-text';
+  text.textContent = title;
+  label.appendChild(text);
+  col.appendChild(label);
   return col;
 }
 
@@ -1671,9 +1675,9 @@ export function mountArtifactTraderModalBody(statsDiv, wants, gameState, opts = 
   wrap.appendChild(blurb);
 
   const columns = document.createElement('div');
-  columns.className = 'artifact-trader-columns';
+  columns.className = 'hud-card hud-card--ember hud-card--feature artifact-trader-columns';
 
-  const leftCol = createTraderColumn();
+  const leftCol = createTraderColumn('Single artifacts');
   const leftSinglesMaxRewardW = maxRewardColWidthForBundles(
     wants.individuals.map((ind) => ind.reward)
   );
@@ -1698,7 +1702,7 @@ export function mountArtifactTraderModalBody(statsDiv, wants, gameState, opts = 
     );
   });
 
-  const rightCol = createTraderColumn();
+  const rightCol = createTraderColumn('Artifact sets');
   const rightPairsMaxRewardW = maxRewardColWidthForBundles(
     wants.pairs.map((pair) => pair.reward)
   );

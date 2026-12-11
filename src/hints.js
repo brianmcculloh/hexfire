@@ -133,7 +133,7 @@ export const HINTS = [
         openSidebar: true,
         focusInventoryItems: true,
         arrowSide: 'left',
-        offsetX: -100,
+        offsetX: 0,
       },
     ],
   },

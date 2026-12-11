@@ -177,7 +177,7 @@ export const TUTORIAL_STEPS = [
     target: '#sidePanelToggle',
     message: 'Open the sidebar to access your INVENTORY.',
     arrowSide: 'left',
-    offsetX: -80 // Extra shift left so bubble and arrow stay visible (toggle is at screen edge)
+    offsetX: 20 // Nudge right so the bubble sits just left of the toggle (not mid-screen)
   },
   // Step 6: Arrow + bubble at first jet tower in inventory, second arrow (no bubble) at placement hex
   {
@@ -185,7 +185,7 @@ export const TUTORIAL_STEPS = [
     placementHex: TUTORIAL_TOWER_PLACEMENT_HEX,
     message: 'This is everything you own. Click or drag this Jet Tower onto the map tile marked with an arrow.',
     arrowSide: 'left',
-    offsetX: -10 // Shift 50px right from -60
+    offsetX: 35 // Sit closer to the jet tower slot in the open sidebar
   },
   // Step 7: Arrow + bubble at newly placed tower - rotate it, then rotate back to face the burning hex.
   // Message is resolved at display time for hover vs click tower-select mode (see updateTutorialArrow).
@@ -208,7 +208,7 @@ export const TUTORIAL_STEPS = [
     placementHex: TUTORIAL_STEP9_INITIAL_PLACEMENT_HEX,
     message: 'You have another tower. Place it on the path tile marked with an arrow.',
     arrowSide: 'left',
-    offsetX: -10 // Shift 10px right from -20
+    offsetX: 38 // Snug to the tower card in ITEMS (was -10)
   },
   // Step 10: Move tower to (7,0) - drag and drop two hexes to the right
   {
@@ -281,28 +281,28 @@ export const TUTORIAL_STEPS = [
     target: '#sidePanelToggle',
     message: "Now let\'s take a look at the SHOP. Open the sidebar again.",
     arrowSide: 'left',
-    offsetX: -80
+    offsetX: 20 // Same as step 5 — 80 clipped the chevrons into the toggle
   },
   // Step 20: Point at shop button - describe shop purpose (advance on click)
   {
     target: '#shopTabBtn',
     message: "Let\'s spend some of our money! Looks like we have a new item unlocked for purchase. Click SHOP to explore.",
     arrowSide: 'left',
-    offsetX: -70  // Shift 10px left from -60
+    offsetX: 58 // Anchor on SHOP tab (negative offset pulled the pointer onto INVENTORY)
   },
   // Step 21: Point at shop sub-tabs - click Items (advance on Items click; then disable Towers and Power-ups)
   {
     target: '.shop-sub-tabs',
     message: "The SHOP has three sections: TOWERS, ITEMS, and POWER-UPS. First, click ITEMS.",
     arrowSide: 'left',
-    offsetX: 40
+    offsetX: 132 // Nudge right onto ITEMS tab (was 120)
   },
   // Step 22: Point at shield level 1 - tell user to purchase it (advance when clicked; modal opens)
   {
     target: '#shield-1-shop',
     message: "Woot! We can easily afford this Shield! Shields protect towers from fire damage. Click to purchase.",
     arrowSide: 'left',
-    offsetX: -60
+    offsetX: 45 // Negative offset aimed at the locked slot to the left of the shield card
   },
   // Step 23: Point at confirm button - centered under Purchase button (modal is open)
   {
@@ -317,14 +317,14 @@ export const TUTORIAL_STEPS = [
     target: '.tab-button[data-tab="inventory"]',
     message: "You're the owner of a shiny new Shield! Click INVENTORY to see it.",
     arrowSide: 'left',
-    offsetX: 5  // Shift 20px left from 25
+    offsetX: 36 // Tiny nudge toward INVENTORY tab (was 28)
   },
   // Step 25: Point at shield in inventory - tell user to click it
   {
     target: '#shield-to-place-level-1',
     message: "Click the Shield to select it.",
     arrowSide: 'left',
-    offsetX: 0  // Shift 40px right from -40
+    offsetX: 10
   },
   // Step 26: Point at tower on path - apply shield to it
   {
@@ -339,8 +339,8 @@ export const TUTORIAL_STEPS = [
     targetHex: TUTORIAL_WATER_TANK_HEX,
     message: "Nice job! Hey look, a WATER BUCKET randomly spawned! Rotate the tower on the path to target it.",
     arrowSide: 'left',
-    offsetX: -20,
-    offsetY: 8
+    offsetX: -6,
+    offsetY: -4
   },
   // Step 28: Point at Resume button - tell user to resume (water tank bubble; then grove-fire sequence)
   {
@@ -352,7 +352,7 @@ export const TUTORIAL_STEPS = [
   // Lightning strikes the shielded path tower, then the grove sequence
   {
     targetHex: TUTORIAL_STEP9_PLACEMENT_HEX,
-    message: 'Check it out, Shields drain first before your tower loses health. Stack as many Shields on a tower as you want.',
+    message: 'Your tower caught fire and it extinguished itself! No worries, towers lose shields before they lose health. Stack as many Shields on a tower as you want.',
     buttonText: 'Next',
     arrowSide: 'bottom',
     bubbleBelowArrow: true,
@@ -370,7 +370,7 @@ export const TUTORIAL_STEPS = [
     target: '#shopTabBtn',
     message: "Your Jet Tower can't reach the Grove from over there. Open the SHOP.",
     arrowSide: 'left',
-    offsetX: -60
+    offsetX: 58 // Anchor on SHOP tab (negative offset pulled the pointer onto INVENTORY)
   },
   // Step 31: Items sub-tab
   {
@@ -384,7 +384,7 @@ export const TUTORIAL_STEPS = [
     target: '#movement-token-shop',
     message: 'A Movement Token lets you reposition a tower during a wave. Click to purchase one.',
     arrowSide: 'left',
-    offsetX: -10
+    offsetX: 32
   },
   // Step 33: Confirm the token purchase
   {
@@ -406,7 +406,7 @@ export const TUTORIAL_STEPS = [
     target: '#movement-token-inventory',
     message: 'Bought! It went straight into your INVENTORY. Click the Movement Token.',
     arrowSide: 'left',
-    offsetX: 0
+    offsetX: 30
   },
   // Step 36: Continue on the movement-token dialog
   {
@@ -452,7 +452,7 @@ export const TUTORIAL_STEPS = [
     target: '#shopTabBtn',
     message: "It's still one hex short of the fire. Open the SHOP to extend its range.",
     arrowSide: 'left',
-    offsetX: -60
+    offsetX: 58 // Extra nudge vs other shop steps — longer copy was leaving the notch on INVENTORY
   },
   // Step 42: Items tab
   {
@@ -466,7 +466,7 @@ export const TUTORIAL_STEPS = [
     target: '#upgrade-token-shop',
     message: 'Upgrade Plans boost a tower. Click to purchase one.',
     arrowSide: 'left',
-    offsetX: -60
+    offsetX: 45 // Negative offset aimed at the locked slot left of the plan card
   },
   // Step 44: Confirm upgrade-plan purchase
   {
@@ -488,7 +488,7 @@ export const TUTORIAL_STEPS = [
     target: '#upgrade-plan-inventory',
     message: 'Bought! Now click the Upgrade Plan in your INVENTORY.',
     arrowSide: 'left',
-    offsetX: 0
+    offsetX: 38 // Snug to the scroll card in ITEMS (was 0 — gap before the slot)
   },
   // Step 47: Select tower
   {
@@ -538,7 +538,7 @@ export const TUTORIAL_STEPS = [
     target: '#shopTabBtn',
     message: 'A Suppression Bomb can clear a big patch of fire. Open the SHOP.',
     arrowSide: 'left',
-    offsetX: -60
+    offsetX: 58
   },
   // Step 49: Items tab
   {
@@ -552,7 +552,7 @@ export const TUTORIAL_STEPS = [
     target: '#suppression-bomb-1-shop',
     message: 'Suppression Bombs explode when fire is next to them. Click to purchase one.',
     arrowSide: 'left',
-    offsetX: 0
+    offsetX: 40
   },
   // Step 51: Confirm suppression-bomb purchase
   {
@@ -574,7 +574,7 @@ export const TUTORIAL_STEPS = [
     target: '#suppression-bomb-to-place-level-1',
     message: 'Bought! Now click the Suppression Bomb in your INVENTORY.',
     arrowSide: 'left',
-    offsetX: 0
+    offsetX: 38
   },
   // Step 54: Place it beside a fire so the blast also hits the gift
   {
@@ -603,7 +603,7 @@ export const TUTORIAL_STEPS = [
     target: '#shopTabBtn',
     message: 'The Jet Tower can reach farther now, but let\'s buy a Power Up that will make ALL of our towers more powerful! Click SHOP.',
     arrowSide: 'left',
-    offsetX: -60
+    offsetX: 58
   },
   // Step 58: Power-ups tab
   {
@@ -617,7 +617,7 @@ export const TUTORIAL_STEPS = [
     target: '#powerup-water_pressure-shop',
     message: 'Water Pressure powers up every tower. Click to purchase it.',
     arrowSide: 'left',
-    offsetX: 0
+    offsetX: 32
   },
   // Step 60: Confirm the power-up purchase
   {

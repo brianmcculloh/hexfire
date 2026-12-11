@@ -862,11 +862,4 @@ export function wireTowerStatsModal(gameState, bindTooltip) {
     closeBtn.addEventListener('click', () => closeTowerStatsModal());
   }
 
-  if (modal && modal.dataset.towerStatsOverlayBound !== '1') {
-    modal.dataset.towerStatsOverlayBound = '1';
-    modal.addEventListener('click', (e) => {
-      if (e.target !== modal) return;
-      closeTowerStatsModal();
-    });
-  }
 }

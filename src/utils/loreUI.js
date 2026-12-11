@@ -332,30 +332,45 @@ function heroPortraitUrl(group) {
  * @param {HTMLElement} parent
  * @param {object[]} powers
  * @param {boolean} locked
+ * @param {'heroes' | 'bosses'} kind
  */
-function appendPowers(parent, powers, locked) {
+function appendPowers(parent, powers, locked, kind) {
+  const gradientClass = kind === 'bosses' ? 'text-gradient-fire' : 'text-gradient-grove';
   for (const power of powers || []) {
     if (!power?.name && !power?.description) continue;
     const block = document.createElement('div');
-    block.className = 'lore-power';
-    if (power.name) {
-      const name = document.createElement('div');
-      name.className = 'lore-power-name';
-      name.textContent = locked ? '???' : power.name;
-      block.appendChild(name);
-    }
-    if (power.description || locked) {
-      const desc = document.createElement('p');
-      desc.className = 'lore-power-desc';
-      desc.textContent = locked ? '???' : power.description;
-      block.appendChild(desc);
-    }
+    block.className = kind === 'bosses' ? 'lore-power lore-power--boss' : 'lore-power';
+
+    const plate = document.createElement('div');
+    plate.className = kind === 'bosses' ? 'lore-power-nameplate lore-power-nameplate--boss' : 'lore-power-nameplate';
+    const name = document.createElement('div');
+    name.className = locked || !power.name
+      ? 'lore-power-name'
+      : `lore-power-name ${gradientClass}`;
+    name.textContent = locked ? '???' : (power.name || '???');
+    plate.appendChild(name);
+    block.appendChild(plate);
+
+    const hasDesc = Boolean(power.description || locked);
     const altText = power.whenMetaLocked?.description;
-    if (!locked && typeof altText === 'string' && altText.trim() && altText.trim() !== (power.description || '').trim()) {
-      const alt = document.createElement('p');
-      alt.className = 'lore-power-desc lore-power-desc-alt';
-      alt.textContent = `Before unlock: ${altText.trim()}`;
-      block.appendChild(alt);
+    const hasAlt = !locked && typeof altText === 'string' && altText.trim()
+      && altText.trim() !== (power.description || '').trim();
+    if (hasDesc || hasAlt) {
+      const detail = document.createElement('div');
+      detail.className = 'lore-power-detail';
+      if (hasDesc) {
+        const desc = document.createElement('p');
+        desc.className = 'lore-power-desc';
+        desc.textContent = locked ? '???' : power.description;
+        detail.appendChild(desc);
+      }
+      if (hasAlt) {
+        const alt = document.createElement('p');
+        alt.className = 'lore-power-desc lore-power-desc-alt';
+        alt.textContent = `Before unlock: ${altText.trim()}`;
+        detail.appendChild(alt);
+      }
+      block.appendChild(detail);
     }
     parent.appendChild(block);
   }
@@ -364,19 +379,18 @@ function appendPowers(parent, powers, locked) {
 /**
  * Hide the bottom fade once the speech list is scrolled to the end.
  * Measured after layout, because these cards are built before the overlay is shown.
- * @param {HTMLElement} frame
- * @param {HTMLElement} list
+ * @param {HTMLElement} scroll
  */
-function watchSpeechScrollFade(frame, list) {
+function watchSpeechScrollFade(scroll) {
   const update = () => {
-    if (!list.isConnected || list.clientHeight === 0) {
-      frame.classList.remove('is-at-end');
+    if (!scroll.isConnected || scroll.clientHeight === 0) {
+      scroll.classList.remove('is-at-end');
       return;
     }
-    const atEnd = list.scrollTop + list.clientHeight >= list.scrollHeight - 2;
-    frame.classList.toggle('is-at-end', atEnd);
+    const atEnd = scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 2;
+    scroll.classList.toggle('is-at-end', atEnd);
   };
-  list.addEventListener('scroll', update, { passive: true });
+  scroll.addEventListener('scroll', update, { passive: true });
   requestAnimationFrame(update);
 }
 
@@ -421,13 +435,22 @@ function speechUnlockFlags(speeches, progress) {
 /**
  * @param {HTMLElement} parent
  * @param {SpeechEntry[]} speeches
- * @param {boolean} [scroll]
  * @param {import('./bestiaryUnlocks.js').BestiaryProgress} progress
  */
-function appendSpeeches(parent, speeches, scroll, progress) {
+function appendSpeeches(parent, speeches, progress) {
   if (!speeches.length) return;
+  const panel = document.createElement('div');
+  panel.className = 'lore-speech-log';
+  const label = document.createElement('div');
+  label.className = 'lore-speech-log-label';
+  label.textContent = 'Speech Log';
+  const scroll = document.createElement('div');
+  scroll.className = 'lore-speech-log-scroll';
+  scroll.setAttribute('tabindex', '0');
+  scroll.setAttribute('role', 'region');
+  scroll.setAttribute('aria-label', 'Speech log');
   const list = document.createElement('div');
-  list.className = scroll ? 'lore-speeches lore-speeches--scroll' : 'lore-speeches';
+  list.className = 'lore-speeches';
   const unlocked = speechUnlockFlags(speeches, progress);
   speeches.forEach((entry, index) => {
     const p = document.createElement('p');
@@ -437,15 +460,11 @@ function appendSpeeches(parent, speeches, scroll, progress) {
     if (!open) p.setAttribute('aria-hidden', 'true');
     list.appendChild(p);
   });
-  if (!scroll) {
-    parent.appendChild(list);
-    return;
-  }
-  const frame = document.createElement('div');
-  frame.className = 'lore-speech-frame';
-  frame.appendChild(list);
-  watchSpeechScrollFade(frame, list);
-  parent.appendChild(frame);
+  scroll.appendChild(list);
+  panel.appendChild(label);
+  panel.appendChild(scroll);
+  parent.appendChild(panel);
+  watchSpeechScrollFade(scroll);
 }
 
 /**
@@ -487,16 +506,16 @@ function buildCard(kind, entry, progress) {
   meta.className = 'lore-card-meta';
 
   const heading = document.createElement('div');
-  heading.className = 'lore-card-heading';
+  heading.className = kind === 'bosses' ? 'lore-nameplate lore-nameplate--boss' : 'lore-nameplate';
 
   const name = document.createElement('h3');
-  name.className = 'lore-card-name';
+  name.className = 'lore-nameplate-name';
   name.textContent = known ? (pattern.name || 'Unknown') : '???';
   heading.appendChild(name);
 
   if (pattern.title || !known) {
     const title = document.createElement('span');
-    title.className = 'lore-card-title';
+    title.className = 'lore-nameplate-title';
     title.textContent = known ? pattern.title : '???';
     heading.appendChild(title);
   }
@@ -504,7 +523,7 @@ function buildCard(kind, entry, progress) {
   const realmName = realmLabel(groups);
   if (realmName || !known) {
     const realm = document.createElement('span');
-    realm.className = 'lore-card-realm';
+    realm.className = 'lore-nameplate-realm';
     realm.textContent = known ? realmName : '???';
     heading.appendChild(realm);
   }
@@ -514,28 +533,22 @@ function buildCard(kind, entry, progress) {
   const speech = document.createElement('div');
   speech.className = 'lore-card-speech';
 
-  const scrollSpeech = pattern.name === GROVE_INCARNATE_NAME || pattern.name === KING_OF_FLAME_NAME;
-
   if (kind === 'bosses' && groups.length > 1) {
-    appendPowers(meta, collectMergedBossPowers(groups), !known);
-    appendSpeeches(speech, collectMergedBossSpeeches(groups), scrollSpeech, progress);
+    appendPowers(meta, collectMergedBossPowers(groups), !known, kind);
+    appendSpeeches(speech, collectMergedBossSpeeches(groups), progress);
   } else if (kind === 'bosses') {
-    appendPowers(meta, pattern.abilities, !known);
-    appendSpeeches(speech, collectBossSpeeches(pattern, group), scrollSpeech, progress);
+    appendPowers(meta, pattern.abilities, !known, kind);
+    appendSpeeches(speech, collectBossSpeeches(pattern, group), progress);
   } else if (groups.length > 1) {
-    appendPowers(meta, collectMergedHeroPowers(groups), !known);
-    appendSpeeches(speech, collectMergedHeroSpeeches(groups), scrollSpeech, progress);
+    appendPowers(meta, collectMergedHeroPowers(groups), !known, kind);
+    appendSpeeches(speech, collectMergedHeroSpeeches(groups), progress);
   } else {
-    appendPowers(meta, pattern.powers, !known);
-    appendSpeeches(speech, collectHeroSpeeches(group, pattern), scrollSpeech, progress);
+    appendPowers(meta, pattern.powers, !known, kind);
+    appendSpeeches(speech, collectHeroSpeeches(group, pattern), progress);
   }
 
   side.appendChild(portrait);
-  if (kind === 'bosses') {
-    speech.prepend(meta);
-  } else {
-    side.appendChild(meta);
-  }
+  side.appendChild(meta);
   card.appendChild(side);
   card.appendChild(speech);
   return card;
@@ -617,13 +630,6 @@ export function wireLoreModal() {
       renderLore('bosses');
       const scroll = modal?.querySelector('.lore-grid-wrap');
       if (scroll) scroll.scrollTop = 0;
-    });
-  }
-  if (modal && modal.dataset.loreOverlayBound !== '1') {
-    modal.dataset.loreOverlayBound = '1';
-    modal.addEventListener('click', (e) => {
-      if (e.target !== modal) return;
-      closeLoreModal();
     });
   }
 }

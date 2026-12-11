@@ -1,7 +1,10 @@
 import { CONFIG } from '../config.js';
 import { setLocalStorageItemWithRetry } from '../utils/localStorageQuota.js';
 import { closeModalOverlay, openModalOverlay } from '../utils/modal.js';
+
+const COLLECTION_HUB_MODAL_ID = 'menuCollectionHubModal';
 import { mountInfoScreenHero } from '../utils/infoScreenHero.js';
+import { BTN_CHEV_BACK_HTML } from '../utils/buttonChevron.js';
 
 const STORAGE_KEY = 'hexfire_achievements_v1';
 
@@ -219,36 +222,78 @@ function renderAchievementList() {
     return `<div class="achievement-section"><div class="achievement-section-title">${cat}</div><div class="achievement-grid">${cards}</div></div>`;
   }).join('');
   return `
-    <div class="screen-title-with-hotkey">
-      <img src="assets/images/ui/achievements.png" alt="" class="specialty-plans-icon">
-      <h2 class="map-progression-title">Achievements</h2>
+    <div class="framed-game-screen-header">
+      <div class="hud-banner hud-banner--yellow" aria-hidden="true"></div>
+      <div class="framed-game-screen-header-inner">
+        <img src="assets/images/ui/achievements.png" alt="" class="specialty-plans-icon">
+        <h2 class="framed-game-screen-title">Achievements</h2>
+      </div>
     </div>
-    <p class="map-progression-intro achievements-count">${unlocked} / ${total} unlocked</p>
-    <div class="achievements-scroll">${sections}</div>
-    <div class="modal-choices tower-stats-footer">
-      <button type="button" class="choice-btn splash-btn cta-button cta-green achievements-close-btn"><img src="assets/images/ui/icon-load.png" alt="" class="splash-btn-icon splash-btn-icon-back"><span>Back</span></button>
+    <p class="framed-game-screen-blurb achievements-count">${unlocked} / ${total} unlocked</p>
+    <div class="hud-card hud-card--feature framed-game-screen-panel achievements-panel">${sections}</div>
+    <div class="modal-choices framed-game-screen-footer">
+      <button type="button" class="choice-btn splash-btn cta-button achievements-close-btn">${BTN_CHEV_BACK_HTML}<span>Back</span></button>
     </div>`;
 }
 
-export function openAchievementsModal() {
+function ensureAchievementsModalOverlay() {
   let overlay = document.getElementById('achievementsModal');
   if (!overlay) {
     overlay = document.createElement('div');
     overlay.id = 'achievementsModal';
     overlay.className = 'modal-overlay achievements-overlay menu-browse-overlay menu-browse-leaf';
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay || e.target.closest('.achievements-close-btn')) closeAchievementsModal();
-    });
+    overlay.setAttribute('aria-hidden', 'true');
     document.body.appendChild(overlay);
   }
-  overlay.innerHTML = `<div class="compendium-board">${renderAchievementList()}</div>`;
+  return overlay;
+}
+
+function handleAchievementsModalBack() {
+  const collectionHub = document.getElementById(COLLECTION_HUB_MODAL_ID);
+  const reopenCompendium = collectionHub?.classList.contains('active');
+  closeAchievementsModal(() => {
+    if (reopenCompendium && collectionHub && !collectionHub.classList.contains('active')) {
+      openModalOverlay(collectionHub);
+    }
+  });
+}
+
+export function wireAchievementsModal() {
+  const overlay = ensureAchievementsModalOverlay();
+  if (overlay.dataset.achievementsCloseBound === '1') return;
+  overlay.dataset.achievementsCloseBound = '1';
+  overlay.addEventListener('click', (e) => {
+    const btn = e.target.closest('.achievements-close-btn');
+    if (!btn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (typeof window !== 'undefined' && window.AudioManager) {
+      window.AudioManager.playSFX('button1');
+    }
+    handleAchievementsModalBack();
+  });
+}
+
+export function openAchievementsModal() {
+  const overlay = ensureAchievementsModalOverlay();
+  overlay.innerHTML = `<div class="framed-game-screen framed-game-screen--yellow achievements-screen">${renderAchievementList()}</div>`;
+  overlay.setAttribute('aria-hidden', 'false');
   openModalOverlay(overlay);
   mountInfoScreenHero(overlay, 'achievements');
 }
 
-export function closeAchievementsModal() {
+export function closeAchievementsModal(onDone) {
   const overlay = document.getElementById('achievementsModal');
-  if (overlay) closeModalOverlay(overlay);
+  if (!overlay) {
+    onDone?.();
+    return;
+  }
+  closeModalOverlay(overlay, {
+    onDone: () => {
+      overlay.setAttribute('aria-hidden', 'true');
+      onDone?.();
+    },
+  });
 }
 
 function pickRandomAchievement(list) {

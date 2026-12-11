@@ -596,11 +596,4 @@ export function wireRunHistoryModal() {
       showActionToast('Run deleted.', 'warning');
     });
   }
-  if (modal) {
-    modal.addEventListener('click', e => {
-      if (e.target === modal) {
-        closeRunHistoryModal();
-      }
-    });
-  }
 }

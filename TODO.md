@@ -2,11 +2,22 @@
 
 Queue:
 
-Compendium neutral character speech bubbles
+Check placement of all new tip speech boxes (reset tips and play through)
+
+Check dig site spawning. i'm on wave 5-5 and only one dig site exists (there are currently 11 dungeon entrances, which is fine)
+    --wave 6-2 already had 3 dig sites
+
+When usage resets, do an Opus High pass on:
+    --temporary power up edge pulse gradients
+    --improvements on the actual map visuals (the actual hex graphics maybe?)
+    --review for full TD type game feature set and then pivot to content updates only
 
 Test achievements
     --standardize achievement toast width
     --should they use image frames as the backgrounds
+
+Current playtest phase: features
+    --after we're done adding new features, then we need to transition to balance and bug playtests, not adding any new features (freeze them)
 
 Current/next playtest notes:
     --as i go, tie in the end speech to beginning speeches for all heroes to create more conversational text
@@ -121,6 +132,7 @@ Achievements/Bounties (are these separate?)
 
 
 Polish:
+no orphaned words in any speech bubbles
 setting to hide all hotkey hints from displaying
 confirm dialog checkmarks for "don't show again" for each dialog type
 Advanced tower stats that show things like total max stopping power, versatility, etc.

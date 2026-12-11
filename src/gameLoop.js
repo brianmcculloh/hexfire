@@ -465,6 +465,7 @@ export class GameLoop {
             !this.gameState.wave.untimedSurvival &&
             Number.isFinite(tr) &&
             tr <= 10;
+          overlayWaveTimer.classList.toggle('is-low', low);
           if (low) {
             overlayWaveTimer.style.color = '#ff0065';
             
@@ -775,6 +776,7 @@ export class GameLoop {
 
     // Clear canvas
     this.renderer.clear();
+    this.renderer.drawMapAmbientFx();
 
     // Background-only FX (e.g. vortex spawn / boss power) — over wave-group art, under map/GUI
     this.renderer.syncBossPowerMapBackgroundFx();
@@ -784,9 +786,11 @@ export class GameLoop {
     this.renderer.render(frameDelta);
 
     const mapRevealAlpha = this.renderer.getMapRevealAlpha();
+    const mapRevealSweep = mapRevealAlpha < 1 ? this.renderer.getMapRevealSweep() : null;
     if (mapRevealAlpha < 1) {
       this.renderer.ctx.save();
       this.renderer.ctx.globalAlpha = mapRevealAlpha;
+      if (mapRevealSweep) this.renderer.clipMapRevealSweep(mapRevealSweep);
     }
 
     // scale world-space draws around viewport center (HUD/boss stay outside)
@@ -795,6 +799,7 @@ export class GameLoop {
     // Draw grid
     if (this.gameState.gridSystem) {
       this.renderer.drawGrid(this.gameState.gridSystem);
+      this.renderer.drawMapPathIntro(this.gameState.gridSystem);
     }
     
     // Draw fires
@@ -869,6 +874,7 @@ export class GameLoop {
     if (this.gameState.gridSystem) {
       this.renderer.redrawAllSpawners(this.gameState.gridSystem);
       this.renderer.drawAllSpawnerRings(this.gameState.gridSystem);
+      this.renderer.drawMapPathIntroSpawnerFx(this.gameState.gridSystem);
     }
     
     // Draw temporary power-up items (after spawners so they appear on top when on same hex)
@@ -896,6 +902,7 @@ export class GameLoop {
     if (this.gameState.dungeonEntranceSystem) {
       this.renderer.drawDungeonEntrances(this.gameState.dungeonEntranceSystem);
     }
+    this.renderer.drawMapItemEntranceFx();
     
     // Draw currency items
     if (this.gameState.currencyItemSystem) {
@@ -1139,6 +1146,7 @@ export class GameLoop {
 
     if (mapRevealAlpha < 1) {
       this.renderer.ctx.restore();
+      this.renderer.drawMapRevealFrontier(mapRevealSweep);
     }
 
     // Boss-wave hero power portrait (bottom-left, under HP bars and DOM UI)

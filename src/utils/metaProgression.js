@@ -28,7 +28,8 @@ const META_ITEM_ALIASES = {
   temp_power_up_spawn_boost: 'power_up_magnet',
   power_up_magnet: 'power_up_magnet',
   increased_rares: 'increased_rares',
-  spread_resistance: 'spread_resistance',
+  spread_resistance: 'water_tanks',
+  water_tanks: 'water_tanks',
   fire_resistance: 'fire_resistance',
   supercharger: 'superchargers',
   superchargers: 'superchargers',
@@ -66,6 +67,7 @@ export function normalizeMetaProgression(raw = {}) {
       if (id === 'pulsing_tower') return 'bomber_tower';
       if (id === 'burning_chest' || id === 'burning_chests' || id === 'burning_crate' || id === 'burning_crates') return 'burning_vaults';
       if (id === 'suppression_bomb_5') return 'suppression_bomb_4';
+      if (id === 'spread_resistance') return 'water_tanks';
       return id;
     })
   );
@@ -284,6 +286,13 @@ function getMetaUnlockIconHtml(def) {
   return `<img src="assets/images/${escapeHtml(category)}/${escapeHtml(sprite)}" alt="${escapeHtml(def.name)}" class="placement-new-item-icon" style="width: 90px;" />`;
 }
 
+/** @param {number} requiredCompletedWaveGroup */
+function formatMetaUnlockWaveGroupRequirement(requiredCompletedWaveGroup) {
+  const n = Math.max(0, Math.floor(Number(requiredCompletedWaveGroup) || 0));
+  if (n <= 0) return '';
+  return `Complete wave group ${n}`;
+}
+
 export function buildMetaProgressionUnlocksHtml(unlocks = [], options = {}) {
   if (!Array.isArray(unlocks) || unlocks.length === 0) return '';
   const labelText = options.labelText || 'NEW ITEM UNLOCKS!';
@@ -336,6 +345,7 @@ export function buildMetaProgressionGalleryHtml(gameState) {
     const displayName = isUnlocked ? escapeHtml(def.name).toUpperCase() : '???';
     const lockedClass = isUnlocked ? '' : ' is-locked';
 
+    const waveGroupLabel = formatMetaUnlockWaveGroupRequirement(required);
     const tooltip = isUnlocked
       ? (def.description || '')
       : `Complete wave group ${required} to unlock.`;
@@ -347,6 +357,7 @@ export function buildMetaProgressionGalleryHtml(gameState) {
         </div>
         <div class="placement-new-item-content">
           <div class="placement-new-item-name">${displayName}</div>
+          ${waveGroupLabel ? `<div class="meta-progression-gallery-wave-group">${escapeHtml(waveGroupLabel)}</div>` : ''}
         </div>
       </div>
     `;

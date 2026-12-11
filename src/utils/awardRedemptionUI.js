@@ -27,10 +27,10 @@ import {
   buildRewardStackRow,
   playRewardBundleFloatAnimation,
 } from './artifactTrader.js';
-import { formatRewardBundlePhrase } from './dungeonRewardUI.js';
 import { closeModalOverlay, playModalEnterAnimation } from './modal.js';
 import { mountInfoScreenHero } from './infoScreenHero.js';
 import { showConfirmModal } from './modal.js';
+import { createTutorialPointerArrow } from './tutorialPointerArrow.js';
 
 /** @typedef {'defender'|'hunter'|'protector'} GroupFeatId */
 
@@ -39,6 +39,75 @@ const AWARD_COLUMN_COLORS = {
   hunter: '#FF3A3A',
   protector: '#4AF8FF',
 };
+
+/** Overlapping icon stacks — readable xN under each icon (max four types in pools). */
+const ACCOLADE_REWARD_OVERLAP_PX = 18;
+const ACCOLADE_REWARD_STACK_OPTS = {
+  wrapAt: 0,
+  overlapPx: ACCOLADE_REWARD_OVERLAP_PX,
+  currencyOverlapPx: ACCOLADE_REWARD_OVERLAP_PX,
+  alwaysShowCount: true,
+};
+/** Loosen power-up tuck so xN labels under icons stay readable. */
+const ACCOLADE_POWER_UP_OVERLAP_RELIEF_PX = 8;
+/** Wide reward icons (plans, Sixagon) need extra separation vs. tuck. */
+const ACCOLADE_PLAN_SIXAGON_OVERLAP_RELIEF_PX = 6;
+
+/** @param {HTMLElement | null | undefined} row */
+function loosenAccoladePowerUpOverlap(row) {
+  if (!row) return;
+  row.querySelectorAll('.artifact-trader-reward-unit').forEach((unit) => {
+    if (!unit.querySelector('[data-trader-reward="permanent_power_up"]')) return;
+    const margin = Number.parseFloat(unit.style.marginLeft);
+    if (!Number.isFinite(margin) || margin >= 0) return;
+    unit.style.marginLeft = `${margin + ACCOLADE_POWER_UP_OVERLAP_RELIEF_PX}px`;
+  });
+}
+
+/** @param {HTMLElement | null | undefined} row */
+function applyAccoladeOverlapTuning(row) {
+  if (!row) return;
+  row.querySelectorAll('.artifact-trader-reward-unit').forEach((unit, index) => {
+    if (index <= 0) return;
+    const kind = unit.querySelector('[data-trader-reward]')?.getAttribute('data-trader-reward') || '';
+    if (kind === 'permanent_power_up') return;
+    let relief = 0;
+    if (kind === 'specialty_plans' || kind === 'sixagon' || kind === 'upgrade_plans') {
+      relief = ACCOLADE_PLAN_SIXAGON_OVERLAP_RELIEF_PX;
+    }
+    if (!relief) return;
+    const margin = Number.parseFloat(unit.style.marginLeft);
+    if (!Number.isFinite(margin) || margin >= 0) return;
+    unit.style.marginLeft = `${margin + relief}px`;
+  });
+}
+
+/** @param {HTMLElement} row */
+function appendAccoladeCurrencyAmountLabels(row) {
+  row.querySelectorAll('.artifact-trader-reward-unit').forEach((unit) => {
+    const img = unit.querySelector('[data-trader-reward="currency"]');
+    if (!img || unit.querySelector('.award-redemption-currency-amount')) return;
+    const amt = Number(img.getAttribute('data-trader-currency-amount') || 0);
+    if (!Number.isFinite(amt) || amt <= 0) return;
+    const amountEl = document.createElement('div');
+    amountEl.className = 'award-redemption-currency-amount';
+    amountEl.textContent = `$${Math.round(amt).toLocaleString()}`;
+    unit.appendChild(amountEl);
+  });
+}
+
+/**
+ * @param {object[]} bundle
+ * @param {import('../main.js').GameState | null | undefined} gameState
+ * @returns {HTMLElement}
+ */
+function buildAccoladeRewardStackRow(bundle, gameState) {
+  const row = buildRewardStackRow(bundle, gameState, ACCOLADE_REWARD_STACK_OPTS);
+  loosenAccoladePowerUpOverlap(row);
+  applyAccoladeOverlapTuning(row);
+  appendAccoladeCurrencyAmountLabels(row);
+  return row;
+}
 
 /** @param {HTMLElement} parent @param {number} amount @param {string} color */
 function appendAccoladeStackMult(parent, amount, color) {
@@ -85,13 +154,9 @@ function playAccoladeReelLockSfx() {
 
 function setAccoladeCardRewardPreview(card, gameState, bundle) {
   const cluster = card.querySelector('.award-redemption-reward-cluster');
-  const rewardLine = card.querySelector('.award-redemption-reward-line');
   if (!cluster) return;
   cluster.innerHTML = '';
-  cluster.appendChild(buildRewardStackRow(bundle, gameState, { alwaysShowCount: true }));
-  if (rewardLine) {
-    rewardLine.textContent = formatRewardBundlePhrase(bundle, gameState) || 'Reward';
-  }
+  cluster.appendChild(buildAccoladeRewardStackRow(bundle, gameState));
 }
 
 /**
@@ -180,12 +245,11 @@ function buildAccoladeClaimConfirmIconHtml(awardId, spend, rewardBundle, gameSta
   spendCount.textContent = `x${spend}`;
   spendUnit.appendChild(spendCount);
 
-  const arrow = document.createElement('img');
-  arrow.className = 'artifact-trader-trade-arrow accolade-claim-confirm-arrow';
-  arrow.src = 'assets/images/ui/trade-arrow.png';
-  arrow.alt = '';
-  arrow.draggable = false;
-  arrow.setAttribute('aria-hidden', 'true');
+  const arrow = createTutorialPointerArrow({
+    direction: 'right',
+    sizePx: 66,
+    className: 'accolade-claim-confirm-arrow',
+  });
 
   const rewardRow = buildRewardStackRow(
     rewardBundle,
@@ -231,29 +295,41 @@ function createAwardConnector(above, below) {
 function appendAccoladeCardTierContent(textWrap, gameState, awardId, threshold) {
   const pathColor = AWARD_COLUMN_COLORS[awardId] || '#FFFFFF';
   const rewardBundle = getAwardRedemptionRewardBundle(gameState, awardId, threshold);
-  const rewardPhrase = getAwardRedemptionRewardDescription(gameState, awardId, threshold);
   const row = document.createElement('span');
   row.className = 'award-redemption-card-line';
 
   const rewardCluster = document.createElement('span');
   rewardCluster.className = 'award-redemption-reward-cluster';
-  const rewardRow = buildRewardStackRow(rewardBundle, gameState, { alwaysShowCount: true });
+  const rewardRow = buildAccoladeRewardStackRow(rewardBundle, gameState);
   rewardCluster.appendChild(rewardRow);
 
   const copy = document.createElement('span');
   copy.className = 'award-redemption-card-copy';
-  const awardLine = document.createElement('span');
-  awardLine.className = 'award-redemption-award-line';
-  awardLine.style.color = pathColor;
-  awardLine.textContent = `${threshold} ${threshold === 1 ? 'Award' : 'Awards'}`;
-  const rewardLine = document.createElement('span');
-  rewardLine.className = 'award-redemption-reward-line';
-  rewardLine.textContent = rewardPhrase;
-  copy.appendChild(awardLine);
-  copy.appendChild(rewardLine);
+  const ribbon = document.createElement('img');
+  ribbon.className = 'award-redemption-card-ribbon collectible-sprite-smooth';
+  ribbon.src = getGroupFeatSpriteUrl(awardId);
+  ribbon.alt = '';
+  ribbon.draggable = false;
+  ribbon.setAttribute('aria-hidden', 'true');
+  const multLine = document.createElement('span');
+  multLine.className = 'award-redemption-award-mult-line';
+  multLine.style.color = pathColor;
+  multLine.textContent = `x${threshold}`;
+  copy.appendChild(ribbon);
+  copy.appendChild(multLine);
 
-  row.appendChild(rewardCluster);
+  const mid = document.createElement('span');
+  mid.className = 'award-redemption-card-mid';
+  mid.setAttribute('aria-hidden', 'true');
+  mid.appendChild(createTutorialPointerArrow({
+    direction: 'right',
+    sizePx: 44,
+    className: 'award-redemption-card-trade-arrow',
+  }));
+
   row.appendChild(copy);
+  row.appendChild(mid);
+  row.appendChild(rewardCluster);
   textWrap.appendChild(row);
 }
 
@@ -299,13 +375,6 @@ export function renderAwardRedemptionTree(gameState, focusAwardId) {
     col.setAttribute('role', 'listitem');
     col.dataset.awardId = awardId;
 
-    const icon = document.createElement('img');
-    icon.className = 'specialty-column-icon';
-    icon.src = getGroupFeatSpriteUrl(awardId);
-    icon.alt = '';
-    icon.setAttribute('aria-hidden', 'true');
-    col.appendChild(icon);
-
     const label = GROUP_FEAT_LABELS[awardId] || awardId;
     const header = document.createElement('div');
     header.className = 'specialty-column-header award-redemption-column-header';
@@ -349,6 +418,9 @@ export function renderAwardRedemptionTree(gameState, focusAwardId) {
     headerInner.appendChild(themeIcon);
     headerInner.appendChild(textCol);
     header.appendChild(headerInner);
+    if (earned <= 0) {
+      header.classList.add('award-redemption-column-header--dim');
+    }
     col.appendChild(header);
 
     const levelsWrap = document.createElement('div');
@@ -654,11 +726,5 @@ export function wireAwardRedemptionModal(gameState) {
   const closeBtn = document.getElementById('closeAwardRedemptionBtn');
   if (closeBtn) {
     closeBtn.addEventListener('click', () => closeAwardRedemptionModal());
-  }
-  if (modal) {
-    modal.addEventListener('click', (e) => {
-      if (e.target !== modal) return;
-      closeAwardRedemptionModal();
-    });
   }
 }

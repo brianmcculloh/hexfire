@@ -4,7 +4,7 @@
  * Streak bonus (same award consecutive groups): escalating total from CONFIG streak marginal settings.
  */
 
-import { CONFIG, applyCurrencyGainBonuses, getDigSiteNoDamageBonusCurrency, getDigSiteProtectionBonusCurrency, getDungeonLevelForWaveGroup, getTownNoFireSpreadBonusCurrency } from '../config.js';
+import { CONFIG, applyCurrencyGainBonuses, getDigSiteBaseCashReward, getDigSiteProtectionBonusCurrency, getDungeonLevelForWaveGroup, getTownNoFireSpreadBonusCurrency } from '../config.js';
 import { noteAwardRedemptionIntroPending } from '../utils/awardRedemption.js';
 import { prefersReducedModalMotion } from '../utils/modal.js';
 import { getWaveStarResultsForGroup } from './starSystem.js';
@@ -482,12 +482,18 @@ function remigrateDigSitePendingBonuses(pending, gameStateHint = null) {
     if (hadProtection) {
       entry.protectionBonusCurrency = getDigSiteProtectionBonusCurrency(siteType, wg);
     }
+    if (entry.reward?.type === 'currency') {
+      const base = getDigSiteBaseCashReward(siteType);
+      if (base > 0) entry.reward.amount = base;
+    }
     const earnedNoDamage =
       (typeof entry.noDamageBonusCurrency === 'number' && entry.noDamageBonusCurrency > 0)
+      || (entry.noDamageReward && typeof entry.noDamageReward === 'object')
       || Math.max(0, Math.floor(Number(entry.noDamageBonusStreak) || 0)) > 0;
-    entry.noDamageBonusCurrency = earnedNoDamage
-      ? getDigSiteNoDamageBonusCurrency(siteType, wg)
-      : 0;
+    if (!earnedNoDamage) {
+      entry.noDamageBonusCurrency = 0;
+      entry.noDamageReward = null;
+    }
     delete entry.noDamageBonusStreak;
   }
 }

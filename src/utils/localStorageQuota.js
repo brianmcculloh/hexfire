@@ -10,7 +10,7 @@ export const HEXFIRE_STORAGE_KEYS = {
   tutorial: 'hexfire_tutorial_state',
 };
 
-const MAX_MANUAL_SAVE_SLOTS = 10;
+export const MAX_MANUAL_SAVE_SLOTS = 99;
 
 /**
  * @param {unknown} error

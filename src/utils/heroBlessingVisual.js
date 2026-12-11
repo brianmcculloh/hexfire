@@ -488,7 +488,8 @@ function anchorInventoryHoloCanvasToImg(img, canvas, cssW, cssH) {
   canvas.style.left = canvasLeft;
   canvas.style.top = canvasTop;
   canvas.style.margin = '0';
-  canvas.style.transform = centerInIconInner ? centerTransform : '';
+  // Already-absolute sprites (inventory towers) centre themselves with their own translate/rotate.
+  canvas.style.transform = centerInIconInner || !inFlow ? img.style.transform : '';
   canvas.style.width = `${cssW}px`;
   canvas.style.height = `${cssH}px`;
   canvas.style.zIndex = '1';

@@ -1,6 +1,6 @@
 // Currency Item System - Manages currency items that spawn from mystery boxes
 
-import { CONFIG, getFireTypeConfig, addPlayerScore, getPowerUpMultiplier, resolveWaterTankTypeIdFromPoolRow, getHeroPowerFireDamageResistanceMultiplier, getSuppressionBombTotalUses, clampSuppressionBombLevel, getSuppressionBombMaxLevel, applyCurrencyGainBonuses, getShieldItemSpriteFilename, clampShieldLevel } from '../config.js';
+import { CONFIG, getFireTypeConfig, addPlayerScore, getPowerUpMultiplier, resolveWaterTankTypeIdFromPoolRow, getWeightedRewardPoolEntryWeight, getHeroPowerFireDamageResistanceMultiplier, getSuppressionBombTotalUses, clampSuppressionBombLevel, getSuppressionBombMaxLevel, applyCurrencyGainBonuses, getShieldItemSpriteFilename, clampShieldLevel } from '../config.js';
 import { getNeighbors } from '../utils/hexMath.js';
 import { filterWeightedRewardPool, isWeightedRewardUnlockedInRun } from '../utils/rewardPoolUnlocks.js';
 import { grantTreeJuice } from '../utils/treeJuiceUI.js';
@@ -295,7 +295,10 @@ export class CurrencyItemSystem {
     const shuffledHexes = rngLoot().shuffledCopy(availableHexes);
     
     // Calculate total weight for random selection
-    const totalWeight = pool.reduce((sum, item) => sum + (item.weight || 1), 0);
+    const totalWeight = pool.reduce(
+      (sum, item) => sum + getWeightedRewardPoolEntryWeight(item, this.gameState),
+      0
+    );
     
     // Spawn items
     let spawned = 0;
@@ -306,7 +309,7 @@ export class CurrencyItemSystem {
       let roll = rngLoot().nextFloat() * totalWeight;
       let selectedItem = null;
       for (const poolItem of pool) {
-        roll -= (poolItem.weight || 1);
+        roll -= getWeightedRewardPoolEntryWeight(poolItem, this.gameState);
         if (roll <= 0) {
           selectedItem = poolItem;
           break;

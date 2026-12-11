@@ -3,21 +3,29 @@
 import { CONFIG } from '../config.js';
 import { GROUP_FEAT_IDS, emptyGroupFeatStreaks } from '../systems/groupFeatSystem.js';
 import { applyRewardBundleToPlayer } from './artifactTrader.js';
-import { filterRewardBundleParts } from './rewardPoolUnlocks.js';
+import {
+  filterAccoladeRewardBundleParts,
+  filterRewardBundleParts,
+  hasUnlockedPermanentPowerUpForAccoladeMystery,
+  isAccoladeRewardPartUnlocked,
+} from './rewardPoolUnlocks.js';
 import { rngLoot } from './rng.js';
 import { formatRewardBundlePhrase } from './dungeonRewardUI.js';
 
 /** @typedef {'defender'|'hunter'|'protector'} GroupFeatId */
 
-export const AWARD_REDEMPTION_THRESHOLDS = [1, 2, 3, 5, 10];
+export const AWARD_REDEMPTION_THRESHOLDS = [1, 2, 3, 4, 5, 10, 15, 20];
 
-/** Placeholder rewards for tiers that do not have a pool yet. */
+/** Fallback when a tier pool has no eligible bundles after unlock filtering. */
 const UPGRADE_PLANS_BY_THRESHOLD = {
   1: 1,
   2: 2,
   3: 3,
+  4: 4,
   5: 5,
-  10: 8,
+  10: 10,
+  15: 15,
+  20: 20,
 };
 
 function isRewardPartOk(p) {
@@ -37,6 +45,70 @@ function bundleFingerprint(parts) {
 
 function cloneBundle(bundle) {
   return (Array.isArray(bundle) ? bundle : []).map((p) => ({ ...p }));
+}
+
+/**
+ * Pool rows with any locked part (meta or shop/wave) cannot be offered or shown.
+ * @param {import('../main.js').GameState | null | undefined} gameState
+ * @param {object[]} raw
+ */
+function accoladePoolEntryHasLockedPart(gameState, raw) {
+  if (!Array.isArray(raw)) return true;
+  for (const part of raw) {
+    if (!part?.type) return true;
+    if (part.type === 'permanent_power_up_random') {
+      if (!hasUnlockedPermanentPowerUpForAccoladeMystery(gameState)) return true;
+      continue;
+    }
+    if (!isAccoladeRewardPartUnlocked(gameState, part)) return true;
+  }
+  return false;
+}
+
+/**
+ * @param {import('../main.js').GameState | null | undefined} gameState
+ * @param {object[]} raw
+ * @returns {object[]|null}
+ */
+function resolveAccoladePoolBundle(gameState, raw) {
+  if (!Array.isArray(raw) || !raw.length) return null;
+  if (accoladePoolEntryHasLockedPart(gameState, raw)) return null;
+  const filtered = filterAccoladeRewardBundleParts(gameState, raw);
+  return filtered.length ? filtered : null;
+}
+
+/**
+ * @param {import('../main.js').GameState | null | undefined} gameState
+ * @param {number} threshold
+ * @param {string} fingerprint
+ * @returns {object[]|null}
+ */
+function findEligibleAccoladePoolBundleByFingerprint(gameState, threshold, fingerprint) {
+  const pool = getAccoladeTierPoolEntries(threshold);
+  for (const entry of pool) {
+    const raw = Array.isArray(entry) ? entry : entry?.rewards;
+    if (!Array.isArray(raw)) continue;
+    const resolved = resolveAccoladePoolBundle(gameState, raw);
+    if (!resolved) continue;
+    if (bundleFingerprint(resolved) === fingerprint) return resolved;
+  }
+  return null;
+}
+
+/**
+ * Stored offers must match a whole pool line that is fully meta-eligible (no partial leftovers).
+ * @param {import('../main.js').GameState | null | undefined} gameState
+ * @param {number} threshold
+ * @param {object[]|unknown} bundle
+ */
+function storedAccoladeBundleStillValid(gameState, threshold, bundle) {
+  const normalized = normalizeStoredBundle(bundle);
+  if (!normalized) return false;
+  return !!findEligibleAccoladePoolBundleByFingerprint(
+    gameState,
+    threshold,
+    bundleFingerprint(normalized),
+  );
 }
 
 /**
@@ -65,8 +137,8 @@ function pickAccoladeRewardBundleForPath(gameState, threshold, usedFingerprints)
   for (const entry of pool) {
     const raw = Array.isArray(entry) ? entry : entry?.rewards;
     if (!Array.isArray(raw)) continue;
-    const filtered = filterRewardBundleParts(gameState, raw);
-    if (!filtered.length) continue;
+    const filtered = resolveAccoladePoolBundle(gameState, raw);
+    if (!filtered) continue;
     anyEligible.push(filtered);
     const fp = bundleFingerprint(filtered);
     if (!usedFingerprints.has(fp)) {
@@ -104,8 +176,8 @@ export function getEligibleAccoladePoolBundles(gameState, threshold) {
   for (const entry of pool) {
     const raw = Array.isArray(entry) ? entry : entry?.rewards;
     if (!Array.isArray(raw)) continue;
-    const filtered = filterRewardBundleParts(gameState, raw);
-    if (!filtered.length) continue;
+    const filtered = resolveAccoladePoolBundle(gameState, raw);
+    if (!filtered) continue;
     const fp = bundleFingerprint(filtered);
     if (seen.has(fp)) continue;
     seen.add(fp);
@@ -192,6 +264,101 @@ function normalizeStoredBundle(bundle) {
 }
 
 /**
+ * Match a run-fixed bundle to its pool entry (identity ignores currency `amount`).
+ * @param {import('../main.js').GameState | null | undefined} gameState
+ * @param {number} threshold
+ * @param {object[]} storedBundle
+ * @returns {object[]|null}
+ */
+function findAccoladePoolBundleMatchingStored(gameState, threshold, storedBundle) {
+  return findEligibleAccoladePoolBundleByFingerprint(
+    gameState,
+    threshold,
+    bundleFingerprint(storedBundle),
+  );
+}
+
+/**
+ * Expand offers trimmed by older run shop gates when the full config line is meta-eligible.
+ * @param {import('../main.js').GameState | null | undefined} gameState
+ */
+function reconcileTruncatedAccoladeOffers(gameState) {
+  const rewards = gameState?.player?.accoladeTierRewards;
+  if (!rewards) return;
+  for (const id of GROUP_FEAT_IDS) {
+    const byTier = rewards[id];
+    if (!byTier || typeof byTier !== 'object') continue;
+    for (const threshold of AWARD_REDEMPTION_THRESHOLDS) {
+      const bundle = normalizeStoredBundle(byTier[threshold] ?? byTier[String(threshold)]);
+      if (!bundle) continue;
+      const storedFp = bundleFingerprint(bundle);
+      const pool = getAccoladeTierPoolEntries(threshold);
+      for (const entry of pool) {
+        const raw = Array.isArray(entry) ? entry : entry?.rewards;
+        if (!Array.isArray(raw)) continue;
+        if (accoladePoolEntryHasLockedPart(gameState, raw)) continue;
+        const resolved = resolveAccoladePoolBundle(gameState, raw);
+        if (!resolved || bundleFingerprint(resolved) === storedFp) continue;
+        const runGated = filterRewardBundleParts(gameState, raw);
+        if (!runGated.length || bundleFingerprint(runGated) !== storedFp) continue;
+        byTier[threshold] = cloneBundle(resolved);
+        break;
+      }
+    }
+  }
+}
+
+/**
+ * Re-roll offers that include items locked since run start (or from older ignore-gates rolls).
+ * @param {import('../main.js').GameState | null | undefined} gameState
+ */
+function refreshInvalidAccoladeTierRewards(gameState) {
+  const rewards = gameState?.player?.accoladeTierRewards;
+  if (!rewards) return;
+  for (const id of GROUP_FEAT_IDS) {
+    const byTier = rewards[id];
+    if (!byTier || typeof byTier !== 'object') continue;
+    for (const threshold of AWARD_REDEMPTION_THRESHOLDS) {
+      const bundle = byTier[threshold] ?? byTier[String(threshold)];
+      if (storedAccoladeBundleStillValid(gameState, threshold, bundle)) continue;
+      byTier[threshold] = pickRandomAccoladePoolBundle(gameState, threshold);
+    }
+  }
+}
+
+/** @param {object[]} storedBundle @param {object[]} poolBundle */
+function applyCurrencyAmountsFromPoolBundle(storedBundle, poolBundle) {
+  const amounts = poolBundle.filter((p) => p.type === 'currency').map((p) => p.amount);
+  let currencyIndex = 0;
+  for (const part of storedBundle) {
+    if (part.type !== 'currency') continue;
+    if (amounts[currencyIndex] != null) part.amount = amounts[currencyIndex];
+    currencyIndex += 1;
+  }
+}
+
+/**
+ * Refresh currency amounts on run-fixed offers when ACCOLADE_TIER_REWARD_POOLS changes mid-run.
+ * @param {import('../main.js').GameState | null | undefined} gameState
+ */
+function syncAccoladeTierRewardsCurrencyFromConfig(gameState) {
+  const rewards = gameState?.player?.accoladeTierRewards;
+  if (!rewards) return;
+  for (const id of GROUP_FEAT_IDS) {
+    const byTier = rewards[id];
+    if (!byTier || typeof byTier !== 'object') continue;
+    for (const threshold of AWARD_REDEMPTION_THRESHOLDS) {
+      const bundle = normalizeStoredBundle(byTier[threshold] ?? byTier[String(threshold)]);
+      if (!bundle) continue;
+      const poolMatch = findAccoladePoolBundleMatchingStored(gameState, threshold, bundle);
+      if (!poolMatch) continue;
+      applyCurrencyAmountsFromPoolBundle(bundle, poolMatch);
+      byTier[threshold] = bundle;
+    }
+  }
+}
+
+/**
  * @param {unknown} raw
  * @returns {raw is Record<GroupFeatId, Record<number, object[]>>}
  */
@@ -216,6 +383,10 @@ export function ensureAccoladeTierRewardsForRun(gameState) {
   if (!gameState?.player) return null;
   if (!accoladeTierRewardsShapeOk(gameState.player.accoladeTierRewards)) {
     gameState.player.accoladeTierRewards = generateAccoladeTierRewards(gameState);
+  } else {
+    reconcileTruncatedAccoladeOffers(gameState);
+    refreshInvalidAccoladeTierRewards(gameState);
+    syncAccoladeTierRewardsCurrencyFromConfig(gameState);
   }
   return gameState.player.accoladeTierRewards;
 }

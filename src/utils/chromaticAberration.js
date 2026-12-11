@@ -27,7 +27,7 @@ export function triggerChromaticAberration(opts = {}) {
   if (!canvas || !filter) return;
 
   const px = Math.max(1, Math.min(14, Number(opts.px) || 4));
-  const ms = Math.max(160, Math.min(1400, Number(opts.ms) || 420));
+  const ms = Math.max(160, Number(opts.ms) || 420);
   const red = filter.querySelector('#chromaOffsetR');
   const blue = filter.querySelector('#chromaOffsetB');
   if (red) red.setAttribute('dx', String(-px));

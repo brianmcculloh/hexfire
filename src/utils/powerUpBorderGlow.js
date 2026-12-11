@@ -15,24 +15,24 @@ const GLOW_ORDER = [
   'xp_boost',
   'tower_speed',
   'tower_health',
-  'spread_resistance',
+  'water_tanks',
   'fire_resistance',
   'temp_power_up_spawn_boost',
   'increased_rares',
   'range_extender',
 ];
 
-/** Neon identity colors. Range extender isn't in the requested set; electric lime keeps it distinct. */
+/** Neon identity colors for active temp power-up edge vignettes (#hex → RGB). */
 const GLOW_RGB = {
   water_pressure: [0, 255, 226],
   xp_boost: [255, 214, 28],
   tower_speed: [255, 122, 0],
-  tower_health: [36, 255, 64],
-  spread_resistance: [255, 28, 12],
+  tower_health: [131, 242, 27], // #83F21B — Tower Durability
+  water_tanks: [26, 169, 255], // #1AA9FF
   fire_resistance: [255, 28, 214],
   temp_power_up_spawn_boost: [186, 40, 255],
-  increased_rares: [32, 64, 255],
-  range_extender: [196, 255, 32],
+  increased_rares: [242, 0, 246], // #F200F6 — Rare Items
+  range_extender: [38, 222, 38], // #26DE26
 };
 
 const GLOW_ALIAS = {

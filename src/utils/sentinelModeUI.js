@@ -97,7 +97,7 @@ export function showSentinelModeModal(gameState, tower, clientX, clientY, option
 
   const title = document.createElement('div');
   title.className = 'sentinel-mode-title';
-  title.textContent = 'Sentinel mode:';
+  title.textContent = 'Sentinel mode';
   panel.appendChild(title);
 
   const buttonsWrap = document.createElement('div');

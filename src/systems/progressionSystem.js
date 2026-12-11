@@ -9,6 +9,7 @@ import { isItemRevealOpen, maybeRevealItem } from '../utils/itemReveal.js';
 import { pixelToAxial, axialToPixel } from '../utils/hexMath.js';
 import { createModalFloatingText, closeModalOverlay, openModalOverlay, crossfadeModalShellContent, clearModalShellSwapAnimationState, prefersReducedModalMotion, MODAL_CONTENT_FADE_OUT_MS, MODAL_CONTENT_FADE_IN_MS } from '../utils/modal.js';
 import { deferAfterMapPresentation, isMapPresentationActive } from '../utils/mapPresentationDefer.js';
+import { setChevronButtonLabel } from '../utils/buttonChevron.js';
 
 /** Human-readable bomber impact for upgrade modals (outer-ring strength, not blast size). */
 function getBomberImpactHexDisplayLabel(impactLevel) {
@@ -960,7 +961,7 @@ export class ProgressionSystem {
       return iconDiv;
     }
 
-    if (['water_pressure', 'xp_boost', 'tower_health', 'spread_resistance', 'fire_resistance', 'tower_speed', 'temp_power_up_spawn_boost', 'increased_rares'].includes(unlock.towerType)) {
+    if (['water_pressure', 'xp_boost', 'tower_health', 'water_tanks', 'fire_resistance', 'tower_speed', 'temp_power_up_spawn_boost', 'increased_rares'].includes(unlock.towerType)) {
       const graphicFilename = getPowerUpGraphicFilename(unlock.towerType);
       if (graphicFilename) {
         const img = document.createElement('img');
@@ -989,11 +990,12 @@ export class ProgressionSystem {
     const unlockInfo = this.getUnlockInfo(unlock.towerType, unlock.unlockLevel, unlock.level);
 
     const discoveriesFrame = document.createElement('div');
-    discoveriesFrame.style.cssText = 'width: 150px; height: 150px; background-image: url(assets/images/ui/frame-yellow.png); background-size: 100% 100%; background-position: center; background-repeat: no-repeat; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px; box-sizing: border-box; position: relative;';
+    discoveriesFrame.className = 'hud-card hud-card--gold hud-card--feature level-up-reward-card';
+    discoveriesFrame.style.cssText = 'width: 150px; height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px; box-sizing: border-box; position: relative;';
 
     const unlockedText = document.createElement('div');
     unlockedText.textContent = 'UNLOCKED';
-    unlockedText.style.cssText = 'position: absolute; top: 13px; right: -8px; font-size: 16px; font-weight: bold; color: #FFD700; text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5); transform: rotate(40deg); z-index: 2; pointer-events: none; letter-spacing: 0px; white-space: nowrap;';
+    unlockedText.className = 'hud-card-chip';
     discoveriesFrame.appendChild(unlockedText);
 
     const unlockIconContainer = document.createElement('div');
@@ -1166,7 +1168,8 @@ export class ProgressionSystem {
       
       // REWARDS frame container - fixed 150px x 150px
       const rewardsFrame = document.createElement('div');
-      rewardsFrame.style.cssText = 'width: 150px; height: 150px; background-image: url(assets/images/ui/frame-purple.png); background-size: 100% 100%; background-position: center; background-repeat: no-repeat; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px; box-sizing: border-box;';
+      rewardsFrame.className = 'hud-card hud-card--purple hud-card--feature level-up-reward-card';
+      rewardsFrame.style.cssText = 'width: 150px; height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px; box-sizing: border-box;';
       
       // Upgrade token icon with hexagon and star
       const tokenContainer = document.createElement('div');
@@ -1231,7 +1234,8 @@ export class ProgressionSystem {
       let specialtyContainer = null;
       if (specialtyPlansGained > 0) {
         const specialtyFrame = document.createElement('div');
-        specialtyFrame.style.cssText = 'width: 150px; height: 150px; margin-top: 12px; background-image: url(assets/images/ui/frame-purple.png); background-size: 100% 100%; background-position: center; background-repeat: no-repeat; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px; box-sizing: border-box;';
+        specialtyFrame.className = 'hud-card hud-card--gold hud-card--feature level-up-reward-card';
+        specialtyFrame.style.cssText = 'width: 150px; height: 150px; margin-top: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px; box-sizing: border-box;';
 
         specialtyContainer = document.createElement('div');
         specialtyContainer.style.cssText = 'display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;';
@@ -1287,17 +1291,14 @@ export class ProgressionSystem {
         const discoveriesSection = document.createElement('div');
         discoveriesSection.style.cssText = 'display: flex; flex-direction: column; align-items: center; flex: 1; max-width: 100%;';
         
-        // DISCOVERIES title
-        const discoveriesTitle = document.createElement('div');
-        discoveriesTitle.textContent = 'DISCOVERIES';
-        discoveriesTitle.style.cssText = 'color: #FFD700; font-size: 16px; font-weight: bold; margin-bottom: 8px; text-transform: uppercase;';
-        discoveriesSection.appendChild(discoveriesTitle);
-        
-        // Divider image - fixed width to match frame
-        const discoveriesDivider = document.createElement('img');
-        discoveriesDivider.src = 'assets/images/ui/divider-yellow.png';
-        discoveriesDivider.style.cssText = 'width: 150px; height: auto; image-rendering: crisp-edges; margin-bottom: 12px;';
-        discoveriesSection.appendChild(discoveriesDivider);
+        // DISCOVERIES title — gold flourished label (matches LEVEL UP REWARDS layout)
+        const discoveriesTitleContainer = document.createElement('div');
+        discoveriesTitleContainer.style.cssText = 'margin-bottom: 12px;';
+        const discoveriesTitle = document.createElement('label');
+        discoveriesTitle.className = 'label label-gold';
+        discoveriesTitle.innerHTML = '<span class="label-middle-bg"></span><span class="label-text">DISCOVERIES</span>';
+        discoveriesTitleContainer.appendChild(discoveriesTitle);
+        discoveriesSection.appendChild(discoveriesTitleContainer);
         
         // Create grid container for all discovered items (2 columns when 2+, centered when 1)
         const discoveriesGrid = document.createElement('div');
@@ -1323,9 +1324,9 @@ export class ProgressionSystem {
       
       const laterBtn = document.createElement('button');
       laterBtn.type = 'button';
-      laterBtn.className = 'choice-btn cta-button cta-blue level-up-action-btn';
+      laterBtn.className = 'choice-btn cta-button level-up-action-btn';
       laterBtn.id = 'levelUpSkipBtn';
-      laterBtn.textContent = 'Continue';
+      setChevronButtonLabel(laterBtn, 'Continue');
       laterBtn.onclick = (e) => {
         e.stopPropagation();
         this.closeUpgradeModal();
@@ -1421,19 +1422,15 @@ export class ProgressionSystem {
     // Create a temporary instruction overlay
     const instructionDiv = document.createElement('div');
     instructionDiv.id = 'mapSelectionInstructions';
+    instructionDiv.className = 'hud-panel hud-instruction-panel';
     instructionDiv.style.cssText = `
       position: absolute;
       bottom: 16px;
       left: 16px;
-      background: url('assets/images/ui/modal6.png') center/100% 100% no-repeat;
       color: white;
-      padding: 24px 32px;
-      border-radius: 12px;
-      border: none;
       z-index: 100000 !important;
       font-size: 16px;
       text-align: center;
-      box-shadow: none;
     `;
     instructionDiv.innerHTML = `
       <div style="margin-bottom: 8px;"><strong>Click on a tower to upgrade it</strong></div>
@@ -1623,11 +1620,11 @@ export class ProgressionSystem {
       if (upgradePlans >= 1) {
         // Create button container for side-by-side buttons (no gap)
         const buttonContainer = document.createElement('div');
-        buttonContainer.style.cssText = 'display: flex; justify-content: center; align-items: center; gap: 0; margin-top: 10px;';
+        buttonContainer.className = 'modal-cta-row modal-cta-row--spaced-top-sm';
         
         // Done button (left)
         const doneBtn = document.createElement('button');
-        doneBtn.className = 'choice-btn cta-button';
+        doneBtn.className = 'choice-btn cta-button cta-yellow';
         doneBtn.style.width = 'auto';
         doneBtn.textContent = 'Done';
         doneBtn.onclick = () => {
@@ -1658,7 +1655,7 @@ export class ProgressionSystem {
         doneBtnContainer.style.cssText = 'display: flex; justify-content: center; align-items: center; margin-top: 10px;';
         
         const doneBtn = document.createElement('button');
-        doneBtn.className = 'choice-btn cta-button';
+        doneBtn.className = 'choice-btn cta-button cta-yellow';
         doneBtn.style.width = 'auto';
         doneBtn.textContent = 'Done';
         doneBtn.onclick = () => {
@@ -2553,7 +2550,7 @@ export class ProgressionSystem {
     const currentRangeLevel = tower ? tower.rangeLevel : 1;
     if (currentRangeLevel < 3) {
       const rangeBtn = document.createElement('button');
-      rangeBtn.className = 'choice-btn cta-button';
+      rangeBtn.className = 'choice-btn cta-button cta-purple';
       rangeBtn.textContent = `⬆️ Upgrade Range (L${currentRangeLevel} → L${currentRangeLevel + 1})`;
       rangeBtn.onclick = () => {
         this.applyUpgrade(towerId, 'range', isInventory);
@@ -2571,7 +2568,7 @@ export class ProgressionSystem {
     const currentPowerLevel = tower ? tower.powerLevel : 1;
     if (currentPowerLevel < 3) {
       const powerBtn = document.createElement('button');
-      powerBtn.className = 'choice-btn cta-button';
+      powerBtn.className = 'choice-btn cta-button cta-purple';
       powerBtn.textContent = `⬆️ Upgrade Power (L${currentPowerLevel} → L${currentPowerLevel + 1})`;
       powerBtn.onclick = () => {
         this.applyUpgrade(towerId, 'power', isInventory);
@@ -2589,7 +2586,7 @@ export class ProgressionSystem {
     if (!this.gameState.isUpgradeSelectionMode) {
       const backBtn = document.createElement('button');
       backBtn.className = 'choice-btn cta-button';
-      backBtn.textContent = '← Back to Map';
+      setChevronButtonLabel(backBtn, 'Back to Map', 'back');
       backBtn.onclick = () => {
         // Go back to upgrade plan selection modal, not level up modal
         this.showUpgradePlanSelectionModal();
@@ -2999,12 +2996,12 @@ export class ProgressionSystem {
       
       // Create button container for side-by-side buttons below the hexagon
       const buttonContainer = document.createElement('div');
-      buttonContainer.style.cssText = 'display: flex; justify-content: center; align-items: center; gap: 0px; margin-top: 20px; width: 100%;';
+      buttonContainer.className = 'modal-cta-row modal-cta-row--spaced-top';
       
       // Back button (left) - returns to upgrade selection modal
       const backBtn = document.createElement('button');
       backBtn.className = 'choice-btn cta-button';
-      backBtn.textContent = 'Back';
+      setChevronButtonLabel(backBtn, 'Back', 'back');
       backBtn.onclick = () => {
         this.transitionFromConfirmUpgradeToChoose(towerId, isInventory);
       };
@@ -3359,8 +3356,8 @@ export class ProgressionSystem {
         return 'Upgrade Plans';
       case 'tower_speed':
         return CONFIG.POWER_UPS?.tower_speed?.name || 'Tower Speed';
-      case 'spread_resistance':
-        return CONFIG.POWER_UPS?.spread_resistance?.name || 'Spread Resistance';
+      case 'water_tanks':
+        return CONFIG.POWER_UPS?.water_tanks?.name || 'Water Tanks';
       case 'fire_resistance':
         return CONFIG.POWER_UPS?.fire_resistance?.name || 'Fire Resistance';
       default: {
@@ -3644,8 +3641,8 @@ export class ProgressionSystem {
     }
 
     const continueBtn = document.createElement('button');
-    continueBtn.className = 'choice-btn cta-button cta-purple';
-    continueBtn.textContent = 'Continue';
+    continueBtn.className = 'choice-btn cta-button cta-yellow';
+    setChevronButtonLabel(continueBtn, 'Continue');
     continueBtn.style.whiteSpace = 'nowrap';
     continueBtn.style.width = 'auto';
     continueBtn.style.marginTop = '8px';

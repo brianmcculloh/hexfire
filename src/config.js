@@ -251,9 +251,9 @@ export const CONFIG = {
   VORTEX_COMBO_XP_MAX_LEVEL_SPANS: 1,
 
   VORTEX_COMBO_TIERS: [
-    { id: 'god', minCount: 8, text: 'God Vortex Combo', color: '#FEEF1A', sfxKey: 'vortex_god', xp: 230000 },
-    { id: 'ludicrous', minCount: 7, text: 'Ludicrous Vortex Combo', color: '#FF5100', sfxKey: 'vortex_ludicrous', xp: 170000 },
-    { id: 'monster', minCount: 6, text: 'Monster Vortex Combo', color: '#FF1A50', sfxKey: 'vortex_monster', xp: 120000 },
+    { id: 'god', minCount: 15, text: 'God Vortex Combo', color: '#FEEF1A', sfxKey: 'vortex_god', xp: 350000 },
+    { id: 'ludicrous', minCount: 10, text: 'Ludicrous Vortex Combo', color: '#FF5100', sfxKey: 'vortex_ludicrous', xp: 200000 },
+    { id: 'monster', minCount: 7, text: 'Monster Vortex Combo', color: '#FF1A50', sfxKey: 'vortex_monster', xp: 130000 },
     { id: 'ultra', minCount: 5, text: 'Ultra Vortex Combo', color: '#FF26DE', sfxKey: 'vortex_ultra', xp: 80000 },
     { id: 'mega', minCount: 4, text: 'Mega Vortex Combo', color: '#9831FF', sfxKey: 'vortex_mega', xp: 50000 },
     { id: 'super', minCount: 3, text: 'Super Vortex Combo', color: '#165BFE', sfxKey: 'vortex_super', xp: 30000 },
@@ -1536,11 +1536,11 @@ export const CONFIG = {
     { type: 'hexelixir', unlockLevel: 60 },
     { type: 'timepiece', unlockLevel: 70 },
     { type: 'spread', unlockLevel: 0 },
-    { type: 'pulsing', unlockLevel: 10 },
-    { type: 'bomber', unlockLevel: 15 },
-    { type: 'perimeter', unlockLevel: 20 },
+    { type: 'pulsing', unlockLevel: 13 },
+    { type: 'bomber', unlockLevel: 20 },
+    { type: 'perimeter', unlockLevel: 30 },
     { type: 'sentinel', unlockLevel: 25 },
-    { type: 'charge', unlockLevel: 30 },
+    { type: 'charge', unlockLevel: 35 },
     { type: 'shield', level: 1, unlockLevel: 10 },
     { type: 'town_health', unlockLevel: 24 },
     { type: 'tower_sellback', unlockLevel: 37 },
@@ -1551,9 +1551,9 @@ export const CONFIG = {
     { type: 'xp_boost', unlockLevel: 17 },
     { type: 'tower_health', unlockLevel: 28 },
     { type: 'tower_speed', unlockLevel: 31 },
-    { type: 'spread_resistance', unlockLevel: 32 },
+    { type: 'water_tanks', unlockLevel: 32 },
     { type: 'fire_resistance', unlockLevel: 33 },
-    { type: 'increased_rares', unlockLevel: 35 },
+    { type: 'increased_rares', unlockLevel: 34 },
   ],
 
   // Persistent account/run-history layer. A player must finish a run with at least
@@ -1616,12 +1616,12 @@ export const CONFIG = {
       iconSprite: 'sellback.png',
     },
     
-    spread_resistance: {
-      name: 'Spread Resistance',
-      description: 'Spread Resistance can now appear as a temporary power-up and permanent shop upgrade.',
+    water_tanks: {
+      name: 'Water Tanks',
+      description: 'Water Tanks can now appear as a temporary power-up and permanent shop upgrade.',
       requiredCompletedWaveGroup: 19,
       iconType: 'power_up',
-      powerUpId: 'spread_resistance',
+      powerUpId: 'water_tanks',
     },
     charge_tower: {
       name: 'Charge Tower',
@@ -1677,8 +1677,8 @@ export const CONFIG = {
     },
 
     increased_rares: {
-      name: 'Increased Rares',
-      description: 'Increased Rares can now appear as a temporary power-up and permanent shop upgrade.',
+      name: 'Rare Items',
+      description: 'Rare Items can now appear as a temporary power-up and permanent shop upgrade.',
       requiredCompletedWaveGroup: 27,
       iconType: 'power_up',
       powerUpId: 'increased_rares',
@@ -1807,6 +1807,12 @@ export const CONFIG = {
   // Screen shake for boss abilities (persisted in user settings). Per-ability `screenShake` lives in patterns.js.
   SCREEN_SHAKE_ENABLED: true,
 
+  // Menu-style firelight + rising embers over every map background, under the hexes (utils/mapAmbientFx.js).
+  // Ember intensity; glow uses MAP_AMBIENT_GLOW_INTENSITY (menus darken art ~32% — gameplay needs a boost).
+  MAP_AMBIENT_FX_ENABLED: true,
+  MAP_AMBIENT_FX_INTENSITY: 1,
+  MAP_AMBIENT_GLOW_INTENSITY: 1.85,
+
   /**
    * Shared impact layer (utils/impactFx.js): world kick, shockwaves, god rays, hex aftermath decals.
    * World kick also obeys SCREEN_SHAKE_ENABLED and prefers-reduced-motion.
@@ -1819,6 +1825,9 @@ export const CONFIG = {
 
   /** Red pulsing screen-edge glow while the grove burns (persisted in user settings). */
   DANGER_VIGNETTE_ENABLED: true,
+
+  /** Frosted-glass blur behind the in-game HUD panels; off swaps in an opaque tint (persisted in user settings). */
+  HUD_GLASS_BLUR_ENABLED: true,
 
   /** Let debug-mode runs unlock achievements. Set false before release so debug tools can't farm them. */
   ACHIEVEMENTS_ALLOW_DEBUG: true,
@@ -2027,10 +2036,18 @@ export const CONFIG = {
     group_complete: 'assets/sounds/sfx/group-complete.wav?v=7',
     wave_complete_sfx: 'assets/sounds/sfx/wave-complete-sfx.wav',
     hero_appears: 'assets/sounds/sfx/hero-appears.wav',
+    // Wave-group map intro: one tick per path hex built, then one per fire spawner entrance.
+    path_build: 'assets/sounds/sfx/path-build.wav',
+    spawner_build_1: 'assets/sounds/sfx/spawner-build-1.wav',
+    spawner_build_2: 'assets/sounds/sfx/spawner-build-2.wav',
+    spawner_build_3: 'assets/sounds/sfx/spawner-build-3.wav',
+    dig_build: 'assets/sounds/sfx/dig-build.wav',
     summon: 'assets/sounds/sfx/summon.wav',
     item_reveal: 'assets/sounds/sfx/item-reveal.wav',
     game_over: 'assets/sounds/sfx/game-over.wav?v=2',
     new_game: 'assets/sounds/sfx/new-game.wav',
+    story_screen: 'assets/sounds/sfx/story-screen.wav',
+    realm_current: 'assets/sounds/sfx/realm-current.wav',
     confirm: 'assets/sounds/sfx/confirm.wav',
     level_up: 'assets/sounds/sfx/level-up.wav',
     purchase: 'assets/sounds/sfx/purchase.wav',
@@ -2075,6 +2092,7 @@ export const CONFIG = {
     burning_vault_appears: 'assets/sounds/sfx/burning-vault-spawns.wav?v=2',
     burning_vault_collected: 'assets/sounds/sfx/burning-vault-collected.wav',
     burning_zap: 'assets/sounds/sfx/burning-zap.wav?v=3',
+    // Live dungeon entrances (wave-group map intro + mid-wave replacements).
     dungeon_spawns: 'assets/sounds/sfx/dungeon-spawns.wav',
     dungeon_alert: 'assets/sounds/sfx/dungeon-alert.wav',
     dungeon_flooded: 'assets/sounds/sfx/dungeon-flooded.wav',
@@ -2347,8 +2365,8 @@ export const CONFIG = {
     SPAWNER: 'hsl(0, 100%, 50%)',
     /** Map temp power-up pickups only. Bright electric blue. */
     TEMP_POWER_UP: 'hsl(205, 100%, 56%)',
-    /** Water buckets, tanks, and vats. Deeper blue than temp power-ups. */
-    WATER: 'hsl(228, 100%, 32%)',
+    /** Water buckets, tanks, and vats. Deeper hue than temp power-ups, brighter for dark minimap. */
+    WATER: 'hsl(220, 100%, 53%)',
     /** Dig sites. Bright saturated orange. */
     DIG_SITE: 'hsl(30, 100%, 58%)',
     /** Burning crates, chests, and vaults: bright red ↔ white at {@link BURNING_CONTAINER_PULSE_CHANGES_PER_SECOND}. */
@@ -2470,15 +2488,14 @@ export const CONFIG = {
       intervalScalePerStack: 0.95, // ×0.95 per stack = 5% faster per stack
       unlockLevel: 24,
     },
-    spread_resistance: {
-      id: 'spread_resistance',
-      name: 'Spread Resistance',
-      description: 'Reduces fire spread rate by 5% per stack (compounding)',
+    water_tanks: {
+      id: 'water_tanks',
+      name: 'Water Tanks',
+      description: 'Increases water item (bucket, tank, vat) spawn rates by 20% per stack (stacks additively).',
       cost: 10000, // First shop purchase this run
       costIncrease: 5000, // Added to the shop price after each purchase
-      effect: 'fireSpread', // Effect type (used by getPowerUpMultiplier to determine which stat to modify)
-      // Negative value v: each stack multiplies spread by (1+v), e.g. v=-0.05 → ×0.95 per stack.
-      value: -0.05,
+      effect: 'waterItemSpawnChance',
+      value: 0.2,
       unlockLevel: 30, // Player level required to unlock this power-up in the shop
     },
     fire_resistance: {
@@ -2515,7 +2532,7 @@ export const CONFIG = {
     },
     increased_rares: {
       id: 'increased_rares',
-      name: 'Increased Rares',
+      name: 'Rare Items',
       description: 'Increases rare item spawn chances by 20% per stack (stacks additively).',
       cost: 5000, // First shop purchase this run
       costIncrease: 2500, // Added to the shop price after each purchase
@@ -2560,16 +2577,15 @@ export const CONFIG = {
       intervalScalePerStack: 0.75,
       availableAtWaveGroup: 7,
     },
-    spread_resistance: {
-      id: 'spread_resistance',
-      name: 'Spread Resistance',
-      description: 'Reduces fire spread rate by 25% (compounding)',
+    water_tanks: {
+      id: 'water_tanks',
+      name: 'Water Tanks',
+      description: 'Increases water item (bucket, tank, vat) spawn rates by 50% of base value',
       rarity: 'rare',
       duration: 20, // Duration in seconds that the power-up effect lasts when collected
       health: 4, // Amount of water damage needed to collect/extinguish this item from the map
-      effect: 'fireSpread', // Effect type (matches effect types in POWER_UPS)
-      // Same rule as permanent: each active pickup multiplies spread by (1+v), e.g. v=-0.5 → ×0.5 per pickup.
-      value: -0.25,
+      effect: 'waterItemSpawnChance',
+      value: 0.5,
       availableAtWaveGroup: 9, // Wave group when this booster becomes available
     },
     fire_resistance: {
@@ -2586,7 +2602,7 @@ export const CONFIG = {
     },
     increased_rares: {
       id: 'increased_rares',
-      name: 'Increased Rares',
+      name: 'Rare Items',
       description: 'Increases rare item spawn chances by 50% of base value',
       rarity: 'epic',
       duration: 20,
@@ -3371,10 +3387,72 @@ export const CONFIG = {
       [{ type: 'upgrade_plans', count: 1 }],
       [{ type: 'tree_juice', count: 1 }],
       [{ type: 'repair_supplies', count: 1 }],
+      [{ type: 'currency', amount: 2000 }],
       [{ type: 'permanent_power_up', powerUpId: 'water_pressure', count: 1 }],
       [{ type: 'permanent_power_up', powerUpId: 'xp_boost', count: 1 }],
-      [{ type: 'permanent_power_up', powerUpId: 'tower_speed', count: 1 }],
+      [{ type: 'permanent_power_up', powerUpId: 'tower_health', count: 1 }],
       [{ type: 'suppression_bundle' }],
+    ],
+    2: [
+      [{ type: 'upgrade_plans', count: 2 }, { type: 'movement_token', count: 2 }],
+      [{ type: 'tree_juice', count: 2 }, { type: 'movement_token', count: 2 }],
+      [{ type: 'repair_supplies', count: 2 }, { type: 'movement_token', count: 2 }],
+      [{ type: 'movement_token', count: 5 }],
+      [{ type: 'currency', amount: 5000 }],
+      [{ type: 'permanent_power_up', powerUpId: 'tower_speed', count: 1 }],
+    ],
+    3: [
+      [{ type: 'upgrade_plans', count: 3 }, { type: 'movement_token', count: 3 }],
+      [{ type: 'tree_juice', count: 3 }, { type: 'movement_token', count: 3 }],
+      [{ type: 'supercharger', count: 1 }],
+      [{ type: 'movement_token', count: 10 }],
+      [{ type: 'currency', amount: 9000 }],
+      [{ type: 'permanent_power_up', powerUpId: 'water_pressure', count: 1 }, { type: 'upgrade_plans', count: 1 }],
+    ],
+    4: [
+      [{ type: 'upgrade_plans', count: 5 }],
+      [{ type: 'tree_juice', count: 5 }, { type: 'repair_supplies', count: 3 }],
+      [{ type: 'supercharger', count: 2 }],
+      [{ type: 'specialty_plans', count: 1 }],
+      [{ type: 'currency', amount: 14000 }],
+      [{ type: 'permanent_power_up_random', count: 2 }],
+    ],
+    5: [
+      [{ type: 'upgrade_plans', count: 7 }],
+      [{ type: 'supercharger', count: 3 }],
+      [{ type: 'tree_juice', count: 7 }],
+      [{ type: 'repair_supplies', count: 7 }],
+      [{ type: 'specialty_plans', count: 1 }],
+      [{ type: 'currency', amount: 20000 }],
+      [{ type: 'suppression_bundle', count: 5 }],
+      [{ type: 'permanent_power_up_random', count: 3 }],
+    ],
+    10: [
+      [{ type: 'upgrade_plans', count: 20 }],
+      [{ type: 'supercharger', count: 10 }],
+      [{ type: 'specialty_plans', count: 3 }],
+      [{ type: 'currency', amount: 60000 }],
+      [{ type: 'tree_juice', count: 10 }, { type: 'upgrade_plans', count: 10 }],
+      [{ type: 'permanent_power_up_random', count: 7 }],
+      [{ type: 'permanent_power_up', powerUpId: 'water_pressure', count: 4 }, { type: 'upgrade_plans', count: 4 }],
+    ],
+    15: [
+      [{ type: 'upgrade_plans', count: 35 }],
+      [{ type: 'supercharger', count: 18 }],
+      [{ type: 'specialty_plans', count: 6 }],
+      [{ type: 'currency', amount: 120000 }],
+      [{ type: 'upgrade_plans', count: 10 }, { type: 'supercharger', count: 10 }],
+      [{ type: 'permanent_power_up_random', count: 12 }],
+      [{ type: 'sixagon', count: 1 }],
+    ],
+    20: [
+      [{ type: 'upgrade_plans', count: 50 }],
+      [{ type: 'supercharger', count: 25 }],
+      [{ type: 'specialty_plans', count: 10 }],
+      [{ type: 'currency', amount: 200000 }],
+      [{ type: 'upgrade_plans', count: 10 }, { type: 'specialty_plans', count: 3 }, { type: 'supercharger', count: 10 }],
+      [{ type: 'permanent_power_up_random', count: 20 }],
+      [{ type: 'sixagon', count: 1 }, { type: 'upgrade_plans', count: 5 }, { type: 'specialty_plans', count: 5 }, { type: 'supercharger', count: 5 }],
     ],
   },
 
@@ -3963,10 +4041,10 @@ export const CONFIG = {
       /** Within wave group 1 only; other groups still unlock on wave 1 of that group. */
       startWaveInGroup: 2,
       spawnChance: 0.375, // Later waves: chance to spawn 1 additional site of this type
+      /** Fixed cash every surviving site of this type earns (same for all minors in a group). */
+      baseCashReward: 500,
       /** Survive the wave group: this × wave group (WG10 = $500). */
       protectionBonusPerWaveGroup: 50,
-      /** No fire damage this group: this × wave group (WG10 = $1000). */
-      noDamageBonusPerWaveGroup: 100,
     },
     2: {
       name: 'Major Dig Site',
@@ -3974,8 +4052,8 @@ export const CONFIG = {
       health: 200,
       startWaveGroup: 6, // Wave 1 of this group always spawns 1 of this type
       spawnChance: 0.25, // Later waves: chance to spawn 1 additional site of this type
+      baseCashReward: 1000,
       protectionBonusPerWaveGroup: 75,
-      noDamageBonusPerWaveGroup: 150,
     },
     3: {
       name: 'Ancient Dig Site',
@@ -3983,25 +4061,25 @@ export const CONFIG = {
       health: 300,
       startWaveGroup: 9, // Wave 1 of this group always spawns 1 of this type
       spawnChance: 0.125, // Later waves: chance to spawn 1 additional site of this type
+      baseCashReward: 2000,
       protectionBonusPerWaveGroup: 100,
-      noDamageBonusPerWaveGroup: 200,
     },
   },
 
-  // Dig site reward pools (weighted random, one reward per surviving dig site at group end)
+  // No-damage bonus pools (weighted random, one roll per surviving site that took no fire damage)
   // Weights are normalized; one entry is chosen per roll.
   // Optional `count` (default 1): stacks of the same reward, e.g. { type: 'shield', count: 2, weight: 10 }.
   // For `currency`, amount is multiplied by count in one roll. UI shows one icon with an xN badge when count > 1.
   // `artifact_random` grants one unowned artifact (skipped if Artifacts are locked or none remain).
-  DIG_SITE_REWARD_POOLS: {
+  DIG_SITE_NO_DAMAGE_REWARD_POOLS: {
     1: [ // Minor Dig Site
       { type: 'currency', amount: 400, weight: 30 },
       { type: 'currency', amount: 600, weight: 50 },
       { type: 'artifact_random', weight: 30.1 }, // ~24.5% (was ~35%; −30%)
     ],
     2: [ // Major Dig Site
-      { type: 'currency', amount: 1000, weight: 70 },
-      { type: 'currency', amount: 800, weight: 30 },
+      { type: 'currency', amount: 1100, weight: 70 },
+      { type: 'currency', amount: 900, weight: 30 },
       { type: 'artifact_random', weight: 42.7 }, // ~26.5% (was ~38%; −30%)
     ],
     3: [ // Ancient Dig Site

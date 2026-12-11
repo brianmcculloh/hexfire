@@ -12,6 +12,7 @@ import {
   playRewardBundleFloatAnimation,
   wireTraderRewardTooltips,
 } from './artifactTrader.js';
+import { setChevronButtonLabel } from './buttonChevron.js';
 
 let activeOverlay = null;
 /** Floods that happen in the same frame wait until the current picker is claimed. */
@@ -236,11 +237,8 @@ export function showDungeonRewardOverlay(gameState, opts) {
   // Same banner header pattern as Artifact Trader
   const headerContainer = document.createElement('div');
   headerContainer.className = 'dungeon-reward-header-banner';
-  const headerImage = document.createElement('img');
-  headerImage.src = 'assets/images/ui/header-bg-orange.png';
-  headerImage.alt = '';
-  headerImage.draggable = false;
-  headerImage.className = 'dungeon-reward-header-banner-img';
+  const headerImage = document.createElement('div');
+  headerImage.className = 'hud-banner hud-banner--orange';
   const headerContentWrapper = document.createElement('div');
   headerContentWrapper.className = 'dungeon-reward-header-banner-text-wrap';
   const headerText = document.createElement('div');
@@ -267,9 +265,9 @@ export function showDungeonRewardOverlay(gameState, opts) {
     frame.tabIndex = 0;
     frame.setAttribute('aria-label', `Claim dungeon reward option ${index + 1}`);
 
-    // 3-patch chrome sits behind content so dim/desaturate never touches reward icons / Claim
+    // Frame chrome sits behind content so its dim/lit states never touch reward icons / Claim
     const chrome = document.createElement('div');
-    chrome.className = 'frame-green dungeon-reward-choice-frame__chrome';
+    chrome.className = 'hud-card hud-card--feature dungeon-reward-choice-frame__chrome';
     chrome.setAttribute('aria-hidden', 'true');
     frame.appendChild(chrome);
 
@@ -282,7 +280,7 @@ export function showDungeonRewardOverlay(gameState, opts) {
 
     // Visual only — whole frame is the click/keyboard target
     const claimBtn = document.createElement('span');
-    claimBtn.className = 'dungeon-reward-claim-btn choice-btn cta-button cta-lime';
+    claimBtn.className = 'dungeon-reward-claim-btn choice-btn cta-button cta-green';
     claimBtn.textContent = 'Claim';
     claimBtn.setAttribute('aria-hidden', 'true');
 
@@ -433,11 +431,8 @@ export function showDungeonEmptyOverlay(gameState, opts = {}, onDone) {
 
   const headerContainer = document.createElement('div');
   headerContainer.className = 'dungeon-reward-header-banner';
-  const headerImage = document.createElement('img');
-  headerImage.src = 'assets/images/ui/header-bg-red.png';
-  headerImage.alt = '';
-  headerImage.draggable = false;
-  headerImage.className = 'dungeon-reward-header-banner-img';
+  const headerImage = document.createElement('div');
+  headerImage.className = 'hud-banner hud-banner--red';
   const headerContentWrapper = document.createElement('div');
   headerContentWrapper.className = 'dungeon-reward-header-banner-text-wrap';
   const headerText = document.createElement('div');
@@ -487,8 +482,8 @@ export function showDungeonEmptyOverlay(gameState, opts = {}, onDone) {
 
   const continueBtn = document.createElement('button');
   continueBtn.type = 'button';
-  continueBtn.className = 'dungeon-empty-continue choice-btn cta-button cta-blue';
-  continueBtn.textContent = 'Continue';
+  continueBtn.className = 'dungeon-empty-continue choice-btn cta-button cta-yellow';
+  setChevronButtonLabel(continueBtn, 'Continue');
   continueBtn.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();

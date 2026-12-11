@@ -15,6 +15,12 @@ import {
   hideAllTowerSettingsModals,
   openPlacedTowerSettings,
 } from './towerSettingsShared.js';
+import { tutorialPointerArrowOuterHtml } from './tutorialPointerArrow.js';
+
+const CONFIRM_EXCHANGE_POINTER_HTML = tutorialPointerArrowOuterHtml({
+  direction: 'right',
+  sizePx: 60,
+});
 
 // Custom cursor URLs - use full path for reliable loading (hotspot 0 0 for consistent alignment across all cursors)
 function getCursorUrl(filename) {
@@ -658,7 +664,7 @@ export class InputHandler {
               cancelText: 'Cancel',
               itemIcon: `<div style="display:flex;align-items:center;justify-content:center;gap:10px;">
                 <img src="assets/images/items/parts_voucher.png" style="width: 64px; height: auto; image-rendering: pixelated;" />
-                <img src="assets/images/ui/trade-arrow.png" style="width: 30px; height: auto; image-rendering: pixelated;" />
+                ${CONFIRM_EXCHANGE_POINTER_HTML}
                 <div style="display:flex;align-items:center;justify-content:center;transform:scale(1.05);margin-left:15px;position:relative;filter:grayscale(0.8);">
                   ${towerIconHtml}
                   <img src="assets/images/misc/hammer.png" style="position:absolute;right:-8px;bottom:-4px;width:28px;height:auto;image-rendering:pixelated;" />
@@ -702,7 +708,7 @@ export class InputHandler {
               pinDialogRight: true,
               itemIcon: `<div style="display:flex;align-items:center;justify-content:center;gap:10px;">
                 <img src="assets/images/items/repair.png" style="width: 64px; height: auto; image-rendering: pixelated;" />
-                <img src="assets/images/ui/trade-arrow.png" style="width: 30px; height: auto; image-rendering: pixelated;" />
+                ${CONFIRM_EXCHANGE_POINTER_HTML}
                 <div style="display:flex;align-items:center;justify-content:center;transform:scale(1.05);margin-left:15px;">${towerIconHtml}</div>
               </div>`,
             });
@@ -2740,19 +2746,15 @@ export class InputHandler {
 
     const instructionDiv = document.createElement('div');
     instructionDiv.id = 'towerSellbackInstructions';
+    instructionDiv.className = 'hud-panel hud-instruction-panel';
     instructionDiv.style.cssText = `
       position: absolute;
       bottom: 16px;
       left: 16px;
-      background: url('assets/images/ui/modal6.png') center/100% 100% no-repeat;
       color: white;
-      padding: 24px 32px;
-      border-radius: 12px;
-      border: none;
       z-index: 100000 !important;
       font-size: 16px;
       text-align: center;
-      box-shadow: none;
     `;
     instructionDiv.innerHTML = `
       <div style="margin-bottom: 8px;"><strong>Click a tower on the map or in your inventory</strong></div>
@@ -2815,7 +2817,7 @@ export class InputHandler {
       : '';
     const itemIcon = `<div style="display:flex;align-items:center;justify-content:center;gap:10px;">
       <div style="display:flex;align-items:center;justify-content:center;transform:scale(1.05);margin-right:26px;">${towerIconHtml}</div>
-      <img src="assets/images/ui/trade-arrow.png" style="width: 30px; height: auto; image-rendering: pixelated;" />
+      ${CONFIRM_EXCHANGE_POINTER_HTML}
       <div style="display:flex;align-items:center;justify-content:center;gap:2px;">
         <img src="assets/images/items/upgrade_token.png" style="width: 64px; height: auto; image-rendering: pixelated;" />
         <span class="modal-luckiest-figure" style="color:#ff67e7;font-size:32px;line-height:1;">x${refundPlans}</span>
@@ -2873,7 +2875,7 @@ export class InputHandler {
       : '';
     const itemIcon = `<div style="display:flex;align-items:center;justify-content:center;gap:10px;">
       <div style="display:flex;align-items:center;justify-content:center;transform:scale(1.05);margin-right:12px;">${towerIconHtml}</div>
-      <img src="assets/images/ui/trade-arrow.png" style="width: 30px; height: auto; image-rendering: pixelated;" />
+      ${CONFIRM_EXCHANGE_POINTER_HTML}
       <div style="display:flex;align-items:center;justify-content:center;gap:2px;">
         <img src="assets/images/items/upgrade_token.png" style="width: 64px; height: auto; image-rendering: pixelated;" />
         <span class="modal-luckiest-figure" style="color:#ff67e7;font-size:32px;line-height:1;">x${refundPlans}</span>
@@ -2994,20 +2996,24 @@ export class InputHandler {
   updateTooltip(mouseX, mouseY, hexCoords, canvasMouseX = null, canvasMouseY = null) {
     if (!this.tooltipSystem) return;
     if (this.isDragging && (this.dragType === 'tower-new' || this.dragType === 'tower-stored' || this.dragType === 'tower-existing')) {
-      this.tooltipSystem.hide();
+      if (this.tooltipSystem.isFromCanvas()) this.tooltipSystem.hide();
       return;
     }
     const tooltipLevel = getTooltipLevel();
     if (tooltipLevel === 'none') {
-      this.tooltipSystem.hide();
+      if (this.tooltipSystem.isFromCanvas()) this.tooltipSystem.hide();
       return;
     }
     if (tooltipLevel === 'hud') {
       if (this.tooltipSystem.isFromCanvas()) this.tooltipSystem.hide();
       return;
     }
-    
-    // Update tooltip position
+
+    if (!this.tooltipSystem.isFromCanvas() && this.tooltipSystem.isVisible()) {
+      return;
+    }
+
+    // Update tooltip position (map / canvas tooltips only)
     this.tooltipSystem.updateMousePosition(mouseX, mouseY);
     
     // Bottom-left hero portrait hover (survival group 30 + boss-wave hero power portrait).
@@ -3051,6 +3057,19 @@ export class InputHandler {
           this.tooltipSystem.show(content, mouseX, mouseY, { fromCanvas: true, heroPortrait: true });
           return;
         }
+      }
+    }
+
+    // Summoned boss portrait (no nameplate) — check before main so upper/back layer wins overlaps
+    if (canvasMouseX != null && canvasMouseY != null) {
+      const summonedPattern = this.gameState?.bossSystem?.summonedBoss?.bossPattern ?? null;
+      if (
+        summonedPattern
+        && this.renderer?.isCanvasPointOverBossPortrait?.(canvasMouseX, canvasMouseY, 'summoned')
+      ) {
+        const content = this.generateBossTooltipContent(summonedPattern);
+        this.tooltipSystem.show(content, mouseX, mouseY, { fromCanvas: true });
+        return;
       }
     }
 
@@ -3253,7 +3272,7 @@ export class InputHandler {
       // If multiple, pass as array
       const contentToShow = tooltipContents.length === 1 ? tooltipContents[0] : tooltipContents;
       this.tooltipSystem.show(contentToShow, mouseX, mouseY, { fromCanvas: true });
-    } else {
+    } else if (this.tooltipSystem.isFromCanvas()) {
       this.tooltipSystem.hide();
     }
   }
@@ -3266,96 +3285,18 @@ export class InputHandler {
    */
   isMouseOverBossImage(canvasMouseX, canvasMouseY) {
     if (!this.gameState?.waveSystem || !this.gameState?.renderer) return false;
-    
+
     const waveInGroup = this.gameState.waveSystem.waveInGroup || 1;
-    const isBossWave = waveInGroup === CONFIG.WAVES_PER_GROUP;
-    if (!isBossWave) return false;
-    
+    if (waveInGroup !== CONFIG.WAVES_PER_GROUP) return false;
+
+    if (this.renderer.isCanvasPointOverBossPortrait?.(canvasMouseX, canvasMouseY, 'main')) {
+      return true;
+    }
+
     const canvasWidth = this.renderer.canvasCssWidth ?? (this.renderer.canvas.width / (this.renderer.dpr || 1));
     const canvasHeight = this.renderer.canvasCssHeight ?? (this.renderer.canvas.height / (this.renderer.dpr || 1));
-    
-    // Get boss sprite to calculate dimensions (use highest available group <= current wave group)
-    const currentWaveGroup = this.gameState.waveSystem.currentWaveGroup || 1;
-    const bossSpriteKey = this.renderer.getEffectiveBossGroupKey(currentWaveGroup);
-    const bossSprite = this.renderer.bossSprites.get(bossSpriteKey);
-
-    if (!bossSprite || !bossSprite.complete || bossSprite.naturalWidth === 0) {
-      return false;
-    }
-    
-    const imageAspectRatio = bossSprite.naturalWidth / bossSprite.naturalHeight;
-    const imageWidth = canvasWidth * 0.3;
-    const imageHeight = imageWidth / imageAspectRatio;
-    
-    // Calculate boss position (same as in drawBossImage)
-    // Need to account for casting state and scaling
-    const bossSystem = this.gameState?.bossSystem;
-    const castingState = bossSystem?.castingState || 'idle';
-    
-    // Calculate scale (1.0 idle, 1.2 when active)
-    let scale = 1.0;
-    if (castingState === 'active' || castingState === 'entering' || castingState === 'exiting') {
-      scale = 1.2; // 20% larger when casting
-    }
-    
-    // Calculate visible height and offset based on casting state
-    let visibleHeight = imageHeight * 0.5; // Default: 50% visible (idle)
-    let xOffset = 0;
-    let pulseOffset = 0;
-    if (castingState === 'active' || castingState === 'entering' || castingState === 'exiting') {
-      visibleHeight = imageHeight * 0.75; // 75% visible during casting
-      xOffset = -25; // Left shift during casting
-    } else {
-      // Idle state has pulsing - match renderer's pulse calculation
-      pulseOffset = Math.sin((this.renderer.bossPulseTime || 0) * Math.PI * 2 * 0.5) * 10;
-    }
-    
-    // Calculate scaled dimensions
-    const scaledWidth = imageWidth * scale;
-    const scaledHeight = imageHeight * scale;
-    
-    // Use the animated sidebar offset from renderer (matches drawBossImage)
     const sidebarOffset = this.renderer.bossSidebarOffset || 0;
-    
-    // Calculate position with overflow and offset (matching drawBossImage exactly)
-    const overflowX = imageWidth * 0.2;
-    const x = canvasWidth - imageWidth + overflowX + xOffset + sidebarOffset;
-    const y = canvasHeight - visibleHeight + pulseOffset;
-    
-    // Calculate scale offset (how much the scaled image extends beyond base size)
-    const scaleOffsetX = (scaledWidth - imageWidth) / 2;
-    const scaleOffsetY = (scaledHeight - imageHeight) / 2;
-    
-    // The image is drawn with: translate(x + imageWidth + scaleOffsetX, y - scaleOffsetY), then scale(-scale, scale)
-    // After transform, the image's visual bounds in screen space:
-    // - The translate point is at (x + imageWidth + scaleOffsetX, y - scaleOffsetY)
-    // - After scale(-scale, scale), the image extends:
-    //   - Left: translateX - (imageWidth * scale) = x + imageWidth + scaleOffsetX - scaledWidth = x + imageWidth - scaleOffsetX
-    //   - Right: translateX = x + imageWidth + scaleOffsetX
-    //   - Top: translateY = y - scaleOffsetY
-    //   - Bottom: translateY + (imageHeight * scale) = y - scaleOffsetY + scaledHeight = y + imageHeight + scaleOffsetY
-    // But we only see visibleHeight of the image, so bottom is: y - scaleOffsetY + (visibleHeight * scale / imageHeight * scaledHeight)
-    // Actually, simpler: the visible portion goes from y to y + visibleHeight, but scaled
-    
-    const translateX = x + imageWidth + scaleOffsetX;
-    const translateY = y - scaleOffsetY;
-    
-    // Visual bounds after transform
-    const bossLeft = translateX - scaledWidth; // = x + imageWidth + scaleOffsetX - scaledWidth = x + imageWidth - scaleOffsetX
-    const bossRight = translateX; // = x + imageWidth + scaleOffsetX
-    const bossTop = translateY; // = y - scaleOffsetY
-    const bossBottom = translateY + (visibleHeight * scale); // Scaled visible height
-    
-    // Tight hitbox - minimal padding so tooltip only triggers over the boss graphic, not the map
-    const paddingRight = 10;
-    const paddingBottom = 10;
-    const paddingTop = -70; // ~50px more upward coverage than prior -120 (map sits above)
-    const paddingLeft = -120; // Shrink hitbox on left (map is to the left)
-    
-    const isOverImage = canvasMouseX >= (bossLeft - paddingLeft) && canvasMouseX <= (bossRight + paddingRight) &&
-                       canvasMouseY >= (bossTop - paddingTop) && canvasMouseY <= (bossBottom + paddingBottom);
-    if (isOverImage) return true;
-    
+
     // Also check boss name label area (matches drawBossNameLabel position)
     const bossBounds = this.renderer._bossNameplateBounds;
     if (bossBounds) {
@@ -3448,8 +3389,8 @@ export class InputHandler {
     this._lastCanvasTooltipState = null;
     this.clearTowerPierceDwell();
     this.pinnedInspectHex = null;
-    // Hide tooltip
-    if (this.tooltipSystem) {
+    // Only clear map tooltips; leaving the canvas must not dismiss UI/menu hovers.
+    if (this.tooltipSystem?.isFromCanvas()) {
       this.tooltipSystem.hide();
     }
     

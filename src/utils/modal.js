@@ -28,6 +28,11 @@ export function modalCurrencyFigureInlineStyle(fontSize, color = '#00FF88', extr
   return `font-size: ${fs}; font-weight: 400; color: ${color}; line-height: 1; ${extraCss}`;
 }
 
+const QTY_PLUS_SVG =
+  '<svg class="modal-quantity-glyph" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10"/></svg>';
+const QTY_MINUS_SVG =
+  '<svg class="modal-quantity-glyph" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7h10"/></svg>';
+
 /**
  * Total cost for `quantity` units at a flat unit price.
  * @param {number} unitCost
@@ -124,14 +129,7 @@ function showMaxPurchaseConfirmModal({ quantity, totalCost, message } = {}) {
     }
 
     okBtn.className = 'choice-btn cta-button cta-lime';
-    okBtn.innerHTML = '';
-    const img = document.createElement('img');
-    img.src = 'assets/images/misc/total_earned.png';
-    img.style.cssText = 'margin-right: 8px;';
-    okBtn.appendChild(img);
-    const textSpan = document.createElement('span');
-    textSpan.textContent = 'Purchase';
-    okBtn.appendChild(textSpan);
+    okBtn.textContent = 'Purchase';
     cancelBtn.textContent = 'Cancel';
 
     overlay.style.background = 'rgba(0, 0, 0, 0.55)';
@@ -226,7 +224,6 @@ export function showConfirmModal({
   cost = null,
   /** Prefix for cost row when `cost` is set (e.g. "Finder's Fee"). */
   costLabel = null,
-  confirmButtonIcon = null,
   aboveTutorial = false,
   muteCancelClickSfx = false,
   /** When true, `message` is set as `innerHTML` (caller must supply safe HTML). */
@@ -266,7 +263,6 @@ export function showConfirmModal({
   extraConfirmText = null,
   extraConfirmButtonClass = 'cta-lime',
   extraConfirmButtonContent = null,
-  extraConfirmButtonIcon = null,
   extraConfirmValue = 'extra',
   /** Place the extra button before the primary confirm (Cancel | Extra | Confirm). */
   extraConfirmBeforePrimary = false,
@@ -444,7 +440,7 @@ export function showConfirmModal({
         qtyMaxBtn.classList.toggle('is-disabled', !canMax && !lockQuantity);
       }
       if (qtyMaxCountEl) {
-        qtyMaxCountEl.textContent = `x${Math.max(0, maxAffordable)}`;
+        qtyMaxCountEl.textContent = `×${Math.max(0, maxAffordable)}`;
       }
       if (amountSpan) {
         const label = formatPurchaseCostLabel(
@@ -476,45 +472,51 @@ export function showConfirmModal({
       qtyUp5Btn.className = 'modal-quantity-btn modal-quantity-btn-step5 modal-quantity-btn-up5';
       qtyUp5Btn.setAttribute('aria-label', 'Increase quantity by 5');
       qtyUp5Btn.setAttribute('data-no-click-sfx', '1');
-      qtyUp5Btn.innerHTML =
-        '<span class="modal-quantity-btn-arrow" aria-hidden="true">▲</span><span class="modal-quantity-btn-step-label" aria-hidden="true">×5</span>';
+      qtyUp5Btn.innerHTML = '<span class="modal-quantity-btn-step-label" aria-hidden="true">+5</span>';
 
       qtyUpBtn = document.createElement('button');
       qtyUpBtn.type = 'button';
       qtyUpBtn.className = 'modal-quantity-btn modal-quantity-btn-up';
       qtyUpBtn.setAttribute('aria-label', 'Increase quantity');
       qtyUpBtn.setAttribute('data-no-click-sfx', '1');
-      qtyUpBtn.innerHTML = '<span aria-hidden="true">▲</span>';
+      qtyUpBtn.innerHTML = QTY_PLUS_SVG;
 
-      qtyValueEl = document.createElement('div');
-      qtyValueEl.className = 'modal-quantity-value';
+      const qtyValueWrap = document.createElement('div');
+      qtyValueWrap.className = 'modal-quantity-value';
+      const qtyTimesEl = document.createElement('span');
+      qtyTimesEl.className = 'modal-quantity-x';
+      qtyTimesEl.setAttribute('aria-hidden', 'true');
+      qtyTimesEl.textContent = '×';
+      qtyValueEl = document.createElement('span');
+      qtyValueEl.className = 'modal-quantity-num';
       qtyValueEl.setAttribute('aria-live', 'polite');
       qtyValueEl.textContent = String(selectedQuantity);
+      qtyValueWrap.appendChild(qtyTimesEl);
+      qtyValueWrap.appendChild(qtyValueEl);
 
       qtyDownBtn = document.createElement('button');
       qtyDownBtn.type = 'button';
       qtyDownBtn.className = 'modal-quantity-btn modal-quantity-btn-down';
       qtyDownBtn.setAttribute('aria-label', 'Decrease quantity');
       qtyDownBtn.setAttribute('data-no-click-sfx', '1');
-      qtyDownBtn.innerHTML = '<span aria-hidden="true">▼</span>';
+      qtyDownBtn.innerHTML = QTY_MINUS_SVG;
 
       qtyDown5Btn = document.createElement('button');
       qtyDown5Btn.type = 'button';
       qtyDown5Btn.className = 'modal-quantity-btn modal-quantity-btn-step5 modal-quantity-btn-down5';
       qtyDown5Btn.setAttribute('aria-label', 'Decrease quantity by 5');
       qtyDown5Btn.setAttribute('data-no-click-sfx', '1');
-      qtyDown5Btn.innerHTML =
-        '<span class="modal-quantity-btn-arrow" aria-hidden="true">▼</span><span class="modal-quantity-btn-step-label" aria-hidden="true">×5</span>';
+      qtyDown5Btn.innerHTML = '<span class="modal-quantity-btn-step-label" aria-hidden="true">−5</span>';
 
-      qtyWrap.appendChild(qtyUp5Btn);
-      qtyWrap.appendChild(qtyUpBtn);
-      qtyWrap.appendChild(qtyValueEl);
-      qtyWrap.appendChild(qtyDownBtn);
       qtyWrap.appendChild(qtyDown5Btn);
+      qtyWrap.appendChild(qtyDownBtn);
+      qtyWrap.appendChild(qtyValueWrap);
+      qtyWrap.appendChild(qtyUpBtn);
+      qtyWrap.appendChild(qtyUp5Btn);
 
       qtyMaxBtn = document.createElement('button');
       qtyMaxBtn.type = 'button';
-      qtyMaxBtn.className = 'choice-btn cta-button cta-purple modal-quantity-max-btn';
+      qtyMaxBtn.className = 'cta-button cta-purple cta-small modal-quantity-max-btn';
       qtyMaxBtn.setAttribute('aria-label', 'Set quantity to maximum affordable');
       qtyMaxBtn.setAttribute('data-no-click-sfx', '1');
       const maxLabel = document.createElement('span');
@@ -522,11 +524,11 @@ export function showConfirmModal({
       maxLabel.textContent = 'MAX';
       qtyMaxCountEl = document.createElement('span');
       qtyMaxCountEl.className = 'modal-quantity-max-count';
-      qtyMaxCountEl.textContent = `x${Math.max(0, maxAffordable)}`;
+      qtyMaxCountEl.textContent = `×${Math.max(0, maxAffordable)}`;
       qtyMaxBtn.appendChild(maxLabel);
       qtyMaxBtn.appendChild(qtyMaxCountEl);
 
-      // Layout: [item icon] × [qty stepper] [max]
+      // Layout: item icon, then one row of [−5 − ×N + +5] [MAX ×N]
       const itemRow = document.createElement('div');
       itemRow.className = 'modal-purchase-item-row';
       if (isTowerPurchaseConfirmIcon) {
@@ -538,13 +540,11 @@ export function showConfirmModal({
         itemRow.appendChild(iconContainer);
       }
 
-      const timesEl = document.createElement('span');
-      timesEl.className = 'modal-quantity-times';
-      timesEl.setAttribute('aria-hidden', 'true');
-      timesEl.textContent = '×';
-      itemRow.appendChild(timesEl);
-      itemRow.appendChild(qtyWrap);
-      itemRow.appendChild(qtyMaxBtn);
+      const controlsRow = document.createElement('div');
+      controlsRow.className = 'modal-quantity-controls';
+      controlsRow.appendChild(qtyWrap);
+      controlsRow.appendChild(qtyMaxBtn);
+      itemRow.appendChild(controlsRow);
       msgEl.parentNode.insertBefore(itemRow, msgEl);
 
       const notifyQuantityLocked = (e) => {
@@ -667,27 +667,8 @@ export function showConfirmModal({
       syncQuantityUi();
     }
     
-    // If confirmText is "Purchase", add the total_earned.png image to the left
-    if (isPurchase) {
-      okBtn.innerHTML = '';
-      const img = document.createElement('img');
-      img.src = 'assets/images/misc/total_earned.png';
-      img.style.cssText = 'margin-right: 8px;';
-      okBtn.appendChild(img);
-      const textSpan = document.createElement('span');
-      textSpan.textContent = confirmText;
-      okBtn.appendChild(textSpan);
-    } else if (confirmButtonContent instanceof Node) {
+    if (confirmButtonContent instanceof Node) {
       okBtn.replaceChildren(confirmButtonContent);
-    } else if (confirmButtonIcon) {
-      okBtn.innerHTML = '';
-      const img = document.createElement('img');
-      img.src = confirmButtonIcon;
-      img.style.cssText = 'margin-right: 8px; width: 36px; height: 36px; object-fit: contain;';
-      okBtn.appendChild(img);
-      const textSpan = document.createElement('span');
-      textSpan.textContent = confirmText;
-      okBtn.appendChild(textSpan);
     } else {
       okBtn.textContent = confirmText;
     }
@@ -727,16 +708,6 @@ export function showConfirmModal({
       extraBtn.className = `choice-btn cta-button ${extraConfirmButtonClass} modal-extra-confirm-btn`;
       if (extraConfirmButtonContent instanceof Node) {
         extraBtn.replaceChildren(extraConfirmButtonContent);
-      } else if (extraConfirmButtonIcon) {
-        extraBtn.innerHTML = '';
-        const img = document.createElement('img');
-        img.src = extraConfirmButtonIcon;
-        img.alt = '';
-        img.style.cssText = 'margin-right: 8px; width: 28px; height: 28px; object-fit: contain; image-rendering: pixelated;';
-        extraBtn.appendChild(img);
-        const textSpan = document.createElement('span');
-        textSpan.textContent = extraLabel;
-        extraBtn.appendChild(textSpan);
       } else {
         extraBtn.textContent = extraLabel;
       }

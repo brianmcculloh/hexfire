@@ -109,7 +109,7 @@ export function showPerimeterModeModal(gameState, tower, clientX, clientY, optio
 
   const title = document.createElement('div');
   title.className = 'perimeter-mode-title';
-  title.textContent = 'Target ring:';
+  title.textContent = 'Target ring';
   panel.appendChild(title);
 
   const buttonsWrap = document.createElement('div');

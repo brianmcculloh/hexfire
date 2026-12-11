@@ -576,7 +576,6 @@ async function tryConfirmSupercharge(gameState, towerType, attrId) {
     confirmText: 'Supercharge',
     cancelText: 'Cancel',
     confirmButtonClass: 'cta-lime',
-    confirmButtonIcon: getSuperchargerSpriteUrl(),
     itemIcon: towerIconHtml
       ? `<div class="supercharge-confirm-tower-icon">${towerIconHtml}</div>`
       : null,

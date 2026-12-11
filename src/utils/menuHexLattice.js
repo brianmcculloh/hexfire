@@ -8,7 +8,7 @@
  * something lights it: snake bodies, landing ripples, firelight from below,
  * a slow sweeping sheen, and sparks that run along its edges.
  *
- * Only ticks while #settingsModal is active and the tab is visible; the
+ * Only ticks while a menu backdrop (splash or story) is active and the tab is visible; the
  * simulation clock freezes in between so it resumes exactly where it was.
  */
 
@@ -867,7 +867,38 @@ function setRunning(on) {
   }
 }
 
-/** Wire the splash hex lattice; it then starts and stops itself with the splash. */
+/**
+ * Send a shockwave through the lattice from a viewport point, with sparks
+ * running out along the nearest cell's edges.
+ * @param {number} clientX
+ * @param {number} clientY
+ * @param {{ palette?: number, strength?: number, reach?: number, runners?: number }} [opts]
+ *   palette: 0 frost, 1 ember, 2 tide, 3 aether
+ */
+export function pulseMenuHexLattice(clientX, clientY, { palette = 1, strength = 1.4, reach = 4, runners = 4 } = {}) {
+  if (!running || !lattice || !canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  const x = clientX - rect.left;
+  const y = clientY - rect.top;
+  const pal = ((palette % PALETTES.length) + PALETTES.length) % PALETTES.length;
+  addRipple(x, y, pal, strength, reach, 2.2);
+  let nearest = null;
+  let best = Infinity;
+  for (const c of cells) {
+    const d = (c.x - x) ** 2 + (c.y - y) ** 2;
+    if (d < best) {
+      best = d;
+      nearest = c;
+    }
+  }
+  if (nearest) for (let i = 0; i < runners; i++) emitRunner(nearest, pal);
+}
+
+/**
+ * Wire the menu hex lattice. One canvas serves every menu backdrop: it moves
+ * into whichever host is showing (the story screen sits above the splash) and
+ * keeps its simulation running across the hand-off.
+ */
 export function initMenuHexLattice() {
   if (initDone) return;
   modal = document.getElementById('settingsModal');
@@ -876,11 +907,24 @@ export function initMenuHexLattice() {
   if (!modal || !canvas || !ctx) return;
   initDone = true;
 
+  const hosts = ['storyScreenModal', 'settingsModal']
+    .map((id) => document.getElementById(id))
+    .filter(Boolean)
+    .map((el) => ({ el, glow: el.querySelector('.splash-ambient-glow') }))
+    .filter((h) => h.glow);
+
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   const sync = () => {
-    setRunning(modal.classList.contains('active') && !document.hidden && !reducedMotion?.matches);
+    const host = hosts.find((h) => h.el.classList.contains('active'));
+    if (host && canvas.nextElementSibling !== host.glow) {
+      host.glow.parentElement.insertBefore(canvas, host.glow);
+      needsLayout = true;
+    }
+    setRunning(!!host && !document.hidden && !reducedMotion?.matches);
   };
-  new MutationObserver(sync).observe(modal, { attributes: true, attributeFilter: ['class'] });
+  for (const h of hosts) {
+    new MutationObserver(sync).observe(h.el, { attributes: true, attributeFilter: ['class'] });
+  }
   document.addEventListener('visibilitychange', sync);
   reducedMotion?.addEventListener?.('change', sync);
   if (typeof ResizeObserver === 'function') {

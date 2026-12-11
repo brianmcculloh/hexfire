@@ -280,38 +280,226 @@ export function filterWeightedRewardPool(gameState, pool) {
   return (pool || []).filter((row) => isWeightedRewardUnlockedInRun(gameState, row));
 }
 
+function isSuperchargerRewardType(type) {
+  return type === 'supercharger' || type === 'superchargers';
+}
+
+/** @param {object} part */
+function rewardPartMergeKey(part) {
+  if (!part?.type) return null;
+  if (isShopPricePassType(part.type)) return `pass:${part.type}`;
+  if (part.type === 'shield' || part.type === 'suppression_bomb') {
+    return `${part.type}:${part.level || 1}`;
+  }
+  if (part.type === 'permanent_power_up') return `${part.type}:${part.powerUpId || ''}`;
+  if (isSuperchargerRewardType(part.type)) return 'supercharger';
+  if (part.type === 'specialty_plans' || part.type === 'specialty_plan') return 'specialty_plans';
+  if (part.type === 'repair_supplies' || part.type === 'tower_repair') return 'repair_supplies';
+  return part.type;
+}
+
+/** @param {object[]} bundle @param {object} part */
+function mergeRewardPartIntoBundle(bundle, part) {
+  if (!part?.type) return;
+  if (isShopPricePassType(part.type)) {
+    bundle.push({ ...part });
+    return;
+  }
+  const key = rewardPartMergeKey(part);
+  const existing = bundle.find((p) => rewardPartMergeKey(p) === key);
+  if (!existing) {
+    const count = part.count != null && part.count > 0 ? Math.floor(part.count) : 1;
+    bundle.push({ ...part, count });
+    return;
+  }
+  if (part.type === 'currency' || existing.type === 'currency') {
+    const sum = (x) => (Number(x.amount) || 0) * (x.count > 0 ? Math.floor(x.count) : 1);
+    existing.amount = sum(existing) + sum(part);
+    existing.count = 1;
+    return;
+  }
+  const a = existing.count > 0 ? Math.floor(existing.count) : 1;
+  const b = part.count != null && part.count > 0 ? Math.floor(part.count) : 1;
+  existing.count = a + b;
+}
+
 /**
- * Resolve one bundle part (expands random rows) and drop it when meta/run gates fail.
+ * War Council accolade rewards — meta progression only, not run player-level shop unlocks.
+ * @param {object|null} gameState
+ * @param {{ type?: string, powerUpId?: string, level?: number }} row
+ */
+export function isAccoladeRewardPartUnlocked(gameState, row) {
+  if (!row?.type) return false;
+  const t = row.type;
+
+  if (t === 'currency' || t === 'money' || t === 'xp') return true;
+  if (isWaterTankDropPoolType(t)) {
+    return isWaterTankTypeAvailable(t, gameState);
+  }
+
+  if (t === 'shield') {
+    return isMetaItemUnlocked(gameState, 'shield');
+  }
+
+  if (t === 'suppression_bomb') {
+    const lv =
+      row.level != null && Number.isFinite(Number(row.level))
+        ? clampSuppressionBombLevel(row.level)
+        : 1;
+    return isMetaItemUnlocked(gameState, `suppression_bomb_${lv}`);
+  }
+
+  if (t === 'suppression_bundle') {
+    return isMetaItemUnlocked(gameState, 'suppression_bundle');
+  }
+
+  if (t === 'upgrade_plan' || t === 'upgrade_plans') {
+    return isMetaItemUnlocked(gameState, 'upgrade_token');
+  }
+
+  if (t === 'movement_token') {
+    return isMetaItemUnlocked(gameState, 'movement_token');
+  }
+
+  if (t === 'tree_juice') {
+    return isMetaItemUnlocked(gameState, 'town_health');
+  }
+
+  if (t === 'permanent_power_up') {
+    const id = row.powerUpId;
+    if (!id) return false;
+    return isMetaItemUnlocked(gameState, id);
+  }
+
+  if (t === 'temp_power_up' || t === 'temp_power_up_cluster') {
+    return hasUnlockedTempPowerUpForMystery(gameState);
+  }
+
+  if (t === 'water_item_cluster') {
+    return Object.keys(CONFIG.WATER_TANK_TYPES || {}).some((id) => isWaterTankTypeAvailable(id, gameState));
+  }
+
+  if (t === 'permanent_power_up_random') {
+    return hasUnlockedPermanentPowerUpForAccoladeMystery(gameState);
+  }
+
+  if (t === 'artifact_random') {
+    return hasUnlockedArtifactForMystery(gameState);
+  }
+
+  if (t === 'random_tower') {
+    return SHOP_TOWER_TYPES.some((towerType) => isMetaItemUnlocked(gameState, towerType));
+  }
+
+  const specificTower = specificTowerTypeFromRewardRow(row);
+  if (specificTower) {
+    return (
+      isMetaItemUnlocked(gameState, specificTower)
+      || isMetaItemUnlocked(gameState, `${specificTower}_tower`)
+    );
+  }
+  if (t.endsWith('_tower')) return false;
+
+  if (t === 'supercharger' || t === 'superchargers') {
+    return isMetaItemUnlocked(gameState, 'supercharger');
+  }
+
+  if (t === 'repair_supplies' || t === 'tower_repair') {
+    return isMetaItemUnlocked(gameState, 'tower_repair');
+  }
+
+  if (t === 'parts_voucher') return isMetaItemUnlocked(gameState, 'parts_voucher');
+  if (t === 'token_voucher') return isMetaItemUnlocked(gameState, 'token_voucher');
+  if (t === 'sixagon') return isMetaItemUnlocked(gameState, 'sixagon');
+  if (t === 'specialty_plans' || t === 'specialty_plan') {
+    return isMetaItemUnlocked(gameState, 'specialty_plans');
+  }
+  if (t === 'artifact') return isMetaItemUnlocked(gameState, 'artifacts');
+  if (isShopPricePassType(t)) return isMetaItemUnlocked(gameState, 'artifacts');
+
+  return isMetaItemUnlocked(gameState, t);
+}
+
+/** @param {object|null} gameState */
+export function hasUnlockedPermanentPowerUpForAccoladeMystery(gameState) {
+  return Object.keys(CONFIG.POWER_UPS || {}).some((powerUpId) =>
+    isAccoladeRewardPartUnlocked(gameState, { type: 'permanent_power_up', powerUpId })
+  );
+}
+
+function pickRandomAccoladePermanentPowerUpId(gameState) {
+  const ids = Object.keys(CONFIG.POWER_UPS || {}).filter((powerUpId) =>
+    isAccoladeRewardPartUnlocked(gameState, { type: 'permanent_power_up', powerUpId })
+  );
+  if (!ids.length) return null;
+  return rngLoot().pick(ids);
+}
+
+/**
+ * Build accolade bundle parts for display / grants — all meta-eligible parts kept.
+ * @param {object|null} gameState
+ * @param {object[]} bundle
+ * @returns {object[]}
+ */
+export function filterAccoladeRewardBundleParts(gameState, bundle) {
+  const out = [];
+  for (const part of Array.isArray(bundle) ? bundle : []) {
+    if (!part?.type) continue;
+    if (part.type === 'permanent_power_up_random') {
+      if (!hasUnlockedPermanentPowerUpForAccoladeMystery(gameState)) continue;
+      const rolls = part.count != null && part.count > 0 ? Math.floor(part.count) : 1;
+      for (let i = 0; i < rolls; i++) {
+        const powerUpId = pickRandomAccoladePermanentPowerUpId(gameState);
+        if (!powerUpId) continue;
+        mergeRewardPartIntoBundle(out, { type: 'permanent_power_up', powerUpId, count: 1 });
+      }
+      continue;
+    }
+    if (!isAccoladeRewardPartUnlocked(gameState, part)) continue;
+    mergeRewardPartIntoBundle(out, { ...part });
+  }
+  return out;
+}
+
+/**
+ * Resolve one bundle part and drop it when meta/run gates fail.
+ * `permanent_power_up_random` is expanded in {@link filterRewardBundleParts}.
  * @param {object|null} gameState
  * @param {object} part
+ * @param {{ ignoreUnlockGates?: boolean }} [options]
  * @returns {object|null}
  */
-export function resolveRewardBundlePart(gameState, part) {
+export function resolveRewardBundlePart(gameState, part, options = {}) {
   if (!part?.type) return null;
-  if (part.type === 'permanent_power_up_random') {
-    const powerUpId = pickRandomUnlockedPermanentPowerUpId(gameState);
-    if (!powerUpId) return null;
-    return {
-      type: 'permanent_power_up',
-      powerUpId,
-      count: part.count != null && part.count > 0 ? Math.floor(part.count) : 1,
-    };
-  }
-  if (!isWeightedRewardUnlockedInRun(gameState, part)) return null;
+  if (part.type === 'permanent_power_up_random') return null;
+  if (!options.ignoreUnlockGates && !isWeightedRewardUnlockedInRun(gameState, part)) return null;
   return { ...part };
 }
 
 /**
  * Reward bundles (dungeon, artifact trader, etc.) — only unlocked parts.
+ * Mystery permanent power-ups roll once per count and merge identical types.
  * @param {object|null} gameState
  * @param {object[]} bundle
+ * @param {{ ignoreUnlockGates?: boolean }} [options]
  * @returns {object[]}
  */
-export function filterRewardBundleParts(gameState, bundle) {
+export function filterRewardBundleParts(gameState, bundle, options = {}) {
   const out = [];
   for (const part of Array.isArray(bundle) ? bundle : []) {
-    const resolved = resolveRewardBundlePart(gameState, part);
-    if (resolved) out.push(resolved);
+    if (!part?.type) continue;
+    if (part.type === 'permanent_power_up_random') {
+      if (!hasUnlockedPermanentPowerUpForMystery(gameState)) continue;
+      const rolls = part.count != null && part.count > 0 ? Math.floor(part.count) : 1;
+      for (let i = 0; i < rolls; i++) {
+        const powerUpId = pickRandomUnlockedPermanentPowerUpId(gameState);
+        if (!powerUpId) continue;
+        mergeRewardPartIntoBundle(out, { type: 'permanent_power_up', powerUpId, count: 1 });
+      }
+      continue;
+    }
+    const resolved = resolveRewardBundlePart(gameState, part, options);
+    if (resolved) mergeRewardPartIntoBundle(out, resolved);
   }
   return out;
 }

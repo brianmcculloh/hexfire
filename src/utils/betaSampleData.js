@@ -2,6 +2,7 @@
 // Nothing here is uploaded. Patterns are planted on purpose so every panel has something to show.
 
 import { CONFIG } from '../config.js';
+import { AWARD_REDEMPTION_THRESHOLDS } from './awardRedemption.js';
 
 function rng(seed) {
   let s = seed >>> 0;
@@ -69,7 +70,7 @@ const POWER_UP_ODDS = {
   xp_boost: [17, 0.45],
   tower_health: [28, 0.35],
   tower_speed: [31, 0.6],
-  spread_resistance: [32, 0.25],
+  water_tanks: [32, 0.25],
   fire_resistance: [33, 0],
   increased_rares: [35, 0.04],
 };
@@ -306,7 +307,7 @@ function simulateRun(rand, index, player, version, prev, metaAtStart, now) {
     }
     if (streak > 0) streaks.push(streak);
     let held = earned;
-    const tiers = [1, 2, 3, 5, 10];
+    const tiers = AWARD_REDEMPTION_THRESHOLDS;
     while (held > 0 && rand() < accoladeRedeem[id]) {
       const affordable = tiers.filter((tier) => tier <= held);
       if (!affordable.length) break;

@@ -43,6 +43,11 @@ export function updateTowerStatusScrollFades() {
   const scroll = document.querySelector('.tower-status-scroll-area');
   if (!scroll) return;
 
+  if (!scroll.classList.contains('tower-status-scroll-area--scrollable')) {
+    scroll.classList.remove('tower-status-scroll-area--fade-top', 'tower-status-scroll-area--fade-bottom');
+    return;
+  }
+
   const { scrollTop, scrollHeight, clientHeight } = scroll;
   const overflow = scrollHeight > clientHeight + TOWER_STATUS_SCROLL_FADE_EPS;
   const fadeTop = overflow && scrollTop > TOWER_STATUS_SCROLL_FADE_EPS;
@@ -50,6 +55,12 @@ export function updateTowerStatusScrollFades() {
 
   scroll.classList.toggle('tower-status-scroll-area--fade-top', fadeTop);
   scroll.classList.toggle('tower-status-scroll-area--fade-bottom', fadeBottom);
+}
+
+function measureMapTowersListHeight(scroll) {
+  const list = scroll.querySelector('.tower-status-list');
+  if (!list) return 0;
+  return Math.ceil(list.getBoundingClientRect().height);
 }
 
 /** Cap scroll height so the Map Towers panel bottom stays above bottom controls. */
@@ -61,15 +72,23 @@ export function syncMapTowersScrollMaxHeight() {
   const scroll = panel?.querySelector('.tower-status-scroll-area');
   if (!scroll) return;
 
+  const root = document.documentElement;
+  scroll.classList.remove('tower-status-scroll-area--scrollable');
+  root.style.removeProperty('--map-towers-scroll-max-height');
+
   const inset = mapTowersViewportBottomInsetPx();
   const panelBottomLimit = window.innerHeight - inset;
-  const panelRect = panel.getBoundingClientRect();
-  const scrollTop = scroll.getBoundingClientRect().top;
-  const chromeBelowScroll = Math.max(0, panelRect.bottom - scroll.getBoundingClientRect().bottom);
-  const maxScroll = Math.floor(panelBottomLimit - scrollTop - chromeBelowScroll);
-  const clamped = Math.max(64, maxScroll);
+  const scrollTopPx = scroll.getBoundingClientRect().top;
+  const available = Math.max(64, Math.floor(panelBottomLimit - scrollTopPx));
+  const contentHeight = measureMapTowersListHeight(scroll);
+  const needsScroll = contentHeight > available + TOWER_STATUS_SCROLL_FADE_EPS;
 
-  document.documentElement.style.setProperty('--map-towers-scroll-max-height', `${clamped}px`);
+  if (needsScroll) {
+    root.style.setProperty('--map-towers-scroll-max-height', `${available}px`);
+    scroll.classList.add('tower-status-scroll-area--scrollable');
+  } else {
+    scroll.scrollTop = 0;
+  }
   updateTowerStatusScrollFades();
 }
 
@@ -336,7 +355,7 @@ function scrollMapTowerCardIntoView(towerId) {
   const refs = cardRefsByTowerId.get(towerId);
   if (!refs?.card) return;
   const scroll = refs.card.closest('.tower-status-scroll-area');
-  if (!scroll) return;
+  if (!scroll?.classList.contains('tower-status-scroll-area--scrollable')) return;
   refs.card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
@@ -394,6 +413,8 @@ export function initTowerStatusPanel() {
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(bumpLayout);
       ro.observe(stack);
+      const list = document.getElementById('towerStatusList');
+      if (list) ro.observe(list);
     }
     bumpLayout();
     requestAnimationFrame(bumpLayout);
@@ -404,6 +425,14 @@ export function initTowerStatusPanel() {
   if (scroll && scroll.dataset.scrollFadeWired !== '1') {
     scroll.dataset.scrollFadeWired = '1';
     scroll.addEventListener('scroll', updateTowerStatusScrollFades, { passive: true });
+    scroll.addEventListener(
+      'wheel',
+      (e) => {
+        if (scroll.classList.contains('tower-status-scroll-area--scrollable')) return;
+        e.preventDefault();
+      },
+      { passive: false }
+    );
     updateTowerStatusScrollFades();
   }
 
@@ -456,7 +485,6 @@ export function updateTowerStatusPanel(gameState) {
 
   if (sig !== lastTowerSignature) {
     lastTowerSignature = sig;
-    requestAnimationFrame(() => syncMapTowersScrollMaxHeight());
     if (towers.length === 0) {
       const list = document.getElementById('towerStatusList');
       if (list) list.replaceChildren();
@@ -471,6 +499,8 @@ export function updateTowerStatusPanel(gameState) {
         syncTowerCardBurning(t, gameState);
       }
     }
+    syncMapTowersScrollMaxHeight();
+    requestAnimationFrame(() => syncMapTowersScrollMaxHeight());
   } else {
     for (const t of towers) {
       updateBarFills(t, gameState);

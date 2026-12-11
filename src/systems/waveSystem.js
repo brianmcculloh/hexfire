@@ -1,6 +1,6 @@
 // Wave System - Manages wave timing and progression
 
-import { CONFIG, getPulsingPower, getPulsingAttackInterval, getPathCountForWave, getFireSpawnProbabilities, getFireTypeConfig, getPowerUpMultiplier, getEffectiveDurationTowerAttackInterval, getPowerUpGraphicFilename, formatDisplayHundredths, formatWaterDamageRate, getSuppressionBombTotalUses, clampSuppressionBombLevel, clampShieldLevel, getBossPatternForWaveGroup, getBossPatternForSpeech, getHeroPatternForWaveGroup, getHeroBossWaveSpeech, isGroveAncientBlessingWaveGroup, getSpeechBubblePatternGroup, getCampaignEndWaveGroup, getWaveGroupName, formatActiveWaveTimerText, isFinalSurvivalBossWave, isFinalSurvivalBossWaveGroup, getWaterTankTypeConfig, getWaterTankModalIconWidthPx, normalizeWaveGroupIndex, getHeroPortraitSpriteGroup, getPlacementBossAbilityDescription, getEffectiveIgnitionChance, applyCurrencyGainBonuses, getDungeonLevelConfig, getVortexLevelConfig, getVortexLevelForWaveGroup, getVortexSpawnChancePerTick, getRareVortexLevelForWaveGroup, getRareVortexSpawnChancePerTick, getHeroPowerVortexSpawnChanceMultiplier, getHeroPowerRareSpawnMultiplier, getTownNoFireSpreadBonusCurrency, getTownProtectionBonusFull, getPerfectWaveBonusCurrency, getArtifactById, getDigSiteNoDamageBonusCurrency, getDigSiteProtectionBonusCurrency, isMapItemPlacementIntroMoment, getWaterTankUnlockWaveInGroup, getMysteryItemUnlockWaveInGroup, getDigSiteUnlockWaveInGroup, isVerboseInfoEnabled } from '../config.js';
+import { CONFIG, getPulsingPower, getPulsingAttackInterval, getPathCountForWave, getFireSpawnProbabilities, getFireTypeConfig, getPowerUpMultiplier, getEffectiveDurationTowerAttackInterval, getPowerUpGraphicFilename, formatDisplayHundredths, formatWaterDamageRate, getSuppressionBombTotalUses, clampSuppressionBombLevel, clampShieldLevel, getBossPatternForWaveGroup, getBossPatternForSpeech, getHeroPatternForWaveGroup, getHeroBossWaveSpeech, isGroveAncientBlessingWaveGroup, getSpeechBubblePatternGroup, getCampaignEndWaveGroup, getWaveGroupName, formatActiveWaveTimerText, isFinalSurvivalBossWave, isFinalSurvivalBossWaveGroup, getWaterTankTypeConfig, getWeightedRewardPoolEntryWeight, getWaterTankModalIconWidthPx, normalizeWaveGroupIndex, getHeroPortraitSpriteGroup, getPlacementBossAbilityDescription, getEffectiveIgnitionChance, applyCurrencyGainBonuses, getDungeonLevelConfig, getVortexLevelConfig, getVortexLevelForWaveGroup, getVortexSpawnChancePerTick, getRareVortexLevelForWaveGroup, getRareVortexSpawnChancePerTick, getHeroPowerVortexSpawnChanceMultiplier, getHeroPowerRareSpawnMultiplier, getTownNoFireSpreadBonusCurrency, getTownProtectionBonusFull, getPerfectWaveBonusCurrency, getArtifactById, getDigSiteBaseCashReward, getDigSiteProtectionBonusCurrency, isMapItemPlacementIntroMoment, getWaterTankUnlockWaveInGroup, getMysteryItemUnlockWaveInGroup, getDigSiteUnlockWaveInGroup, isVerboseInfoEnabled } from '../config.js';
 import { GROVE_INCARNATE_ANCIENT_BLESSING_POWER } from '../patterns.js';
 import { assetUrl } from '../utils/assetUrl.js';
 import { captureWaveRewindSnapshot } from '../utils/waveRewindSnapshot.js';
@@ -213,6 +213,7 @@ function placementVortexTypeRowsHtml(rows) {
 import { showActionToast } from '../utils/notifications.js';
 import { achievementEvents } from './achievementSystem.js';
 import { lockSpeechBubbleWidth } from '../utils/textEffects.js';
+import { createSpeechBubble, placeSpeechBubble, revealSpeechBubble, dismissSpeechBubble } from '../utils/speechBubble.js';
 import { FINAL_STAND_SPEECH, VICTORY_SPEECH_PLACEHOLDERS } from '../patterns.js';
 import { getScenarioByName } from '../scenarios.js';
 import {
@@ -279,6 +280,7 @@ import {
   shouldShowMapProgressionGate,
 } from '../utils/mapProgressionUI.js';
 import { rngLayout, rngLoot, bindWaveRng, isSeededChallenge } from '../utils/rng.js';
+import { setChevronButtonLabel } from '../utils/buttonChevron.js';
 
 const HERO_PORTRAIT_SIZE_CLASS = {
   1: 'hero-size-110',
@@ -439,6 +441,19 @@ function formatPlacementDungeonName(name) {
   return upper.replace(/\b(ENTRANCE)\s+([IVXLCDM]+)\s*$/, '$1&nbsp;$2');
 }
 
+/**
+ * (Re)start the one-shot placement entrance sequence (CSS keyed off .placement-intro).
+ * Boss waves also get .placement-boss-intro for portrait / rewards choreography.
+ * @param {HTMLElement} modal
+ * @param {{ boss?: boolean }} [options]
+ */
+function playPlacementIntro(modal, options = {}) {
+  modal.classList.remove('placement-intro', 'placement-boss-intro');
+  void modal.offsetWidth;
+  modal.classList.add('placement-intro');
+  if (options.boss) modal.classList.add('placement-boss-intro');
+}
+
 export class WaveSystem {
   constructor(gameState) {
     this.gameState = gameState;
@@ -527,6 +542,9 @@ export class WaveSystem {
   startPlacementPhase(options = {}) {
     const skipDigSiteGeneration = options.skipDigSiteGeneration === true;
 
+    // Dungeon / dig site entrances wait until the placement screen closes (enterPlacementMode).
+    this.gameState.renderer?.holdMapItemEntrances?.();
+
     this.gameState.waveRewindSnapshot = null;
 
     bindWaveRng(this.gameState, this.gameState.wave?.number || 1);
@@ -537,6 +555,7 @@ export class WaveSystem {
 
     if (this.waveInGroup === 1) {
       this.gameState.renderer?.hideMapUntilReveal?.();
+      this.gameState.renderer?.armMapPathIntro?.();
     } else {
       this.gameState.renderer?.resetMapReveal?.();
     }
@@ -737,8 +756,8 @@ export class WaveSystem {
     if (shouldShow && !clearAllBtn) {
       const newClearAllBtn = document.createElement('button');
       newClearAllBtn.id = 'clearAllItemsBtn';
-      newClearAllBtn.className = 'control-btn clear-all-items-btn cta-button cta-yellow';
-      newClearAllBtn.innerHTML = '<img src="assets/images/ui/clear.png" alt="" class="clear-all-items-icon" /> Clear Items';
+      newClearAllBtn.className = 'control-btn clear-all-items-btn cta-button cta-red';
+      newClearAllBtn.textContent = 'Clear Items';
       newClearAllBtn.onclick = async (e) => {
         e.stopPropagation();
         if (isClearItemsPickerOpen()) {
@@ -756,7 +775,7 @@ export class WaveSystem {
               message: copy.message,
               confirmText: copy.confirmText,
               cancelText: 'Cancel',
-              confirmButtonClass: 'cta-yellow',
+              confirmButtonClass: 'cta-red',
             });
             if (confirmed) {
               this.clearPlacedItems(scopeId);
@@ -1264,9 +1283,14 @@ export class WaveSystem {
       const existingPlacementHeader = modal.querySelector('.placement-header-container');
       if (existingPlacementHeader) {
         // First placement modal was built during init (before audio unlock); play sound when user sees it (e.g. after closing story)
+        const isBossWave = this.waveInGroup === this.wavesPerGroup;
         if (typeof window !== 'undefined' && window.AudioManager) {
-          const isBossWave = this.waveInGroup === this.wavesPerGroup;
           window.AudioManager.playSFX(isBossWave ? 'start_boss_placement' : 'start_placement', isBossWave ? { volume: 0.35 } : {});
+        }
+        if (modal.querySelector('.placement-header-container')) {
+          playPlacementIntro(modal, {
+            boss: isBossWave && !!modal.querySelector('.placement-content-boss'),
+          });
         }
         return;
       }
@@ -2085,7 +2109,7 @@ export class WaveSystem {
                   <div class="placement-boss-info-row">
                     <img src="assets/images/ui/icon-boss.png" alt="Boss" class="placement-boss-icon" />
                     <div class="placement-boss-text-group">
-                      <div class="placement-boss-label">BOSS:</div>
+                      <div class="placement-boss-label">BOSS</div>
                       <div class="placement-boss-name">${bossName.toUpperCase()}</div>
                       ${titleHtml}
                     </div>
@@ -2093,7 +2117,7 @@ export class WaveSystem {
                   <div class="placement-boss-info-row">
                     <img src="assets/images/ui/icon-power.png" alt="Power" class="placement-boss-icon" />
                     <div class="placement-boss-text-group placement-boss-abilities-group">
-                      <div class="placement-boss-power-label">POWER:</div>
+                      <div class="placement-boss-power-label">POWER</div>
                       ${abilitiesHtml}
                     </div>
                   </div>
@@ -2103,14 +2127,13 @@ export class WaveSystem {
         }
       }
       
-        // Create header container with header-bg-red.png
+        // Create header container
         const headerContainer = document.createElement('div');
         headerContainer.className = 'placement-header-container';
         headerContainer.style.cssText = 'position: relative; display: flex; justify-content: center; align-items: center; width: 100%; margin-bottom: 5px!important;';
         
-        const headerImage = document.createElement('img');
-        headerImage.src = 'assets/images/ui/header-bg-red.png';
-        headerImage.style.cssText = 'width: 800px; height: auto; image-rendering: crisp-edges; position: relative; z-index: 1;';
+        const headerImage = document.createElement('div');
+        headerImage.className = 'hud-banner hud-banner--red';
         headerContainer.appendChild(headerImage);
         
         // Add "Wave [x-y] Placement Phase" or "[Scenario Name] Placement Phase" text overlay
@@ -2191,6 +2214,8 @@ export class WaveSystem {
           ${instructionText}
           ${mainContentHtml}
         `;
+        // Placement intro is CSS-only; do not tie it to skipEnterAnimation (overlay fade when hero is kept).
+        playPlacementIntro(modal, { boss: isBossWave && !!bossHtml });
         wirePlacementSpawnPercentTooltips(statsDiv);
         wirePlacementNewMapItemTooltips(modal);
         
@@ -2251,9 +2276,8 @@ export class WaveSystem {
             backToTraderBtn.id = 'backToArtifactTraderBtn';
             backToTraderBtn.type = 'button';
             backToTraderBtn.className =
-              'choice-btn cta-button cta-orange placement-start-button placement-modal-back-btn';
-            backToTraderBtn.innerHTML =
-              '<img src="assets/images/ui/arrow.png" alt="" class="control-btn-icon placement-back-arrow" /> Back';
+              'choice-btn cta-button placement-start-button placement-modal-back-btn';
+            setChevronButtonLabel(backToTraderBtn, 'Back', 'back');
             backToTraderBtn.setAttribute('aria-label', 'Back to artifact trader');
             backToTraderBtn.onclick = () => {
               if (typeof window !== 'undefined' && window.AudioManager) {
@@ -2268,7 +2292,7 @@ export class WaveSystem {
             continueBtn.parentElement.removeChild(continueBtn);
           }
           continueBtn.textContent = 'START PLACEMENT';
-          continueBtn.className = 'choice-btn cta-button cta-purple placement-start-button';
+          continueBtn.className = 'choice-btn cta-button cta-yellow placement-start-button';
           continueBtn.style.width = 'auto';
           continueBtn.style.minWidth = 'auto';
           continueBtn.style.maxWidth = 'none';
@@ -2407,6 +2431,7 @@ export class WaveSystem {
         this.gameState.renderer?.resetMapReveal?.();
       }
     }
+    this.gameState.renderer?.releaseMapItemEntrances?.();
 
     if (isFinalSurvivalBossWaveGroup(this.gameState)) {
       if (!this.gameState.survivalHeroSystem?.started) {
@@ -2444,7 +2469,7 @@ export class WaveSystem {
       if (this.currentWaveGroup <= 1 && !this.gameState.tutorialMode) {
         startWaveBtn.classList.add('start-wave-btn--nudge');
       }
-      startWaveBtn.innerHTML = '<img src="assets/images/ui/resume.png" alt="Start Wave" class="control-btn-icon" /> Start Wave';
+      setChevronButtonLabel(startWaveBtn, 'Start Wave');
       startWaveBtn.setAttribute('aria-label', 'Start Wave');
 
       // Disable if game is over
@@ -2481,8 +2506,8 @@ export class WaveSystem {
     ) {
       const backBtn = document.createElement('button');
       backBtn.id = 'backToPlacementModalBtn';
-      backBtn.className = 'control-btn cta-button cta-orange placement-back-btn';
-      backBtn.innerHTML = '<img src="assets/images/ui/arrow.png" alt="" class="control-btn-icon placement-back-arrow" /> Back';
+      backBtn.className = 'control-btn cta-button placement-back-btn';
+      setChevronButtonLabel(backBtn, 'Back', 'back');
       backBtn.setAttribute('aria-label', 'Back to placement screen');
       backBtn.onclick = () => {
         if (typeof window !== 'undefined' && window.AudioManager) window.AudioManager.playSFX('button2');
@@ -2515,6 +2540,7 @@ export class WaveSystem {
     // blank overlay.
     if (!modal.querySelector('.placement-header-container')) return;
 
+    modal.classList.remove('placement-intro', 'placement-boss-intro');
     if (this.waveInGroup === 1) {
       this.gameState.renderer?.hideMapUntilReveal?.();
     }
@@ -2926,14 +2952,14 @@ export class WaveSystem {
   }
 
   /**
-   * Roll one reward from a dig site reward pool (weighted random).
+   * Roll one no-damage bonus from {@link CONFIG.DIG_SITE_NO_DAMAGE_REWARD_POOLS} (weighted random).
    * @param {number} siteType - Dig site type (1, 2, or 3)
    * @param {{ reservedArtifactIds?: Set<string>|string[] }} [options]
    * @returns {{ type: string, amount?: number, level?: number, count?: number, artifactId?: string }|null}
    */
-  rollDigSiteReward(siteType, options = {}) {
+  rollDigSiteNoDamageReward(siteType, options = {}) {
     const reservedArtifactIds = options.reservedArtifactIds;
-    const raw = CONFIG.DIG_SITE_REWARD_POOLS?.[siteType];
+    const raw = CONFIG.DIG_SITE_NO_DAMAGE_REWARD_POOLS?.[siteType];
     let pool = filterWeightedRewardPool(this.gameState, raw || []);
     pool = pool.filter((e) => {
       if (e.type !== 'artifact_random') return true;
@@ -2942,11 +2968,14 @@ export class WaveSystem {
     if (!pool.length) {
       return { type: 'currency', amount: 100 };
     }
-    const total = pool.reduce((s, e) => s + (e.weight || 0), 0);
+    const total = pool.reduce(
+      (s, e) => s + getWeightedRewardPoolEntryWeight(e, this.gameState),
+      0
+    );
     if (total <= 0) return null;
     let r = rngLoot().nextFloat() * total;
     for (const e of pool) {
-      r -= e.weight || 0;
+      r -= getWeightedRewardPoolEntryWeight(e, this.gameState);
       if (r <= 0) {
         const out = digSitePoolEntryToReward(e, this.gameState, reservedArtifactIds);
         if (out) return out;
@@ -3078,6 +3107,7 @@ export class WaveSystem {
     for (let i = 0; i < list.length; i++) {
       const entry = list[i];
       if (entry?.reward) this.applyDigSiteReward(entry.reward);
+      if (entry?.noDamageReward) this.applyDigSiteReward(entry.noDamageReward);
       const prot = entry?.protectionBonusCurrency;
       if (typeof prot === 'number' && prot > 0) {
         this.gameState.player.currency = (this.gameState.player.currency || 0) + applyCurrencyGainBonuses(prot, this.gameState);
@@ -3167,26 +3197,34 @@ export class WaveSystem {
       );
     }
     for (const site of surviving) {
-      const reward = this.rollDigSiteReward(site.type, { reservedArtifactIds });
-      if (reward?.type === 'artifact' && reward.artifactId) {
-        reservedArtifactIds.add(reward.artifactId);
-      }
-      if (!reward) continue;
       const siteConfig = CONFIG.DIG_SITE_TYPES?.[site.type];
+      const baseCash = getDigSiteBaseCashReward(site.type);
+      if (baseCash <= 0) continue;
+      const reward = { type: 'currency', amount: baseCash };
       const fireDamage = fireDamageBySiteId.get(site.id);
       const tookNoFireDamage = Number.isFinite(fireDamage) && fireDamage <= noDamageEps;
       const protectionBonusAmt = getDigSiteProtectionBonusCurrency(site.type, completedGroupForDigStats);
       const protectionBonusCurrency = protectionBonusAmt > 0 ? protectionBonusAmt : 0;
-      const noDamageBonusAmt = getDigSiteNoDamageBonusCurrency(site.type, completedGroupForDigStats);
-      const noDamageBonusCurrency = tookNoFireDamage && noDamageBonusAmt > 0
-        ? noDamageBonusAmt
-        : 0;
+      let noDamageBonusCurrency = 0;
+      let noDamageReward = null;
+      if (tookNoFireDamage) {
+        const rolled = this.rollDigSiteNoDamageReward(site.type, { reservedArtifactIds });
+        if (rolled?.type === 'currency' && (rolled.amount ?? 0) > 0) {
+          noDamageBonusCurrency = rolled.amount;
+        } else if (rolled) {
+          if (rolled.type === 'artifact' && rolled.artifactId) {
+            reservedArtifactIds.add(rolled.artifactId);
+          }
+          noDamageReward = rolled;
+        }
+      }
       digSiteRewards.push({
         siteName: siteConfig?.name ?? `Dig Site ${site.type}`,
         siteType: site.type,
         reward,
         protectionBonusCurrency,
         noDamageBonusCurrency,
+        noDamageReward,
       });
     }
     if (this.gameState.wave) this.gameState.wave.dungeonsFloodedThisGroup = 0;
@@ -3206,7 +3244,11 @@ export class WaveSystem {
     // not a skip past the win. A seeded challenge never continues.
     const isVictoryPath = this.currentWaveGroup === finalGroup;
     this.gameState.wave.pendingGroupRewards = {
-      digSiteRewards: digSiteRewards.map((e) => ({ ...e, reward: e.reward ? { ...e.reward } : e.reward })),
+      digSiteRewards: digSiteRewards.map((e) => ({
+        ...e,
+        reward: e.reward ? { ...e.reward } : e.reward,
+        noDamageReward: e.noDamageReward ? { ...e.noDamageReward } : e.noDamageReward,
+      })),
       groupBonus,
       upgradePlanDelta: 1,
       isVictory: !!isVictoryPath,
@@ -3309,6 +3351,8 @@ export class WaveSystem {
   applyPendingGroupTransition() {
     const pending = this.pendingGroupTransition;
     if (!pending) return;
+
+    this.gameState.renderer?.holdMapItemEntrances?.();
 
     const waveGroup = Math.max(1, Math.floor(Number(pending.waveGroup) || this.currentWaveGroup || 1));
     const waveNumber = Math.max(1, Math.floor(Number(pending.waveNumber) || this.gameState.wave?.number || 1));
@@ -3644,9 +3688,8 @@ export class WaveSystem {
     const headerContainer = document.createElement('div');
     headerContainer.className = 'wave-complete-header-container';
     headerContainer.style.cssText = 'position: relative; display: flex; justify-content: center; align-items: center; width: 100%;';
-    const headerImage = document.createElement('img');
-    headerImage.src = 'assets/images/ui/header-bg-blue.png';
-    headerImage.style.cssText = 'width: 800px; height: auto; image-rendering: crisp-edges; position: relative; z-index: 1;';
+    const headerImage = document.createElement('div');
+    headerImage.className = 'hud-banner hud-banner--blue';
     headerContainer.appendChild(headerImage);
     const headerText = document.createElement('div');
     const seededChallenge = isSeededChallenge(this.gameState);
@@ -3841,7 +3884,7 @@ export class WaveSystem {
     collectRow.style.cssText = 'display: flex; justify-content: center; margin-top: 16px; width: 100%;';
     const collectVictoryBtn = document.createElement('button');
     collectVictoryBtn.type = 'button';
-    collectVictoryBtn.className = 'choice-btn cta-button';
+    collectVictoryBtn.className = 'choice-btn cta-button cta-yellow';
     collectVictoryBtn.style.cssText =
       'width: auto; min-width: auto; max-width: none; margin: 16px auto 0 auto; display: block; visibility: visible;';
     collectVictoryBtn.textContent = 'Collect';
@@ -3943,10 +3986,8 @@ export class WaveSystem {
     const headerContainer = document.createElement('div');
     headerContainer.className = 'wave-complete-header-container';
     headerContainer.style.cssText = 'position: relative; display: flex; justify-content: center; align-items: center; width: 100%;';
-    const headerImage = document.createElement('img');
-    headerImage.src = 'assets/images/ui/header-bg-blue.png';
-    headerImage.alt = '';
-    headerImage.style.cssText = 'width: 800px; height: auto; image-rendering: crisp-edges; position: relative; z-index: 1;';
+    const headerImage = document.createElement('div');
+    headerImage.className = 'hud-banner hud-banner--blue';
     headerContainer.appendChild(headerImage);
     const headerText = document.createElement('div');
     headerText.textContent = 'No Further';
@@ -4108,14 +4149,13 @@ export class WaveSystem {
       // Get completed wave group number (wave group was already incremented in completeWaveGroup())
       const completedWaveGroupNumber = Math.max(1, (this.currentWaveGroup || 2) - 1);
       
-      // Create header container with header-bg-blue.png (no animation) — complete modals use blue; orange is artifact trader only
+      // Create header container (no animation) — complete modals use blue; orange is artifact trader only
       const headerContainer = document.createElement('div');
       headerContainer.className = 'wave-complete-header-container';
       headerContainer.style.cssText = 'position: relative; display: flex; justify-content: center; align-items: center; width: 100%;';
       
-      const headerImage = document.createElement('img');
-      headerImage.src = 'assets/images/ui/header-bg-blue.png';
-      headerImage.style.cssText = 'width: 800px; height: auto; image-rendering: crisp-edges; position: relative; z-index: 1;';
+      const headerImage = document.createElement('div');
+      headerImage.className = 'hud-banner hud-banner--blue';
       headerContainer.appendChild(headerImage);
       
       // Add "Wave Group [x] Complete!" text overlay
@@ -4171,7 +4211,7 @@ export class WaveSystem {
           continueBtn.parentElement.removeChild(continueBtn);
         }
         continueBtn.textContent = 'Collect';
-        continueBtn.className = 'choice-btn cta-button';
+        continueBtn.className = 'choice-btn cta-button cta-yellow';
         continueBtn.style.width = 'auto';
         continueBtn.style.minWidth = 'auto';
         continueBtn.style.maxWidth = 'none';
@@ -4206,7 +4246,7 @@ export class WaveSystem {
         const newContinueBtn = document.createElement('button');
         newContinueBtn.id = 'continueBtn';
         newContinueBtn.textContent = 'Collect';
-        newContinueBtn.className = 'choice-btn cta-button';
+        newContinueBtn.className = 'choice-btn cta-button cta-yellow';
         newContinueBtn.style.cssText = 'width: auto; min-width: auto; max-width: none; margin: 16px auto 0 auto; display: block; visibility: visible;';
         newContinueBtn.onclick = () => {
           if (modal._groupRewardsCollected) return;
@@ -4420,7 +4460,7 @@ export class WaveSystem {
     if (!modal) return;
     delete modal._waveRewardsCollected;
     delete modal._groupRewardsCollected;
-    modal.classList.remove('wave-group-complete', 'victory-modal', 'placement-phase', 'artifact-trader-modal');
+    modal.classList.remove('wave-group-complete', 'victory-modal', 'placement-phase', 'placement-intro', 'placement-boss-intro', 'artifact-trader-modal');
 
     const keepHero = this.shouldKeepHeroGraphicForPlacement(modal);
     if (keepHero) {
@@ -4752,7 +4792,7 @@ export class WaveSystem {
     delete modal._waveRewardsCollected;
     delete modal._groupRewardsCollected;
 
-    modal.classList.remove('wave-group-complete', 'victory-modal', 'placement-phase');
+    modal.classList.remove('wave-group-complete', 'victory-modal', 'placement-phase', 'placement-intro', 'placement-boss-intro');
     modal.classList.add('active', 'upgrade-token-mask', 'artifact-trader-modal');
     if (!uiOptions.skipEnterAnimation) {
       playModalEnterAnimation(modal);
@@ -4784,10 +4824,8 @@ export class WaveSystem {
     headerContainer.className = 'placement-header-container';
     headerContainer.style.cssText =
       'position: relative; display: flex; justify-content: center; align-items: center; width: 100%; margin-bottom: 5px!important;';
-    const headerImage = document.createElement('img');
-    headerImage.src = 'assets/images/ui/header-bg-orange.png';
-    headerImage.style.cssText =
-      'width: 800px; height: auto; image-rendering: crisp-edges; position: relative; z-index: 1;';
+    const headerImage = document.createElement('div');
+    headerImage.className = 'hud-banner hud-banner--orange';
     headerContainer.appendChild(headerImage);
     const headerContentWrapper = document.createElement('div');
     headerContentWrapper.style.cssText =
@@ -4812,8 +4850,8 @@ export class WaveSystem {
     const statsContainer = document.createElement('div');
     statsContainer.style.cssText =
       'display: flex; flex-direction: column; align-items: center; justify-content: flex-start; width: 100%; margin-top: 8px; padding-bottom: 4px;';
-    continueBtn.textContent = 'Continue to next wave';
-    continueBtn.className = 'choice-btn cta-button';
+    setChevronButtonLabel(continueBtn, 'Continue to next wave');
+    continueBtn.className = 'choice-btn cta-button cta-yellow';
     continueBtn.style.cssText =
       'width: auto; min-width: auto; max-width: none; margin: 0; display: block; visibility: visible; position: relative; z-index: 5;';
     continueBtn.disabled = false;
@@ -4966,10 +5004,8 @@ export class WaveSystem {
     headerContainer.className = 'placement-header-container';
     headerContainer.style.cssText =
       'position: relative; display: flex; justify-content: center; align-items: center; width: 100%; margin-bottom: 5px!important;';
-    const headerImage = document.createElement('img');
-    headerImage.src = 'assets/images/ui/header-bg-orange.png';
-    headerImage.style.cssText =
-      'width: 800px; height: auto; image-rendering: crisp-edges; position: relative; z-index: 1;';
+    const headerImage = document.createElement('div');
+    headerImage.className = 'hud-banner hud-banner--orange';
     headerContainer.appendChild(headerImage);
     const headerContentWrapper = document.createElement('div');
     headerContentWrapper.style.cssText =
@@ -4992,7 +5028,7 @@ export class WaveSystem {
     doneBtn.type = 'button';
     doneBtn.id = 'artifactTraderReviewDoneBtn';
     doneBtn.textContent = willResumeWave ? 'Continue' : 'Done';
-    doneBtn.className = midWaveTrade ? 'choice-btn cta-button' : 'choice-btn cta-button cta-blue';
+    doneBtn.className = 'choice-btn cta-button cta-yellow';
     doneBtn.style.cssText =
       'width: auto; min-width: auto; max-width: none; margin: 0; display: block; visibility: visible; position: relative; z-index: 5;';
     doneBtn.onclick = () => this.closeArtifactTraderReviewModal();
@@ -5276,62 +5312,12 @@ export class WaveSystem {
    * Continuously updates position so bubble stays attached to boss as sidebar opens/closes.
    */
   showBossSpeechBubbleForWave(text) {
-    noteBestiarySpeech(text);
-    const canvas = document.getElementById('gameCanvas');
-    if (!canvas) return;
-
-    const bubble = document.createElement('div');
-    bubble.className = 'character-speech-bubble character-speech-bubble-boss';
-    bubble.innerHTML = text;
-    bubble.style.cssText = 'position: fixed; opacity: 0; transition: opacity 0.3s ease-in-out;';
-    document.body.appendChild(bubble);
-
-    const positionBubble = () => {
-      const padding = 12;
-      const bubbleWidth = bubble.offsetWidth || 340;
-      const halfWidth = bubbleWidth / 2;
-      const minCenterX = halfWidth + padding;
-      const maxCenterX = window.innerWidth - halfWidth - padding;
-      let centerX, top;
+    this._showCanvasCharacterSpeech(text, 'character-speech-bubble character-speech-bubble-boss', () => {
       const pos = this.gameState?.renderer?.getBossViewportPosition?.();
-      if (pos) {
-        centerX = Math.max(minCenterX, Math.min(maxCenterX, pos.centerX - 30));
-        top = pos.top - 10;
-      } else {
-        const rect = canvas.getBoundingClientRect();
-        centerX = Math.max(minCenterX, Math.min(maxCenterX, rect.right - 160));
-        top = rect.bottom - 200;
-      }
-      bubble.style.left = `${centerX}px`;
-      bubble.style.top = `${top}px`;
-      bubble.style.transform = 'translate(-50%, -100%)';
-    };
-
-    let rafId = null;
-    const updateLoop = () => {
-      if (!bubble.parentElement) return;
-      positionBubble();
-      rafId = requestAnimationFrame(updateLoop);
-    };
-
-    requestAnimationFrame(() => {
-      positionBubble();
-      bubble.style.opacity = '1';
-      requestAnimationFrame(() => {
-        if (!bubble.parentElement) return;
-        lockSpeechBubbleWidth(bubble, 280);
-        positionBubble();
-        rafId = requestAnimationFrame(updateLoop);
-      });
+      if (pos) return { x: pos.centerX - 30, y: pos.top - 10 };
+      const rect = document.getElementById('gameCanvas')?.getBoundingClientRect();
+      return rect ? { x: rect.right - 160, y: rect.bottom - 200 } : null;
     });
-
-    setTimeout(() => {
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      if (bubble.parentElement) {
-        bubble.style.opacity = '0';
-        setTimeout(() => bubble.remove(), 300);
-      }
-    }, 6300);
   }
 
   /**
@@ -5339,35 +5325,27 @@ export class WaveSystem {
    * @param {string} text
    */
   showHeroSpeechBubbleForWave(text) {
-    noteBestiarySpeech(text);
-    const canvas = document.getElementById('gameCanvas');
-    if (!canvas) return;
+    this._showCanvasCharacterSpeech(text, 'character-speech-bubble character-speech-bubble-hero hero-power-speech-bubble', () => {
+      const pos = this.gameState?.renderer?.getHeroViewportPosition?.();
+      if (pos) return { x: pos.centerX + 30, y: pos.top - 10 };
+      const rect = document.getElementById('gameCanvas')?.getBoundingClientRect();
+      return rect ? { x: rect.left + 160, y: rect.bottom - 200 } : null;
+    });
+  }
 
-    const bubble = document.createElement('div');
-    bubble.className = 'character-speech-bubble character-speech-bubble-hero hero-power-speech-bubble';
-    bubble.innerHTML = text;
-    bubble.style.cssText = 'position: fixed; opacity: 0; transition: opacity 0.3s ease-in-out;';
-    document.body.appendChild(bubble);
+  /**
+   * Wave-intro line over a canvas-drawn character. Tracks the anchor every frame
+   * (sidebar open/close moves the canvas) and fades out after ~6s.
+   * @param {() => ({ x: number, y: number } | null)} getAnchor - Tail point in viewport px
+   */
+  _showCanvasCharacterSpeech(text, className, getAnchor) {
+    noteBestiarySpeech(text);
+    if (!document.getElementById('gameCanvas')) return;
+    const bubble = createSpeechBubble(className, text);
 
     const positionBubble = () => {
-      const padding = 12;
-      const bubbleWidth = bubble.offsetWidth || 340;
-      const halfWidth = bubbleWidth / 2;
-      const minCenterX = halfWidth + padding;
-      const maxCenterX = window.innerWidth - halfWidth - padding;
-      let centerX, top;
-      const pos = this.gameState?.renderer?.getHeroViewportPosition?.();
-      if (pos) {
-        centerX = Math.max(minCenterX, Math.min(maxCenterX, pos.centerX + 30));
-        top = pos.top - 10;
-      } else {
-        const rect = canvas.getBoundingClientRect();
-        centerX = Math.max(minCenterX, Math.min(maxCenterX, rect.left + 160));
-        top = rect.bottom - 200;
-      }
-      bubble.style.left = `${centerX}px`;
-      bubble.style.top = `${top}px`;
-      bubble.style.transform = 'translate(-50%, -100%)';
+      const anchor = getAnchor();
+      if (anchor) placeSpeechBubble(bubble, anchor.x, anchor.y);
     };
 
     let rafId = null;
@@ -5378,22 +5356,16 @@ export class WaveSystem {
     };
 
     requestAnimationFrame(() => {
+      if (!bubble.parentElement) return;
+      lockSpeechBubbleWidth(bubble, 280);
       positionBubble();
-      bubble.style.opacity = '1';
-      requestAnimationFrame(() => {
-        if (!bubble.parentElement) return;
-        lockSpeechBubbleWidth(bubble, 280);
-        positionBubble();
-        rafId = requestAnimationFrame(updateLoop);
-      });
+      revealSpeechBubble(bubble);
+      rafId = requestAnimationFrame(updateLoop);
     });
 
     setTimeout(() => {
       if (rafId !== null) cancelAnimationFrame(rafId);
-      if (bubble.parentElement) {
-        bubble.style.opacity = '0';
-        setTimeout(() => bubble.remove(), 300);
-      }
+      if (bubble.parentElement) dismissSpeechBubble(bubble);
     }, 6300);
   }
 
@@ -5420,31 +5392,18 @@ export class WaveSystem {
       const waveGroup = Number(heroWrapper?.dataset?.heroWaveGroup);
       portraitTopOffsetPx = HERO_SPEECH_BUBBLE_TOP_OFFSET_PX[waveGroup] ?? 0;
     }
-    const bubble = document.createElement('div');
-    bubble.className = `character-speech-bubble character-speech-bubble-${type}${extraBubbleClass ? ` ${extraBubbleClass}` : ''}`.trim();
-    bubble.innerHTML = text;
-    bubble.style.cssText = 'position: fixed; opacity: 0; transition: opacity 0.3s ease-in-out;';
-    modal.appendChild(bubble);
+    const bubble = createSpeechBubble(
+      `character-speech-bubble character-speech-bubble-${type}${extraBubbleClass ? ` ${extraBubbleClass}` : ''}`.trim(),
+      text,
+      modal
+    );
 
     const positionBubble = () => {
       const rect = positionAnchor.getBoundingClientRect();
-      let centerX = rect.left + rect.width / 2;
-      let top = anchorToHeroWrapper
+      const top = anchorToHeroWrapper
         ? rect.top + HERO_PORTRAIT_IMG_TOP_PX + portraitTopOffsetPx - 10
         : rect.top - 10;
-      const padding = 12;
-      const bubbleWidth = bubble.offsetWidth || 340;
-      const bubbleHeight = bubble.offsetHeight || 80;
-      const halfWidth = bubbleWidth / 2;
-      const minCenterX = halfWidth + padding;
-      const maxCenterX = window.innerWidth - halfWidth - padding;
-      const minTop = padding + bubbleHeight;
-      const maxTop = window.innerHeight - padding;
-      centerX = Math.max(minCenterX, Math.min(maxCenterX, centerX));
-      top = Math.max(minTop, Math.min(maxTop, top));
-      bubble.style.left = `${centerX}px`;
-      bubble.style.top = `${top}px`;
-      bubble.style.transform = 'translate(-50%, -100%)';
+      placeSpeechBubble(bubble, rect.left + rect.width / 2, top);
     };
 
     let rafId = null;
@@ -5464,8 +5423,7 @@ export class WaveSystem {
       setTimeout(() => {
         if (bubble.parentElement) {
           stopTracking();
-          bubble.style.opacity = '0';
-          setTimeout(() => bubble.remove(), 300);
+          dismissSpeechBubble(bubble);
         }
       }, hideAfterMs);
     };
@@ -5474,7 +5432,7 @@ export class WaveSystem {
       if (revealed || !bubble.parentElement) return;
       revealed = true;
       positionBubble();
-      bubble.style.opacity = '1';
+      revealSpeechBubble(bubble);
       scheduleHideAfterReveal();
     };
 
@@ -5523,23 +5481,18 @@ export class WaveSystem {
     const firstRevealDelayMs = revealOptions.firstRevealDelayMs ?? 0;
     const staggerMs = revealOptions.staggerMs ?? 500;
     const staggerStepByHeroIndex = revealOptions.staggerStepByHeroIndex;
-    const tailClassByIndex = [
-      'victory-bubble-tail-outer-left',
-      'victory-bubble-tail-inner-left',
-      'victory-bubble-tail-inner-right',
-      'victory-bubble-tail-outer-right',
-    ];
     const anchorXByIndex = [0.4, 0.52, 0.48, 0.6];
     const OUTER_TOP_LIFT = 30;
     const OUTER_DOWN_NUDGE = 30; /* outer bubbles (i 0 & 3) lower vs prior */
     const INNER_TOP_DROP = 28;
     const PAIR_PULL_PX = 22;
-    const bubbles = texts.map((text, i) => {
-      const bubble = document.createElement('div');
-      bubble.className = `character-speech-bubble character-speech-bubble-hero character-speech-bubble-victory-mini ${tailClassByIndex[i] || ''}`;
-      bubble.innerHTML = text;
-      bubble.style.cssText = 'position: fixed; opacity: 0; transition: opacity 0.45s ease-out;';
-      modal.appendChild(bubble);
+    const bubbles = texts.map((text) => {
+      const bubble = createSpeechBubble(
+        'character-speech-bubble character-speech-bubble-hero character-speech-bubble-victory-mini',
+        text,
+        modal
+      );
+      bubble.style.transition = 'opacity 0.45s ease-out';
       return bubble;
     });
     const padding = 10;
@@ -5564,7 +5517,7 @@ export class WaveSystem {
           let anchorRight = Math.min(rect.right, vw - padding) - PAIR_PULL_PX + 20;
           bubble.style.left = `${anchorRight}px`;
           bubble.style.top = `${top}px`;
-          bubble.style.transform = 'translate(-100%, -100%)';
+          bubble.style.translate = '-100% -100%';
           return;
         }
         const ax = anchorXByIndex[i] ?? 0.5;
@@ -5576,7 +5529,7 @@ export class WaveSystem {
         centerX = Math.max(padding + halfW, Math.min(vw - padding - halfW, centerX));
         bubble.style.left = `${centerX}px`;
         bubble.style.top = `${top}px`;
-        bubble.style.transform = 'translate(-50%, -100%)';
+        bubble.style.translate = '-50% -100%';
       });
       const bOuterRight = bubbles[3];
       if (bOuterRight) {
@@ -5611,9 +5564,7 @@ export class WaveSystem {
       layout();
       bubbles.forEach((b, i) => {
         const step = staggerStepByHeroIndex?.[i] ?? i;
-        const tid = setTimeout(() => {
-          b.style.opacity = '1';
-        }, firstRevealDelayMs + step * staggerMs);
+        const tid = setTimeout(() => revealSpeechBubble(b), firstRevealDelayMs + step * staggerMs);
         revealTimeouts.push(tid);
       });
     };
@@ -5740,7 +5691,7 @@ export class WaveSystem {
     imgWrapper.style.cssText = 'position: relative;';
 
     const bubble = document.createElement('div');
-    bubble.className = 'character-speech-bubble character-speech-bubble-boss boss-defeat-speech-bubble';
+    bubble.className = 'character-speech-bubble character-speech-bubble-boss boss-defeat-speech-bubble csb-in';
     bubble.innerHTML = defeatSpeech;
     imgWrapper.appendChild(bubble);
     const img = document.createElement('img');
@@ -5846,10 +5797,7 @@ export class WaveSystem {
    */
   fadeOutHeroSpeechBubbleAndContinue(modal, callback, bubbleCleanupDelayMs = 280) {
     const bubbles = modal?.querySelectorAll('.character-speech-bubble') || [];
-    bubbles.forEach(b => {
-      b.style.transition = 'opacity 0.25s ease-out';
-      b.style.opacity = '0';
-    });
+    bubbles.forEach((b) => dismissSpeechBubble(b, { remove: false }));
     setTimeout(() => {
       this.removeHeroSpeechBubbleOnly(modal);
       if (callback) callback();
@@ -6030,14 +5978,13 @@ export class WaveSystem {
       const completedWaveGroup = this.currentWaveGroup || 1;
       const completedWaveInGroup = Math.max(1, (this.waveInGroup || 2) - 1);
       
-      // Create header container with header-bg-blue.png (no animation)
+      // Create header container (no animation)
       const headerContainer = document.createElement('div');
       headerContainer.className = 'wave-complete-header-container';
       headerContainer.style.cssText = 'position: relative; display: flex; justify-content: center; align-items: center; width: 100%;';
       
-      const headerImage = document.createElement('img');
-      headerImage.src = 'assets/images/ui/header-bg-blue.png';
-      headerImage.style.cssText = 'width: 800px; height: auto; image-rendering: crisp-edges; position: relative; z-index: 1;';
+      const headerImage = document.createElement('div');
+      headerImage.className = 'hud-banner hud-banner--blue';
       headerContainer.appendChild(headerImage);
       
       // Add "Wave [x-y] Complete!" text overlay
@@ -6085,7 +6032,8 @@ export class WaveSystem {
       
       // Circular frame with icon
       const firesFrame = document.createElement('div');
-      firesFrame.style.cssText = 'position: relative; width: 120px; height: 120px; flex-shrink: 0; background-image: url(assets/images/ui/frame-round-blue.png); background-size: 100% 100%; background-position: center; background-repeat: no-repeat; display: flex; align-items: center; justify-content: center;';
+      firesFrame.className = 'hud-medal';
+      firesFrame.style.cssText = 'position: relative; width: 120px; height: 120px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;';
       
       const firesIcon = document.createElement('img');
       firesIcon.src = 'assets/images/misc/fires_extinguished.png';
@@ -6140,7 +6088,8 @@ export class WaveSystem {
       
       // Circular frame with icon
       const townFrame = document.createElement('div');
-      townFrame.style.cssText = 'position: relative; width: 120px; height: 120px; flex-shrink: 0; background-image: url(assets/images/ui/frame-round-blue.png); background-size: 100% 100%; background-position: center; background-repeat: no-repeat; display: flex; align-items: center; justify-content: center;';
+      townFrame.className = 'hud-medal';
+      townFrame.style.cssText = 'position: relative; width: 120px; height: 120px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;';
       
       const townIcon = document.createElement('img');
       townIcon.src = 'assets/images/items/town.png';
@@ -6192,14 +6141,12 @@ export class WaveSystem {
       statsContainer.appendChild(statItemsContainer);
       
       // Total earned section at bottom
-      // Aspect ratio: 721px width / 337px height ≈ 2.14:1
       const totalEarnedSection = document.createElement('div');
       totalEarnedSection.className = 'wave-complete-total-earned';
       totalEarnedSection.style.cssText = 'position: relative; width: 100%; max-width: 365px;';
       
-      // Background image - maintain aspect ratio (721:337)
       const totalEarnedBg = document.createElement('div');
-      totalEarnedBg.style.cssText = 'position: relative; width: 100%; padding: 0; box-sizing: border-box; background-image: url(assets/images/ui/total_earned.png); background-size: contain; background-position: center; background-repeat: no-repeat; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 12px; aspect-ratio: 721 / 337;';
+      totalEarnedBg.className = 'hud-card hud-card--green hud-card--feature hud-total-earned';
       
       // Money icon
       const totalEarnedIcon = document.createElement('img');
@@ -6245,7 +6192,7 @@ export class WaveSystem {
         continueBtn.id = 'continueBtn';
       }
       continueBtn.textContent = 'Collect';
-      continueBtn.className = 'choice-btn cta-button';
+      continueBtn.className = 'choice-btn cta-button cta-yellow';
       continueBtn.style.width = 'auto';
       continueBtn.style.minWidth = 'auto';
       continueBtn.style.maxWidth = 'none';

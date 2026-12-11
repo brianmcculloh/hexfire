@@ -942,7 +942,7 @@ export const HERO_PATTERNS = {
         complete: 'You saved my nest! But... who are you?' 
       },
       { 
-        placement: 'I still need help, if you can. The <span class="text-grove">Grove</span> where I live is still under attack!', 
+        placement: 'I still need help! The <span class="text-grove">Grove</span> where I live is under attack!', 
         complete: 'The way you fend off the flames... I\'ve never seen anyone so good at it!' 
       },
       { 

@@ -12,10 +12,78 @@ import { aggregateRunStatsForWaveGroup } from '../systems/runStatsSystem.js';
 import { createMapStarRatingElement, getGroupStarResult, getWaveStarResultsForGroup } from '../systems/starSystem.js';
 import { assetUrl } from './assetUrl.js';
 import { areHexalonSamplesUnlocked } from '../systems/hexalonSampleSystem.js';
-import { closeModalOverlay, crossfadeModalOverlays, playModalEnterAnimation } from './modal.js';
+import {
+  closeModalOverlay,
+  crossfadeModalOverlays,
+  playModalEnterAnimation,
+  prefersReducedModalMotion,
+} from './modal.js';
 import { mountInfoScreenHero } from './infoScreenHero.js';
+import {
+  MAP_FX_CURRENT_SCALE,
+  MAP_FX_ENTER_BASE_MS,
+  MAP_FX_ENTER_STAGGER_MS,
+  syncMapProgressionFx,
+} from './mapProgressionFx.js';
 
 const PERFECT_ICON_SRC = 'assets/images/misc/perfect.png';
+
+/** Keep in sync with mpHeroDuel / mpBossDuel / mpClashFlash (3.6s cycle). */
+const GATE_DUEL_PERIOD_MS = 3600;
+/** Crossfade dual GO layers (front/back) during mpHeroDuel clash — see style.css. */
+const GATE_DUEL_LAYER_FROM_MS = GATE_DUEL_PERIOD_MS * 0.52;
+/** End crossfade 450ms before the original 93% mark. */
+const GATE_DUEL_LAYER_TO_MS = GATE_DUEL_PERIOD_MS * 0.93 - 450;
+
+/** @type {Record<string, number> | null} */
+let gateDuelLayerTimers = null;
+
+function clearGateDuelLayerTimers() {
+  if (!gateDuelLayerTimers) return;
+  for (const id of Object.values(gateDuelLayerTimers)) clearTimeout(id);
+  gateDuelLayerTimers = null;
+}
+
+function resetGateDuelFrontLayer() {
+  clearGateDuelLayerTimers();
+  document.querySelectorAll('.map-progression-duel-clash').forEach((el) => {
+    el.classList.remove('map-progression-duel-clash');
+  });
+}
+
+/**
+ * Crossfade the high-z GO emblem out and the low-z copy in (portraits stay between them).
+ * @param {HTMLElement} cell
+ */
+function scheduleGateDuelGoCrossfade(cell) {
+  clearGateDuelLayerTimers();
+  const clashOn = window.setTimeout(() => {
+    cell.classList.add('map-progression-duel-clash');
+  }, GATE_DUEL_LAYER_FROM_MS);
+  const clashOff = window.setTimeout(() => {
+    cell.classList.remove('map-progression-duel-clash');
+  }, GATE_DUEL_LAYER_TO_MS);
+  gateDuelLayerTimers = { clashOn, clashOff };
+}
+
+/**
+ * @param {HTMLElement} grid
+ */
+function wireGateDuelFrontLayer(grid) {
+  if (grid.dataset.gateDuelLayerBound === '1') return;
+  grid.dataset.gateDuelLayerBound = '1';
+
+  const onDuelIteration = (e) => {
+    if (e.animationName !== 'mpHeroDuel') return;
+    const hero = e.target;
+    if (!(hero instanceof HTMLElement) || !hero.classList.contains('map-progression-hero')) return;
+    const cell = hero.closest('.map-progression-cell--gate-target');
+    if (cell) scheduleGateDuelGoCrossfade(cell);
+  };
+
+  grid.addEventListener('animationstart', onDuelIteration);
+  grid.addEventListener('animationiteration', onDuelIteration);
+}
 
 /**
  * Compact star glyphs for realm-map tooltips, with the Perfect medal on the left when earned.
@@ -96,6 +164,8 @@ let mapProgressionMode = 'review';
 let mapProgressionGateCallback = null;
 /** True when the review map opened over an already-paused game (between waves or manual pause). */
 let wasGamePausedBeforeMapReview = false;
+/** Clears the entrance build class once the last realm has landed. */
+let mapEnterTimer = 0;
 
 function escapeHtml(str) {
   if (str == null) return '';
@@ -327,21 +397,30 @@ export function shouldShowMapProgressionGate(gameState) {
  */
 function buildMapCells(grid, maps, mode, gameState) {
   grid.innerHTML = '';
+  grid.style.setProperty('--mp-current-scale', String(MAP_FX_CURRENT_SCALE));
   const fragment = document.createDocumentFragment();
 
-  for (const { group, state } of maps) {
+  maps.forEach(({ group, state }, index) => {
     const cell = document.createElement('div');
     cell.className = `map-progression-cell map-progression-cell--${state}`;
     cell.dataset.group = String(group);
     cell.dataset.state = state;
+    cell.style.setProperty('--mp-delay', `${MAP_FX_ENTER_BASE_MS + index * MAP_FX_ENTER_STAGGER_MS}ms`);
+    cell.style.setProperty('--mp-glint', `${(-Math.random() * 11).toFixed(2)}s`);
 
     const name = document.createElement('div');
     name.className = 'map-progression-name';
-    name.textContent = state === 'locked' ? '???' : getWaveGroupName(group);
+    const plate = document.createElement('span');
+    plate.className = 'map-progression-name-plate';
+    plate.textContent = state === 'locked' ? '???' : getWaveGroupName(group);
+    name.appendChild(plate);
     cell.appendChild(name);
 
     const hexWrap = document.createElement('div');
     hexWrap.className = 'map-progression-hex-wrap';
+
+    const hexBody = document.createElement('div');
+    hexBody.className = 'map-progression-hex-body';
 
     const hex = document.createElement('div');
     hex.className = 'map-progression-hex';
@@ -372,7 +451,9 @@ function buildMapCells(grid, maps, mode, gameState) {
       hex.appendChild(bg);
     }
 
-    hexWrap.appendChild(hex);
+    hexBody.appendChild(hex);
+    hexBody.insertAdjacentHTML('beforeend', buildHexFrameSvg(state));
+    hexWrap.appendChild(hexBody);
 
     if (!isMystery) {
       const characters = document.createElement('div');
@@ -389,6 +470,13 @@ function buildMapCells(grid, maps, mode, gameState) {
         hero.src = `${MAP_PROGRESSION_HERO_BASE}hero1.png`;
       };
       characters.appendChild(hero);
+
+      if (state === 'current') {
+        const clash = document.createElement('span');
+        clash.className = 'map-progression-clash';
+        clash.setAttribute('aria-hidden', 'true');
+        characters.appendChild(clash);
+      }
 
       const survivalGroup = Math.max(1, Math.floor(Number(CONFIG.FINAL_SURVIVAL_WAVE_GROUP)) || 30);
       const boss = document.createElement('img');
@@ -420,19 +508,142 @@ function buildMapCells(grid, maps, mode, gameState) {
       cell.classList.add('map-progression-cell--gate-target');
       cell.setAttribute('role', 'button');
       cell.setAttribute('aria-label', `Begin ${getWaveGroupName(group)}`);
-      const goLabel = document.createElement('span');
-      goLabel.className = 'map-progression-go save-slot-btn cta-button cta-lime';
-      goLabel.innerHTML =
-        '<img src="assets/images/ui/icon-load.png" alt="" class="save-slot-icon" />';
-      goLabel.setAttribute('aria-hidden', 'true');
-      hexWrap.appendChild(goLabel);
+      const goBack = document.createElement('span');
+      goBack.className = 'map-progression-go map-progression-go--back';
+      goBack.innerHTML = buildGateGoEmblemHtml('Back');
+      goBack.setAttribute('aria-hidden', 'true');
+
+      const goFront = document.createElement('span');
+      goFront.className = 'map-progression-go map-progression-go--front';
+      goFront.innerHTML = buildGateGoEmblemHtml('Front');
+      goFront.setAttribute('aria-hidden', 'true');
+
+      hexWrap.appendChild(goBack);
+      hexWrap.appendChild(goFront);
     }
 
     cell.appendChild(hexWrap);
     fragment.appendChild(cell);
-  }
+  });
 
   grid.appendChild(fragment);
+}
+
+/** Flat-top hex points in a 120x104 box, scaled about its center. */
+function goHexPoints(scale) {
+  return [
+    [30, 0],
+    [90, 0],
+    [120, 52],
+    [90, 104],
+    [30, 104],
+    [0, 52],
+  ]
+    .map(([x, y]) => `${(60 + (x - 60) * scale).toFixed(2)},${(52 + (y - 52) * scale).toFixed(2)}`)
+    .join(' ');
+}
+
+/**
+ * Gate-mode "begin this realm" emblem (visual only — the cell is clickable).
+ * @param {'Front' | 'Back'} layerKey Unique SVG def ids when two layers share a hex.
+ */
+function buildGateGoEmblemHtml(layerKey) {
+  const coreId = `mpGoCore${layerKey}`;
+  const sheenId = `mpGoSheen${layerKey}`;
+  const clipId = `mpGoClip${layerKey}`;
+  return (
+    `<svg class="mp-go-emblem" viewBox="-30 -30 180 164" aria-hidden="true" focusable="false">` +
+    `<defs>` +
+    `<linearGradient id="${coreId}" x1="0" y1="0" x2="0" y2="1">` +
+    `<stop offset="0" stop-color="#ffffff"/><stop offset="0.55" stop-color="#fffaf0"/>` +
+    `<stop offset="0.85" stop-color="#ffe1a2"/><stop offset="1" stop-color="#ffb851"/>` +
+    `</linearGradient>` +
+    `<linearGradient id="${sheenId}" x1="0" y1="0" x2="1" y2="0">` +
+    `<stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="0.5" stop-color="#fff" stop-opacity="0.85"/>` +
+    `<stop offset="1" stop-color="#fff" stop-opacity="0"/>` +
+    `</linearGradient>` +
+    `<clipPath id="${clipId}"><polygon points="${goHexPoints(0.74)}"/></clipPath>` +
+    `</defs>` +
+    `<polygon class="mp-go-pulse" points="${goHexPoints(0.8)}"/>` +
+    `<polygon class="mp-go-pulse mp-go-pulse--b" points="${goHexPoints(0.8)}"/>` +
+    `<polygon class="mp-go-orbit" points="${goHexPoints(1)}"/>` +
+    `<polygon class="mp-go-halo" points="${goHexPoints(0.86)}"/>` +
+    `<polygon class="mp-go-core" fill="url(#${coreId})" points="${goHexPoints(0.74)}"/>` +
+    `<g clip-path="url(#${clipId})"><rect class="mp-go-sheen" fill="url(#${sheenId})" x="-40" y="-10" width="34" height="124"/></g>` +
+    `<polygon class="mp-go-facet" points="${goHexPoints(0.6)}"/>` +
+    `<path class="mp-go-chev mp-go-chev--a" d="M44 36 L60 52 L44 68"/>` +
+    `<path class="mp-go-chev mp-go-chev--b" d="M60 36 L76 52 L60 68"/>` +
+    `</svg>`
+  );
+}
+
+const FRAME_W = 185;
+const FRAME_H = 160;
+
+/** Flat-top hex polygon points in the 185x160 frame box, scaled about its center. */
+function frameHexPoints(scale = 1) {
+  const cx = FRAME_W / 2;
+  const cy = FRAME_H / 2;
+  return [
+    [0.25, 0],
+    [0.75, 0],
+    [1, 0.5],
+    [0.75, 1],
+    [0.25, 1],
+    [0, 0.5],
+  ]
+    .map(([u, v]) => `${(cx + (u * FRAME_W - cx) * scale).toFixed(2)},${(cy + (v * FRAME_H - cy) * scale).toFixed(2)}`)
+    .join(' ');
+}
+
+const FRAME_RIM_POINTS = frameHexPoints(1);
+const FRAME_INNER_POINTS = frameHexPoints(0.9);
+
+/** Tiny hex nodes riding each frame vertex. */
+const FRAME_NODE_POINTS = [
+  [0.25, 0],
+  [0.75, 0],
+  [1, 0.5],
+  [0.75, 1],
+  [0.25, 1],
+  [0, 0.5],
+].map(([u, v]) => {
+  const x = u * FRAME_W;
+  const y = v * FRAME_H;
+  const r = 5;
+  return [0, 1, 2, 3, 4, 5]
+    .map((k) => {
+      const a = (k * Math.PI) / 3;
+      return `${(x + r * Math.cos(a)).toFixed(2)},${(y + r * Math.sin(a)).toFixed(2)}`;
+    })
+    .join(' ');
+});
+
+/**
+ * Layered SVG rim for a realm hex: gradient rim, inner facet, vertex nodes and
+ * state-specific light traces that run around the perimeter.
+ * @param {string} state
+ */
+function buildHexFrameSvg(state) {
+  const traces =
+    state === 'current'
+      ? `<polygon class="mpf-trace mpf-trace--a" points="${FRAME_RIM_POINTS}" pathLength="100" />` +
+        `<polygon class="mpf-trace mpf-trace--b" points="${FRAME_RIM_POINTS}" pathLength="100" />`
+      : state === 'beaten' || state === 'next'
+        ? `<polygon class="mpf-trace" points="${FRAME_RIM_POINTS}" pathLength="100" />`
+        : '';
+  const nodes = FRAME_NODE_POINTS.map(
+    (pts, k) => `<polygon class="mpf-node" style="--n:${k}" points="${pts}" />`
+  ).join('');
+  return (
+    `<svg class="map-progression-frame" viewBox="0 0 ${FRAME_W} ${FRAME_H}" aria-hidden="true" focusable="false">` +
+    `<polygon class="mpf-inner" points="${FRAME_INNER_POINTS}" />` +
+    `<polygon class="mpf-rim-glow" points="${FRAME_RIM_POINTS}" />` +
+    `<polygon class="mpf-rim" points="${FRAME_RIM_POINTS}" />` +
+    traces +
+    nodes +
+    `</svg>`
+  );
 }
 
 /**
@@ -462,153 +673,6 @@ function scrollGateTargetIntoView(modal) {
   });
 }
 
-/** Flat-top hex vertex offsets from center (matches clip-path proportions). */
-function hexVertexOffsets(w, h) {
-  return [
-    { x: -w * 0.25, y: -h * 0.5 },
-    { x: w * 0.25, y: -h * 0.5 },
-    { x: w * 0.5, y: 0 },
-    { x: w * 0.25, y: h * 0.5 },
-    { x: -w * 0.25, y: h * 0.5 },
-    { x: -w * 0.5, y: 0 },
-  ];
-}
-
-/**
- * @param {number} ox
- * @param {number} oy
- * @param {number} ux
- * @param {number} uy
- * @param {number} ax
- * @param {number} ay
- * @param {number} bx
- * @param {number} by
- * @returns {number | null}
- */
-function raySegmentHit(ox, oy, ux, uy, ax, ay, bx, by) {
-  const sx = bx - ax;
-  const sy = by - ay;
-  const denom = ux * sy - uy * sx;
-  if (Math.abs(denom) < 1e-9) return null;
-  const t = ((ax - ox) * sy - (ay - oy) * sx) / denom;
-  const u = ((ax - ox) * uy - (ay - oy) * ux) / denom;
-  if (t > 1e-3 && u >= 0 && u <= 1) return t;
-  return null;
-}
-
-/**
- * Point where a ray from hex center toward (tx, ty) exits the flat-top hex boundary.
- * @param {number} cx
- * @param {number} cy
- * @param {number} w
- * @param {number} h
- * @param {number} tx
- * @param {number} ty
- */
-function rayHexBoundaryPoint(cx, cy, w, h, tx, ty) {
-  const dx = tx - cx;
-  const dy = ty - cy;
-  const len = Math.hypot(dx, dy);
-  if (len < 1e-6) return { x: cx, y: cy };
-  const ux = dx / len;
-  const uy = dy / len;
-  const verts = hexVertexOffsets(w, h);
-  let bestT = Infinity;
-  let best = null;
-  for (let i = 0; i < 6; i++) {
-    const v0 = verts[i];
-    const v1 = verts[(i + 1) % 6];
-    const ax = cx + v0.x;
-    const ay = cy + v0.y;
-    const bx = cx + v1.x;
-    const by = cy + v1.y;
-    const hit = raySegmentHit(cx, cy, ux, uy, ax, ay, bx, by);
-    if (hit != null && hit < bestT) {
-      bestT = hit;
-      best = { x: cx + ux * hit, y: cy + uy * hit };
-    }
-  }
-  return best || { x: cx + ux * (w * 0.5), y: cy + uy * (h * 0.5) };
-}
-
-/**
- * @param {SVGElement} svg
- * @param {HTMLElement} wrap
- */
-function drawConnectors(svg, wrap) {
-  const grid = wrap.querySelector('.map-progression-grid');
-  if (!grid) return;
-
-  const cells = [...grid.querySelectorAll('.map-progression-cell')];
-  if (cells.length < 2) {
-    svg.innerHTML = '';
-    svg.setAttribute('viewBox', '0 0 0 0');
-    return;
-  }
-
-  const gridRect = grid.getBoundingClientRect();
-  const width = Math.max(1, grid.offsetWidth);
-  const height = Math.max(1, grid.offsetHeight);
-
-  svg.style.left = `${grid.offsetLeft}px`;
-  svg.style.top = `${grid.offsetTop}px`;
-  svg.style.width = `${width}px`;
-  svg.style.height = `${height}px`;
-  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-  svg.setAttribute('width', String(width));
-  svg.setAttribute('height', String(height));
-
-  const layouts = cells.map((cell) => {
-    const hex = cell.querySelector('.map-progression-hex');
-    if (!hex) return null;
-    const rect = hex.getBoundingClientRect();
-    const w = rect.width;
-    const h = rect.height;
-    if (w < 1 || h < 1) return null;
-    return {
-      w,
-      h,
-      cx: rect.left - gridRect.left + w / 2,
-      cy: rect.top - gridRect.top + h / 2,
-      rowTop: cell.offsetTop,
-    };
-  });
-
-  const gapInset = 4;
-  const segments = [];
-  for (let i = 0; i < layouts.length - 1; i++) {
-    const a = layouts[i];
-    const b = layouts[i + 1];
-    if (!a || !b || a.rowTop !== b.rowTop) continue;
-
-    const start = rayHexBoundaryPoint(a.cx, a.cy, a.w, a.h, b.cx, b.cy);
-    const end = rayHexBoundaryPoint(b.cx, b.cy, b.w, b.h, a.cx, a.cy);
-
-    let x1 = start.x;
-    let y1 = start.y;
-    let x2 = end.x;
-    let y2 = end.y;
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const segLen = Math.hypot(dx, dy);
-    if (segLen > gapInset * 2) {
-      const inset = gapInset / segLen;
-      x1 += dx * inset;
-      y1 += dy * inset;
-      x2 -= dx * inset;
-      y2 -= dy * inset;
-    }
-
-    segments.push(
-      `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" />`
-    );
-  }
-  svg.innerHTML = segments.join('');
-}
-
-/**
- * @param {import('../main.js').GameState | null | undefined} gameState
- */
 /**
  * @param {import('../main.js').GameState | null | undefined} gameState
  * @param {MapProgressionMode} [mode]
@@ -616,19 +680,31 @@ function drawConnectors(svg, wrap) {
 export function renderMapProgression(gameState, mode = mapProgressionMode) {
   const modal = document.getElementById('mapProgressionModal');
   const grid = modal?.querySelector('.map-progression-grid');
-  const svg = modal?.querySelector('.map-progression-connectors');
-  const wrap = modal?.querySelector('.map-progression-grid-wrap');
-  if (!grid || !svg || !wrap) return;
+  if (!grid) return;
 
   const maps = getProgressionSlice(gameState);
+  resetGateDuelFrontLayer();
   buildMapCells(grid, maps, mode, gameState);
+  if (mode === 'gate' && !prefersReducedModalMotion()) {
+    wireGateDuelFrontLayer(grid);
+  }
 
-  requestAnimationFrame(() => {
+  const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
+  grid.classList.remove('mp-enter');
+  clearTimeout(mapEnterTimer);
+  if (!reduceMotion) {
+    void grid.offsetWidth;
+    grid.classList.add('mp-enter');
+    const total = MAP_FX_ENTER_BASE_MS + maps.length * MAP_FX_ENTER_STAGGER_MS + 1400;
+    mapEnterTimer = setTimeout(() => grid.classList.remove('mp-enter'), total);
+  }
+  syncMapProgressionFx(grid, { enter: true, playRealmCurrentSfx: mode === 'gate' });
+
+  if (mode === 'gate') {
     requestAnimationFrame(() => {
-      drawConnectors(svg, wrap);
-      if (mode === 'gate') scrollGateTargetIntoView(modal);
+      requestAnimationFrame(() => scrollGateTargetIntoView(modal));
     });
-  });
+  }
 }
 
 /**
@@ -642,28 +718,35 @@ function wireMapProgressionCellHover(grid, getGameState) {
   let activeCell = null;
 
   grid.addEventListener('mouseover', (e) => {
-    const gameState = getGameState();
-    const tooltip = gameState?.inputHandler?.tooltipSystem;
-    if (!tooltip) return;
-
     const cell = e.target.closest?.('.map-progression-cell');
     if (!cell || !grid.contains(cell)) return;
 
     if (cell === activeCell) {
-      tooltip.updateMousePosition?.(e.clientX, e.clientY);
+      getGameState()?.inputHandler?.tooltipSystem?.updateMousePosition?.(e.clientX, e.clientY);
       return;
     }
 
-    const group = Math.max(1, Math.floor(Number(cell.dataset.group)) || 1);
+    activeCell = cell;
     const state = cell.dataset.state || 'beaten';
-    const mapName = state === 'locked' ? '???' : getWaveGroupName(group);
-    const html = buildMapProgressionTooltipHtml(group, mapName, state, gameState);
-    tooltip.show(html, e.clientX, e.clientY, { allowInTutorial: true });
+    if (state === 'beaten' || state === 'current') {
+      window.AudioManager?.playSFX?.('hover2');
+    }
+    if (state === 'current') {
+      window.AudioManager?.playSFX?.('realm_current');
+    }
+
+    const gameState = getGameState();
+    const tooltip = gameState?.inputHandler?.tooltipSystem;
+    if (tooltip) {
+      const group = Math.max(1, Math.floor(Number(cell.dataset.group)) || 1);
+      const mapName = state === 'locked' ? '???' : getWaveGroupName(group);
+      const html = buildMapProgressionTooltipHtml(group, mapName, state, gameState);
+      tooltip.show(html, e.clientX, e.clientY, { allowInTutorial: true });
+    }
     grid.querySelectorAll('.map-progression-cell.is-hovered').forEach(el => {
       el.classList.remove('is-hovered');
     });
     cell.classList.add('is-hovered');
-    activeCell = cell;
   });
 
   grid.addEventListener('mousemove', (e) => {
@@ -781,6 +864,7 @@ export function closeMapProgressionModal(onDone) {
     onDone?.();
     return;
   }
+  resetGateDuelFrontLayer();
   const closingReview = mapProgressionMode !== 'gate';
   const gs = window.gameState;
   gs?.inputHandler?.tooltipSystem?.hide?.();
@@ -820,8 +904,6 @@ export function wireMapProgressionModal(gameState, bindTooltip) {
   const closeBtn = document.getElementById('closeMapProgressionBtn');
   const minimapWrapper = document.querySelector('.minimap-wrapper');
   const minimapContainer = document.getElementById('minimapContainer');
-  const wrap = modal?.querySelector('.map-progression-grid-wrap');
-  const svg = modal?.querySelector('.map-progression-connectors');
   const grid = modal?.querySelector('.map-progression-grid');
 
   wireMapProgressionCellHover(grid, () => gameState || window.gameState);
@@ -893,7 +975,7 @@ export function wireMapProgressionModal(gameState, bindTooltip) {
     }
 
     clickTarget.addEventListener('click', (e) => {
-      if (e.target.closest?.('#minimapZoomControls, #waterPowerToggleBtn, .water-power-legend__not-scale')) return;
+      if (e.target.closest?.('#minimapZoomInBtn, #minimapZoomOutBtn, #waterPowerToggleBtn, .water-power-legend__not-scale')) return;
       e.stopPropagation();
       const gs = gameState || window.gameState;
       if (!gs || gs.scenarioMode) return;
@@ -906,20 +988,4 @@ export function wireMapProgressionModal(gameState, bindTooltip) {
     closeBtn.addEventListener('click', () => closeMapProgressionModal());
   }
 
-  if (modal) {
-    modal.addEventListener('click', (e) => {
-      if (e.target !== modal) return;
-      if (mapProgressionMode === 'gate') return;
-      closeMapProgressionModal();
-    });
-  }
-
-  let resizeTimer = null;
-  window.addEventListener('resize', () => {
-    if (!modal?.classList.contains('active') || !wrap || !svg) return;
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => {
-      drawConnectors(svg, wrap);
-    }, 100);
-  });
 }

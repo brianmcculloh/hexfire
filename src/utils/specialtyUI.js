@@ -340,7 +340,6 @@ export async function tryUnlockSpecialtyLevel(gameState, specialtyId, levelIndex
     confirmText: 'Unlock',
     cancelText: 'Cancel',
     confirmButtonClass: 'cta-lime',
-    confirmButtonIcon: 'assets/images/items/special.png',
   });
 
   if (!confirmed) return;
@@ -465,12 +464,6 @@ export function wireSpecialtyModal(gameState) {
     closeBtn.addEventListener('click', () => closeSpecialtyModal());
   }
 
-  if (modal) {
-    modal.addEventListener('click', (e) => {
-      if (e.target !== modal) return;
-      closeSpecialtyModal();
-    });
-  }
 
   const openFromUi = (e) => {
     e.stopPropagation();

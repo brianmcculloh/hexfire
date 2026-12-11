@@ -1,6 +1,6 @@
 // Main Entry Point - Initializes and starts the game
 
-import { CONFIG, getWaveExtinguishPar, getFireTypeConfig, getSuppressionBombCost, getSuppressionBombTotalUses, getSuppressionBombMaxLevel, clampSuppressionBombLevel, normalizePurchasedSuppressionBombs, getEffectiveSuppressionBombPower, getShieldCost, getShieldHealth, getShieldItemSpriteFilename, clampShieldLevel, getSuppressionBundleItemSpritePath, getLevelThreshold, getLevelTierSpritePath, getTowerUnlockStatus, getPlayerLevel, getTowerPower, getPulsingPower, getPulsingAttackInterval, getRainPower, getBomberPower, getBomberAttackInterval, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, addPlayerScore, getPowerUpGraphicFilename, getPermanentPowerUpShopPurchaseCost, getPermanentPowerUpShopCostIncrease, getPowerUpShopPurchases, getMovementTokenShopCost, getPartsVoucherShopCost, getUpgradePlanShopCost, getTownUpgradeShopCost, getTowerRepairShopCost, getTowerSellbackShopCost, getEscalatingShopBulkCost, getShieldShopCost, getSuppressionBombShopCost, getEmpShopCost, getHexelixirShopCost, getSuppressionBundleShopCost, pickRandomSuppressionBundleLevel, getShieldPurchasesForLevel, getSuppressionBombPurchasesForLevel, getEmpPurchasesForRun, getHexelixirPurchasesForRun, getTimepiecePurchasesForRun, getTimepieceShopCost, getTotalSuppressionBombUnitsPurchased, getTowerShopCost, getTowerPurchasesForType, getTowerBaseShopCost, getArtifactById, isTowerRepairShopUnlocked, getWaveGroupName, formatActiveWaveTimerText, formatClockMinutesSeconds, formatWaveGroupSlotDisplay, formatPowerUpStackEffectSummary, getPermanentPowerUpDescription, getTempPowerUpDescription, resolveWaterTankTypeIdFromPoolRow, isWaterTankTypeAvailable, getSentinelTurretSizeMultiplier, getPerimeterTurretSizeMultiplier, getPerimeterTurretOffsetPx, getChargeTurretHeightMultiplier, getChargeTurretAspectRatio, getChargeTurretOffsetPx, getHealthBarFillColor, applyCurrencyGainBonuses, formatWaterDamageRate, getTowerSuperchargedAttrs, getTowerReachedSuperchargeLevelAttrs, canTowerBeUpgraded, getHeroBlessingVisualTargets, isItemHeroBlessedVisually, getHeroBlessingEnhancementTooltipHtmlForItem } from './config.js';
+import { CONFIG, getWaveExtinguishPar, getFireTypeConfig, getSuppressionBombCost, getSuppressionBombTotalUses, getSuppressionBombMaxLevel, clampSuppressionBombLevel, normalizePurchasedSuppressionBombs, getEffectiveSuppressionBombPower, getShieldCost, getShieldHealth, getShieldItemSpriteFilename, clampShieldLevel, getSuppressionBundleItemSpritePath, getLevelThreshold, getLevelTierSpritePath, getTowerUnlockStatus, getPlayerLevel, getTowerPower, getPulsingPower, getPulsingAttackInterval, getRainPower, getBomberPower, getBomberAttackInterval, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, addPlayerScore, getPowerUpGraphicFilename, getPermanentPowerUpShopPurchaseCost, getPermanentPowerUpShopCostIncrease, getPowerUpShopPurchases, getMovementTokenShopCost, getPartsVoucherShopCost, getUpgradePlanShopCost, getTownUpgradeShopCost, getTowerRepairShopCost, getTowerSellbackShopCost, getEscalatingShopBulkCost, getShieldShopCost, getSuppressionBombShopCost, getEmpShopCost, getHexelixirShopCost, getSuppressionBundleShopCost, pickRandomSuppressionBundleLevel, getShieldPurchasesForLevel, getSuppressionBombPurchasesForLevel, getEmpPurchasesForRun, getHexelixirPurchasesForRun, getTimepiecePurchasesForRun, getTimepieceShopCost, getTotalSuppressionBombUnitsPurchased, getTowerShopCost, getTowerPurchasesForType, getTowerBaseShopCost, getArtifactById, isTowerRepairShopUnlocked, getWaveGroupName, formatActiveWaveTimerText, formatClockMinutesSeconds, formatWaveGroupSlotDisplay, formatPowerUpStackEffectSummary, getPermanentPowerUpDescription, getTempPowerUpDescription, resolveWaterTankTypeIdFromPoolRow, getWeightedRewardPoolEntryWeight, isWaterTankTypeAvailable, getSentinelTurretSizeMultiplier, getPerimeterTurretSizeMultiplier, getPerimeterTurretOffsetPx, getChargeTurretHeightMultiplier, getChargeTurretAspectRatio, getChargeTurretOffsetPx, getHealthBarFillColor, applyCurrencyGainBonuses, formatWaterDamageRate, getTowerSuperchargedAttrs, getTowerReachedSuperchargeLevelAttrs, canTowerBeUpgraded, getHeroBlessingVisualTargets, isItemHeroBlessedVisually, getHeroBlessingEnhancementTooltipHtmlForItem } from './config.js';
 import { filterWeightedRewardPool } from './utils/rewardPoolUnlocks.js';
 import { setAttrIfChanged, setHiddenIfChanged, setTextIfChanged } from './utils/domWrite.js';
 import {
@@ -15,7 +15,9 @@ import {
   STORY_PANEL_FADE_IN_MS,
   STORY_PANEL_FADE_OUT_MS,
   prefersReducedModalMotion,
+  MODAL_TRANSITION_MS,
 } from './utils/modal.js';
+import { tutorialPointerArrowOuterHtml } from './utils/tutorialPointerArrow.js';
 import { SCENARIOS, getAllScenarioNames, getScenarioByName } from './scenarios.js';
 import { TUTORIAL_CONFIG, TUTORIAL_STEPS, TUTORIAL_LIGHTNING_HEX, TUTORIAL_TOWER_PLACEMENT_HEX, TUTORIAL_STEP9_INITIAL_PLACEMENT_HEX, TUTORIAL_STEP9_MOVE_TO_HEX, TUTORIAL_STEP9_PLACEMENT_HEX, TUTORIAL_FIRE_SPAWNER_HEX, TUTORIAL_STEP9_DIRECTION_TOWARD_SPAWNER, TUTORIAL_STEP13_PATH_HEX, TUTORIAL_STEP13_DIRECTION_ALONG_PATH, TUTORIAL_STEP13_SPAWNER_ADJACENT_HEXES, TUTORIAL_STEP13_RIGHT_EDGE_HEXES, TUTORIAL_WATER_TANK_HEX, TUTORIAL_STEP26_DIRECTION_TOWARD_WATER_TANK, TUTORIAL_STEP27_SPAWNER_RING_FIRE_HEXES, TUTORIAL_GROVE_PATH_FIRE_HEX, TUTORIAL_GROVE_FIRE_HEX, TUTORIAL_GROVE_HEX, TUTORIAL_GROVE_LEFT_HEX, TUTORIAL_GROVE_JET_DIRECTION, TUTORIAL_BOMB_CLUSTER_CENTER, TUTORIAL_BOMB_PLACEMENT_HEX, TUTORIAL_BOMB_GIFT_HEX, TUTORIAL_BOMB_FIRE_HEXES, TUTORIAL_BOMB_FIRE_HEXES_IN_BLAST, getTutorialStep, formatTutorialSpeechHtml } from './tutorial.js';
 import { GridSystem } from './systems/gridSystem.js';
@@ -74,8 +76,8 @@ import { Renderer } from './utils/renderer.js';
 import './utils/fireStylesDev.js'; // Dev-only fire style picker — remove with its file + #settingFireStyle row
 import { InputHandler, CURSOR_DEFAULT, CURSOR_DRAG, CURSOR_PLUS, CURSOR_X, setBodyCursor } from './utils/inputHandler.js';
 import { NotificationSystem, normalizeNotificationLevel, showActionToast } from './utils/notifications.js';
-import { normalizeTooltipLevel, shopOriginalCostNote, shopPriceLockedNote } from './utils/tooltip.js';
-import { saveGame, loadGame, renameSave, deleteSave, hasSaveData, getSaveInfo, getMostRecentSaveSlot, warmSaveListSummaries, applyLoadedState, repairStoredSave, stripDungeonEntrancesFromStoredSave, saveTutorialState, loadTutorialState, clearTutorialState, formatTimestamp } from './utils/saveLoad.js';
+import { getTooltipLevel, normalizeTooltipLevel, shopOriginalCostNote, shopPriceLockedNote } from './utils/tooltip.js';
+import { saveGame, loadGame, renameSave, deleteSave, hasSaveData, getSaveInfo, getMostRecentSaveSlot, warmSaveListSummaries, applyLoadedState, repairStoredSave, stripDungeonEntrancesFromStoredSave, saveTutorialState, loadTutorialState, clearTutorialState, formatTimestamp, MAX_MANUAL_SAVE_SLOTS } from './utils/saveLoad.js';
 import { setLocalStorageItemWithRetry, trimLeaderboard, trimRunHistory } from './utils/localStorageQuota.js';
 import {
   submitFeedbackReport,
@@ -110,7 +112,12 @@ import {
 } from './systems/runStatsSystem.js';
 import { buildRunHighlightsHtml, collectRunHighlights, playRunHighlightsReveal } from './utils/runHighlights.js';
 import { cancelMomentReel, playMomentReel, resetRunMoments } from './utils/runMoments.js';
-import { debugUnlockRandomAchievement, openAchievementsModal, resetAchievements } from './systems/achievementSystem.js';
+import {
+  debugUnlockRandomAchievement,
+  openAchievementsModal,
+  resetAchievements,
+  wireAchievementsModal,
+} from './systems/achievementSystem.js';
 import {
   getPerfectWaveCount,
   getStarRatingHudTooltipHtml,
@@ -152,6 +159,7 @@ import { setStoryVortexFxActive } from './utils/storyVortexFx.js';
 import { initMenuHexLattice } from './utils/menuHexLattice.js';
 import { setStorySpawnerFxActive } from './utils/storySpawnerFx.js';
 import { setStoryCollectiblesFxActive } from './utils/storyCollectiblesFx.js';
+import { initStoryChronicle, setStoryChronicleChapter } from './utils/storyChronicle.js';
 import { axialToPixel, pixelToAxial } from './utils/hexMath.js';
 import { assetUrl } from './utils/assetUrl.js';
 import { getTempPowerUpTimeReference } from './utils/tempPowerUpClock.js';
@@ -211,6 +219,7 @@ import {
   weeklyRunSeed,
 } from './utils/rng.js';
 import { sanitizeDisplayName, getOrCreatePlayerId } from './utils/platform.js';
+import { setChevronButtonLabel } from './utils/buttonChevron.js';
 
 // Align :root --cursor-* and html/body with inputHandler's absolute cursor URLs (CSS-only :root uses stylesheet-relative urls and often falls back to the OS cursor).
 (function applyCursorCssVarsFromInputHandler() {
@@ -227,6 +236,8 @@ const UPDATE_LOG_URL = new URL('../update-log.md', import.meta.url).href;
 // Story screen state
 let currentStoryPanel = 1;
 let storyPanelAnimating = false;
+/** True after the first story panel 1 reveal (skip story-screen SFX only that once). */
+let storyFirstPanelRevealDone = false;
 
 // Step 7: track if user has rotated the tower (advance when rotated and facing east)
 let tutorialStep7HasRotated = false;
@@ -1126,12 +1137,12 @@ function init() {
       gameState.waveSystem?.updateClearAllButtonVisibility?.();
       if (gameLoop.isPaused || gameState.isDungeonRewardMode || gameState.isBundleReceiptMode) {
         pauseBtn.className = 'control-btn cta-button cta-green resume-pulse';
-        pauseBtn.innerHTML = '<img src="assets/images/ui/resume.png" alt="Resume" class="control-btn-icon" /> Resume';
+        pauseBtn.textContent = 'Resume';
         pauseBtn.setAttribute('aria-label', 'Resume');
       } else {
         pauseBtn.classList.remove('resume-pulse'); // Remove pulse when not paused
-        pauseBtn.className = 'control-btn cta-button cta-red';
-        pauseBtn.innerHTML = '<img src="assets/images/ui/pause.png" alt="Pause" class="control-btn-icon" /> Pause';
+        pauseBtn.className = 'control-btn cta-button cta-orange';
+        pauseBtn.textContent = 'Pause';
         pauseBtn.setAttribute('aria-label', 'Pause');
       }
     }
@@ -1373,19 +1384,15 @@ function init() {
 
     const instructionDiv = document.createElement('div');
     instructionDiv.id = 'movementInstructions';
+    instructionDiv.className = 'hud-panel hud-instruction-panel';
     instructionDiv.style.cssText = `
       position: absolute;
       bottom: 16px;
       left: 16px;
-      background: url('assets/images/ui/modal6.png') center/100% 100% no-repeat;
       color: white;
-      padding: 24px 32px;
-      border-radius: 12px;
-      border: none;
       z-index: 100000 !important;
       font-size: 16px;
       text-align: center;
-      box-shadow: none;
     `;
     instructionDiv.innerHTML = `
       <div style="margin-bottom: 8px;"><strong>Reposition your towers</strong></div>
@@ -1463,25 +1470,21 @@ function init() {
     hideRepairInstructions();
     const instructionDiv = document.createElement('div');
     instructionDiv.id = 'repairInstructions';
+    instructionDiv.className = 'hud-panel hud-instruction-panel';
     instructionDiv.style.cssText = `
       position: absolute;
       bottom: 16px;
       left: 16px;
-      background: url('assets/images/ui/modal6.png') center/100% 100% no-repeat;
       color: white;
-      padding: 24px 32px;
-      border-radius: 12px;
-      border: none;
       z-index: 100000 !important;
       font-size: 16px;
       text-align: center;
-      box-shadow: none;
     `;
     instructionDiv.innerHTML = `
       <div style="margin-bottom: 8px;"><strong>Click on a tower to repair it</strong></div>
       <div style="font-size: 14px; color: #ccc; margin-bottom: 10px;">Click Done if you are done repairing towers</div>
       <div style="display: flex; justify-content: center; margin-top: 5px;">
-        <button id="doneRepairModalBtn" class="cta-button" style="
+        <button id="doneRepairModalBtn" class="cta-button cta-yellow" style="
           color: white;
           cursor: var(--cursor-default);
         ">Done</button>
@@ -1515,25 +1518,21 @@ function init() {
     hidePartsRecycleInstructions();
     const instructionDiv = document.createElement('div');
     instructionDiv.id = 'partsRecycleInstructions';
+    instructionDiv.className = 'hud-panel hud-instruction-panel';
     instructionDiv.style.cssText = `
       position: absolute;
       bottom: 16px;
       left: 16px;
-      background: url('assets/images/ui/modal6.png') center/100% 100% no-repeat;
       color: white;
-      padding: 24px 32px;
-      border-radius: 12px;
-      border: none;
       z-index: 100000 !important;
       font-size: 16px;
       text-align: center;
-      box-shadow: none;
     `;
     instructionDiv.innerHTML = `
       <div style="margin-bottom: 8px;"><strong>Click on a broken tower to recycle it</strong></div>
       <div style="font-size: 14px; color: #ccc; margin-bottom: 10px;">Click Done if you are done recycling towers</div>
       <div style="display: flex; justify-content: center; margin-top: 5px;">
-        <button id="donePartsRecycleModalBtn" class="cta-button" style="
+        <button id="donePartsRecycleModalBtn" class="cta-button cta-yellow" style="
           color: white;
           cursor: var(--cursor-default);
         ">Done</button>
@@ -2058,6 +2057,14 @@ function init() {
     // Tutorial complete (past last step) - allow all interactions
     if (stepIndex >= TUTORIAL_STEPS.length) return;
     const step = getTutorialStep(stepIndex);
+    const dismissBtn = tutorialDismissButtonFromEvent(e);
+    if (
+      dismissBtn &&
+      ((dismissBtn.id === 'tutorialContinueBtn' && step?.centered) ||
+        (dismissBtn.id === 'tutorialArrowContinueBtn' && step?.buttonText))
+    ) {
+      return;
+    }
     // Always allow restart and exit tutorial buttons
     if (target.closest('#tutorialStartOverBtn') || target.closest('#exitTutorialBtn')) {
       return; // Allow through
@@ -2616,43 +2623,6 @@ function init() {
       gameState.tutorialJustAdvancedFromCanvas = false; // Clear in case it was set by prior rotation/placement
       return; // Allow through - advancement handled by inputHandler
     }
-    // Allow tutorial Continue button (centered-bubble steps)
-    if (step && step.centered && target.closest('#tutorialContinueBtn')) {
-      if (e.type === 'click') {
-        setTutorialProgress(stepIndex + 1);
-        saveTutorialState(gameState);
-        // Last step (Finish): exit tutorial and transition to standard gameplay
-        if (stepIndex + 1 >= TUTORIAL_STEPS.length) {
-          setTutorialCompleted();
-          void exitTutorialMode();
-          return;
-        }
-        requestAnimationFrame(() => updateTutorialArrow());
-      }
-      return; // Allow through
-    }
-    // Allow tutorial arrow bubble Continue button (target/targetHex steps with buttonText)
-    if (step && step.buttonText && target.closest('#tutorialArrowContinueBtn')) {
-      if (e.type === 'click') {
-        // Step 2: trigger lightning strike at tutorial hex before advancing
-        if (stepIndex === 1 && gameState.fireSystem && gameState.gridSystem) {
-          const hex = gameState.gridSystem.getHex(TUTORIAL_LIGHTNING_HEX.q, TUTORIAL_LIGHTNING_HEX.r);
-          if (hex && !hex.isBurning && !hex.hasFireSpawner) {
-            gameState.fireSystem.igniteHex(TUTORIAL_LIGHTNING_HEX.q, TUTORIAL_LIGHTNING_HEX.r, CONFIG.FIRE_TYPE_CINDER, true);
-          }
-        }
-        // Shield lesson Next: start the grove lightning that used to follow the water tank.
-        if (stepIndex === 28) {
-          beginTutorialGroveFireSequence();
-          return;
-        }
-        // Step 11: do NOT resume when advancing to step 12 (keep paused so Resume button is visible for step 12)
-        setTutorialProgress(stepIndex + 1);
-        saveTutorialState(gameState);
-        requestAnimationFrame(() => updateTutorialArrow());
-      }
-      return; // Allow through
-    }
     // Block all other interactions - show notification near click (only on click, not mousedown)
     // Don't show when: (a) step allows canvas, or (b) canvas click just advanced the step (mousedown did rotation/placement,
     // so the ensuing click would wrongly show "follow tutorial" - use flag set by checkTutorial*Advance)
@@ -2666,9 +2636,34 @@ function init() {
       gameState.tutorialJustAdvancedFromCanvas = false;
     }
     if (e.type === 'click' && !suppressNotification) showTutorialBlockedNotification(e.clientX, e.clientY);
-    e.preventDefault();
-    e.stopPropagation();
+    if (e.type === 'click' || e.type === 'mousedown') {
+      e.preventDefault();
+      e.stopPropagation();
+    }
   }
+
+  let tutorialDismissPointerDownId = null;
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!gameState.tutorialMode || e.button !== 0) return;
+      tutorialDismissPointerDownId = tutorialDismissButtonAtPoint(e.clientX, e.clientY)?.id || null;
+    },
+    true
+  );
+  document.addEventListener(
+    'pointerup',
+    (e) => {
+      if (!gameState.tutorialMode || e.button !== 0) return;
+      const downId = tutorialDismissPointerDownId;
+      tutorialDismissPointerDownId = null;
+      const upBtn = tutorialDismissButtonAtPoint(e.clientX, e.clientY);
+      if (!downId || upBtn?.id !== downId) return;
+      advanceTutorialSpeechDismiss(downId);
+    },
+    true
+  );
+
   document.addEventListener('click', handleTutorialInputBlock, true);
   document.addEventListener('mousedown', handleTutorialInputBlock, true);
   document.addEventListener('keydown', (e) => {
@@ -2951,6 +2946,32 @@ function snapMapZoomLevel(zoom) {
   return levels[bestIdx];
 }
 
+let minimapZoomValueHideTimer = null;
+let minimapZoomValueFadeTimer = null;
+
+/**
+ * Briefly show the minimap zoom percentage (after ± button clicks).
+ * @param {string} label
+ */
+function flashMinimapZoomValue(label) {
+  const valueEl = document.getElementById('minimapZoomValue');
+  if (!valueEl) return;
+  valueEl.textContent = label;
+  valueEl.hidden = false;
+  valueEl.classList.remove('is-fading');
+  valueEl.classList.add('is-visible');
+  if (minimapZoomValueHideTimer != null) clearTimeout(minimapZoomValueHideTimer);
+  if (minimapZoomValueFadeTimer != null) clearTimeout(minimapZoomValueFadeTimer);
+  minimapZoomValueHideTimer = setTimeout(() => {
+    valueEl.classList.add('is-fading');
+    valueEl.classList.remove('is-visible');
+    minimapZoomValueFadeTimer = setTimeout(() => {
+      valueEl.hidden = true;
+      valueEl.classList.remove('is-fading');
+    }, 400);
+  }, 2000);
+}
+
 /**
  * Sync the on-map zoom controls to CONFIG.MAP_ZOOM.
  */
@@ -2960,7 +2981,7 @@ function updateMapZoomSettingsUI() {
   const idx = Math.max(0, levels.indexOf(z));
   const label = `${Math.round(z * 100)}%`;
   const valueEl = document.getElementById('minimapZoomValue');
-  if (valueEl) valueEl.textContent = label;
+  if (valueEl && valueEl.hidden) valueEl.textContent = label;
   const zoomIn = document.getElementById('minimapZoomInBtn');
   const zoomOut = document.getElementById('minimapZoomOutBtn');
   const setZoomBtnDisabled = (btn, disabled) => {
@@ -3203,7 +3224,7 @@ function pickTopmostShortcutPanel(panels) {
 }
 
 /**
- * Manual save slot (0–9) written during this page session.
+ * Manual save slot written during this page session.
  * Autosave is never a quick-save target and is never overwritten by F6.
  * Cleared on new game, load, and when that slot is deleted.
  */
@@ -3211,7 +3232,7 @@ let sessionManualSaveSlot = null;
 /**
  * Save last loaded this session.
  * `undefined` = nothing loaded yet (F9 uses the autosave).
- * `null` = autosave. `0–9` = that manual slot.
+ * `null` = autosave; number = that manual slot index.
  */
 let sessionLoadedFromSlot = undefined;
 /** When true, closing the save modal should unpause gameplay (opened via F6, not the menu). */
@@ -3219,7 +3240,7 @@ let saveModalResumeOnClose = false;
 let quickSlotShortcutBusy = false;
 
 function noteSessionManualSaveSlot(slot) {
-  if (Number.isInteger(slot) && slot >= 0 && slot < 10) {
+  if (Number.isInteger(slot) && slot >= 0 && slot < MAX_MANUAL_SAVE_SLOTS) {
     sessionManualSaveSlot = slot;
   }
 }
@@ -3346,7 +3367,6 @@ async function handleQuickSaveShortcut() {
       confirmText: 'Quick Save',
       cancelText: 'Cancel',
       confirmButtonClass: 'cta-lime',
-      confirmButtonIcon: 'assets/images/ui/icon-save.png',
     });
     if (!confirmed) {
       resumeAfterQuickSave(splashOpen);
@@ -3429,7 +3449,6 @@ async function handleQuickLoadShortcut() {
       confirmText: 'Quick Load',
       cancelText: 'Cancel',
       confirmButtonClass: 'cta-lime',
-      confirmButtonIcon: 'assets/images/ui/icon-load.png',
     });
     if (!confirmed) {
       resumeAfterQuickSave(splashOpen);
@@ -3491,6 +3510,14 @@ const WATER_POWER_TOGGLE_TOOLTIP_HTML =
   '<div style="color: #FFFFFF; font-size: 13px; line-height: 1.5;">Show or hide the water power map. Each hex is shaded by how much water is covering it.</div>' +
   '<div style="display:flex; align-items:center; gap:6px; font-size: 11px; color: #AAAAAA; margin-top: 8px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 8px;">Shortcut <kbd class="hotkey">W</kbd></div>';
 
+const MINIMAP_ZOOM_IN_TOOLTIP_HTML =
+  '<div style="color: #FFFFFF; font-size: 13px; line-height: 1.5;">Zoom in on the map</div>' +
+  '<div style="display:flex; align-items:center; gap:6px; font-size: 11px; color: #AAAAAA; margin-top: 8px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 8px;">Shortcut <kbd class="hotkey">=</kbd></div>';
+
+const MINIMAP_ZOOM_OUT_TOOLTIP_HTML =
+  '<div style="color: #FFFFFF; font-size: 13px; line-height: 1.5;">Zoom out on the map</div>' +
+  '<div style="display:flex; align-items:center; gap:6px; font-size: 11px; color: #AAAAAA; margin-top: 8px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 8px;">Shortcut <kbd class="hotkey">-</kbd></div>';
+
 function setWaterPowerOverlayEnabled(enabled, options = {}) {
   CONFIG.SHOW_WATER_POWER_OVERLAY = !!enabled;
   syncWaterPowerToggleButton();
@@ -3513,6 +3540,75 @@ function isSpeechBubbleControlShown(el) {
   }
   const rect = el.getBoundingClientRect();
   return rect.width > 0 && rect.height > 0;
+}
+
+/** Next under Cheebry: hit target may not be the button when overlays use pointer-events: none. */
+function tutorialDismissButtonAtPoint(clientX, clientY) {
+  if (typeof clientX !== 'number' || typeof clientY !== 'number') return null;
+  const centeredBtn = document.getElementById('tutorialContinueBtn');
+  const arrowBtn = document.getElementById('tutorialArrowContinueBtn');
+  if (typeof document.elementsFromPoint === 'function') {
+    for (const el of document.elementsFromPoint(clientX, clientY)) {
+      if (centeredBtn && el === centeredBtn && isSpeechBubbleControlShown(centeredBtn)) return centeredBtn;
+      if (arrowBtn && el === arrowBtn && isSpeechBubbleControlShown(arrowBtn)) return arrowBtn;
+      if (centeredBtn && el instanceof Element && el.closest?.('#tutorialContinueBtn') === centeredBtn && isSpeechBubbleControlShown(centeredBtn)) {
+        return centeredBtn;
+      }
+      if (arrowBtn && el instanceof Element && el.closest?.('#tutorialArrowContinueBtn') === arrowBtn && isSpeechBubbleControlShown(arrowBtn)) {
+        return arrowBtn;
+      }
+    }
+  }
+  for (const btn of [centeredBtn, arrowBtn]) {
+    if (!btn || !isSpeechBubbleControlShown(btn)) continue;
+    const r = btn.getBoundingClientRect();
+    if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) return btn;
+  }
+  return null;
+}
+
+function tutorialDismissButtonFromEvent(e) {
+  const target = e.target;
+  if (target instanceof Element) {
+    const hit = target.closest?.('#tutorialContinueBtn, #tutorialArrowContinueBtn');
+    if (hit && isSpeechBubbleControlShown(hit)) return hit;
+  }
+  return tutorialDismissButtonAtPoint(e.clientX, e.clientY);
+}
+
+function advanceTutorialSpeechDismiss(btnId) {
+  if (!gameState.tutorialMode) return;
+  const stepIndex = getTutorialProgress();
+  if (stepIndex >= TUTORIAL_STEPS.length) return;
+  const step = getTutorialStep(stepIndex);
+  if (btnId === 'tutorialContinueBtn') {
+    if (!step?.centered) return;
+    setTutorialProgress(stepIndex + 1);
+    saveTutorialState(gameState);
+    if (stepIndex + 1 >= TUTORIAL_STEPS.length) {
+      setTutorialCompleted();
+      void exitTutorialMode();
+      return;
+    }
+    requestAnimationFrame(() => updateTutorialArrow());
+    return;
+  }
+  if (btnId === 'tutorialArrowContinueBtn') {
+    if (!step?.buttonText) return;
+    if (stepIndex === 1 && gameState.fireSystem && gameState.gridSystem) {
+      const hex = gameState.gridSystem.getHex(TUTORIAL_LIGHTNING_HEX.q, TUTORIAL_LIGHTNING_HEX.r);
+      if (hex && !hex.isBurning && !hex.hasFireSpawner) {
+        gameState.fireSystem.igniteHex(TUTORIAL_LIGHTNING_HEX.q, TUTORIAL_LIGHTNING_HEX.r, CONFIG.FIRE_TYPE_CINDER, true);
+      }
+    }
+    if (stepIndex === 28) {
+      beginTutorialGroveFireSequence();
+      return;
+    }
+    setTutorialProgress(stepIndex + 1);
+    saveTutorialState(gameState);
+    requestAnimationFrame(() => updateTutorialArrow());
+  }
 }
 
 /** Visible Next / Got it buttons on tutorial and hint speech bubbles, highest on screen first. */
@@ -3753,20 +3849,103 @@ function escapeTooltipText(str) {
  * @param {string} text
  * @param {{ allowInTutorial?: boolean }} [options] - forwarded to TooltipSystem.show
  */
+function splashTooltipDebug(...args) {
+  if (CONFIG.DEBUG_MODE || (typeof window !== 'undefined' && window.__hexfireSplashTooltipDebug)) {
+    console.log('[splash-tooltip]', ...args);
+  }
+}
+
+function positionSplashMenuTooltip(clientX, clientY) {
+  const el = document.getElementById('splash-menu-tooltip');
+  if (!el || el.hidden) return;
+  const tooltipWidth = el.offsetWidth || 200;
+  const tooltipHeight = el.offsetHeight || 50;
+  const offsetY = 50;
+  let left = clientX - tooltipWidth / 2;
+  let top = clientY - tooltipHeight - offsetY;
+  const padding = 10;
+  if (left < padding) {
+    left = padding;
+  } else if (left + tooltipWidth > window.innerWidth - padding) {
+    left = window.innerWidth - tooltipWidth - padding;
+  }
+  if (top < padding) {
+    top = clientY + offsetY;
+  }
+  if (top + tooltipHeight > window.innerHeight - padding) {
+    top = window.innerHeight - tooltipHeight - padding;
+  }
+  el.style.left = `${left}px`;
+  el.style.top = `${top}px`;
+}
+
+function showSplashMenuTooltip(text, clientX, clientY) {
+  if (getTooltipLevel() === 'none') return;
+  const el = document.getElementById('splash-menu-tooltip');
+  if (!el) return;
+  gameState?.inputHandler?.tooltipSystem?.hide();
+  el.innerHTML = `<div class="splash-menu-tooltip-inner">${escapeTooltipText(text)}</div>`;
+  el.hidden = false;
+  positionSplashMenuTooltip(clientX, clientY);
+  requestAnimationFrame(() => positionSplashMenuTooltip(clientX, clientY));
+}
+
+function hideSplashMenuTooltip() {
+  const el = document.getElementById('splash-menu-tooltip');
+  if (!el) return;
+  el.hidden = true;
+  el.innerHTML = '';
+}
+
 function bindTooltipPlainText(el, text, options = {}) {
   if (!el || text == null || text === '') return;
+  if (el.dataset.hexfireTooltipBound === '1') return;
+  el.dataset.hexfireTooltipBound = '1';
   el.removeAttribute('title');
   const tooltipContent = `<div style="color: #FFFFFF; font-size: 13px; line-height: 1.5;">${escapeTooltipText(text)}</div>`;
+  const splashMenuEl = !!el.closest('#settingsModal');
   el.addEventListener('mouseenter', (e) => {
     const tooltipSystem = gameState?.inputHandler?.tooltipSystem;
-    if (tooltipSystem) {
+    if (splashMenuEl) {
+      splashTooltipDebug('mouseenter', el.id || el.className, {
+        hasTooltipSystem: !!tooltipSystem,
+        tooltipLevel: getTooltipLevel(),
+        tutorialMode: !!gameState?.tutorialMode,
+      });
+    }
+    if (splashMenuEl) {
+      if (gameState?.tutorialMode && !options.allowInTutorial) return;
+      showSplashMenuTooltip(text, e.clientX, e.clientY);
+      const tip = document.getElementById('splash-menu-tooltip');
+      const rect = tip?.getBoundingClientRect?.();
+      splashTooltipDebug('after show', {
+        target: 'splash-menu-tooltip',
+        hidden: tip?.hidden,
+        rect: rect
+          ? { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.width), h: Math.round(rect.height) }
+          : null,
+      });
+    } else if (tooltipSystem) {
       tooltipSystem.show(tooltipContent, e.clientX, e.clientY, options);
     }
   });
-  el.addEventListener('mouseleave', () => {
-    gameState?.inputHandler?.tooltipSystem?.hide();
+  el.addEventListener('mouseleave', (e) => {
+    const next = e.relatedTarget;
+    if (next?.closest?.('[data-tooltip]')) return;
+    if (splashMenuEl) {
+      hideSplashMenuTooltip();
+      return;
+    }
+    const ts = gameState?.inputHandler?.tooltipSystem;
+    if (ts && !ts.isFromCanvas()) ts.hide();
   });
   el.addEventListener('mousemove', (e) => {
+    if (splashMenuEl) {
+      if (!document.getElementById('splash-menu-tooltip')?.hidden) {
+        positionSplashMenuTooltip(e.clientX, e.clientY);
+      }
+      return;
+    }
     const ts = gameState?.inputHandler?.tooltipSystem;
     if (ts?.currentContent) ts.updateMousePosition(e.clientX, e.clientY);
   });
@@ -3904,9 +4083,37 @@ function buildDungeonsFloodedThisGroupTooltipHtml() {
   return `<div style="color: #FFFFFF; font-size: 13px; line-height: 1.5;">${escapeTooltipText(text)}</div>`;
 }
 
+/** Main menu / splash: bind game tooltips on every data-tooltip control (works during tutorial). */
+function wireSplashMenuTooltips() {
+  const modal = document.getElementById('settingsModal');
+  if (!modal) {
+    splashTooltipDebug('wire skipped: #settingsModal missing');
+    return;
+  }
+  const options = { allowInTutorial: true };
+  const targets = [...modal.querySelectorAll('[data-tooltip]')];
+  let newlyBound = 0;
+  targets.forEach((el) => {
+    const text = el.getAttribute('data-tooltip');
+    if (!text) return;
+    const wasBound = el.dataset.hexfireTooltipBound === '1';
+    bindTooltipPlainText(el, text, options);
+    if (!wasBound && el.dataset.hexfireTooltipBound === '1') newlyBound += 1;
+  });
+  modal.dataset.splashMenuTooltips = '1';
+  splashTooltipDebug('wire complete', {
+    targets: targets.map((el) => el.id || el.getAttribute('data-tooltip')?.slice(0, 24)),
+    newlyBound,
+    tooltipLevel: getTooltipLevel(),
+    hasTooltipSystem: !!gameState?.inputHandler?.tooltipSystem,
+    hint: 'Set window.__hexfireSplashTooltipDebug = true for logs without debug mode',
+  });
+}
+
 // Setup tooltips for overlay panel rows (XP, town health, score, currency, etc.)
 function setupOverlayTooltips() {
   document.querySelectorAll('.overlay-row-tooltip').forEach((row) => {
+    if (row.closest('#settingsModal')) return;
     if (row.id === 'overlayLevelXpRow') {
       row.addEventListener('mouseenter', (e) => {
         const tooltipSystem = gameState?.inputHandler?.tooltipSystem;
@@ -3976,6 +4183,8 @@ function setupOverlayTooltips() {
   if (shieldEl && shieldEl.getAttribute('data-tooltip')) {
     bindTooltipPlainText(shieldEl, shieldEl.getAttribute('data-tooltip'), { allowInTutorial: true });
   }
+
+  wireSplashMenuTooltips();
 }
 
 // Setup UI event listeners
@@ -4070,6 +4279,7 @@ function setupUI() {
   }
   updateDebugPanelVisibility();
   updateFpsCounterVisibility();
+  updateHudGlassMode();
   
   // Side panel toggle button
   const sidePanelToggle = document.getElementById('sidePanelToggle');
@@ -4091,7 +4301,7 @@ function setupUI() {
     
     if (shouldBeOpen) {
       sidePanel.classList.remove('collapsed');
-      sidePanelToggle.style.right = '300px';
+      sidePanelToggle.style.right = 'var(--side-toggle-open-right)';
     } else {
       // Only close if mouse is not hovering over sidebar
       if (!window.checkMouseOverSidebar()) {
@@ -4107,7 +4317,7 @@ function setupUI() {
   if (sidePanelToggle && sidePanel) {
     // Ensure sidebar starts open (not collapsed)
     sidePanel.classList.remove('collapsed');
-    sidePanelToggle.style.right = '300px';
+    sidePanelToggle.style.right = 'var(--side-toggle-open-right)';
     
     // Track mouse hover over sidebar
     sidePanel.addEventListener('mouseenter', () => {
@@ -4130,7 +4340,7 @@ function setupUI() {
     sidePanelToggle.addEventListener('click', () => {
       const isCollapsed = sidePanel.classList.toggle('collapsed');
       // Update button position
-      sidePanelToggle.style.right = isCollapsed ? '0' : '300px';
+      sidePanelToggle.style.right = isCollapsed ? '0' : 'var(--side-toggle-open-right)';
       if (window.AudioManager) window.AudioManager.playSFX(isCollapsed ? 'close' : 'open');
       if (typeof updateTutorialButtonsPosition === 'function') {
         updateTutorialButtonsPosition();
@@ -4145,26 +4355,10 @@ function setupUI() {
   // only the toggle button visible and a compact floating stats bar up top.
   const leftOverlayToggle = document.getElementById('leftOverlayToggle');
   if (leftOverlayToggle) {
-    const leftPanel = document.querySelector('.overlay-top-left');
-    const leftStack = document.querySelector('.overlay-top-left-stack');
-
-    if (leftPanel && leftStack) {
-      if (window.ResizeObserver) {
-        const ro = new ResizeObserver(() => positionLeftOverlayToggle());
-        ro.observe(leftPanel);
-      }
-      window.addEventListener('resize', positionLeftOverlayToggle);
-      // Position once now and again after layout/fonts settle.
-      positionLeftOverlayToggle();
-      requestAnimationFrame(positionLeftOverlayToggle);
-      setTimeout(positionLeftOverlayToggle, 250);
-    }
-
     leftOverlayToggle.addEventListener('click', () => {
       const collapsed = document.body.classList.toggle('left-overlays-collapsed');
-      positionLeftOverlayToggle();
-      requestAnimationFrame(positionLeftOverlayToggle);
-      setTimeout(positionLeftOverlayToggle, 320);
+      leftOverlayToggle.setAttribute('aria-label', collapsed ? 'Show stats overlays' : 'Hide stats overlays');
+      leftOverlayToggle.dataset.tooltip = collapsed ? 'Show stats panels' : 'Hide stats panels';
       if (!collapsed) {
         syncMapTowersScrollMaxHeight();
         requestAnimationFrame(syncMapTowersScrollMaxHeight);
@@ -4180,18 +4374,6 @@ function setupUI() {
   openSplashScreen(false); // false = initial load (hide save/close)
   void promptDisplayNameIfNeeded();
   installActiveRunLeaveSave();
-}
-
-function positionLeftOverlayToggle() {
-  const toggle = document.getElementById('leftOverlayToggle');
-  if (!toggle) return;
-
-  const collapsed = document.body.classList.contains('left-overlays-collapsed');
-  const OPEN_TOP = 346;
-  const OPEN_LEFT = 150;
-
-  toggle.style.top = `${OPEN_TOP}px`;
-  toggle.style.left = collapsed ? '-6px' : `${OPEN_LEFT}px`;
 }
 
 /**
@@ -4247,6 +4429,9 @@ function updateFloatingTopStats() {
 }
 window.updateFloatingTopStats = updateFloatingTopStats;
 
+/** Selected scenario in the Load Scenario modal (persists between open/close). */
+let loadScenarioSelectedName = null;
+
 /**
  * Setup scenario modals and handlers
  */
@@ -4286,7 +4471,6 @@ function setupScenarioModals() {
       confirmText: 'Start New Run',
       cancelText: 'Cancel',
       confirmButtonClass: 'cta-purple',
-      confirmButtonIcon: 'assets/images/ui/icon-new-game.png',
     });
   };
 
@@ -4300,7 +4484,6 @@ function setupScenarioModals() {
         confirmText: 'Start New Run',
         cancelText: 'Cancel',
         confirmButtonClass: 'cta-purple',
-        confirmButtonIcon: 'assets/images/ui/icon-new-game.png',
       });
       if (!confirmed) return;
     } else if (!(await confirmReplaceContinueRunIfNeeded())) {
@@ -4362,19 +4545,19 @@ function setupScenarioModals() {
 
   const handleSplashTutorial = async () => {
     const isGameStarted = !document.body.classList.contains('game-not-started');
+    const confirmed = await showConfirmModal({
+      title: isGameStarted ? 'Open Tutorial?' : 'Start Tutorial?',
+      message: isGameStarted
+        ? 'This saves your current run, then opens the tutorial. Your run comes back when you leave the tutorial.'
+        : 'Are you sure you want to load the tutorial? You’ll be guided through the basics in a hands-on lesson.',
+      confirmText: 'Start Tutorial',
+      cancelText: 'Cancel',
+      confirmButtonClass: 'cta-purple',
+    });
+    if (!confirmed) return;
     if (isGameStarted) {
-      const confirmed = await showConfirmModal({
-        title: 'Open Tutorial?',
-        message: 'This saves your current run, then opens the tutorial. Your run comes back when you leave the tutorial.',
-        confirmText: 'Tutorial',
-        cancelText: 'Cancel',
-        confirmButtonClass: 'cta-orange',
-        confirmButtonIcon: 'assets/images/misc/torch.png',
-      });
-      if (confirmed) {
-        closeSplashScreen();
-        await enterTutorialMode({ restoreOnExit: true });
-      }
+      closeSplashScreen();
+      await enterTutorialMode({ restoreOnExit: true });
     } else {
       closeSplashScreen();
       startNewGame({ skipStoryAndEnterTutorial: true });
@@ -4395,10 +4578,6 @@ function setupScenarioModals() {
   document.getElementById('closeControlsBtn')?.addEventListener('click', () => {
     closeControlsModal();
   });
-  document.getElementById('controlsModal')?.addEventListener('click', (e) => {
-    if (e.target?.id === 'controlsModal') closeControlsModal();
-  });
-  
   if (closeSettingsBtn) {
     closeSettingsBtn.addEventListener('click', () => {
       closeSplashScreen();
@@ -4426,14 +4605,6 @@ function setupScenarioModals() {
   if (closeSettingsModalBtn) {
     closeSettingsModalBtn.addEventListener('click', () => {
       closeSettingsModalInner();
-    });
-  }
-  
-  if (settingsModalInner) {
-    settingsModalInner.addEventListener('click', (e) => {
-      if (e.target === settingsModalInner) {
-        closeSettingsModalInner();
-      }
     });
   }
   
@@ -4473,7 +4644,6 @@ function setupScenarioModals() {
         confirmText: 'Exit tutorial',
         cancelText: 'Cancel',
         confirmButtonClass: 'cta-orange',
-        confirmButtonIcon: 'assets/images/misc/torch.png',
         aboveTutorial: true,
       });
       if (confirmed) {
@@ -4492,7 +4662,6 @@ function setupScenarioModals() {
         confirmText: 'Restart tutorial',
         cancelText: 'Cancel',
         confirmButtonClass: 'cta-lime',
-        confirmButtonIcon: 'assets/images/ui/icon-restart.png',
         aboveTutorial: true,
       });
     if (confirmed) {
@@ -4520,6 +4689,7 @@ function setupScenarioModals() {
       const backToPlacementBtn = document.getElementById('backToPlacementModalBtn');
       if (backToPlacementBtn) backToPlacementBtn.remove();
       if (gameState.waveSystem) {
+        armTutorialMapEntrance();
         gameState.waveSystem.enterPlacementMode();
       }
       const sidePanel = document.getElementById('sidePanel');
@@ -4536,14 +4706,6 @@ function setupScenarioModals() {
     });
   }
   
-  if (advancedSettingsModal) {
-    advancedSettingsModal.addEventListener('click', (e) => {
-      if (e.target === advancedSettingsModal) {
-        closeAdvancedSettingsModal();
-      }
-    });
-  }
-
   const openMetaProgressionBtn = document.getElementById('openMetaProgressionBtn');
   const closeMetaProgressionBtn = document.getElementById('closeMetaProgressionBtn');
   const metaProgressionModal = document.getElementById('metaProgressionModal');
@@ -4557,14 +4719,6 @@ function setupScenarioModals() {
       closeMetaProgressionModal();
     });
   }
-  if (metaProgressionModal) {
-    metaProgressionModal.addEventListener('click', (e) => {
-      if (e.target === metaProgressionModal) {
-        closeMetaProgressionModal();
-      }
-    });
-  }
-
   const openBugInboxBtn = document.getElementById('openBugInboxBtn');
   if (openBugInboxBtn) {
     openBugInboxBtn.addEventListener('click', () => {
@@ -4590,13 +4744,6 @@ function setupScenarioModals() {
       renderBugInbox();
     });
   }
-  const bugInboxModal = document.getElementById('bugInboxModal');
-  if (bugInboxModal) {
-    bugInboxModal.addEventListener('click', (e) => {
-      if (e.target === bugInboxModal) closeBugInboxModal();
-    });
-  }
-
   const openUpdateLogBtn = document.getElementById('openUpdateLogBtn');
   const closeUpdateLogBtn = document.getElementById('closeUpdateLogBtn');
   const updateLogModal = document.getElementById('updateLogModal');
@@ -4610,15 +4757,8 @@ function setupScenarioModals() {
       closeUpdateLogModal();
     });
   }
-  if (updateLogModal) {
-    updateLogModal.addEventListener('click', (e) => {
-      if (e.target === updateLogModal) {
-        closeUpdateLogModal();
-      }
-    });
-  }
-
   wireRunHistoryModal();
+  wireAchievementsModal();
   wireLoreModal();
   wireMenuHubs(gameState, {
     openSettingsModalInner,
@@ -4718,14 +4858,6 @@ function setupScenarioModals() {
       }
     });
   }
-  if (feedbackModal) {
-    feedbackModal.addEventListener('click', (e) => {
-      if (e.target === feedbackModal) {
-        closeFeedbackModal();
-      }
-    });
-  }
-  
   // Setup settings controls and update UI to reflect loaded settings
   setupSettingsControls();
   updateSettingsUI();
@@ -4745,8 +4877,6 @@ function setupScenarioModals() {
   const loadScenarioCancelBtn = document.getElementById('loadScenarioCancelBtn');
   const loadScenarioConfirmBtn = document.getElementById('loadScenarioConfirmBtn');
   
-  let selectedScenarioName = null;
-  
   // Populate scenario dropdown
   if (scenarioDropdownMenu) {
     const scenarioNames = getAllScenarioNames();
@@ -4764,15 +4894,14 @@ function setupScenarioModals() {
         option.classList.add('selected');
         
         // Update display
-        selectedScenarioName = name;
+        loadScenarioSelectedName = name;
         scenarioDropdownText.textContent = name;
         closeAllCustomDropdowns();
         
-        // Update description and show it
         const scenario = getScenarioByName(name);
-        if (scenario && scenarioDescription) {
-          scenarioDescription.textContent = scenario.description || 'No description available.';
-          scenarioDescription.style.display = 'block';
+        if (scenarioDescription) {
+          scenarioDescription.textContent = scenario?.description || 'No description available.';
+          scenarioDescription.classList.remove('is-placeholder');
         }
         
         // Enable confirm button
@@ -4809,7 +4938,7 @@ function setupScenarioModals() {
   // Confirm button
   if (loadScenarioConfirmBtn) {
     loadScenarioConfirmBtn.addEventListener('click', async () => {
-      if (!selectedScenarioName) return;
+      if (!loadScenarioSelectedName) return;
       
       // Check if mid-game (including if we're already in a scenario)
       const isMidGame = gameState.wave.isActive || gameState.wave.isScenario || gameState.wave.number > 1 || 
@@ -4833,19 +4962,10 @@ function setupScenarioModals() {
       }
       
       // Load the scenario (splash screen will be closed inside loadScenario function)
-      loadScenario(selectedScenarioName);
+      loadScenario(loadScenarioSelectedName);
     });
   }
   
-  // Close load scenario modal on backdrop click
-  if (loadScenarioModal) {
-    loadScenarioModal.addEventListener('click', (e) => {
-      if (e.target === loadScenarioModal) {
-        closeLoadScenarioModal();
-      }
-    });
-  }
-
   // Leaderboard modal
   const leaderboardModal = document.getElementById('leaderboardModal');
   const leaderboardCloseBtn = document.getElementById('leaderboardCloseBtn');
@@ -4875,12 +4995,6 @@ function setupScenarioModals() {
       openLeaderboardModal({ board: btn.dataset.board, forceRefresh: true });
     });
   });
-  if (leaderboardModal) {
-    leaderboardModal.addEventListener('click', (e) => {
-      if (e.target === leaderboardModal) closeLeaderboardModal();
-    });
-  }
-  
   // Save game modal
   const saveGameModal = document.getElementById('saveGameModal');
   const closeSaveGameBtn = document.getElementById('closeSaveGameBtn');
@@ -4888,14 +5002,6 @@ function setupScenarioModals() {
   if (closeSaveGameBtn) {
     closeSaveGameBtn.addEventListener('click', () => {
       closeSaveGameModal();
-    });
-  }
-  
-  if (saveGameModal) {
-    saveGameModal.addEventListener('click', (e) => {
-      if (e.target === saveGameModal) {
-        closeSaveGameModal();
-      }
     });
   }
   
@@ -4909,13 +5015,6 @@ function setupScenarioModals() {
     });
   }
   
-  if (loadGameModal) {
-    loadGameModal.addEventListener('click', (e) => {
-      if (e.target === loadGameModal) {
-        closeLoadGameModal();
-      }
-    });
-  }
 }
 
 /**
@@ -5210,7 +5309,7 @@ function resumeGameAfterModalClose({ withAudio = false } = {}) {
   else resumeGameSilently();
 }
 
-const SPLASH_TAGLINE_MENU = 'A water vs. fire tower defense adventure.';
+const SPLASH_TAGLINE_MENU = 'A hexagonal tower defense adventure in a distant world';
 
 function setSplashTagline(text) {
   const line = document.getElementById('splashTaglineText');
@@ -5219,9 +5318,9 @@ function setSplashTagline(text) {
 
 function setCloseSettingsLabel(text) {
   const label = document.getElementById('closeSettingsBtnLabel');
-  const icon = document.querySelector('#closeSettingsBtn .splash-btn-icon-back');
+  const icon = document.querySelector('#closeSettingsBtn .close-settings-chev');
   if (label) label.textContent = text;
-  if (icon) icon.hidden = text !== 'Back';
+  if (icon) icon.toggleAttribute('hidden', text !== 'Back');
 }
 
 function syncSplashMenuCopy(fromMenu) {
@@ -5277,6 +5376,17 @@ function installActiveRunLeaveSave() {
   });
 }
 
+/** Remove the boot veil once the menu overlay is covering the map (initial page load). */
+function releaseGameBootVeil() {
+  const veil = document.getElementById('gameBootVeil');
+  if (!veil || veil.hidden) return;
+  const backdropMs = prefersReducedModalMotion() ? 0 : MODAL_TRANSITION_MS;
+  window.setTimeout(() => {
+    veil.hidden = true;
+    document.body.classList.remove('game-booting');
+  }, backdropMs);
+}
+
 function openControlsModal() {
   const modal = document.getElementById('controlsModal');
   if (modal) openModalOverlay(modal);
@@ -5307,7 +5417,8 @@ function openSplashScreen(fromMenu = false) {
   
   if (settingsModal) {
     openModalOverlay(settingsModal);
-    
+    wireSplashMenuTooltips();
+
     // Show or hide save/close buttons based on context
     if (fromMenu) {
       if (saveGameBtn) {
@@ -5325,6 +5436,11 @@ function openSplashScreen(fromMenu = false) {
       }
     }
     syncSplashMenuCopy(fromMenu);
+    if (!fromMenu) {
+      releaseGameBootVeil();
+    }
+  } else if (!fromMenu) {
+    releaseGameBootVeil();
   }
   
   // Update Load Game button state
@@ -5336,6 +5452,7 @@ function openSplashScreen(fromMenu = false) {
  * Close splash screen / main menu
  */
 function closeSplashScreen() {
+  hideSplashMenuTooltip();
   // Unlock audio on first user gesture (required by browsers)
   if (window.AudioManager) {
     window.AudioManager.unlockAudio();
@@ -5477,8 +5594,11 @@ function syncSplashGameVersion() {
 }
 
 function populateSplashEmbers() {
-  const host = document.querySelector('#settingsModal .splash-embers');
-  if (!host || host.childElementCount) return;
+  document.querySelectorAll('.splash-embers').forEach(populateEmberHost);
+}
+
+function populateEmberHost(host) {
+  if (host.childElementCount) return;
   const frag = document.createDocumentFragment();
   const total = 52;
   const bokehCount = 8;
@@ -5715,6 +5835,7 @@ const DEFAULT_SETTINGS = {
   DEBUG_MODE: CONFIG.DEBUG_MODE,
   SCREEN_SHAKE_ENABLED: CONFIG.SCREEN_SHAKE_ENABLED,
   DANGER_VIGNETTE_ENABLED: CONFIG.DANGER_VIGNETTE_ENABLED,
+  HUD_GLASS_BLUR_ENABLED: CONFIG.HUD_GLASS_BLUR_ENABLED,
   HIT_STOP_ENABLED: CONFIG.HIT_STOP_ENABLED,
   ENABLE_HINTS: CONFIG.ENABLE_HINTS,
   SHOW_FPS_COUNTER: CONFIG.SHOW_FPS_COUNTER,
@@ -5924,6 +6045,7 @@ function saveUserSettings() {
       DEBUG_MODE: CONFIG.DEBUG_MODE,
       SCREEN_SHAKE_ENABLED: CONFIG.SCREEN_SHAKE_ENABLED,
       DANGER_VIGNETTE_ENABLED: CONFIG.DANGER_VIGNETTE_ENABLED !== false,
+      HUD_GLASS_BLUR_ENABLED: CONFIG.HUD_GLASS_BLUR_ENABLED !== false,
       HIT_STOP_ENABLED: CONFIG.HIT_STOP_ENABLED !== false,
       ENABLE_HINTS: CONFIG.ENABLE_HINTS !== false,
       SHOW_FPS_COUNTER: CONFIG.SHOW_FPS_COUNTER === true,
@@ -6289,6 +6411,10 @@ function updateSettingsUI() {
   if (dangerVignetteCheckbox) {
     dangerVignetteCheckbox.checked = CONFIG.DANGER_VIGNETTE_ENABLED !== false;
   }
+  const hudGlassBlurCheckbox = document.getElementById('settingHudGlassBlur');
+  if (hudGlassBlurCheckbox) {
+    hudGlassBlurCheckbox.checked = CONFIG.HUD_GLASS_BLUR_ENABLED !== false;
+  }
   const hitStopCheckbox = document.getElementById('settingHitStop');
   if (hitStopCheckbox) {
     hitStopCheckbox.checked = CONFIG.HIT_STOP_ENABLED !== false;
@@ -6395,6 +6521,7 @@ function updateSettingsUI() {
   // Update debug panel visibility
   updateDebugPanelVisibility();
   updateFpsCounterVisibility();
+  updateHudGlassMode();
   refreshAllSettingSliderFills();
 }
 
@@ -6417,6 +6544,11 @@ function updateFpsCounterVisibility() {
   if (!el) return;
   const show = CONFIG.SHOW_FPS_COUNTER === true;
   el.hidden = !show;
+}
+
+/** Glass panels setting: without it the HUD panels drop backdrop blur for an opaque tint. */
+function updateHudGlassMode() {
+  document.body.classList.toggle('hud-glass-lite', CONFIG.HUD_GLASS_BLUR_ENABLED === false);
 }
 
 /**
@@ -7060,6 +7192,14 @@ function setupSettingsControls() {
       saveUserSettings();
     });
   }
+  const hudGlassBlurCheckbox = document.getElementById('settingHudGlassBlur');
+  if (hudGlassBlurCheckbox) {
+    hudGlassBlurCheckbox.addEventListener('change', (e) => {
+      CONFIG.HUD_GLASS_BLUR_ENABLED = e.target.checked;
+      updateHudGlassMode();
+      saveUserSettings();
+    });
+  }
   const fullscreenCheckbox = document.getElementById('settingFullscreen');
   if (fullscreenCheckbox) {
     const root = document.documentElement;
@@ -7123,25 +7263,32 @@ function setupSettingsControls() {
 
   // Map zoom: on-minimap + / − (keyboard - / = / 0 still work)
   const stopZoomEvent = (e) => e.stopPropagation();
-  const wireMinimapZoomBtn = (id, direction) => {
+  const wireMinimapZoomBtn = (id, direction, tooltipHtml) => {
     const btn = document.getElementById(id);
     if (!btn) return;
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
       if (btn.classList.contains('is-disabled') || btn.getAttribute('aria-disabled') === 'true') return;
-      applyMapZoomSetting({ direction });
+      const next = applyMapZoomSetting({ direction });
+      flashMinimapZoomValue(`${Math.round(next * 100)}%`);
     });
     btn.addEventListener('mousedown', stopZoomEvent);
     btn.addEventListener('mouseup', stopZoomEvent);
+    btn.addEventListener('mouseenter', (e) => {
+      const tooltipSystem = gameState?.inputHandler?.tooltipSystem;
+      tooltipSystem?.show?.(tooltipHtml, e.clientX, e.clientY);
+    });
+    btn.addEventListener('mouseleave', () => {
+      gameState?.inputHandler?.tooltipSystem?.hide?.();
+    });
+    btn.addEventListener('mousemove', (e) => {
+      const ts = gameState?.inputHandler?.tooltipSystem;
+      if (ts?.currentContent) ts.updateMousePosition(e.clientX, e.clientY);
+    });
   };
-  wireMinimapZoomBtn('minimapZoomInBtn', 1);
-  wireMinimapZoomBtn('minimapZoomOutBtn', -1);
-  const zoomControls = document.getElementById('minimapZoomControls');
-  zoomControls?.addEventListener('click', stopZoomEvent);
-  zoomControls?.addEventListener('mouseenter', () => {
-    gameState?.inputHandler?.tooltipSystem?.hide();
-  });
+  wireMinimapZoomBtn('minimapZoomInBtn', 1, MINIMAP_ZOOM_IN_TOOLTIP_HTML);
+  wireMinimapZoomBtn('minimapZoomOutBtn', -1, MINIMAP_ZOOM_OUT_TOOLTIP_HTML);
 
   const showFpsCheckbox = document.getElementById('settingShowFpsCounter');
   if (showFpsCheckbox) {
@@ -7896,11 +8043,14 @@ function placeDebugDropItems() {
         if (!config) config = CONFIG.MYSTERY_ITEMS.mystery_common;
         const pool = filterWeightedRewardPool(gameState, config.dropPool || []);
         if (pool.length === 0) continue;
-        const poolWeight = pool.reduce((s, e) => s + (e.weight || 1), 0);
+        const poolWeight = pool.reduce(
+          (s, e) => s + getWeightedRewardPoolEntryWeight(e, gameState),
+          0
+        );
         let pr = Math.random() * poolWeight;
         let entry = null;
         for (const e of pool) {
-          pr -= (e.weight || 1);
+          pr -= getWeightedRewardPoolEntryWeight(e, gameState);
           if (pr <= 0) {
             entry = e;
             break;
@@ -7989,7 +8139,7 @@ function placeDebugDropItems() {
 }
 
 /**
- * Show auto-saving indicator
+ * Toast the result of an autosave (critical, so it shows on the Critical notification level).
  */
 function notifyAutosaveResult(saved) {
   if (saved) {
@@ -8017,13 +8167,7 @@ function notifyAutosaveResult(saved) {
 }
 
 function showAutoSavingIndicator() {
-  const indicator = document.getElementById('autoSavingIndicator');
-  if (indicator) {
-    indicator.classList.add('active');
-    setTimeout(() => {
-      indicator.classList.remove('active');
-    }, 2000); // Show for 2 seconds
-  }
+  gameState.notificationSystem?.showToast?.('Game autosaved', 2000, 'neutral', { critical: true });
 }
 
 /**
@@ -8067,39 +8211,26 @@ function closeSaveGameModal(_skipResume = false) {
   }
 }
 
-/**
- * Filled slots first, then empty slots. Original slot index is kept within each group.
- * @param {Array<object|null>} infos
- * @returns {Array<{ saveInfo: object|null, index: number }>}
- */
-function orderSlotInfosFilledFirst(infos) {
-  return infos
-    .map((saveInfo, index) => ({ saveInfo, index }))
-    .sort((a, b) => (a.saveInfo ? 0 : 1) - (b.saveInfo ? 0 : 1) || a.index - b.index);
+/** Lowest-index manual slot with no save data, or null when all slots are full. */
+function findFirstEmptyManualSaveSlot() {
+  for (let i = 0; i < MAX_MANUAL_SAVE_SLOTS; i++) {
+    if (!hasSaveData(i)) return i;
+  }
+  return null;
 }
 
 /**
- * Move a save-slot row so filled slots stay above empty ones.
- * @param {HTMLElement} container
- * @param {HTMLElement} slotDiv
+ * @returns {Promise<Array<{ index: number, saveInfo: object }>>}
  */
-function reorderSaveSlotRow(container, slotDiv) {
-  const filled = !!slotDiv.querySelector('.edit-btn');
-  const index = Number(slotDiv.dataset.slotIndex);
-  const others = [...container.querySelectorAll(':scope > .save-slot')].filter((row) => row !== slotDiv);
-  const comesBefore = (row) => {
-    const rowFilled = !!row.querySelector('.edit-btn');
-    const rowIndex = Number(row.dataset.slotIndex);
-    if (rowFilled !== filled) return rowFilled;
-    return rowIndex < index;
-  };
-  const insertBefore = others.find((row) => !comesBefore(row)) || null;
-  if (insertBefore) {
-    if (slotDiv.nextElementSibling !== insertBefore) container.insertBefore(slotDiv, insertBefore);
-    return;
+async function listFilledManualSaveSlots() {
+  const indices = [];
+  for (let i = 0; i < MAX_MANUAL_SAVE_SLOTS; i++) {
+    if (hasSaveData(i)) indices.push(i);
   }
-  const last = others[others.length - 1];
-  if (last && slotDiv.previousElementSibling !== last) last.after(slotDiv);
+  const entries = await Promise.all(
+    indices.map(async (index) => ({ index, saveInfo: await getSaveInfo(index) }))
+  );
+  return entries.filter((entry) => entry.saveInfo);
 }
 
 /**
@@ -8115,27 +8246,19 @@ function buildSaveSlotInnerHTML(i, saveInfo) {
           <div class="save-slot-details">Wave ${saveInfo.waveGroup}-${saveInfo.waveInGroup || 1} | <span class="save-slot-level">Level ${saveInfo.level}</span> | <span class="save-slot-currency">$${saveInfo.currency}</span></div>
         </div>
         <div class="save-slot-actions">
-          <button class="save-slot-btn cta-button cta-red delete-btn" data-slot="${i}" data-tooltip="Delete">
-            <img src="assets/images/ui/icon-delete.png" alt="Delete" class="save-slot-icon">
-          </button>
-          <button class="save-slot-btn cta-button edit-btn" data-slot="${i}" data-tooltip="Edit">
-            <img src="assets/images/ui/icon-edit.png" alt="Edit" class="save-slot-icon">
-          </button>
-          <button class="save-slot-btn cta-button cta-lime save-btn" data-slot="${i}" data-tooltip="Save">
-            <img src="assets/images/ui/icon-save.png" alt="Save" class="save-slot-icon">
-          </button>
+          <button class="save-slot-btn cta-button cta-red delete-btn" data-slot="${i}">Delete</button>
+          <button class="save-slot-btn cta-button edit-btn" data-slot="${i}">Rename</button>
+          <button class="save-slot-btn cta-button cta-lime save-btn" data-slot="${i}">Save</button>
         </div>
       `;
   }
   return `
         <div class="save-slot-info">
-          <div class="save-slot-name">Empty Slot</div>
-          <div class="save-slot-details">No save data</div>
+          <div class="save-slot-name">New Save</div>
+          <div class="save-slot-details">Choose a name and save here</div>
         </div>
         <div class="save-slot-actions">
-          <button class="save-slot-btn cta-button cta-lime save-btn" data-slot="${i}" data-tooltip="Save">
-            <img src="assets/images/ui/icon-save.png" alt="Save" class="save-slot-icon">
-          </button>
+          <button class="save-slot-btn cta-button cta-lime save-btn" data-slot="${i}">Save</button>
         </div>
       `;
 }
@@ -8164,20 +8287,11 @@ async function refreshSaveSlotInPlace(slot) {
     return;
   }
 
-  slotDiv.innerHTML = buildSaveSlotInnerHTML(slot, saveInfo);
-  if (wasFilled !== isFilled) reorderSaveSlotRow(container, slotDiv);
-  bindDataTooltipsIn(slotDiv);
+  await updateSaveGameModal();
 }
 
 function showSaveGameSuccessNotification() {
-  const saveSlotsContainer = document.getElementById('saveSlotsContainer');
-  if (!saveSlotsContainer) return;
-  saveSlotsContainer.querySelectorAll('.save-success-notification').forEach((el) => el.remove());
-  const notification = document.createElement('div');
-  notification.className = 'save-success-notification';
-  notification.textContent = 'Game saved!';
-  saveSlotsContainer.appendChild(notification);
-  setTimeout(() => notification.remove(), 2000);
+  gameState.notificationSystem?.showToast?.('Game saved!', 2500, 'positive', { critical: true });
 }
 
 function wireSaveSlotsContainerActions(saveSlotsContainer) {
@@ -8263,10 +8377,18 @@ async function updateSaveGameModal() {
   const saveSlotsContainer = document.getElementById('saveSlotsContainer');
   if (!saveSlotsContainer) return;
 
-  const infos = await Promise.all(Array.from({ length: 10 }, (_, i) => getSaveInfo(i)));
-  saveSlotsContainer.innerHTML = orderSlotInfosFilledFirst(infos).map(({ saveInfo, index }) => (
-    `<div class="save-slot" data-slot-index="${index}">${buildSaveSlotInnerHTML(index, saveInfo)}</div>`
-  )).join('');
+  const filled = await listFilledManualSaveSlots();
+  const rows = filled.map(
+    ({ saveInfo, index }) =>
+      `<div class="save-slot" data-slot-index="${index}">${buildSaveSlotInnerHTML(index, saveInfo)}</div>`
+  );
+  const newSlot = findFirstEmptyManualSaveSlot();
+  if (newSlot != null) {
+    rows.unshift(
+      `<div class="save-slot" data-slot-index="${newSlot}">${buildSaveSlotInnerHTML(newSlot, null)}</div>`
+    );
+  }
+  saveSlotsContainer.innerHTML = rows.join('');
 
   wireSaveSlotsContainerActions(saveSlotsContainer);
   bindDataTooltipsIn(saveSlotsContainer);
@@ -8295,30 +8417,17 @@ function closeLoadGameModal() {
 }
 
 /**
- * HTML for one load-slot row (autosave, a filled manual slot, or an empty manual slot).
+ * HTML for one load-slot row (autosave or a filled manual slot).
  * @param {number|null} slot
  * @param {object|null} saveInfo
  */
 function buildLoadSlotRowHTML(slot, saveInfo) {
-  if (!saveInfo) {
-    return `
-    <div class="save-slot" data-slot-index="${slot}">
-      <div class="save-slot-info">
-        <div class="save-slot-name">Empty Slot</div>
-        <div class="save-slot-details">No save data</div>
-      </div>
-    </div>`;
-  }
   const isAutosave = slot === null;
   const slotAttr = isAutosave ? 'autosave' : String(slot);
   const nameId = isAutosave ? '' : ` id="loadSlotName${slot}"`;
   const editDelete = isAutosave ? '' : `
-        <button class="save-slot-btn cta-button cta-red delete-btn" data-slot="${slot}" data-tooltip="Delete">
-          <img src="assets/images/ui/icon-delete.png" alt="Delete" class="save-slot-icon">
-        </button>
-        <button class="save-slot-btn cta-button edit-btn" data-slot="${slot}" data-tooltip="Edit">
-          <img src="assets/images/ui/icon-edit.png" alt="Edit" class="save-slot-icon">
-        </button>`;
+        <button class="save-slot-btn cta-button cta-red delete-btn" data-slot="${slot}">Delete</button>
+        <button class="save-slot-btn cta-button edit-btn" data-slot="${slot}">Rename</button>`;
   return `
     <div class="save-slot">
       <div class="save-slot-info">
@@ -8326,9 +8435,7 @@ function buildLoadSlotRowHTML(slot, saveInfo) {
         <div class="save-slot-details">Wave ${saveInfo.waveGroup}-${saveInfo.waveInGroup || 1} | <span class="save-slot-level">Level ${saveInfo.level}</span> | <span class="save-slot-currency">$${saveInfo.currency}</span></div>
       </div>
       <div class="save-slot-actions">${editDelete}
-        <button class="save-slot-btn cta-button cta-lime load-btn" data-slot="${slotAttr}" data-tooltip="Load">
-          <img src="assets/images/ui/icon-load.png" alt="Load" class="save-slot-icon">
-        </button>
+        <button class="save-slot-btn cta-button cta-lime load-btn" data-slot="${slotAttr}">Load</button>
       </div>
     </div>`;
 }
@@ -8422,10 +8529,10 @@ async function updateLoadGameModal() {
   }
 
   const autosaveInfo = await getSaveInfo(null);
-  const manualInfos = await Promise.all(Array.from({ length: 10 }, (_, i) => getSaveInfo(i)));
+  const manualFilled = await listFilledManualSaveSlots();
   const rows = [];
   if (autosaveInfo) rows.push(buildLoadSlotRowHTML(null, autosaveInfo));
-  for (const { saveInfo, index } of orderSlotInfosFilledFirst(manualInfos)) {
+  for (const { saveInfo, index } of manualFilled) {
     rows.push(buildLoadSlotRowHTML(index, saveInfo));
   }
   loadSlotsContainer.innerHTML = rows.join('');
@@ -8512,12 +8619,16 @@ function openLoadScenarioModal() {
       scenarioDropdownText.textContent = 'Select a scenario...';
     }
     if (scenarioDescription) {
-      scenarioDescription.textContent = '';
-      scenarioDescription.style.display = 'none';
+      scenarioDescription.textContent = 'Choose a scenario to see its description.';
+      scenarioDescription.classList.add('is-placeholder');
     }
+    loadScenarioSelectedName = null;
     if (loadScenarioConfirmBtn) {
       loadScenarioConfirmBtn.disabled = true;
     }
+    document.querySelectorAll('#scenarioDropdownMenu .scenario-dropdown-option.selected').forEach((opt) => {
+      opt.classList.remove('selected');
+    });
   }
 }
 
@@ -8603,9 +8714,9 @@ function paintLeaderboardChrome(board) {
   if (playBtn) {
     playBtn.hidden = !canPlay;
     if (board === 'weekly') {
-      playBtn.innerHTML = '<img src="assets/images/ui/icon-trophy.png" alt="" class="splash-btn-icon"> Weekly Challenge';
+      playBtn.textContent = 'Weekly Challenge';
     } else if (board === 'daily') {
-      playBtn.innerHTML = '<img src="assets/images/ui/daily.png" alt="" class="splash-btn-icon splash-btn-icon-daily"> Daily Challenge';
+      playBtn.textContent = 'Daily Challenge';
     }
   }
   if (rivalTools) rivalTools.hidden = board !== 'rivals';
@@ -8639,8 +8750,7 @@ async function openLeaderboardModal(options = {}) {
     const isActive = btn.dataset.board === board;
     btn.classList.toggle('is-active', isActive);
     btn.classList.toggle('cta-yellow', isActive);
-    btn.classList.toggle('cta-red', !isActive);
-    btn.classList.remove('cta-blue');
+    btn.classList.remove('cta-red', 'cta-blue');
     btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
   });
   paintLeaderboardChrome(board);
@@ -8787,7 +8897,6 @@ async function startChallengeFromMenu(mode) {
       confirmText: seeded === 'weekly' ? 'Weekly Challenge' : 'Daily Challenge',
       cancelText: 'Cancel',
       confirmButtonClass: 'cta-yellow',
-      confirmButtonIcon: seeded === 'weekly' ? 'assets/images/ui/icon-trophy.png' : 'assets/images/ui/daily.png',
     });
     if (!confirmed) return;
   }
@@ -9610,6 +9719,13 @@ function updateTutorialButtonsPosition() {
 /**
  * Reset game state to brand new game (for tutorial mode)
  */
+/** The tutorial enters placement without startPlacementPhase, so arm the map-load entrance itself. */
+function armTutorialMapEntrance() {
+  if (gameState.wave?.isActive) return;
+  gameState.renderer?.hideMapUntilReveal?.();
+  gameState.renderer?.armMapPathIntro?.();
+}
+
 function resetGameStateForTutorial() {
   forceCloseItemReveal();
   resetMapPresentationUiWaits(gameState);
@@ -9899,7 +10015,7 @@ async function enterTutorialMode(opts = {}) {
   if (sidePanel && sidePanelToggle) {
     if (sidebarExpanded) {
       sidePanel.classList.remove('collapsed');
-      sidePanelToggle.style.right = '300px';
+      sidePanelToggle.style.right = 'var(--side-toggle-open-right)';
     } else {
       sidePanel.classList.add('collapsed');
       sidePanelToggle.style.right = '0';
@@ -9914,6 +10030,7 @@ async function enterTutorialMode(opts = {}) {
   const backToPlacementBtn = document.getElementById('backToPlacementModalBtn');
   if (backToPlacementBtn) backToPlacementBtn.remove();
   if (gameState.waveSystem) {
+    armTutorialMapEntrance();
     gameState.waveSystem.enterPlacementMode();
   }
 
@@ -10605,18 +10722,21 @@ function updateTutorialArrow() {
       }
     }
     arrow.style.display = 'none';
+    arrow.setAttribute('aria-hidden', 'true');
     const textEl = centeredBubble.querySelector('.tutorial-centered-bubble-text');
     const btnEl = centeredBubble.querySelector('#tutorialContinueBtn');
     const stepIndicator = centeredBubble.querySelector('.tutorial-step-indicator');
     if (textEl) setTutorialSpeechText(textEl, step.message || '');
-    if (btnEl) btnEl.textContent = step.buttonText || 'Next';
+    if (btnEl) setChevronButtonLabel(btnEl, step.buttonText || 'Next');
     if (stepIndicator) stepIndicator.textContent = `STEP ${stepIndex + 1}/${TUTORIAL_STEPS.length}`;
     centeredBubble.style.display = 'flex';
+    centeredBubble.setAttribute('aria-hidden', 'false');
     return;
   }
 
   // Target step: show arrow, hide centered bubble
   centeredBubble.style.display = 'none';
+  centeredBubble.setAttribute('aria-hidden', 'true');
 
   // When Purchase Shield / Rain modal is open, keep tutorial arrow (confirm step targets #confirmOkBtn).
   // Hide tutorial arrow when Restart/Exit Tutorial modals are shown (same confirmModal, different title)
@@ -10745,6 +10865,7 @@ function updateTutorialArrow() {
       arrow.style.top = `${rect.top + rect.height / 2 + offsetY}px`;
     }
     arrow.style.display = 'flex';
+    arrow.setAttribute('aria-hidden', 'false');
   }
 
   let displayMessage = (useModalOverlay ? effectiveMessage : step.message) || '';
@@ -10763,7 +10884,7 @@ function updateTutorialArrow() {
     if (stepIndicatorEl) stepIndicatorEl.textContent = `STEP ${displayStepNumber}/${TUTORIAL_STEPS.length}`;
     if (bubbleBtn) {
       if (step.buttonText) {
-        bubbleBtn.textContent = step.buttonText;
+        setChevronButtonLabel(bubbleBtn, step.buttonText);
         bubbleBtn.style.display = '';
       } else {
         bubbleBtn.style.display = 'none';
@@ -10782,11 +10903,8 @@ function updateTutorialArrow() {
         const spaceLeft = rect.left - GAP - VIEWPORT_GAP;
         bubble.style.maxWidth = `${Math.min(350, Math.max(220, spaceLeft))}px`;
       } else {
-        /* top/bottom: constrain by horizontal viewport - ensure bubble fits within edges */
-        const centerX = rect.left + rect.width / 2;
-        const spaceLeft = Math.max(0, centerX - VIEWPORT_GAP);
-        const spaceRight = Math.max(0, window.innerWidth - centerX - VIEWPORT_GAP);
-        const maxBubble = Math.min(spaceLeft, spaceRight) * 2;
+        /* top/bottom: the overflow shift below keeps it on screen and the notch follows the pointer */
+        const maxBubble = window.innerWidth - VIEWPORT_GAP * 2;
         bubble.style.maxWidth = `${Math.min(350, Math.max(220, maxBubble))}px`;
       }
     }
@@ -10814,6 +10932,16 @@ function updateTutorialArrow() {
       if (shiftX !== 0 || shiftY !== 0) {
         bubble.style.transform = `translate(${shiftX}px, ${shiftY}px)`;
       }
+      const tailShift = side === 'left' || side === 'right' ? shiftY : shiftX;
+      bubble.style.setProperty('--tail-shift', `${tailShift}px`);
+    }
+    // Replay the entrance whenever the step (or its modal-overlay variant) changes.
+    const enterKey = `${stepIndex}|${useModalOverlay ? 1 : 0}`;
+    if (arrow.dataset.enterKey !== enterKey) {
+      arrow.dataset.enterKey = enterKey;
+      arrow.classList.remove('tutorial-enter');
+      void arrow.offsetWidth;
+      arrow.classList.add('tutorial-enter');
     }
   }
 
@@ -11121,6 +11249,14 @@ function showStoryPanel(panelNumber) {
     setStoryVortexFxActive(panelNumber === 2);
     setStorySpawnerFxActive(panelNumber === 2);
     setStoryCollectiblesFxActive(panelNumber === 4);
+    setStoryChronicleChapter(panelNumber);
+    const skipInauguralPanelOneSfx =
+      !storyFirstPanelRevealDone && panelNumber === 1;
+    if (skipInauguralPanelOneSfx) {
+      storyFirstPanelRevealDone = true;
+    } else if (typeof window !== 'undefined' && window.AudioManager) {
+      window.AudioManager.playSFX('story_screen');
+    }
     if (reducedMotion) {
       nextPanel.classList.remove('story-panel-fade-in');
       done();
@@ -11174,6 +11310,7 @@ function showStoryPanel(panelNumber) {
  * Setup story screen controls
  */
 function setupStoryScreen() {
+  initStoryChronicle();
   const storyScreenModal = document.getElementById('storyScreenModal');
   const storyScreenContainer = storyScreenModal?.querySelector('.story-screen-container');
   const storySkipBtn = document.getElementById('storySkipBtn');
@@ -11883,11 +12020,6 @@ function buildRepairAllButtonContent(spend) {
   wrap.className = 'repair-all-btn-content';
   wrap.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;';
 
-  const plus = document.createElement('img');
-  plus.src = 'assets/images/ui/cursor-plus.png';
-  plus.alt = '';
-  plus.style.cssText = 'width:24px;height:24px;object-fit:contain;image-rendering:pixelated;flex:0 0 auto;';
-
   const label = document.createElement('span');
   label.textContent = 'Repair All';
   label.style.whiteSpace = 'nowrap';
@@ -11902,7 +12034,7 @@ function buildRepairAllButtonContent(spend) {
   count.textContent = `x${spend}`;
   count.style.color = '#9ae6b4';
 
-  wrap.append(plus, label, supplies, count);
+  wrap.append(label, supplies, count);
   return wrap;
 }
 
@@ -11928,7 +12060,7 @@ function buildRepairAllTowersIconHtml(towers) {
   }).join('');
   return `<div class="repair-all-exchange">
       <img class="repair-all-exchange-supplies" src="assets/images/items/repair.png" alt="" />
-      <img class="repair-all-exchange-arrow" src="assets/images/ui/trade-arrow.png" alt="" />
+      ${tutorialPointerArrowOuterHtml({ direction: 'right', className: 'repair-all-exchange-arrow', sizePx: 60 })}
       <div class="repair-all-tower-grid" style="grid-template-columns:repeat(${cols}, ${slot}px);gap:${gap}px;">${icons}</div>
     </div>`;
 }
@@ -12110,7 +12242,7 @@ async function promptDestroyBrokenInventoryTower(kind, index) {
     </div>`;
   const repairExchangeIconHtml = `<div style="display:flex;align-items:center;justify-content:center;gap:10px;">
       <img src="assets/images/items/repair.png" style="width: 64px; height: auto; image-rendering: pixelated;" alt="" />
-      <img src="assets/images/ui/trade-arrow.png" style="width: 30px; height: auto; image-rendering: pixelated;" alt="" />
+      ${tutorialPointerArrowOuterHtml({ direction: 'right', sizePx: 60 })}
       <div style="display:flex;align-items:center;justify-content:center;transform:scale(1.05);margin-left:15px;position:relative;filter:grayscale(0.8);">
         ${towerIconHtml}
         <img src="assets/images/misc/hammer.png" style="position:absolute;right:-8px;bottom:-4px;width:28px;height:auto;image-rendering:pixelated;" alt="" />
@@ -12124,10 +12256,8 @@ async function promptDestroyBrokenInventoryTower(kind, index) {
     confirmText: 'Destroy',
     cancelText: 'Cancel',
     confirmButtonClass: 'cta-red',
-    confirmButtonIcon: 'assets/images/ui/cursor-x.png',
     extraConfirmText: hasRepairSupplies ? 'Repair' : null,
     extraConfirmButtonClass: 'cta-green',
-    extraConfirmButtonIcon: 'assets/images/ui/cursor-plus.png',
     extraConfirmValue: 'repair',
     extraConfirmBeforePrimary: true,
     cancelBelowActions: hasRepairSupplies,
@@ -12150,7 +12280,6 @@ async function promptDestroyBrokenInventoryTower(kind, index) {
     confirmText: 'Destroy',
     cancelText: 'Cancel',
     confirmButtonClass: 'cta-red',
-    confirmButtonIcon: 'assets/images/ui/cursor-x.png',
     pinDialogRight: true,
     stackChoicesVertical: true,
     itemIcon: `<div style="display:flex;align-items:center;justify-content:center;transform:scale(1.05);filter:grayscale(0.8);position:relative;">
@@ -12644,6 +12773,7 @@ function updateUI() {
       Number.isFinite(tr) &&
       tr <= 10;
     overlayWaveTimer.style.color = low ? '#ff0065' : 'white';
+    overlayWaveTimer.classList.toggle('is-low', low);
   }
   
   const overlayPlayerLevel = document.getElementById('overlayPlayerLevel');
@@ -12725,7 +12855,19 @@ function updateUI() {
   const overlayWaveExtinguishPar = document.getElementById('overlayWaveExtinguishPar');
   if (overlayWaveExtinguishPar) {
     const waveNumber = Math.max(1, Math.floor(Number(gameState.wave?.number)) || 1);
-    setTextIfChanged(overlayWaveExtinguishPar, getWaveExtinguishPar(waveNumber).toLocaleString());
+    const par = getWaveExtinguishPar(waveNumber);
+    setTextIfChanged(overlayWaveExtinguishPar, par.toLocaleString());
+    const parMeter = document.getElementById('overlayParMeter');
+    if (parMeter) {
+      const done = gameState.wave?.isActive ? gameState.fireSystem?.getTotalFiresExtinguishedThisWave?.() || 0 : 0;
+      const pct = par > 0 ? Math.min(1, done / par) : 0;
+      const pctText = `${(pct * 100).toFixed(1)}%`;
+      if (parMeter.dataset.pct !== pctText) {
+        parMeter.dataset.pct = pctText;
+        parMeter.style.setProperty('--par-pct', pctText);
+      }
+      parMeter.classList.toggle('is-met', par > 0 && done >= par);
+    }
   }
 
   const overlayDungeonsFloodedThisGroup = document.getElementById('overlayDungeonsFloodedThisGroup');
@@ -12743,7 +12885,7 @@ function updateUI() {
       overlayDungeonsFloodedThisGroup.style.color = dungeonsFlooded === 0 ? '#FFFFFF' : '#FFD700';
     }
     if (mapTowersHeaderLabel) {
-      setTextIfChanged(mapTowersHeaderLabel, `Map Towers (${towersCount})`);
+      setTextIfChanged(mapTowersHeaderLabel, String(towersCount));
     }
     const towerStatsHeaderBtn = document.getElementById('towerStatsHeaderBtn');
     if (towerStatsHeaderBtn) {
@@ -15533,7 +15675,7 @@ function updateInventoryArtifactsSubTab() {
   if (passIds.length > 0 || hexalonSampleCount > 0 || hasTokenVoucher) {
     const passesHeader = document.createElement('div');
     passesHeader.className = 'collection-passes-header';
-    passesHeader.style.cssText = 'grid-column: 1 / -1; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #8aa0c8; margin: 0 0 4px 2px;';
+    passesHeader.style.cssText = 'grid-column: 1 / -1; margin: 0 0 4px 2px;';
     passesHeader.textContent = 'Run Unlocks';
     grid.appendChild(passesHeader);
 
@@ -15625,7 +15767,7 @@ function updateInventoryArtifactsSubTab() {
   if (visibleAwardIds.length > 0) {
     const awardsHeader = document.createElement('div');
     awardsHeader.className = 'collection-awards-header';
-    awardsHeader.style.cssText = `grid-column: 1 / -1; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #8aa0c8; margin: ${hasRunUnlocksSection ? '12px' : '0'} 0 4px 2px;`;
+    awardsHeader.style.cssText = `grid-column: 1 / -1; margin: ${hasRunUnlocksSection ? '12px' : '0'} 0 4px 2px;`;
     awardsHeader.textContent = 'Awards';
     grid.appendChild(awardsHeader);
 
@@ -15696,7 +15838,7 @@ function updateInventoryArtifactsSubTab() {
     const artifactsHeader = document.createElement('div');
     artifactsHeader.className = 'collection-artifacts-header';
     const marginTop = hasRunUnlocksSection || visibleAwardIds.length > 0;
-    artifactsHeader.style.cssText = `grid-column: 1 / -1; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #8aa0c8; margin: ${marginTop ? '12px' : '0'} 0 4px 2px;`;
+    artifactsHeader.style.cssText = `grid-column: 1 / -1; margin: ${marginTop ? '12px' : '0'} 0 4px 2px;`;
     artifactsHeader.textContent = 'Artifacts';
     grid.appendChild(artifactsHeader);
 
@@ -17035,7 +17177,7 @@ function getGameOverReturnButton() {
     btn = document.createElement('button');
     btn.id = 'gameOverReturnBtn';
     btn.type = 'button';
-    btn.className = 'game-over-return-btn cta-button cta-blue';
+    btn.className = 'game-over-return-btn cta-button cta-yellow';
     btn.textContent = 'BACK TO GAME STATS';
     btn.onclick = () => {
       hideGameOverReturnButton();
@@ -17264,8 +17406,8 @@ function handleGameOver() {
           ${buildRunHighlightsHtml(runHighlights)}
           <div class="modal-choices game-over-stats-actions">
             <div class="game-over-stats-actions-row">
-              <button class="choice-btn cta-button cta-orange" id="gameOverViewMapBtn">VIEW MAP</button>
-              <button class="choice-btn cta-button cta-yellow" id="gameOverRunHistoryBtn">RUN HISTORY</button>
+              <button class="choice-btn cta-button cta-blue" id="gameOverViewMapBtn">VIEW MAP</button>
+              <button class="choice-btn cta-button cta-blue" id="gameOverRunHistoryBtn">RUN HISTORY</button>
             </div>
             <button class="choice-btn cta-button game-over-main-menu-btn" id="gameOverMainMenuBtn">MAIN MENU</button>
           </div>

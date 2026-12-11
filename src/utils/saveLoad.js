@@ -9,7 +9,7 @@ import {
   normalizeMaxFiresExtinguishedByWave,
   normalizeMaxVortexesExtinguishedByWave,
 } from '../systems/waveGroupStatsBuilder.js';
-import { setLocalStorageItemWithRetry } from './localStorageQuota.js';
+import { setLocalStorageItemWithRetry, MAX_MANUAL_SAVE_SLOTS } from './localStorageQuota.js';
 import { artifactTraderWantsAreRevealed } from './artifactTrader.js';
 import { ensureSpecialtyMilestoneRewards } from './specialtyRewards.js';
 import { forceCloseItemReveal, seedLegacyItemReveals } from './itemReveal.js';
@@ -31,7 +31,7 @@ const SAVE_NAME_KEY_PREFIX = 'hexfire_save_name_';
 const SAVE_SUMMARY_KEY_PREFIX = 'hexfire_save_summary_';
 const AUTOSAVE_SUMMARY_KEY = 'hexfire_autosave_summary';
 const TUTORIAL_STATE_KEY = 'hexfire_tutorial_state';
-const MAX_SAVE_SLOTS = 10;
+export { MAX_MANUAL_SAVE_SLOTS };
 
 /** Gzip + base64 wrapper — keeps large mid/late-game saves under localStorage quota. Legacy saves have no prefix. */
 const GZIP_SAVE_PREFIX = 'HFz1:';
@@ -116,20 +116,33 @@ function migrateLegacyResistancePowerUpIds(powerUps) {
 
   const dmgN = Number(powerUps.damage_resistance) || 0;
   delete powerUps.damage_resistance;
-  const hasSpread = Object.prototype.hasOwnProperty.call(powerUps, 'spread_resistance');
+  const hasWaterTanks = Object.prototype.hasOwnProperty.call(powerUps, 'water_tanks')
+    || Object.prototype.hasOwnProperty.call(powerUps, 'spread_resistance');
   const oldFire = Number(powerUps.fire_resistance) || 0;
 
-  if (!hasSpread) {
+  if (!hasWaterTanks) {
     delete powerUps.fire_resistance;
-    powerUps.spread_resistance = (Number(powerUps.spread_resistance) || 0) + oldFire;
+    powerUps.water_tanks = (Number(powerUps.water_tanks) || 0) + oldFire;
     powerUps.fire_resistance = dmgN;
   } else {
     powerUps.fire_resistance = oldFire + dmgN;
   }
 }
 
+/** Spread Resistance permanent/temp power-up → Water Tanks. */
+function migrateSpreadResistanceToWaterTanks(powerUps) {
+  if (!powerUps || typeof powerUps !== 'object') return;
+  if (!Object.prototype.hasOwnProperty.call(powerUps, 'spread_resistance')) return;
+  const n = Number(powerUps.spread_resistance) || 0;
+  delete powerUps.spread_resistance;
+  if (n > 0) {
+    powerUps.water_tanks = (Number(powerUps.water_tanks) || 0) + n;
+  }
+}
+
 function mapLegacyResistanceShopItemId(id) {
   if (id === 'damage_resistance') return 'fire_resistance';
+  if (id === 'spread_resistance') return 'water_tanks';
   return id;
 }
 
@@ -181,7 +194,7 @@ export async function saveGame(gameState, slot = null, customName = null) {
       return true;
     }
 
-    if (slot < 0 || slot >= MAX_SAVE_SLOTS) {
+    if (slot < 0 || slot >= MAX_MANUAL_SAVE_SLOTS) {
       console.error('Invalid save slot:', slot);
       return false;
     }
@@ -223,7 +236,7 @@ export async function loadGame(slot = null) {
     if (isAutosave) {
       saveDataStr = localStorage.getItem(AUTOSAVE_KEY);
     } else {
-      if (slot < 0 || slot >= MAX_SAVE_SLOTS) {
+      if (slot < 0 || slot >= MAX_MANUAL_SAVE_SLOTS) {
         console.error('Invalid save slot:', slot);
         return null;
       }
@@ -421,7 +434,7 @@ let saveListSummaryWarmStarted = false;
 export function warmSaveListSummaries() {
   if (saveListSummaryWarmStarted) return;
   saveListSummaryWarmStarted = true;
-  const slots = [null, ...Array.from({ length: MAX_SAVE_SLOTS }, (_, i) => i)];
+  const slots = [null, ...Array.from({ length: MAX_MANUAL_SAVE_SLOTS }, (_, i) => i)];
   void Promise.all(slots.map((slot) => getSaveInfo(slot)));
 }
 
@@ -430,7 +443,7 @@ export function warmSaveListSummaries() {
  * @returns {Promise<Array>} Array of save info objects
  */
 export async function getAllSaveInfos() {
-  const slots = [null, ...Array.from({ length: MAX_SAVE_SLOTS }, (_, i) => i)];
+  const slots = [null, ...Array.from({ length: MAX_MANUAL_SAVE_SLOTS }, (_, i) => i)];
   const infos = await Promise.all(slots.map((slot) => getSaveInfo(slot)));
   return infos.filter(Boolean);
 }
@@ -455,7 +468,7 @@ export async function getMostRecentSaveSlot() {
  * @returns {boolean} True if renamed successfully
  */
 export function renameSave(slot, newName) {
-  if (slot < 0 || slot >= MAX_SAVE_SLOTS) {
+  if (slot < 0 || slot >= MAX_MANUAL_SAVE_SLOTS) {
     console.error('Invalid save slot:', slot);
     return false;
   }
@@ -1630,6 +1643,7 @@ function restoreLoadedTempPowerUps(gameState, loadedData) {
     .map((t) => {
       let powerUpId = t && t.powerUpId != null ? String(t.powerUpId) : '';
       if (powerUpId === 'damage_resistance') powerUpId = 'fire_resistance';
+      if (powerUpId === 'spread_resistance') powerUpId = 'water_tanks';
       if (!powerUpId) return null;
 
       let remainingMs = NaN;
@@ -1950,10 +1964,12 @@ export function applyLoadedState(gameState, loadedData) {
   }
   gameState.player.powerUps = loadedData.player.powerUps || {};
   migrateLegacyResistancePowerUpIds(gameState.player.powerUps);
+  migrateSpreadResistanceToWaterTanks(gameState.player.powerUps);
   const loadedPowerUpPurchases = loadedData.player.powerUpsPurchased;
   gameState.player.powerUpsPurchased = {};
   if (loadedPowerUpPurchases && typeof loadedPowerUpPurchases === 'object' && !Array.isArray(loadedPowerUpPurchases)) {
     migrateLegacyResistancePowerUpIds(loadedPowerUpPurchases);
+    migrateSpreadResistanceToWaterTanks(loadedPowerUpPurchases);
     for (const [id, raw] of Object.entries(loadedPowerUpPurchases)) {
       const n = Math.max(0, Math.floor(Number(raw) || 0));
       if (id && n > 0) gameState.player.powerUpsPurchased[id] = n;
@@ -2575,7 +2591,9 @@ export function applyLoadedState(gameState, loadedData) {
     
     // Spawn saved items
     loadedData.tempPowerUpItems.forEach(itemData => {
-      const itemId = gameState.tempPowerUpItemSystem.spawnTempPowerUpItem(itemData.q, itemData.r, itemData.powerUpId, {
+      let powerUpId = itemData.powerUpId;
+      if (powerUpId === 'spread_resistance') powerUpId = 'water_tanks';
+      const itemId = gameState.tempPowerUpItemSystem.spawnTempPowerUpItem(itemData.q, itemData.r, powerUpId, {
         grantPermanent: !!itemData.grantPermanent,
         fromMystery: !!itemData.spawnedFromMystery,
         skipSpawnBounce: true,

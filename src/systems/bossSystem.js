@@ -1415,17 +1415,11 @@ export class BossSystem {
     if (!ability) return;
     const caster = options.caster ?? 'main';
     const isSummoned = caster === 'summoned';
-    // Provoked-burn can fire many times in one frame. The fringe is for the cast itself.
-    if (ability.type !== 'provoked-burn') {
-      triggerChromaticAberration({
-        ms: ability.type === 'summon-boss' ? 700 : 460,
-        px: ability.type === 'summon-boss' ? 7 : 4,
-      });
-    }
 
     if (ability.type === 'summon-boss') {
       if (isSummoned) return;
       this.castSummonBoss(ability);
+      triggerChromaticAberration({ ms: 600, px: 7 });
       triggerBossAbilityFx(ability, { shake: 'sustained', shakeDurationMs: 600 });
       return;
     }
@@ -1532,10 +1526,11 @@ export class BossSystem {
         console.warn(`Unknown boss ability: ${ability.type}`);
       }
 
-      // Sustained shake for the full ability duration.
+      // Sustained shake + chroma for the full ability duration.
       // Provoked-burn schedules per-firing shakes (with gaps) inside castProvokedBurn.
       if (ability.type !== 'provoked-burn') {
         const durationMs = Math.max(400, (this.castingDuration > 0 ? this.castingDuration : 0.5) * 1000);
+        triggerChromaticAberration({ ms: durationMs, px: 4 });
         triggerBossAbilityFx(ability, { shake: 'sustained', shakeDurationMs: durationMs });
       }
     } finally {

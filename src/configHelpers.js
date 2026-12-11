@@ -2985,7 +2985,7 @@ export function getPlayerLevel(currentXP) {
 
 /**
  * Icon filename under assets/images/power_ups/ (single source of truth for UI + map art).
- * @param {string} powerUpId - CONFIG id, e.g. 'spread_resistance', 'fire_resistance'
+ * @param {string} powerUpId - CONFIG id, e.g. 'water_tanks', 'fire_resistance'
  * @returns {string|null}
  */
 
@@ -2999,7 +2999,7 @@ export function getPowerUpGraphicFilename(powerUpId) {
     water_pressure: 'water_pressure.png',
     xp_boost: 'xp_boost.png',
     tower_health: 'tower_durability.png',
-    spread_resistance: 'spread_resistance.png',
+    water_tanks: 'water_tanks.png',
     fire_resistance: 'fire_resistance.png',
     tower_speed: 'tower_speed.png',
     temp_power_up_spawn_boost: 'power_up_magnet.png',
@@ -3523,7 +3523,7 @@ function isConfigMetaProgressionUnlocked(itemId) {
     charge_tower: 'charge_tower',
     temp_power_up_spawn_boost: 'power_up_magnet',
     increased_rares: 'increased_rares',
-    spread_resistance: 'spread_resistance',
+    water_tanks: 'water_tanks',
     fire_resistance: 'fire_resistance',
     token_voucher: 'token_voucher',
   };
@@ -3703,6 +3703,8 @@ export function getPowerUpDescription(powerUp, options = {}) {
       return `Increases temporary power-up spawn chance by ${pct} per ${unit} (stacks additively)`;
     case 'rareChanceBonus':
       return `Increases rare item spawn chances by ${pct} per ${unit} (stacks additively)`;
+    case 'waterItemSpawnChance':
+      return `Increases water item spawn rates by ${pct} per ${unit} (stacks additively)`;
     default:
       return powerUp.description || '';
   }
@@ -3737,6 +3739,7 @@ export function formatTempPowerUpMapPickupSummary(effectType, effectConfig, dura
     fireDamage: 'Fire damage',
     towerAttackInterval: 'Tower speed',
     rareChanceBonus: 'Rare spawn chance',
+    waterItemSpawnChance: 'Water item spawns',
     towerHealth: 'Tower health',
     tempPowerUpSpawnChance: 'Temp power-up spawns',
   };
@@ -3761,7 +3764,7 @@ export function formatTempPowerUpMapPickupSummary(effectType, effectConfig, dura
  * @returns {number} Multiplier (1.0 = no effect, 1.1 = 10% increase, etc.)
  *
  * Stacking rules (permanent count + each active temp pickup):
- * - Positive `value` (water, XP, tower health, spawn chance boost, rareChanceBonus): additive on the multiplier — start 1, add count×value for permanents, add `value` per temp. `rareChanceBonus` scales rare-tier temp power-up roll weights, the base `randomSpawnChance` for `mystery_rare` boxes, and the base `spawnChance` for ancient dig sites (type 3) (see tempPowerUpItemSystem / mysteryItemSystem / digSiteSystem).
+ * - Positive `value` (water, XP, tower health, spawn chance boost, rareChanceBonus, waterItemSpawnChance): additive on the multiplier — start 1, add count×value for permanents, add `value` per temp. `rareChanceBonus` scales rare-tier temp power-up roll weights, the base `randomSpawnChance` for `mystery_rare` boxes, and the base `spawnChance` for ancient dig sites (type 3). `waterItemSpawnChance` scales timed map spawns and water rows in mystery/vault/dig reward pools (see waterTankSystem / currencyItemSystem).
  * - Negative `value` (fire spread, fire DPS): multiplicative compounding — each permanent stack applies (1+value); each temp applies (1+value) once. Same formula for perm and temp.
  */
 export function getPowerUpMultiplier(effectType, powerUps = {}, tempPowerUps = [], gameState = null, options = null) {
@@ -4175,7 +4178,7 @@ export function applyDungeonEmptyChanceReductionForFlood(gameState, level, flood
 /**
  * @param {number} siteType
  * @param {number} [waveGroup]
- * @param {'protectionBonusPerWaveGroup'|'noDamageBonusPerWaveGroup'} rateKey
+ * @param {'protectionBonusPerWaveGroup'} rateKey
  * @returns {number}
  */
 function getDigSiteBonusCurrencyForRate(siteType, waveGroup, rateKey) {
@@ -4183,6 +4186,16 @@ function getDigSiteBonusCurrencyForRate(siteType, waveGroup, rateKey) {
   const per = Math.max(0, Math.round(Number(cfg?.[rateKey]) || 0));
   const wg = Math.max(1, Math.floor(Number(waveGroup) || 1));
   return per * wg;
+}
+
+/**
+ * Fixed dig-site cash reward for surviving a wave group (per type, not rolled).
+ * @param {number} siteType
+ * @returns {number}
+ */
+export function getDigSiteBaseCashReward(siteType) {
+  const cfg = CONFIG.DIG_SITE_TYPES?.[siteType];
+  return Math.max(0, Math.round(Number(cfg?.baseCashReward) || 0));
 }
 
 /**
@@ -4196,13 +4209,27 @@ export function getDigSiteProtectionBonusCurrency(siteType, waveGroup = 1) {
 }
 
 /**
- * Dig-site no-damage cash when the site took no fire damage this wave group.
+ * Short hint for map tooltip: possible no-damage roll outcomes from {@link CONFIG.DIG_SITE_NO_DAMAGE_REWARD_POOLS}.
  * @param {number} siteType
- * @param {number} [waveGroup]
- * @returns {number}
+ * @returns {string} Empty if pool has no entries.
  */
-export function getDigSiteNoDamageBonusCurrency(siteType, waveGroup = 1) {
-  return getDigSiteBonusCurrencyForRate(siteType, waveGroup, 'noDamageBonusPerWaveGroup');
+export function getDigSiteNoDamageBonusHint(siteType) {
+  const pool = CONFIG.DIG_SITE_NO_DAMAGE_REWARD_POOLS?.[siteType];
+  if (!Array.isArray(pool) || pool.length === 0) return '';
+  const amounts = pool
+    .filter((e) => e?.type === 'currency')
+    .map((e) => Math.max(0, Math.round(Number(e.amount) || 0)))
+    .filter((n) => n > 0);
+  const hasArtifact = pool.some((e) => e?.type === 'artifact_random');
+  const parts = [];
+  if (amounts.length > 0) {
+    const min = Math.min(...amounts);
+    const max = Math.max(...amounts);
+    parts.push(min === max ? `$${min.toLocaleString()}` : `$${min.toLocaleString()}–$${max.toLocaleString()}`);
+  }
+  if (hasArtifact) parts.push('artifacts');
+  if (parts.length === 0) return '';
+  return ` Keep it at full health (no fire damage) for an extra bonus (${parts.join(' or ')}).`;
 }
 
 /**
@@ -4613,6 +4640,25 @@ export function isMysteryItemAvailableAtWave(item, gameState) {
   return true;
 }
 
+/** Map water item spawn-rate multiplier from hero blessings and Water Tanks power-ups (1 when inactive). */
+export function getWaterItemSpawnRateMultiplier(gameState) {
+  const gs = gameState
+    ?? (typeof window !== 'undefined' ? window.gameState ?? window.gameLoop?.gameState : null);
+  const powerUps = gs?.player?.powerUps || {};
+  const tempPowerUps = gs?.player?.tempPowerUps || [];
+  return getHeroPowerWaterItemSpawnMultiplier(gs)
+    * getPowerUpMultiplier('waterItemSpawnChance', powerUps, tempPowerUps, gs);
+}
+
+/** Effective weight for a reward-pool row (scales water bucket/tank/vat rows). */
+export function getWeightedRewardPoolEntryWeight(entry, gameState) {
+  const base = entry?.weight ?? 1;
+  if (isWaterTankDropPoolType(entry?.type)) {
+    return base * getWaterItemSpawnRateMultiplier(gameState);
+  }
+  return base;
+}
+
 export function getWaterTankScaledSpawnChance(typeId, gameState) {
   const { waveGroup: currentWaveGroup, waveInGroup } = getWaveProgressFromGameState(gameState);
   if (!isWaterTankTypeAvailableAtWaveGroup(typeId, currentWaveGroup, waveInGroup)) return 0;
@@ -4624,7 +4670,7 @@ export function getWaterTankScaledSpawnChance(typeId, gameState) {
   const minWaveNumber = (cfg.minWaveGroup - 1) * wavesPerGroup + minWaveInGroup;
   const wavesSinceMin = Math.max(0, currentWave - minWaveNumber + 1);
   const baseChance = cfg.spawnChance * (1 + wavesSinceMin * cfg.spawnScaling);
-  return baseChance * getHeroPowerWaterItemSpawnMultiplier(gameState);
+  return baseChance * getWaterItemSpawnRateMultiplier(gameState);
 }
 
 /** Drop-pool `type` values that spawn a map water item (`water_bucket`, `water_tank`, `water_vat`). */

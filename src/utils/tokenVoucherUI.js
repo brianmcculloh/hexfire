@@ -149,7 +149,7 @@ export function showMovementTokenSellbackModal(gameState) {
 
   const title = document.createElement('div');
   title.className = 'token-voucher-sellback-title';
-  title.textContent = 'Sell movement tokens:';
+  title.textContent = 'Sell movement tokens';
   panel.appendChild(title);
 
   const buttonsWrap = document.createElement('div');

@@ -3,7 +3,7 @@
 // Crates, chests, and vaults share this system (same hex flag, zaps, and sounds).
 // Each kind rolls its own reward pool.
 
-import { CONFIG, getFireTypeConfig, getPowerUpMultiplier, addPlayerScore, getPowerUpGraphicFilename, getWaterTankTypeConfig, resolveWaterTankTypeIdFromPoolRow, getHeroPowerFireDamageResistanceMultiplier, clampSuppressionBombLevel, clampShieldLevel, getShieldItemSpriteFilename, getSuppressionBombMaxLevel, isWaterTankTypeAvailable, getBurningContainerConfig, getBurningContainerZapDps, normalizeBurningContainerKind } from '../config.js';
+import { CONFIG, getFireTypeConfig, getPowerUpMultiplier, addPlayerScore, getPowerUpGraphicFilename, getWaterTankTypeConfig, resolveWaterTankTypeIdFromPoolRow, getWeightedRewardPoolEntryWeight, getHeroPowerFireDamageResistanceMultiplier, clampSuppressionBombLevel, clampShieldLevel, getShieldItemSpriteFilename, getSuppressionBombMaxLevel, isWaterTankTypeAvailable, getBurningContainerConfig, getBurningContainerZapDps, normalizeBurningContainerKind } from '../config.js';
 import { isMetaItemUnlocked } from '../utils/metaProgression.js';
 import { filterWeightedRewardPool, resolveRewardPoolTowerType, rollRandomTowerUpgradeLevels } from '../utils/rewardPoolUnlocks.js';
 import { getHexesInRing, hexDistance, hexKey, isInBounds } from '../utils/hexMath.js';
@@ -400,12 +400,15 @@ export class BurningVaultSystem {
           ? [{ type: 'currency', weight: 1, minValue: 20, maxValue: 60 }]
           : [{ type: 'currency', weight: 1, minValue: 50, maxValue: 140 }];
     }
-    const totalWeight = pool.reduce((sum, row) => sum + (row.weight || 1), 0);
+    const totalWeight = pool.reduce(
+      (sum, row) => sum + getWeightedRewardPoolEntryWeight(row, this.gameState),
+      0
+    );
     if (totalWeight <= 0) return null;
     let roll = rngLoot().nextFloat() * totalWeight;
     let selected = pool[0];
     for (const row of pool) {
-      roll -= (row.weight || 1);
+      roll -= getWeightedRewardPoolEntryWeight(row, this.gameState);
       if (roll <= 0) {
         selected = row;
         break;

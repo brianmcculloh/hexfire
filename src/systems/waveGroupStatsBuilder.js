@@ -347,7 +347,8 @@ export function createPerfectWaveBonusStatItem(amount, options = {}) {
     || 'display: flex; flex-direction: row; align-items: center; gap: 16px; width: 270px;';
 
   const frame = document.createElement('div');
-  frame.style.cssText = 'position: relative; width: 120px; height: 120px; flex-shrink: 0; background-image: url(assets/images/ui/frame-round-blue.png); background-size: 100% 100%; background-position: center; background-repeat: no-repeat; display: flex; align-items: center; justify-content: center;';
+  frame.className = 'hud-medal';
+  frame.style.cssText = 'position: relative; width: 120px; height: 120px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;';
 
   const icon = document.createElement('img');
   icon.src = assetUrl('assets/images/misc/star_perfect.png');
@@ -619,8 +620,9 @@ export function createVortexesExtinguishedStatItem(gs, options = {}) {
     'display: flex; flex-direction: row; align-items: center; gap: 16px; width: 270px;';
 
   const frame = document.createElement('div');
+  frame.className = 'hud-medal';
   frame.style.cssText =
-    'position: relative; width: 120px; height: 120px; flex-shrink: 0; background-image: url(assets/images/ui/frame-round-blue.png); background-size: 100% 100%; background-position: center; background-repeat: no-repeat; display: flex; align-items: center; justify-content: center;';
+    'position: relative; width: 120px; height: 120px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;';
 
   const icon = document.createElement('img');
   icon.src = assetUrl('assets/images/items/vortex_extinguished.png');
@@ -692,7 +694,8 @@ function createHexalonSampleCollectionRow(collected, needed, bonusCurrency, bonu
   row.style.cssText = 'display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 16px; width: 100%; max-width: 540px; margin-top: 8px;';
 
   const frame = document.createElement('div');
-  frame.style.cssText = 'position: relative; width: 120px; height: 120px; flex-shrink: 0; background-image: url(assets/images/ui/frame-round-blue.png); background-size: 100% 100%; background-position: center; background-repeat: no-repeat; display: flex; align-items: center; justify-content: center;';
+  frame.className = 'hud-medal';
+  frame.style.cssText = 'position: relative; width: 120px; height: 120px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;';
   const icon = document.createElement('img');
   icon.src = 'assets/images/items/hexalon_sample.png';
   icon.alt = 'Hexalon Sample';
@@ -761,8 +764,9 @@ export function createWaveHexalonSampleStatus(collected, options = {}) {
   item.setAttribute('aria-label', got ? 'Sample collected' : 'Sample not collected');
 
   const frame = document.createElement('div');
+  frame.className = 'hud-medal';
   frame.style.cssText =
-    'position: relative; width: 120px; height: 120px; flex-shrink: 0; background-image: url(assets/images/ui/frame-round-blue.png); background-size: 100% 100%; background-position: center; background-repeat: no-repeat; display: flex; align-items: center; justify-content: center;';
+    'position: relative; width: 120px; height: 120px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;';
 
   const icon = document.createElement('img');
   icon.src = assetUrl('assets/images/items/hexalon_sample.png');
@@ -948,7 +952,8 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
   firesStatItem.style.cssText = 'display: flex; flex-direction: row; align-items: center; gap: 16px; width: 270px;';
 
   const firesFrame = document.createElement('div');
-  firesFrame.style.cssText = 'position: relative; width: 120px; height: 120px; flex-shrink: 0; background-image: url(assets/images/ui/frame-round-blue.png); background-size: 100% 100%; background-position: center; background-repeat: no-repeat; display: flex; align-items: center; justify-content: center;';
+  firesFrame.className = 'hud-medal';
+  firesFrame.style.cssText = 'position: relative; width: 120px; height: 120px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;';
 
   const firesIcon = document.createElement('img');
   firesIcon.src = 'assets/images/misc/fires_extinguished.png';
@@ -995,7 +1000,8 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
   townStatItem.style.cssText = 'display: flex; flex-direction: row; align-items: center; gap: 16px; width: 270px;';
 
   const townFrame = document.createElement('div');
-  townFrame.style.cssText = 'position: relative; width: 120px; height: 120px; flex-shrink: 0; background-image: url(assets/images/ui/frame-round-blue.png); background-size: 100% 100%; background-position: center; background-repeat: no-repeat; display: flex; align-items: center; justify-content: center;';
+  townFrame.className = 'hud-medal';
+  townFrame.style.cssText = 'position: relative; width: 120px; height: 120px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;';
 
   const townIcon = document.createElement('img');
   townIcon.src = 'assets/images/items/town.png';
@@ -1034,7 +1040,8 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
   tokenStatItem.style.cssText = 'display: flex; flex-direction: row; align-items: center; gap: 16px; width: 270px;';
 
   const tokenFrame = document.createElement('div');
-  tokenFrame.style.cssText = 'position: relative; width: 120px; height: 120px; flex-shrink: 0; background-image: url(assets/images/ui/frame-round-blue.png); background-size: 100% 100%; background-position: center; background-repeat: no-repeat; display: flex; align-items: center; justify-content: center;';
+  tokenFrame.className = 'hud-medal';
+  tokenFrame.style.cssText = 'position: relative; width: 120px; height: 120px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;';
 
   const tokenIcon = document.createElement('img');
   tokenIcon.src = 'assets/images/items/upgrade_token.png';
@@ -1064,7 +1071,8 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
   groupBonusStatItem.style.cssText = 'display: flex; flex-direction: row; align-items: center; gap: 16px; width: 270px;';
 
   const groupBonusFrame = document.createElement('div');
-  groupBonusFrame.style.cssText = 'position: relative; width: 120px; height: 120px; flex-shrink: 0; background-image: url(assets/images/ui/frame-round-blue.png); background-size: 100% 100%; background-position: center; background-repeat: no-repeat; display: flex; align-items: center; justify-content: center;';
+  groupBonusFrame.className = 'hud-medal';
+  groupBonusFrame.style.cssText = 'position: relative; width: 120px; height: 120px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;';
 
   const groupBonusIcon = document.createElement('img');
   groupBonusIcon.src = 'assets/images/misc/group_bonus.png';
@@ -1090,7 +1098,14 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
   rightColumn.appendChild(groupBonusStatItem);
 
   for (let i = 0; i < digSiteRewards.length; i++) {
-    const { siteName, siteType, reward, protectionBonusCurrency, noDamageBonusCurrency } = digSiteRewards[i];
+    const {
+      siteName,
+      siteType,
+      reward,
+      protectionBonusCurrency,
+      noDamageBonusCurrency,
+      noDamageReward,
+    } = digSiteRewards[i];
     if (!reward || !reward.type) continue;
     const protectionExtra = typeof protectionBonusCurrency === 'number' && protectionBonusCurrency > 0
       ? Math.round(protectionBonusCurrency)
@@ -1108,7 +1123,8 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
     card.style.cssText = 'display: flex; flex-direction: row; align-items: center; gap: 16px; width: 270px;';
 
     const frame = document.createElement('div');
-    frame.style.cssText = 'position: relative; width: 120px; height: 120px; flex-shrink: 0; background-image: url(assets/images/ui/frame-round-blue.png); background-size: 100% 100%; background-position: center; background-repeat: no-repeat; display: flex; align-items: center; justify-content: center;';
+    frame.className = 'hud-medal';
+    frame.style.cssText = 'position: relative; width: 120px; height: 120px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;';
 
     const icon = document.createElement('img');
     icon.src = `assets/images/items/${sprite}`;
@@ -1240,6 +1256,31 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
       continue;
     }
 
+    if (noDamageReward?.type === 'artifact' && noDamageAdj <= 0) {
+      const def = getArtifactById(noDamageReward.artifactId);
+      const valueRow = document.createElement('div');
+      valueRow.style.cssText = 'display: flex; align-items: center; gap: 8px; margin-bottom: 4px;';
+      const imgWrap = document.createElement('div');
+      imgWrap.style.cssText =
+        'position: relative; flex-shrink: 0; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;';
+      const itemImg = document.createElement('img');
+      itemImg.src = `assets/images/artifacts/${def?.sprite || CONFIG.ARTIFACT_PLACEMENT_MODAL_SPRITE || 'artifact.png'}`;
+      itemImg.alt = def?.name || 'Artifact';
+      itemImg.className = 'artifact-sprite-smooth';
+      itemImg.style.cssText = 'width: 32px; height: 32px; object-fit: contain; flex-shrink: 0;';
+      imgWrap.appendChild(itemImg);
+      valueRow.appendChild(imgWrap);
+      const valueSpan = document.createElement('span');
+      valueSpan.style.cssText = 'font-size: 14px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1; color: #FFD700;';
+      valueSpan.textContent = def?.name || 'Artifact';
+      valueRow.appendChild(valueSpan);
+      textContainer.appendChild(valueRow);
+      const ndTag = document.createElement('div');
+      ndTag.textContent = 'No damage bonus!';
+      ndTag.style.cssText = 'color: #FFE566; font-size: 11px; font-weight: bold; font-family: "Exo 2", sans-serif; line-height: 1.15; margin-bottom: 4px; text-transform: none;';
+      textContainer.appendChild(ndTag);
+    }
+
     if (reward.type !== 'currency' && (protectionAdj > 0 || noDamageAdj > 0)) {
       appendCurrencyAmountWithOptionalNoDamageBonus(
         textContainer,
@@ -1291,7 +1332,7 @@ export function buildWaveGroupCompleteStatsContainer(ws, digSiteRewards = []) {
   totalEarnedSection.style.cssText = 'position: relative; width: 100%; max-width: 365px;';
 
   const totalEarnedBg = document.createElement('div');
-  totalEarnedBg.style.cssText = 'position: relative; width: 100%; padding: 0; box-sizing: border-box; background-image: url(assets/images/ui/total_earned.png); background-size: contain; background-position: center; background-repeat: no-repeat; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 12px; aspect-ratio: 721 / 337;';
+  totalEarnedBg.className = 'hud-card hud-card--green hud-card--feature hud-total-earned';
 
   const totalEarnedIcon = document.createElement('img');
   totalEarnedIcon.src = 'assets/images/misc/total_earned.png';

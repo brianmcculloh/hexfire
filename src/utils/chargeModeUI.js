@@ -161,7 +161,7 @@ export function showChargeModeModal(gameState, tower, clientX, clientY, options 
 
   const impactTitle = document.createElement('div');
   impactTitle.className = 'charge-mode-title';
-  impactTitle.textContent = 'Impact mode:';
+  impactTitle.textContent = 'Impact mode';
   panel.appendChild(impactTitle);
 
   const impactButtonsWrap = document.createElement('div');
@@ -236,7 +236,7 @@ export function showChargeModeModal(gameState, tower, clientX, clientY, options 
 
   const targetTitle = document.createElement('div');
   targetTitle.className = 'charge-mode-title charge-mode-title--spaced';
-  targetTitle.textContent = 'Target hex:';
+  targetTitle.textContent = 'Target hex';
   panel.appendChild(targetTitle);
 
   const buttonsWrap = document.createElement('div');

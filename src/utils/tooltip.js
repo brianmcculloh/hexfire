@@ -1,6 +1,6 @@
 // Tooltip System - Displays hover information for game elements
 
-import { CONFIG, getFireTypeConfig, getFireTypeDisplayColor, getTowerPower, getSpreadTowerPower, getPulsingPower, getPulsingAttackInterval, getRainPower, getBomberPower, getBomberAttackInterval, getSentinelAttackInterval, getSentinelPower, getSentinelPowerPerBomb, getSentinelBombSplashTotalHp, getSentinelImpactZone, getSentinelModeLabel, getSentinelModeIcon, getSentinelModeIcons, getSentinelModeIconStyle, normalizeSentinelMode, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, getEffectiveDurationTowerAttackIntervalWithHeroPower, getEffectivePerimeterAttackInterval, getPowerUpGraphicFilename, getPermanentPowerUpShopCostIncrease, getSuppressionBombShopCost, getSuppressionBombPurchasesForLevel, getEmpShopCost, getTowerShopCost, getTowerPurchasesForType, getTowerBaseShopCost, getTowerShopCostIncrease, getShieldCost, getSuppressionBombCost, getBomberImpactZone, getBomberImpactSplashLabel, getArtifactById, getSuppressionBombTotalUses, getSuppressionBombRadius, getSuppressionBombHexCount, getEffectiveSuppressionBombPower, getTowerExtinguishType, formatExtinguishTypeTooltipLine, EXTINGUISH_TYPE_SUPPRESSION, EXTINGUISH_TYPE_WATER, getEffectiveShieldHealth, clampSuppressionBombLevel, clampShieldLevel, getShieldItemSpriteFilename, getSuppressionBundleItemSpritePath, formatWaterDamageRate, formatDisplayHundredths, formatClockMinutesSecondsTenths, getTowerMaxHealth, getTowerBaseHealth, formatEveryInterval, formatDurationSeconds, getPermanentPowerUpDescription, getTempPowerUpDescription, getPowerUpPerStackFraction, formatPowerUpEffectPercent, formatTempPowerUpMapPickupSummary, getWaterTankTypeConfig, getHeroPowerJetMultiplier, getHeroPowerSpreadMultiplier, getHeroPowerRainTowerMultiplier, getHeroPowerBomberDamageMultiplier, getHeroPowerPulsingTowerMultiplier, getHeroPowerPerimeterTowerMultiplier, getHeroPowerChargeTowerMultiplier, getHeroPowerFireDamageResistanceMultiplier, getPerimeterPower, clampPerimeterRing, getChargeAttackInterval, getChargePerHexPower, getChargeTotalHpPerBomb, getChargeImpactZone, clampChargeTargetDistance, normalizeChargeMode, getChargeModeLabel, getChargeModeIcon, getHealthBarFillColor, getVortexLevelConfig, getEffectiveDungeonEmptyChancePercent, getTowerDisplayName, getTowerSuperchargePowerMultiplier, getTowerSuperchargeRangeBonus, getTowerSuperchargedAttrs, getSuperchargeAttributeDef, getSuperchargerCount, getSuperchargerTokenCost, getTowerStatSlotCount, getTowerUpgradeTrackAttrId, getBurningContainerConfig, normalizeBurningContainerKind, getDigSiteNoDamageBonusCurrency, getDigSiteProtectionBonusCurrency, getHeroBlessingEnhancementTooltipHtmlForTower, getHeroBlessingEnhancementTooltipHtmlForItem } from '../config.js';
+import { CONFIG, getFireTypeConfig, getFireTypeDisplayColor, getTowerPower, getSpreadTowerPower, getPulsingPower, getPulsingAttackInterval, getRainPower, getBomberPower, getBomberAttackInterval, getSentinelAttackInterval, getSentinelPower, getSentinelPowerPerBomb, getSentinelBombSplashTotalHp, getSentinelImpactZone, getSentinelModeLabel, getSentinelModeIcon, getSentinelModeIcons, getSentinelModeIconStyle, normalizeSentinelMode, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, getEffectiveDurationTowerAttackIntervalWithHeroPower, getEffectivePerimeterAttackInterval, getPowerUpGraphicFilename, getPermanentPowerUpShopCostIncrease, getSuppressionBombShopCost, getSuppressionBombPurchasesForLevel, getEmpShopCost, getTowerShopCost, getTowerPurchasesForType, getTowerBaseShopCost, getTowerShopCostIncrease, getShieldCost, getSuppressionBombCost, getBomberImpactZone, getBomberImpactSplashLabel, getArtifactById, getSuppressionBombTotalUses, getSuppressionBombRadius, getSuppressionBombHexCount, getEffectiveSuppressionBombPower, getTowerExtinguishType, formatExtinguishTypeTooltipLine, EXTINGUISH_TYPE_SUPPRESSION, EXTINGUISH_TYPE_WATER, getEffectiveShieldHealth, clampSuppressionBombLevel, clampShieldLevel, getShieldItemSpriteFilename, getSuppressionBundleItemSpritePath, formatWaterDamageRate, formatDisplayHundredths, formatClockMinutesSecondsTenths, getTowerMaxHealth, getTowerBaseHealth, formatEveryInterval, formatDurationSeconds, getPermanentPowerUpDescription, getTempPowerUpDescription, getPowerUpPerStackFraction, formatPowerUpEffectPercent, formatTempPowerUpMapPickupSummary, getWaterTankTypeConfig, getHeroPowerJetMultiplier, getHeroPowerSpreadMultiplier, getHeroPowerRainTowerMultiplier, getHeroPowerBomberDamageMultiplier, getHeroPowerPulsingTowerMultiplier, getHeroPowerPerimeterTowerMultiplier, getHeroPowerChargeTowerMultiplier, getHeroPowerFireDamageResistanceMultiplier, getPerimeterPower, clampPerimeterRing, getChargeAttackInterval, getChargePerHexPower, getChargeTotalHpPerBomb, getChargeImpactZone, clampChargeTargetDistance, normalizeChargeMode, getChargeModeLabel, getChargeModeIcon, getHealthBarFillColor, getVortexLevelConfig, getEffectiveDungeonEmptyChancePercent, getTowerDisplayName, getTowerSuperchargePowerMultiplier, getTowerSuperchargeRangeBonus, getTowerSuperchargedAttrs, getSuperchargeAttributeDef, getSuperchargerCount, getSuperchargerTokenCost, getTowerStatSlotCount, getTowerUpgradeTrackAttrId, getBurningContainerConfig, normalizeBurningContainerKind, getDigSiteBaseCashReward, getDigSiteNoDamageBonusHint, getDigSiteProtectionBonusCurrency, getHeroBlessingEnhancementTooltipHtmlForTower, getHeroBlessingEnhancementTooltipHtmlForItem } from '../config.js';
 import { getTowerRangeHexBonusForGameState, getTempPowerUpTimeReference, isHealthBarDamageSimActive } from './tempPowerUpClock.js';
 import { getArtifactTraderSoughtTooltipLine, getArtifactTradedLabelColor, isArtifactTradedToTrader } from './artifactTrader.js';
 import { getArtifactOnLoanLabelColor, isArtifactLoanedToMuseum } from './artifactMuseum.js';
@@ -372,8 +372,24 @@ export class TooltipSystem {
     this._fromCanvas = false;
     /** Last HTML written to #game-tooltip; skipping duplicate writes keeps CSS animations running (canvas refreshes every frame). */
     this._lastRenderedHtml = null;
-    
+    /** When true, #game-tooltip is reparented under #settingsModal for correct stacking. */
     this.createTooltip();
+  }
+
+  /** Keep tooltip on body (last child) so it stacks above #settingsModal. */
+  _ensureTooltipOnBody() {
+    if (!this.tooltip) return;
+    document.body.appendChild(this.tooltip);
+  }
+
+  _syncSplashMenuTooltipMode() {
+    if (!this.tooltip) return;
+    const splash = document.getElementById('settingsModal');
+    const onSplashMenu =
+      splash?.classList.contains('active') &&
+      !this._fromCanvas &&
+      !this.tooltip.classList.contains('game-tooltip--hero-portrait');
+    this.tooltip.classList.toggle('game-tooltip--splash-menu', onSplashMenu);
   }
 
   /**
@@ -418,7 +434,7 @@ export class TooltipSystem {
       this.hide();
       return;
     }
-    this._fromCanvas = options.fromCanvas === true;
+    this._fromCanvas = fromCanvas;
     this.tooltip.classList.toggle('game-tooltip--hero-portrait', options.heroPortrait === true);
     // Disable tooltips during tutorial to avoid cluttering the UI (exceptions via allowInTutorial)
     if (this.gameState?.tutorialMode && !options.allowInTutorial) {
@@ -455,17 +471,31 @@ export class TooltipSystem {
 
     const alreadyVisible = this.tooltip.style.display === 'block';
     if (alreadyVisible && combinedContent === this._lastRenderedHtml) {
+      this._ensureTooltipOnBody();
+      this._syncSplashMenuTooltipMode();
       this.tooltip.style.maxWidth = tooltipMaxWidth;
-      this.updatePosition();
+      this._updatePositionAfterLayout();
       return;
     }
 
     this._lastRenderedHtml = combinedContent;
     this.tooltip.innerHTML = combinedContent;
     markTooltipItemNames(this.tooltip);
+    this._ensureTooltipOnBody();
+    this._syncSplashMenuTooltipMode();
     this.tooltip.style.display = 'block';
     this.tooltip.style.maxWidth = tooltipMaxWidth;
+    this._updatePositionAfterLayout();
+  }
+
+  _updatePositionAfterLayout() {
     this.updatePosition();
+    if (!this.tooltip?.classList.contains('game-tooltip--splash-menu')) return;
+    requestAnimationFrame(() => {
+      if (this.tooltip?.style.display === 'block' && this.currentContent) {
+        this.updatePosition();
+      }
+    });
   }
 
   /**
@@ -478,9 +508,11 @@ export class TooltipSystem {
     this.tooltip.style.maxWidth = '320px';
     this.tooltip.classList.remove('game-tooltip--hero-portrait');
     this.tooltip.classList.remove('game-tooltip--temp-powerup-pickup');
+    this.tooltip.classList.remove('game-tooltip--splash-menu');
     this.currentContent = null;
     this._fromCanvas = false;
     this._lastRenderedHtml = null;
+    this._ensureTooltipOnBody();
     this._clearTooltipHealthAnimations();
   }
 
@@ -1717,7 +1749,7 @@ export class TooltipSystem {
     `;
     }
 
-    if (['water_pressure', 'xp_boost', 'tower_health', 'spread_resistance', 'fire_resistance', 'tower_speed', 'temp_power_up_spawn_boost', 'increased_rares'].includes(towerType)) {
+    if (['water_pressure', 'xp_boost', 'tower_health', 'water_tanks', 'fire_resistance', 'tower_speed', 'temp_power_up_spawn_boost', 'increased_rares'].includes(towerType)) {
       const powerUp = CONFIG.POWER_UPS[towerType];
       if (!powerUp) {
         return `<div style="color: #FFFFFF;">Unknown power-up</div>`;
@@ -1809,15 +1841,16 @@ export class TooltipSystem {
       1,
       Math.floor(Number(this.gameState?.waveSystem?.currentWaveGroup ?? this.gameState?.wave?.currentGroup) || 1),
     );
+    const baseCash = getDigSiteBaseCashReward(site.type);
     const protectionBonus = getDigSiteProtectionBonusCurrency(site.type, wg);
-    const noDamageBonus = getDigSiteNoDamageBonusCurrency(site.type, wg);
+    const baseText = baseCash > 0
+      ? ` Surviving sites earn $${baseCash.toLocaleString()} cash.`
+      : '';
     const protectionText = protectionBonus > 0
       ? ` Keep it standing for a $${protectionBonus.toLocaleString()} bonus.`
       : '';
-    const noDamageText = noDamageBonus > 0
-      ? ` Keep it at full health (no fire damage) for an extra $${noDamageBonus.toLocaleString()} bonus.`
-      : '';
-    content += `<div style="color: #FFFFFF; margin-top: 8px; font-size: 15px; line-height: 1.5;">Protect dig sites from burning down to receive a bonus at the end of the wave group.${protectionText}${noDamageText}</div>`;
+    const noDamageText = getDigSiteNoDamageBonusHint(site.type);
+    content += `<div style="color: #FFFFFF; margin-top: 8px; font-size: 15px; line-height: 1.5;">Protect dig sites from burning down to receive rewards at the end of the wave group.${baseText}${protectionText}${noDamageText}</div>`;
     
     return content;
   }

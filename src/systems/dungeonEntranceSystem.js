@@ -166,7 +166,6 @@ export class DungeonEntranceSystem {
    *   health?: number,
    *   maxHealth?: number,
    *   notifyAppear?: boolean,
-   *   playSpawnSfx?: boolean,
    *   skipSpawnBounce?: boolean,
    * }} [options]
    * @returns {string|null}
@@ -211,11 +210,9 @@ export class DungeonEntranceSystem {
     this.gridSystem.placeDungeonEntrance(q, r, id);
     this.waterPowerOnDungeons.set(id, 0);
 
-    if (options.playSpawnSfx) {
-      if (typeof window !== 'undefined' && window.AudioManager) {
-        // Dedupe must stay below MID_WAVE_STAGGER_SEC so paired spawns each get a hit.
-        window.AudioManager.playSFX('dungeon_spawns', { volume: 0.72, dedupeMs: 200 });
-      }
+    // Live spawns: entrance FX + dungeon_spawns SFX when the portal pops (map intro or mid-wave).
+    if (!options.skipSpawnBounce) {
+      this.gameState.renderer?.noteMapItemSpawn?.('dungeon', item);
     }
 
     if (options.notifyAppear) {
@@ -239,7 +236,6 @@ export class DungeonEntranceSystem {
    * @param {{
    *   level?: number,
    *   notifyAppear?: boolean,
-   *   playSpawnSfx?: boolean,
    *   skipSpawnBounce?: boolean,
    * }} [options]
    * @returns {number} How many actually spawned
@@ -259,7 +255,6 @@ export class DungeonEntranceSystem {
     locs.forEach((loc) => {
       const id = this.spawnDungeonEntrance(loc.q, loc.r, {
         level,
-        playSpawnSfx: options.playSpawnSfx === true,
         notifyAppear: false,
         skipSpawnBounce: options.skipSpawnBounce === true,
       });
@@ -304,7 +299,6 @@ export class DungeonEntranceSystem {
     this.spawnRandomEntrances(1, {
       level: getDungeonLevelForWaveGroup(wg),
       notifyAppear: false,
-      playSpawnSfx: false,
       skipSpawnBounce: options.skipSpawnBounce === true,
     });
   }
@@ -388,10 +382,7 @@ export class DungeonEntranceSystem {
     }
     this.pendingStaggeredSpawns = stillPending;
     for (let i = 0; i < due; i++) {
-      this.spawnRandomEntrances(1, {
-        playSpawnSfx: true,
-        notifyAppear: false,
-      });
+      this.spawnRandomEntrances(1, { notifyAppear: false });
     }
   }
 

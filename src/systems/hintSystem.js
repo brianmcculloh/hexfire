@@ -11,6 +11,7 @@ import {
   isScreenBlockingPostRevealTips,
 } from '../utils/itemReveal.js';
 import { fitCheebryCornerWrap } from '../utils/cheebryCorner.js';
+import { formatTutorialSpeechHtml } from '../tutorial.js';
 import { sortTowersForMapTowersPanel } from '../utils/towerStatusPanel.js';
 import { towerTypeHasSettings } from '../utils/towerSettingsShared.js';
 
@@ -806,7 +807,7 @@ export class HintSystem {
   _setHintMessage(textEl, step) {
     if (!textEl) return;
     if (step?.messageHtml) textEl.innerHTML = this._interpolateHintText(step.messageHtml);
-    else textEl.textContent = this._interpolateHintText(step.message);
+    else textEl.innerHTML = formatTutorialSpeechHtml(this._interpolateHintText(step.message));
   }
 
   _fillHintArrow(arrow, step, index) {
@@ -1183,10 +1184,8 @@ export class HintSystem {
       const spaceLeft = rect.left - GAP - VIEWPORT_GAP;
       bubble.style.maxWidth = `${Math.min(350, Math.max(220, spaceLeft))}px`;
     } else {
-      const centerX = rect.left + rect.width / 2;
-      const spaceLeft = Math.max(0, centerX - VIEWPORT_GAP);
-      const spaceRight = Math.max(0, window.innerWidth - centerX - VIEWPORT_GAP);
-      const maxBubble = Math.min(spaceLeft, spaceRight) * 2;
+      // The overflow shift below keeps it on screen and the notch follows the pointer.
+      const maxBubble = window.innerWidth - VIEWPORT_GAP * 2;
       bubble.style.maxWidth = `${Math.min(350, Math.max(220, maxBubble))}px`;
     }
 
@@ -1207,6 +1206,8 @@ export class HintSystem {
     if (shiftX !== 0 || shiftY !== 0) {
       bubble.style.transform = `translate(${shiftX}px, ${shiftY}px)`;
     }
+    const tailShift = side === 'left' || side === 'right' ? shiftY : shiftX;
+    bubble.style.setProperty('--tail-shift', `${tailShift}px`);
     if (wasHidden) this._revealHintArrow(arrow);
     return true;
   }
