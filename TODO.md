@@ -8,7 +8,6 @@ Check dig site spawning. i'm on wave 5-5 and only one dig site exists (there are
     --wave 6-2 already had 3 dig sites
 
 When usage resets, do an Opus High pass on:
-    --temporary power up edge pulse gradients
     --improvements on the actual map visuals (the actual hex graphics maybe?)
     --review for full TD type game feature set and then pivot to content updates only
 

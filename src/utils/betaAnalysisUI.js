@@ -251,7 +251,11 @@ function labelFeature(section, key) {
 
 function iconPath(section, key) {
   if (section === 'towersPlaced' || section === 'towers') return `assets/images/towers/${key}_range_1.png`;
-  if (section === 'powerUps') return `assets/images/power_ups/${key}.png`;
+  if (section === 'powerUps') {
+    const bust = CONFIG.POWER_UP_ASSET_CACHE_BUST ?? CONFIG.ASSET_CACHE_BUST;
+    const q = bust != null && bust !== '' ? `?v=${encodeURIComponent(String(bust))}` : '';
+    return `assets/images/power_ups/${key}.png${q}`;
+  }
   if (section === 'shop' || section === 'itemsPlaced') return ITEM_ICONS[key] ? `assets/images/${ITEM_ICONS[key]}` : '';
   if (section === 'pickups') return PICKUP_ICONS[key] ? `assets/images/${PICKUP_ICONS[key]}` : '';
   if (section === 'unspent') return UNSPENT_ICONS[key] ? `assets/images/${UNSPENT_ICONS[key]}` : '';

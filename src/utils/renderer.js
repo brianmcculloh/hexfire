@@ -9119,8 +9119,8 @@ export class Renderer {
   }
 
   /**
-   * Soft viewport glow while temporary power-ups are active.
-   * One buff uses that buff's color. Several buffs share a clockwise conical blend.
+   * Viewport frame while temporary power-ups are active.
+   * Active buff colors share the rim; light traces run the edge.
    */
   drawPowerUpBorderGlow() {
     drawTempPowerUpBorderGlow(this);

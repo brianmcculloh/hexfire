@@ -2993,6 +2993,14 @@ export function getPlayerLevel(currentXP) {
 // POWER-UP GRAPHICS & SHOP COSTS
 // ========================================================================
 
+/** @param {string} filename - e.g. `water_pressure.png` */
+function appendPowerUpAssetCacheBust(filename) {
+  const token = CONFIG.POWER_UP_ASSET_CACHE_BUST ?? CONFIG.ASSET_CACHE_BUST;
+  if (token == null || token === '') return filename;
+  const joiner = filename.includes('?') ? '&' : '?';
+  return `${filename}${joiner}v=${encodeURIComponent(String(token))}`;
+}
+
 export function getPowerUpGraphicFilename(powerUpId) {
   if (!powerUpId) return null;
   const map = {
@@ -3006,7 +3014,9 @@ export function getPowerUpGraphicFilename(powerUpId) {
     increased_rares: 'increased_rares.png',
     range_extender: 'range_extender.png',
   };
-  return map[powerUpId] ?? null;
+  const file = map[powerUpId] ?? null;
+  if (!file) return null;
+  return appendPowerUpAssetCacheBust(file);
 }
 
 /**

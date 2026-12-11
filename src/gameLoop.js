@@ -1114,7 +1114,7 @@ export class GameLoop {
     // Final survival wave: rotating hero allies (group 30) — screen-fixed, not zoomed
     this.renderer.drawSurvivalRotatingHero();
 
-    // Temp power-up edge vignette (screen space). Drawn before the water-power map so
+    // Temp power-up edge frame (screen space). Drawn before the water-power map so
     // screen-blend glow does not wash out radar colors in the border band.
     if (this.renderer) {
       this.renderer.drawPowerUpBorderGlow();

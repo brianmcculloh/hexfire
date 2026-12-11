@@ -60,6 +60,9 @@ export const CONFIG = {
   /** Bump when replacing images/audio so browsers fetch fresh assets (`?v=` on asset URLs). */
   ASSET_CACHE_BUST: '6',
 
+  /** Bump when replacing assets/images/power_ups/* (see getPowerUpGraphicFilename). */
+  POWER_UP_ASSET_CACHE_BUST: '1',
+
   /**
    * Web3Forms access key for player feedback / bug reports (https://web3forms.com).
    * Create a form, set the notification email to brianmcculloh@gmail.com, paste the access key here.
@@ -1238,7 +1241,7 @@ export const CONFIG = {
     { id: 'vortex', label: 'Vortexes', buttonLabel: 'Vortexes', icon: 'assets/images/items/vortex_squall.png', tooltip: 'Shoots water bombs at every Vortex on the map.' },
     { id: 'gifts', label: 'Items', buttonLabel: 'Items', icon: 'assets/images/items/mystery_common.png', tooltip: 'Shoots water bombs at all Gifts of the Grove (and their contents) and Artifacts on the map.' },
     { id: 'water', label: 'Water', buttonLabel: 'Water', icon: 'assets/images/items/water_bucket.png', tooltip: 'Shoots water bombs at every water bucket, tank, and vat on the map.' },
-    { id: 'power_ups', label: 'Power Ups', buttonLabel: 'Power Ups', icon: 'assets/images/power_ups/water_pressure.png', tooltip: 'Shoots water bombs at every temporary power-up on the map.' },
+    { id: 'power_ups', label: 'Power Ups', buttonLabel: 'Power Ups', icon: 'assets/images/power_ups/water_pressure.png?v=1', tooltip: 'Shoots water bombs at every temporary power-up on the map.' },
     {
       id: 'dungeon_entrances',
       label: 'Dungeons',
