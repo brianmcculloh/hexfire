@@ -166,9 +166,10 @@ function mistSprite() {
 
 /** Stamp a seamless tile along the rope, one segment per tile so it follows the taper. */
 function stampAlong(ctx, img, iw, ih, len, half, tile, scroll, heightK, yOff) {
-  const segs = Math.ceil((len + scroll) / tile) + 1;
+  // Positive scroll carries the texture downstream (away from the nozzle).
+  const segs = Math.ceil(len / tile) + 1;
   for (let s = 0; s < segs; s++) {
-    const x0 = s * tile - scroll;
+    const x0 = (s - 1) * tile + scroll;
     const xa = Math.max(0, x0);
     const xb = Math.min(len, x0 + tile);
     if (xb <= xa) continue;
@@ -256,7 +257,8 @@ const botY = new Float32Array(PATH_MAX + 1);
  * @param {number} ex
  * @param {number} ey
  * @param {{ half: number, t: number, seed?: number, simple?: boolean, nozzle?: boolean,
- *   tip?: boolean, motion?: number }} o half = rope half-width (px) at the tip
+ *   tip?: boolean, tipReach?: number, motion?: number }} o half = rope half-width (px) at the
+ *   tip; tipReach caps how far past (ex, ey) the break-up drops may fly
  */
 export function drawWaterStream(ctx, sx, sy, ex, ey, o) {
   const dx = ex - sx;
@@ -349,7 +351,8 @@ export function drawWaterStream(ctx, sx, sy, ex, ey, o) {
     const count0 = o.simple ? 3 : BREAKUP_DROPS;
     // Short, thick jets (range 1, high power) would fling the trail far past the target hex.
     const fullReach = half * 1.35 * count0 * (1 + count0 * 0.12);
-    const gap = half * 1.35 * Math.min(1, (len * 0.28) / fullReach);
+    const maxReach = Math.min(len * 0.28, o.tipReach ?? Infinity);
+    const gap = half * 1.35 * Math.min(1, maxReach / fullReach);
     const cycle = motion ? tt * 5.5 + seed * 0.37 : 0.5;
     const phase = frac(cycle);
     const born = Math.floor(cycle);

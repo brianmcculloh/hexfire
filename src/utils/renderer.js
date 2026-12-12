@@ -14726,9 +14726,9 @@ export class Renderer {
    * @param {number} endX - Ending X position
    * @param {number} endY - Ending Y position
    */
-  drawWaterBeam(tower, startX, startY, endX, endY, beamIndex = 0) {
+  drawWaterBeam(tower, startX, startY, endX, endY, beamIndex = 0, widthScale = 1) {
     if (CONFIG.ORGANIC_WATER_STREAMS) {
-      this._drawOrganicWaterBeam(tower, startX, startY, endX, endY, beamIndex);
+      this._drawOrganicWaterBeam(tower, startX, startY, endX, endY, beamIndex, widthScale);
       return;
     }
 
@@ -14794,15 +14794,15 @@ export class Renderer {
 
   /**
    * Organic jet/spread stream: tapered liquid rope with flow streaks, glints, nozzle flare
-   * and tip plume (waterFx.drawWaterStream). Same endpoints as gameplay targeting.
+   * and pinch-off drops (waterFx.drawWaterStream), plus a landing splash at the target hex.
    * Spread fans share one nozzle flare (beam 0).
    */
-  _drawOrganicWaterBeam(tower, startX, startY, endX, endY, beamIndex = 0) {
+  _drawOrganicWaterBeam(tower, startX, startY, endX, endY, beamIndex = 0, widthScale = 1) {
     const powerLevel = tower.powerLevel || 1;
     const visualBoost = this._getJetSpreadPowerVisualBoost(powerLevel);
     const coreWidth = (2.2 + (powerLevel - 1) * 2.1) * visualBoost;
     const isSpread = tower.type === CONFIG.TOWER_TYPE_SPREAD;
-    const half = (coreWidth * 0.8 + 1.9) * (isSpread ? 0.84 : 1);
+    const half = (coreWidth * 0.8 + 1.9) * (isSpread ? 0.84 : 1) * widthScale;
     let seed = this._waterStreamSeeds?.get(tower.id);
     if (seed === undefined) {
       if (!this._waterStreamSeeds) this._waterStreamSeeds = new Map();
@@ -14815,8 +14815,78 @@ export class Renderer {
       seed: seed + beamIndex * 1.37,
       simple: this.isSimplifiedWaterVisualsEnabled(),
       nozzle: beamIndex === 0,
+      tipReach: CONFIG.HEX_RADIUS * 0.42,
       motion: this._mapPolishMotion(),
     });
+    this._drawStreamLandingSplash(endX, endY, half, seed + beamIndex * 1.37);
+  }
+
+  /** Looping ripples where a stream lands, so it reads as hitting that hex. */
+  _drawStreamLandingSplash(x, y, half, seed) {
+    const motion = this._mapPolishMotion();
+    const ctx = this.ctx;
+    const ring = ringSprite([190, 232, 255]);
+    const base = ctx.globalAlpha;
+    const t = performance.now() / 1000;
+    const maxR = Math.min(CONFIG.HEX_RADIUS * 0.5, half * 4.2 + 6);
+    for (let i = 0; i < 2; i++) {
+      const k = t * 2.1 + seed * 0.29 + i * 0.5;
+      const u = motion ? k - Math.floor(k) : 0.35 + i * 0.3;
+      const r = maxR * (0.25 + 0.75 * u);
+      ctx.globalAlpha = base * (1 - u) * 0.8;
+      ctx.drawImage(ring, x - r, y - r * 0.55, r * 2, r * 1.1);
+    }
+    ctx.globalAlpha = base;
+  }
+
+  /**
+   * Visual stream targets for a spread tower: one stream to the farthest hit hex, then more
+   * until every hit hex has water crossing it or landing in it (shower head). Gameplay
+   * targeting is unaffected. World (un-offset) pixel coords; the stream nearest the facing
+   * direction comes first so it owns the nozzle flare.
+   */
+  _getSpreadShowerTargets(tower, affectedHexes) {
+    const key = `${tower.q},${tower.r},${tower.direction},${affectedHexes.length},${affectedHexes[0]?.q},${affectedHexes[0]?.r},${affectedHexes[affectedHexes.length - 1]?.q}`;
+    if (!this._spreadShowerCache) this._spreadShowerCache = new Map();
+    const hit = this._spreadShowerCache.get(tower.id);
+    if (hit && hit.key === key) return hit.targets;
+
+    const { x: ox, y: oy } = axialToPixel(tower.q, tower.r);
+    const pts = [];
+    for (let i = 0; i < affectedHexes.length; i++) {
+      const h = affectedHexes[i];
+      const { x, y } = axialToPixel(h.q, h.r);
+      const dx = x - ox;
+      const dy = y - oy;
+      const d = Math.hypot(dx, dy);
+      if (d < 1) continue;
+      pts.push({ x, y, dx, dy, d });
+    }
+    pts.sort((a, b) => b.d - a.d);
+    const reach = CONFIG.HEX_RADIUS * 0.5;
+    const streams = [];
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      let covered = false;
+      for (let j = 0; j < streams.length && !covered; j++) {
+        const st = streams[j];
+        const along = p.dx * st.ux + p.dy * st.uy;
+        if (along <= 0 || along > st.d + 1) continue;
+        covered = Math.abs(p.dx * st.uy - p.dy * st.ux) < reach;
+      }
+      if (!covered) streams.push({ x: p.x, y: p.y, ux: p.dx / p.d, uy: p.dy / p.d, d: p.d });
+    }
+    const facing = getDirectionAngle(tower.direction);
+    const off = (st) => {
+      let a = Math.atan2(st.uy, st.ux) - facing;
+      while (a > Math.PI) a -= Math.PI * 2;
+      while (a < -Math.PI) a += Math.PI * 2;
+      return a;
+    };
+    streams.sort((a, b) => Math.abs(off(a)) - Math.abs(off(b)) || off(a) - off(b));
+    const targets = streams.map((st) => ({ x: st.x, y: st.y }));
+    this._spreadShowerCache.set(tower.id, { key, targets });
+    return targets;
   }
 
   /**
@@ -14978,15 +15048,18 @@ export class Renderer {
       (isSelected || isDragging || (preWavePlacement && isHoveredTower));
 
     if (tower.type === CONFIG.TOWER_TYPE_SPREAD) {
-      // Draw spread tower spray: 5 jets (main + 4 flanking at ±15° and ±30°)
+      // Draw spread tower spray
       if (CONFIG.USE_WATER_PARTICLES && allowContinuousSpray) {
-      const range = getSpreadTowerRange(tower.rangeLevel) + rangeHexBonus;
-      
-      // Get spray endpoints (includes border termination points for even ranges)
-      const endpoints = getSpreadTowerSprayEndpoints(tower.q, tower.r, tower.direction, range);
-      
-        // Generate water particles for each spray jet (only when tower is actively spraying)
         if (affectedHexes.length > 0) {
+        // Organic: shower head — a stream lands in every hit hex. Legacy: the five gameplay jets.
+        const endpoints = CONFIG.ORGANIC_WATER_STREAMS
+          ? this._getSpreadShowerTargets(tower, affectedHexes)
+          : getSpreadTowerSprayEndpoints(
+            tower.q, tower.r, tower.direction, getSpreadTowerRange(tower.rangeLevel) + rangeHexBonus
+          );
+        // More streams → each a bit thinner and emitting less, so the fan costs about the same.
+        const streamShare = Math.min(1, 5 / endpoints.length);
+        const widthScale = Math.max(0.72, Math.sqrt(streamShare));
         endpoints.forEach((endpoint, index) => {
           const screenTargetX = endpoint.x + this.offsetX;
           const screenTargetY = endpoint.y + this.offsetY;
@@ -14994,9 +15067,11 @@ export class Renderer {
           // Soft bloom under the beam (full visuals only)
           this.drawWaterBeamBloom(tower, screenStartX, screenStartY, screenTargetX, screenTargetY);
           // Draw thin animated water beam underneath particles
-          this.drawWaterBeam(tower, screenStartX, screenStartY, screenTargetX, screenTargetY, index);
+          this.drawWaterBeam(tower, screenStartX, screenStartY, screenTargetX, screenTargetY, index, widthScale);
           
-          if (spawnSprayParticles) {
+          // Emit from an evenly spaced subset of streams (each stream has its own spawn timer).
+          const emits = Math.floor((index + 1) * streamShare) > Math.floor(index * streamShare);
+          if (spawnSprayParticles && emits) {
             // Generate main spray particles (pass index to identify center beam for special adjustments)
             this.generateSprayParticles(tower, screenStartX, screenStartY, screenTargetX, screenTargetY, index);
             
@@ -23843,9 +23918,14 @@ export class Renderer {
       const power = Math.max(1, tower.powerLevel || 1);
 
       if (tower.type === CONFIG.TOWER_TYPE_SPREAD) {
-        const range = getSpreadTowerRange(tower.rangeLevel) + tempRangeBonus
-          + getTowerSuperchargeRangeBonus(this.gameState, tower.type);
-        const endpoints = getSpreadTowerSprayEndpoints(tower.q, tower.r, tower.direction, range);
+        const endpoints = CONFIG.ORGANIC_WATER_STREAMS
+          ? this._getSpreadShowerTargets(tower, tower.affectedHexes)
+          : getSpreadTowerSprayEndpoints(
+            tower.q, tower.r, tower.direction,
+            getSpreadTowerRange(tower.rangeLevel) + tempRangeBonus
+              + getTowerSuperchargeRangeBonus(this.gameState, tower.type)
+          );
+        const share = Math.min(1, 5 / endpoints.length);
         for (let e = 0; e < endpoints.length; e++) {
           const ep = endpoints[e];
           segments.push({
@@ -23857,8 +23937,8 @@ export class Renderer {
             x1: ep.x,
             y1: ep.y,
             power,
-            // 5 beams — keep total mist budget similar to a single jet
-            rateScale: e === 0 ? 0.55 : 0.32,
+            // 5+ beams — keep total mist budget similar to a single jet
+            rateScale: (e === 0 ? 0.55 : 0.32) * share,
           });
         }
         continue;
@@ -23942,9 +24022,15 @@ export class Renderer {
 
       if (p.kind === 'mist') {
         // Soft aerosol — sway perpendicular to birth stream, slowly expand
-        const sway = organic ? 8 : 14;
-        p.vx += Math.sin(nowSec * 2.6 + (p.phase || 0)) * sway * dt;
-        p.vy += Math.cos(nowSec * 2.1 + (p.phase || 0) * 0.7) * (organic ? 6 : 10) * dt;
+        if (organic && p.ux != null) {
+          // Sway across the stream only, never against it.
+          const sw = Math.sin(nowSec * 2.6 + (p.phase || 0)) * 8 * dt;
+          p.vx += -p.uy * sw;
+          p.vy += p.ux * sw;
+        } else {
+          p.vx += Math.sin(nowSec * 2.6 + (p.phase || 0)) * 14 * dt;
+          p.vy += Math.cos(nowSec * 2.1 + (p.phase || 0) * 0.7) * 10 * dt;
+        }
         p.vx *= organic ? 0.94 : 0.96;
         p.vy *= organic ? 0.95 : 0.97;
         p.ox += p.vx * dt;
@@ -24059,10 +24145,12 @@ export class Renderer {
         if (kind === 'mist') {
           const peel = (Math.random() < 0.5 ? -1 : 1) * (organic ? (8 + Math.random() * 18) : (18 + Math.random() * 36));
           const drift = organic ? (8 + Math.random() * 18) : (10 + Math.random() * 28);
-          p.vx = px * peel + ux * drift * 0.35;
-          p.vy = py * peel + uy * drift * 0.35 - (4 + Math.random() * 10);
+          // Organic mist rides downstream; a screen-up float read as flowing back toward
+          // the tower on beams aimed down the map.
+          p.vx = px * peel + ux * drift * (organic ? 1.6 : 0.35);
+          p.vy = py * peel + uy * drift * (organic ? 1.6 : 0.35) - (organic ? 0 : 4 + Math.random() * 10);
           p.ax = 0;
-          p.ay = -6;
+          p.ay = organic ? 0 : -6;
           p.friction = 1;
           p.life = organic ? (0.5 + Math.random() * 0.65) : (0.45 + Math.random() * 0.55);
           p.maxLife = p.life;
@@ -24091,7 +24179,7 @@ export class Renderer {
           p.vx = ux * forward + px * peel;
           p.vy = uy * forward + py * peel - (Math.random() * 20);
           p.ax = px * peel * 0.15;
-          p.ay = 25 + Math.random() * 40;
+          p.ay = organic ? 6 + Math.random() * 10 : 25 + Math.random() * 40;
           p.friction = 0.975;
           p.life = 0.22 + Math.random() * 0.32;
           p.maxLife = p.life;
