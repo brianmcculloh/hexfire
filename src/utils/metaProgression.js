@@ -235,7 +235,7 @@ function escapeHtml(value) {
 
 const META_GALLERY_LARGE_TOWER_TYPES = new Set(['perimeter', 'sentinel', 'charge']);
 
-function getMetaUnlockIconHtml(def) {
+export function getMetaUnlockIconHtml(def) {
   if (def.iconType === 'tower' && def.towerType) {
     const towerTypeClass = META_GALLERY_LARGE_TOWER_TYPES.has(def.towerType)
       ? ` meta-progression-tower-icon--${def.towerType}`

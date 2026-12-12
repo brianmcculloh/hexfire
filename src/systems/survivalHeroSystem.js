@@ -358,6 +358,7 @@ export class SurvivalHeroSystem {
     this.gameState?.renderer?.triggerBossAbilityText?.(name, {
       layer: 'hero',
       tone: 'grove',
+      caster: getHeroPatternForWaveGroup(heroGroup)?.name,
     });
   }
 

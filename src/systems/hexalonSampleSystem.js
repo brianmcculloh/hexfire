@@ -400,15 +400,24 @@ export class HexalonSampleSystem {
 
   /**
    * Draw data for the dig telegraph. Null when the hex is quiet.
-   * @returns {{ q: number, r: number, age: number, shaking: boolean, particles: Array }|null}
+   * `progress` runs 0 → 1 over the preview lead, reaching 1 as the sample climbs out.
+   * @returns {{ q: number, r: number, age: number, progress: number, shaking: boolean, particles: Array }|null}
    */
   getDigFx() {
     if (!this._hasPlanHex()) return null;
     if (!this.previewActive && this.digParticles.length === 0) return null;
+    let progress = 1;
+    if (this.previewActive) {
+      const lead = Math.max(1, Number(sampleConfig().previewLeadSeconds) || 30);
+      const elapsed = this._waveElapsed();
+      const remaining = elapsed == null ? lead : this.plan.spawnElapsed - elapsed;
+      progress = Math.max(0, Math.min(1, 1 - remaining / lead));
+    }
     return {
       q: this.plan.q,
       r: this.plan.r,
       age: this.digAge,
+      progress,
       shaking: this.previewActive,
       particles: this.digParticles,
     };
@@ -476,6 +485,7 @@ export class HexalonSampleSystem {
     }
 
     this.gameState.renderer?.spawnBonusItemCollectionParticles?.(q, r);
+    this.gameState.renderer?.spawnHexalonSampleCollectFx?.(q, r);
     this.gameState.notificationSystem?.showToast?.('Hexalon Sample collected!', 2800, 'positive');
 
     this._removeItem(item.id);
@@ -516,6 +526,7 @@ export class HexalonSampleSystem {
     if (typeof window !== 'undefined' && window.AudioManager) {
       window.AudioManager.playSFX('sample_ignition');
     }
+    this.gameState.renderer?.spawnHexalonAngerBurst?.(q, r);
     this._angerTheFireGods(q, r);
   }
 

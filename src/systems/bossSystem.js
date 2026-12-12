@@ -10,8 +10,28 @@ import {
   applyBossFireTypeProbabilityCap,
   applyBossWeakSpawnProbZeroAfterFinalGroup,
 } from '../config.js';
-import { getHexesInRing, getHexInDirection, isInBounds, getNeighbors, hexKey, hexDistance } from '../utils/hexMath.js';
+import { getHexesInRing, getHexInDirection, isInBounds, getNeighbors, hexKey, hexDistance, axialToPixel } from '../utils/hexMath.js';
 import { triggerBossAbilityFx, cancelPendingScreenShakes } from '../utils/bossAbilityFx.js';
+import { spawnAshFireballSigil, tickAshFireballSigils, warmAshFireballSigil, ASH_FIREBALL_SIGIL_LEAD_MS } from '../utils/ashFireballSigil.js';
+import {
+  spawnBossSigil,
+  tickBossSigils,
+  warmBossSigil,
+  findOpenBossSigil,
+  retimeBossSigil,
+  addBossSigilImpact,
+  hexDirectionAngle,
+  meteorSigilSize,
+  doomSigilSize,
+  DOOM_SIGIL_SIZES,
+  SIGIL_SIZE,
+  HOLY_SIGIL_LEAD_MS,
+  CURSE_SIGIL_LEAD_MS,
+  MARK_SIGIL_LEAD_MS,
+  METEOR_SIGIL_LEAD_MS,
+  DOOM_SIGIL_LEAD_MS,
+  BREATH_SIGIL_LEAD_MS,
+} from '../utils/bossSigils.js';
 import { triggerChromaticAberration } from '../utils/chromaticAberration.js';
 import { rngSim } from '../utils/rng.js';
 
@@ -162,6 +182,7 @@ export class BossSystem {
     this._provokedBurnSfxTimeoutIds.length = 0;
     if (typeof window !== 'undefined' && window.AudioManager?.stopSFXKey) {
       window.AudioManager.stopSFXKey('provoked-burn');
+      window.AudioManager.stopSFXKey('sigil-provoked-burn');
     }
   }
 
@@ -267,6 +288,33 @@ export class BossSystem {
     return waveInGroup === wpg;
   }
 
+  /** Pre-render the sigils this boss can cast (Legion included) so no cast frame builds them. */
+  warmAbilitySigils(pattern = this.bossPattern) {
+    const types = new Map();
+    for (const ability of pattern?.abilities || []) {
+      types.set(ability.type, ability);
+      if (ability.type === 'legion') {
+        for (const entry of ability.params?.abilitySubset || []) {
+          const type = typeof entry === 'string' ? entry : entry?.type;
+          if (type && !types.has(type)) types.set(type, entry?.params ? entry : null);
+        }
+      }
+    }
+    if (types.has('fireball')) warmAshFireballSigil();
+    if (types.has('holy-fire')) warmBossSigil('holy', SIGIL_SIZE.holy);
+    if (types.has('cursefire')) warmBossSigil('curse', SIGIL_SIZE.curse);
+    if (types.has('provoked-burn')) warmBossSigil('provoked', SIGIL_SIZE.provoked);
+    if (types.has('mark-of-flame')) warmBossSigil('mark', SIGIL_SIZE.mark);
+    if (types.has('purify')) warmBossSigil('purify', SIGIL_SIZE.purify);
+    if (types.has('doomfire')) for (const size of DOOM_SIGIL_SIZES) warmBossSigil('doom', size);
+    if (types.has('fire-breathe')) warmBossSigil('breath', SIGIL_SIZE.breath);
+    if (types.has('summon-boss')) warmBossSigil('summon', SIGIL_SIZE.summon);
+    if (types.has('meteor-strike')) {
+      const rings = types.get('meteor-strike')?.params?.clusterRingCounts || [2, 3, 4, 5];
+      for (const ringCount of rings) warmBossSigil('meteor', meteorSigilSize(ringCount));
+    }
+  }
+
   /**
    * Initialize ability timers from the boss pattern's abilities array
    * Only abilities with an interval are added to the timer loop (trigger-only abilities fire via triggerBossAbilities)
@@ -274,6 +322,7 @@ export class BossSystem {
   initAbilityTimers() {
     this.abilityTimers = [];
     if (!this.bossPattern?.abilities) return;
+    this.warmAbilitySigils();
     this.bossPattern.abilities.forEach(ability => {
       if (ability.type === 'summon-boss') return;
       if (ability.interval != null && ability.interval > 0) {
@@ -297,6 +346,8 @@ export class BossSystem {
     this.provokedBurnChainOffsetMs = 0;
 
     // Always process pending ignitions and stokes (triggered abilities may add these outside boss wave)
+    tickAshFireballSigils(deltaTime);
+    tickBossSigils(deltaTime);
     this.processPendingIgnitions(deltaTime);
     this.processPendingStokes(deltaTime);
     this.processPurifyPathVortexes(deltaTime);
@@ -354,6 +405,10 @@ export class BossSystem {
         this.currentCastingAbility = at.ability;
         this.castingState = 'entering';
         this.castingAnimationStart = Date.now();
+        // Purify's map pentagram telegraphs every cast during the wind-up (no hex target needed).
+        if (at.ability.type === 'purify') {
+          spawnBossSigil('purify', { q: 0, r: 0, size: SIGIL_SIZE.purify, impacts: [Math.max(0.2, timeUntilAbilityFires)] });
+        }
       }
 
       // Check if it's time for this ability to fire
@@ -902,6 +957,7 @@ export class BossSystem {
       castingDuration: 0,
       currentCastingAbility: null,
     };
+    this.warmAbilitySigils(this.summonedBoss.bossPattern);
     this.initSummonedAbilityTimers();
     return true;
   }
@@ -1020,6 +1076,7 @@ export class BossSystem {
         this.currentCastingAbility = ability;
         this.castingState = 'entering';
         this.castingAnimationStart = Date.now();
+        spawnBossSigil('summon', { q: 0, r: 0, size: SIGIL_SIZE.summon, impacts: [timeUntilTrigger] });
       }
 
       if (elapsed >= triggerAt) {
@@ -1031,7 +1088,9 @@ export class BossSystem {
         }
         this.castSummonBoss(ability);
         if (this.gameState?.renderer) {
-          this.gameState.renderer.triggerBossAbilityText(ability.name || ability.type);
+          this.gameState.renderer.triggerBossAbilityText(ability.name || ability.type, {
+            caster: this.bossPattern?.name,
+          });
         }
         this.castingDuration = Math.max(this.castingDuration, 0.8);
       }
@@ -1058,6 +1117,9 @@ export class BossSystem {
       return;
     }
     if (!this._installSummonedBoss(bossName)) return;
+    if (!findOpenBossSigil('summon')) {
+      spawnBossSigil('summon', { q: 0, r: 0, size: SIGIL_SIZE.summon, impacts: [0.3] });
+    }
 
     if (typeof window !== 'undefined' && window.AudioManager) {
       const baseVol = window.__audioConfig?.sfxVolume ?? CONFIG.AUDIO_SFX_VOLUME ?? 0.8;
@@ -1097,6 +1159,9 @@ export class BossSystem {
         sb.currentCastingAbility = at.ability;
         sb.castingState = 'entering';
         sb.castingAnimationStart = Date.now();
+        if (at.ability.type === 'purify') {
+          spawnBossSigil('purify', { q: 0, r: 0, size: SIGIL_SIZE.purify, impacts: [Math.max(0.2, timeUntilAbilityFires)] });
+        }
       }
 
       if (at.timer >= at.ability.interval) {
@@ -1441,7 +1506,7 @@ export class BossSystem {
       // Abilities with custom timing (distraction, provoked-burn, heat-seek, piercing-flame, surround) handle SFX in their cast methods
       const soundMode = ability.soundMode ?? 'once';
       const soundKey = (ability.type === 'stoke') ? 'hell-stoke' : ability.type;
-      if (soundMode === 'once' && !['distraction', 'heat-seek', 'piercing-flame', 'surround', 'collapsing-fire', 'barrage-of-flames', 'purify', 'doomfire', 'provoked-burn', 'fire-breathe'].includes(ability.type)) {
+      if (soundMode === 'once' && !['distraction', 'heat-seek', 'piercing-flame', 'surround', 'collapsing-fire', 'barrage-of-flames', 'purify', 'doomfire', 'provoked-burn', 'fire-breathe', 'fireball', 'holy-fire'].includes(ability.type)) {
         if (typeof window !== 'undefined' && window.AudioManager) {
           window.AudioManager.playSFX(soundKey);
         }
@@ -1453,8 +1518,12 @@ export class BossSystem {
       if (ability.type !== 'provoked-burn' && this.gameState?.renderer) {
         this.gameState.renderer.triggerBossAbilityText(ability.name || ability.type, {
           layer: isSummoned ? 'summoned' : 'main',
+          caster: isSummoned ? this.summonedBoss?.bossPattern?.name : this.bossPattern?.name,
         });
       }
+
+      // Abilities that draw a targeting sigil first report its lead here.
+      this._castLeadMs = 0;
 
       // Cast the ability
       switch (ability.type) {
@@ -1529,9 +1598,12 @@ export class BossSystem {
       // Sustained shake + chroma for the full ability duration.
       // Provoked-burn schedules per-firing shakes (with gaps) inside castProvokedBurn.
       if (ability.type !== 'provoked-burn') {
-        const durationMs = Math.max(400, (this.castingDuration > 0 ? this.castingDuration : 0.5) * 1000);
-        triggerChromaticAberration({ ms: durationMs, px: 4 });
-        triggerBossAbilityFx(ability, { shake: 'sustained', shakeDurationMs: durationMs });
+        const fullMs = Math.max(400, (this.castingDuration > 0 ? this.castingDuration : 0.5) * 1000);
+        // A sigil's lead is the circle drawing in. Punch on impact, not for the whole telegraph.
+        const leadMs = this._castLeadMs || 0;
+        const punchMs = Math.max(400, fullMs - leadMs);
+        triggerChromaticAberration({ ms: punchMs, px: 4, delayMs: leadMs });
+        triggerBossAbilityFx(ability, { shake: 'sustained', shakeDurationMs: punchMs, shakeDelayMs: leadMs });
       }
     } finally {
       if (isSummoned && this.summonedBoss) {
@@ -1647,6 +1719,8 @@ export class BossSystem {
   castPurify(params, ability = {}) {
     this.purifyActivationCount++;
     const tripleStaggerMs = params.tripleStaggerMs ?? 800;
+    const triplePurify = this.purifyActivationCount % 3 === 0;
+    this.markPurifySigil(triplePurify ? 3 : 1, tripleStaggerMs);
 
     const purifySounds = ['purify-a', 'purify-b', 'purify-c', 'purify-d', 'purify-e'];
     const playRandomPurifySound = () => {
@@ -1656,7 +1730,7 @@ export class BossSystem {
       }
     };
 
-    if (this.purifyActivationCount % 3 === 0) {
+    if (triplePurify) {
       playRandomPurifySound();
       if (typeof window !== 'undefined') {
         setTimeout(() => playRandomPurifySound(), tripleStaggerMs);
@@ -1674,6 +1748,24 @@ export class BossSystem {
       playRandomPurifySound();
       this.castScatterStrike(params, 0, { allowAnyHex: true });
     }
+  }
+
+  /**
+   * Line Purify's pentagram up with this cast's strike(s). It usually opened during the wind-up;
+   * if that was skipped, it flashes in now.
+   * @param {number} strikes - 1 for a normal cast, 3 for a triple
+   * @param {number} staggerMs - Gap between strikes in a triple
+   */
+  markPurifySigil(strikes, staggerMs) {
+    const first = 0.075;
+    const impacts = [];
+    for (let i = 0; i < strikes; i++) impacts.push(first + (i * staggerMs) / 1000);
+    const open = findOpenBossSigil('purify');
+    if (open) {
+      retimeBossSigil(open, impacts);
+      return;
+    }
+    spawnBossSigil('purify', { q: 0, r: 0, size: SIGIL_SIZE.purify, impacts: impacts.map((d) => d + 0.12) });
   }
 
   /**
@@ -1874,10 +1966,11 @@ export class BossSystem {
     }
 
     const holyFireType = this.getAvailableFireTypesRanked()[0];
-    // Schedule ignitions with stagger radiating outward from center
+    // The sigil draws over the grove first, then the cross radiates outward from center.
+    const lead = HOLY_SIGIL_LEAD_MS;
     let maxDelay = 0;
     hexesToIgnite.forEach(hex => {
-      const delay = hex.dist * staggerPerHex;
+      const delay = lead + hex.dist * staggerPerHex;
       maxDelay = Math.max(maxDelay, delay);
       this.pendingIgnitions.push({
         q: hex.q,
@@ -1887,7 +1980,19 @@ export class BossSystem {
       });
     });
     if (hexesToIgnite.length > 0) {
+      if (typeof window !== 'undefined' && window.AudioManager) {
+        window.AudioManager.playSFX('sigil-holy-fire');
+        setTimeout(() => window.AudioManager.playSFX('holy-fire'), lead);
+      }
       this.castingDuration = maxDelay / 1000 + 0.3;
+      this._castLeadMs = lead;
+      spawnBossSigil('holy', {
+        q: 0,
+        r: 0,
+        size: SIGIL_SIZE.holy,
+        impacts: [lead / 1000],
+        data: { leadSec: lead / 1000, staggerSec: staggerPerHex / 1000, halfSize },
+      });
     }
   }
 
@@ -1899,6 +2004,13 @@ export class BossSystem {
   castFireball(params) {
     const clusterCount = params.clusterCount || 2;
     const staggerPerRing = params.staggerPerRing || 80;
+
+    // Sigils telegraph first; strike SFX aligns with the center hex igniting.
+    const lead = ASH_FIREBALL_SIGIL_LEAD_MS;
+    if (typeof window !== 'undefined' && window.AudioManager) {
+      window.AudioManager.playSFX('sigil-fireball');
+      setTimeout(() => window.AudioManager.playSFX('fireball'), lead);
+    }
 
     const allHexes = this.gridSystem.getAllHexes();
     const validCenters = allHexes.filter(hex => {
@@ -1936,13 +2048,16 @@ export class BossSystem {
     const ring1Type = rankedTypes[1] || rankedTypes[0]; // Second strongest, or fallback
     const ring2Type = rankedTypes[2] || rankedTypes[1] || rankedTypes[0]; // Third strongest, or fallback
 
+    // The sigil draws in first. Same rings and fire types; the whole cluster waits.
+    const lead = ASH_FIREBALL_SIGIL_LEAD_MS;
+
     // Ring 0: center hex (strongest)
     const centerHex = this.gridSystem.getHex(centerQ, centerR);
     if (centerHex && !centerHex.hasFireSpawner) {
       this.pendingIgnitions.push({
         q: centerQ,
         r: centerR,
-        delay: 0,
+        delay: lead,
         fireType: centerType
       });
     }
@@ -1956,7 +2071,7 @@ export class BossSystem {
       this.pendingIgnitions.push({
         q: hex.q,
         r: hex.r,
-        delay: staggerPerRing,
+        delay: lead + staggerPerRing,
         fireType: ring1Type
       });
     });
@@ -1970,12 +2085,14 @@ export class BossSystem {
       this.pendingIgnitions.push({
         q: hex.q,
         r: hex.r,
-        delay: staggerPerRing * 2,
+        delay: lead + staggerPerRing * 2,
         fireType: ring2Type
       });
     });
 
-    this.castingDuration = Math.max(this.castingDuration || 0, (staggerPerRing * 2) / 1000 + 0.3);
+    this.castingDuration = Math.max(this.castingDuration || 0, (lead + staggerPerRing * 2) / 1000 + 0.3);
+    this._castLeadMs = lead;
+    spawnAshFireballSigil(centerQ, centerR);
   }
 
   /**
@@ -2300,6 +2417,7 @@ export class BossSystem {
         this._provokedBurnLastTextAt = now;
         this.gameState.renderer.triggerBossAbilityText(ability.name || ability.type, {
           layer: 'main',
+          caster: this.bossPattern?.name,
         });
       }
     }
@@ -2363,12 +2481,49 @@ export class BossSystem {
       });
     }
 
+    if (maxRelativeDelayMs > 0) {
+      if (soundMode === 'once' && typeof window !== 'undefined' && window.AudioManager) {
+        const sigilDelayMs = chainBase;
+        const sigilTimeoutId = setTimeout(() => {
+          const idx = this._provokedBurnSfxTimeoutIds.indexOf(sigilTimeoutId);
+          if (idx >= 0) this._provokedBurnSfxTimeoutIds.splice(idx, 1);
+          if (!this.gameState?.wave?.isActive) return;
+          window.AudioManager?.playSFX('sigil-provoked-burn');
+        }, sigilDelayMs);
+        this._provokedBurnSfxTimeoutIds.push(sigilTimeoutId);
+      }
+      this.markProvokedBurnSigil(direction, (chainBase + delayMs) / 1000);
+    }
+
     const lineSpanMs = maxRelativeDelayMs;
     this.provokedBurnChainOffsetMs += lineSpanMs + strikeGapMs;
 
     const lastHexDelay = chainBase + lineSpanMs;
     const castEndSec = lastHexDelay / 1000 + 0.3;
     this.castingDuration = Math.max(this.castingDuration || 0, castEndSec);
+  }
+
+  /**
+   * Provoked Burn's grove sigil. Rapid pickups chain firings, so a firing joins the
+   * sigil already open and adds its own slash instead of stacking another circle.
+   * @param {number} direction - Hex direction the strike line starts from
+   * @param {number} impactSec - Seconds until the line's first hex ignites
+   */
+  markProvokedBurnSigil(direction, impactSec) {
+    const angle = hexDirectionAngle(direction);
+    const open = findOpenBossSigil('provoked');
+    if (open) {
+      const impact = addBossSigilImpact(open, impactSec);
+      open.data.slashes.push({ angle, born: open.age, impact });
+      return;
+    }
+    spawnBossSigil('provoked', {
+      q: 0,
+      r: 0,
+      size: SIGIL_SIZE.provoked,
+      impacts: [impactSec],
+      data: { slashes: [{ angle, born: 0, impact: impactSec }] },
+    });
   }
 
   /**
@@ -2390,8 +2545,10 @@ export class BossSystem {
 
     // Trace each ray from edges inward; all rays advance together (edges first, center last)
     const ignitedKeys = new Set();
+    // The brand draws over the grove first; then the fire runs in from the edges.
+    const lead = MARK_SIGIL_LEAD_MS;
     for (let dist = 0; dist <= halfSize; dist++) {
-      const delay = (halfSize - dist) * staggerPerHex;
+      const delay = lead + (halfSize - dist) * staggerPerHex;
       for (const dir of directions) {
         const hex = getHexInDirection(0, 0, dir, dist);
         if (!isInBounds(hex.q, hex.r)) continue;
@@ -2409,8 +2566,17 @@ export class BossSystem {
       }
     }
 
-    const totalDuration = (halfSize * staggerPerHex) / 1000;
+    const totalDuration = (lead + halfSize * staggerPerHex) / 1000;
     this.castingDuration = totalDuration + 0.3;
+    this._castLeadMs = lead;
+    spawnBossSigil('mark', {
+      q: 0,
+      r: 0,
+      size: SIGIL_SIZE.mark,
+      impacts: [totalDuration],
+      chargeAt: (lead / 1000) * 0.85,
+      data: { leadSec: lead / 1000, staggerSec: staggerPerHex / 1000, halfSize },
+    });
   }
 
   /**
@@ -2550,9 +2716,10 @@ export class BossSystem {
     // Pick one random placed player tower (if any). Append its hex to the strike list so the
     // tower's underlying hex ignites along with the items, matching the description in patterns.js.
     const placedTowers = this.gameState?.towerSystem?.getAllTowers?.() || [];
+    let towerHex = null;
     if (placedTowers.length > 0) {
       const randomTower = placedTowers[rngSim().int(placedTowers.length)];
-      const towerHex = this.gridSystem.getHex?.(randomTower.q, randomTower.r);
+      towerHex = this.gridSystem.getHex?.(randomTower.q, randomTower.r) || null;
       if (towerHex) {
         targetHexes.push(towerHex);
       }
@@ -2572,18 +2739,30 @@ export class BossSystem {
       }
     }
 
+    // A doomed tower gets a sigil, and the whole volley waits while it draws.
+    const lead = towerHex ? CURSE_SIGIL_LEAD_MS : 0;
     hexesToStrike.forEach((hex, index) => {
       this.pendingIgnitions.push({
         q: hex.q,
         r: hex.r,
-        delay: index * staggerPerTarget,
+        delay: lead + index * staggerPerTarget,
         fireType
       });
     });
 
     if (hexesToStrike.length > 0) {
-      const totalDuration = ((hexesToStrike.length - 1) * staggerPerTarget) / 1000;
+      const totalDuration = (lead + (hexesToStrike.length - 1) * staggerPerTarget) / 1000;
       this.castingDuration = totalDuration + 0.3;
+    }
+    if (towerHex) {
+      this._castLeadMs = lead;
+      const towerIndex = hexesToStrike.indexOf(towerHex);
+      spawnBossSigil('curse', {
+        q: towerHex.q,
+        r: towerHex.r,
+        size: SIGIL_SIZE.curse,
+        impacts: [(lead + Math.max(0, towerIndex) * staggerPerTarget) / 1000],
+      });
     }
   }
 
@@ -2780,12 +2959,20 @@ export class BossSystem {
 
     const availableCenters = [...validCenters];
     const fireType = this.getRandomFireTypeForWaveGroup();
+    // Each cluster's sigil draws at its size first; the meteors then land in turn.
+    const lead = METEOR_SIGIL_LEAD_MS;
 
     for (let clusterIndex = 0; clusterIndex < clusterRingCounts.length; clusterIndex++) {
       const randomIdx = rngSim().int(availableCenters.length);
       const center = availableCenters.splice(randomIdx, 1)[0];
       const ringCount = clusterRingCounts[clusterIndex];
-      const delay = clusterIndex * clusterOffsetMs;
+      const delay = lead + clusterIndex * clusterOffsetMs;
+      spawnBossSigil('meteor', {
+        q: center.q,
+        r: center.r,
+        size: meteorSigilSize(ringCount),
+        impacts: [delay / 1000],
+      });
 
       const clusterHexes = [];
       for (let ring = 0; ring < ringCount; ring++) {
@@ -2805,8 +2992,9 @@ export class BossSystem {
       });
     }
 
-    const totalDurationMs = (clusterRingCounts.length - 1) * clusterOffsetMs;
+    const totalDurationMs = lead + (clusterRingCounts.length - 1) * clusterOffsetMs;
     this.castingDuration = totalDurationMs / 1000 + 0.3;
+    this._castLeadMs = lead;
   }
 
   /**
@@ -2950,8 +3138,11 @@ export class BossSystem {
     const fireBreatheSounds = ['fire-breathe', 'fire-breathe-2'];
     const soundKey = fireBreatheSounds[this.fireBreatheSoundIndex % fireBreatheSounds.length];
     this.fireBreatheSoundIndex = (this.fireBreatheSoundIndex + 1) % fireBreatheSounds.length;
+    // Dragonfire sigils mark where the blanket starts and ends; the roar comes with the flames.
+    const lead = BREATH_SIGIL_LEAD_MS;
     if (typeof window !== 'undefined' && window.AudioManager) {
-      window.AudioManager.playSFX(soundKey);
+      window.AudioManager.playSFX('sigil-fire-breathe');
+      setTimeout(() => window.AudioManager.playSFX(soundKey), lead);
     }
 
     const hexCount = this._getFireBreatheHexCountForActivation(params, this.fireBreatheActivationCount);
@@ -2982,7 +3173,7 @@ export class BossSystem {
     toIgnite.forEach(({ q, r }, i) => {
       this.pendingIgnitions.push({
         q, r,
-        delay: i * staggerMs,
+        delay: lead + i * staggerMs,
         fireType,
       });
     });
@@ -2990,7 +3181,21 @@ export class BossSystem {
     this.fireBreatheHexIndex = (startIndex + hexCount) % hexesInOrder.length;
 
     if (toIgnite.length > 0) {
-      this.castingDuration = ((toIgnite.length - 1) * staggerMs) / 1000 + 0.3;
+      const endMs = lead + (toIgnite.length - 1) * staggerMs;
+      this.castingDuration = endMs / 1000 + 0.3;
+      this._castLeadMs = lead;
+      const first = toIgnite[0];
+      const last = toIgnite[toIgnite.length - 1];
+      spawnBossSigil('breath', {
+        q: first.q,
+        r: first.r,
+        size: SIGIL_SIZE.breath,
+        impacts: [lead / 1000],
+        data: { role: 'start', angle: 0 },
+      });
+      if (toIgnite.length > 1) {
+        spawnBossSigil('breath', { q: last.q, r: last.r, size: SIGIL_SIZE.breath, impacts: [endMs / 1000], data: { role: 'end' } });
+      }
     }
   }
 
@@ -3045,9 +3250,10 @@ export class BossSystem {
    * Core doomfire strike — targets rings around strongest-fire clusters (or random fallback hexes).
    * @param {Object} params - Ability parameters {staggerPerHex, fallbackHexCount}
    * @param {number} [baseDelayMs=0] - Added to every ignition delay (for chained triple strikes)
+   * @param {Array} [seals] - Collects each cluster's struck ring ({ x, y, radius, delayMs, weight }) for its sigil
    * @returns {number} Estimated strike duration in seconds
    */
-  _executeDoomfireStrike(params, baseDelayMs = 0) {
+  _executeDoomfireStrike(params, baseDelayMs = 0, seals = null) {
     const staggerPerHex = params.staggerPerHex ?? 150;
     const strongestType = this.getAvailableFireTypesRanked()[0];
     const burningHexes = this.gridSystem.getBurningHexes();
@@ -3124,6 +3330,7 @@ export class BossSystem {
       ringHexes.forEach(({ q, r }) => {
         this.pendingIgnitions.push({ q, r, delay, fireType: strongestType });
       });
+      if (seals && ringHexes.length > 0) seals.push({ ...this._doomSealBounds(ringHexes), delayMs: delay, weight: ringHexes.length });
     });
 
     return clusters.length > 0 ? ((clusters.length - 1) * staggerPerHex) / 1000 + 0.3 : 0.3;
@@ -3138,27 +3345,75 @@ export class BossSystem {
   castDoomfire(params, ability = {}) {
     this.doomfireActivationCount++;
     const tripleStaggerMs = params.tripleStaggerMs ?? 500;
+    const triple = this.doomfireActivationCount % 3 === 0;
+
+    // Seals clamp onto the strongest fire before it spreads; the random fallback strikes at once.
+    const strongestType = this.getAvailableFireTypesRanked()[0];
+    const sealing = this.gridSystem.getBurningHexes().some((h) => h.fireType === strongestType);
+    const lead = sealing ? DOOM_SIGIL_LEAD_MS : 0;
+    const seals = sealing ? [] : null;
 
     const playDoomfireSound = () => {
       if (typeof window !== 'undefined' && window.AudioManager) {
         window.AudioManager.playSFX('doomfire');
       }
     };
+    const playAt = (ms) => {
+      if (ms <= 0) playDoomfireSound();
+      else if (typeof window !== 'undefined') setTimeout(playDoomfireSound, ms);
+    };
 
-    if (this.doomfireActivationCount % 3 === 0) {
-      playDoomfireSound();
-      if (typeof window !== 'undefined') {
-        setTimeout(() => playDoomfireSound(), tripleStaggerMs);
-        setTimeout(() => playDoomfireSound(), tripleStaggerMs * 2);
-      }
-      const strikeDuration = this._executeDoomfireStrike(params, 0);
-      this._executeDoomfireStrike(params, tripleStaggerMs);
-      this._executeDoomfireStrike(params, tripleStaggerMs * 2);
-      this.castingDuration = (tripleStaggerMs * 2) / 1000 + strikeDuration;
-    } else {
-      playDoomfireSound();
-      this.castingDuration = this._executeDoomfireStrike(params, 0);
+    if (sealing && typeof window !== 'undefined' && window.AudioManager) {
+      window.AudioManager.playSFX('sigil-doomfire');
     }
+
+    if (triple) {
+      playAt(lead);
+      playAt(lead + tripleStaggerMs);
+      playAt(lead + tripleStaggerMs * 2);
+      const strikeDuration = this._executeDoomfireStrike(params, lead, seals);
+      this._executeDoomfireStrike(params, lead + tripleStaggerMs);
+      this._executeDoomfireStrike(params, lead + tripleStaggerMs * 2);
+      this.castingDuration = (lead + tripleStaggerMs * 2) / 1000 + strikeDuration;
+    } else {
+      playAt(lead);
+      this.castingDuration = lead / 1000 + this._executeDoomfireStrike(params, lead, seals);
+    }
+
+    if (!seals?.length) return;
+    this._castLeadMs = lead;
+    // The biggest rings get seals; a field of tiny clusters would just be noise.
+    seals.sort((a, b) => b.weight - a.weight);
+    for (const seal of seals.slice(0, 8)) {
+      const first = seal.delayMs / 1000;
+      const gap = tripleStaggerMs / 1000;
+      spawnBossSigil('doom', {
+        x: seal.x,
+        y: seal.y,
+        size: doomSigilSize(seal.radius),
+        impacts: triple ? [first, first + gap, first + gap * 2] : [first],
+      });
+    }
+  }
+
+  /**
+   * Center and radius (in hex steps, out to the hex edges) of the ring Doomfire strikes.
+   * @param {{q: number, r: number}[]} hexes
+   */
+  _doomSealBounds(hexes) {
+    const step = CONFIG.HEX_RADIUS * Math.sqrt(3);
+    const pts = hexes.map(({ q, r }) => axialToPixel(q, r));
+    let x = 0;
+    let y = 0;
+    for (const p of pts) {
+      x += p.x;
+      y += p.y;
+    }
+    x /= pts.length;
+    y /= pts.length;
+    let far = 0;
+    for (const p of pts) far = Math.max(far, Math.hypot(p.x - x, p.y - y));
+    return { x, y, radius: far / step + 0.55 };
   }
 
   /**

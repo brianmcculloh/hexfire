@@ -403,16 +403,11 @@ export class TooltipSystem {
     this.tooltip.style.pointerEvents = 'none';
     this.tooltip.style.zIndex = '210000'; // Above gameplay hints (200000); CSS !important is the source of truth
     this.tooltip.style.maxWidth = '320px';
-    this.tooltip.style.padding = '12px';
-    this.tooltip.style.borderRadius = '8px';
-    // Background and blur are handled in CSS via ::before pseudo-element (like modals)
-    this.tooltip.style.background = 'transparent'; // Transparent - blur is in ::before
-    this.tooltip.style.color = '#fff';
+    // Frame (chamfered glass, ring, ember tick) lives in CSS on ::before / ::after.
+    this.tooltip.style.padding = '14px 16px';
     this.tooltip.style.fontSize = '13px';
     this.tooltip.style.fontFamily = "'Exo 2', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif";
-    this.tooltip.style.boxShadow = '0 4px 20px rgba(0, 0, 0, 0.8)';
     this.tooltip.style.lineHeight = '1.6';
-    this.tooltip.style.overflow = 'hidden'; /* Ensure blur layer doesn't overflow */
     
     // Append to body so the tooltip stacks with other fixed UI (sidebar, hints, modals).
     // CSS sets z-index: 210000 !important, above gameplay hints (200000).
@@ -450,7 +445,7 @@ export class TooltipSystem {
     contents.forEach((content, index) => {
       if (index > 0) {
         // Add spacing between tooltips (margin-top for visual separation)
-        combinedContent += `<div style="margin-top: 12px; border-top: 2px solid rgba(255, 107, 53, 0.3); padding-top: 12px;"></div>`;
+        combinedContent += '<div class="game-tooltip-sep"></div>';
       }
       combinedContent += content;
     });
@@ -483,9 +478,64 @@ export class TooltipSystem {
     markTooltipItemNames(this.tooltip);
     this._ensureTooltipOnBody();
     this._syncSplashMenuTooltipMode();
+    this._syncAccent();
+    if (!alreadyVisible) this._playEnter();
     this.tooltip.style.display = 'block';
     this.tooltip.style.maxWidth = tooltipMaxWidth;
     this._updatePositionAfterLayout();
+  }
+
+  /**
+   * Tint the frame's corner glints and top tick from the content: a saturated item/tower name
+   * colour first, then a rarity word, else the default ember (set in CSS).
+   */
+  _syncAccent() {
+    const el = this.tooltip;
+    const toRgb = (node) => {
+      if (!node) return null;
+      const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(node).color);
+      if (!m) return null;
+      const rgb = [+m[1], +m[2], +m[3]];
+      const hi = Math.max(...rgb);
+      return hi > 90 && hi - Math.min(...rgb) > 60 ? rgb : null;
+    };
+    let rgb = null;
+    const name = el.querySelector('.tooltip-item-name');
+    if (name) {
+      rgb = toRgb(name);
+      if (!rgb) {
+        for (const child of name.querySelectorAll('[style*="color"]')) {
+          rgb = toRgb(child);
+          if (rgb) break;
+        }
+      }
+    }
+    if (!rgb) {
+      for (const node of el.querySelectorAll('div, span')) {
+        if (node.childElementCount === 0 && /^(common|uncommon|rare|epic|legendary)$/i.test(node.textContent.trim())) {
+          rgb = toRgb(node);
+          if (rgb) break;
+        }
+      }
+    }
+    if (rgb) {
+      const hi = rgb.map((c) => Math.round(c + (255 - c) * 0.5));
+      el.style.setProperty('--tt-accent', rgb.join(', '));
+      el.style.setProperty('--tt-accent-hi', hi.join(', '));
+    } else {
+      el.style.removeProperty('--tt-accent');
+      el.style.removeProperty('--tt-accent-hi');
+    }
+  }
+
+  /** Entrance pop; only on hidden → shown so live content rewrites don't replay it. */
+  _playEnter() {
+    const el = this.tooltip;
+    el.classList.remove('game-tooltip--enter');
+    void el.offsetWidth;
+    el.classList.add('game-tooltip--enter');
+    clearTimeout(this._enterTimer);
+    this._enterTimer = setTimeout(() => el.classList.remove('game-tooltip--enter'), 220);
   }
 
   _updatePositionAfterLayout() {

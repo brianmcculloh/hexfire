@@ -1,13 +1,22 @@
 /**
- * Villain title card for floating boss ability names.
- * Same cartoon face as combo floats (Luckiest Guy), with slam pop, 3D extrude,
- * jitter, and ember flourish so the cast feels more imposing.
+ * Ability title cards: the big name that announces a boss ability or a hero blessing.
+ *
+ *   fire      boss casts — molten-metal Cinzel on a smoky banner, slam, flame tongues, sparks, shockwave
+ *   summoned  a summoned fire lord's casts — the same card in infernal crimson, a size down
+ *   grove     hero blessings — emerald and gold, letters rise, light shaft, god rays, motes and leaves
+ *
+ * Everything animates transform and opacity once, then stops. Glows are static shadows on a
+ * layer whose opacity fades, so nothing repaints text every frame.
  */
 
-export const BOSS_ABILITY_FONT = '"Luckiest Guy", Impact, sans-serif';
+export const BOSS_ABILITY_FONT = '"Cinzel", "Times New Roman", serif';
+
+/** Seconds the card stays up; the exit plays over its last stretch. */
+export const ABILITY_TITLE_DURATION = 3.75;
+const EXIT_LEAD = 0.8;
 
 if (typeof document !== 'undefined' && document.fonts?.load) {
-  document.fonts.load(`400 68px ${BOSS_ABILITY_FONT}`).catch(() => {});
+  document.fonts.load(`900 64px ${BOSS_ABILITY_FONT}`).catch(() => {});
 }
 
 function prefersReducedMotion() {
@@ -22,132 +31,169 @@ function hashText(text) {
   return Math.abs(h);
 }
 
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function span(className, parent) {
+  const el = document.createElement('span');
+  el.className = className;
+  if (parent) parent.appendChild(el);
+  return el;
+}
+
 /**
  * @param {string} text
- * @param {'main'|'summoned'} [layer]
+ * @param {'main'|'summoned'|'hero'} [layer]
  * @returns {number}
  */
 export function getBossAbilityFontSize(text, layer = 'main') {
   const n = String(text || '').length;
   if (layer === 'summoned') {
-    if (n > 16) return 42;
-    if (n > 12) return 50;
-    return 58;
+    if (n > 16) return 34;
+    if (n > 12) return 40;
+    return 48;
   }
-  if (n > 16) return 52;
-  if (n > 12) return 62;
-  return 72;
+  if (n > 16) return 42;
+  if (n > 12) return 50;
+  return 60;
 }
 
 /**
  * @param {string} text
- * @param {{ fontSize: number, layer?: 'main'|'summoned'|'hero', tone?: 'fire'|'grove' }} options
+ * @param {{ fontSize: number, layer?: 'main'|'summoned'|'hero', tone?: 'fire'|'grove', caster?: string, duration?: number }} options
  * @returns {{ root: HTMLDivElement, word: HTMLSpanElement }}
  */
 export function createBossAbilityFloatElement(text, options) {
-  const fontSize = Math.max(1, Number(options?.fontSize) || 72);
+  const fontSize = Math.max(1, Number(options?.fontSize) || 60);
   const layer = options?.layer === 'summoned' ? 'summoned' : (options?.layer === 'hero' ? 'hero' : 'main');
-  const tone = options?.tone === 'grove' ? 'grove' : 'fire';
+  const grove = options?.tone === 'grove';
+  const variant = grove ? 'grove' : (layer === 'summoned' ? 'summoned' : 'fire');
   const phrase = String(text || '').toUpperCase();
+  const duration = Number(options?.duration) || ABILITY_TITLE_DURATION;
   const reduced = prefersReducedMotion();
+  const rand = seeded(hashText(phrase) + (grove ? 7 : 0));
 
   const root = document.createElement('div');
-  root.className = tone === 'grove'
-    ? 'boss-ability-float-text boss-ability-float-text--grove'
-    : 'text-fire boss-ability-float-text';
-  if (layer === 'summoned') root.classList.add('boss-ability-float-text--summoned');
-  if (layer === 'hero') root.classList.add('boss-ability-float-text--hero');
+  root.className = `afx afx--${variant}${grove ? ' afx--left' : ''}${reduced ? ' afx--still' : ''}`;
+  root.style.setProperty('--fs', `${fontSize}px`);
+  root.style.setProperty('--exit', `${Math.max(1.2, duration - EXIT_LEAD)}s`);
 
-  const jitter = document.createElement('span');
-  jitter.className = 'boss-ability-float-jitter';
-  jitter.style.fontSize = `${fontSize}px`;
-
-  const word = document.createElement('span');
-  word.className = 'boss-ability-float-word';
-  word.textContent = phrase;
-  jitter.appendChild(word);
-
-  const isGrove = tone === 'grove';
-
-  // Ghost is the boss-name shake echo. Green hero names stay still.
-  if (!reduced && !isGrove) {
-    const ghost = document.createElement('span');
-    ghost.className = 'boss-ability-float-ghost';
-    ghost.textContent = phrase;
-    ghost.setAttribute('aria-hidden', 'true');
-    jitter.appendChild(ghost);
+  const caster = String(options?.caster || '').trim();
+  const kickerText = grove
+    ? (caster ? `Blessing of ${caster}` : 'Hero Blessing')
+    : caster;
+  if (kickerText) {
+    const kicker = span('afx-kicker', root);
+    kicker.textContent = kickerText.toUpperCase();
   }
 
-  root.appendChild(jitter);
+  const title = span('afx-title', root);
+  title.dataset.text = phrase;
 
-  if (!reduced && isGrove) {
-    appendGroveMendFx(root, hashText(phrase));
-  } else if (!reduced) {
-    for (let i = 0; i < 2; i++) {
-      const ring = document.createElement('span');
-      ring.className = 'boss-ability-float-ring';
-      ring.style.animationDelay = `${i * 0.1}s`;
-      root.appendChild(ring);
-    }
-
-    const seed = hashText(phrase);
-    for (let i = 0; i < 10; i++) {
-      const spark = document.createElement('span');
-      spark.className = 'boss-ability-float-spark';
-      const a = ((360 / 10) * i + (seed + i * 19) % 17) * (Math.PI / 180);
-      const d = 52 + (i % 5) * 16;
-      spark.style.setProperty('--dx', `${Math.cos(a) * d}px`);
-      spark.style.setProperty('--dy', `${Math.sin(a) * d - 18}px`);
-      spark.style.setProperty('--delay', `${(i % 6) * 0.018}s`);
-      if (i % 3 === 0) spark.classList.add('boss-ability-float-spark--hot');
-      root.appendChild(spark);
-    }
-
-    for (let i = 0; i < 7; i++) {
-      const ember = document.createElement('span');
-      ember.className = i % 2 === 0
-        ? 'boss-ability-float-ember'
-        : 'boss-ability-float-ember boss-ability-float-ember--ash';
-      ember.style.setProperty('--origin-x', `${10 + ((i * 17 + (seed % 11)) % 72)}%`);
-      ember.style.setProperty('--drift', `${(i % 2 === 0 ? 1 : -1) * (6 + (i * 4) % 14)}px`);
-      ember.style.setProperty('--delay', `${0.42 + i * 0.16}s`);
-      ember.style.setProperty('--dur', `${1.15 + (i % 3) * 0.25}s`);
-      root.appendChild(ember);
+  span('afx-plate', title);
+  span('afx-gem afx-gem--a', title);
+  span('afx-gem afx-gem--b', title);
+  if (!reduced) {
+    span('afx-bloom', title);
+    if (grove) {
+      span('afx-rays', title);
+      span('afx-beam', title);
+    } else {
+      appendFlameTongues(title, rand);
     }
   }
 
-  return { root, word };
+  const glow = span('afx-glow', title);
+  glow.textContent = phrase;
+  glow.setAttribute('aria-hidden', 'true');
+
+  const letters = span('afx-letters', title);
+  const chars = [...phrase];
+  const mid = (chars.length - 1) / 2;
+  chars.forEach((ch, i) => {
+    const el = span(ch === ' ' ? 'afx-ch afx-ch--space' : 'afx-ch', letters);
+    el.textContent = ch === ' ' ? '\u00a0' : ch;
+    el.style.setProperty('--i', String(i));
+    // Fire letters land from alternating tilts; the drift on exit fans out from the middle.
+    el.style.setProperty('--tilt', `${(i % 2 ? 1 : -1) * (4 + rand() * 6)}deg`);
+    el.style.setProperty('--fan', `${((i - mid) / Math.max(1, mid)) * 10}px`);
+  });
+
+  if (!reduced) {
+    span('afx-flare', title);
+    if (grove) appendBlessingFx(title, rand);
+    else appendFireFx(title, rand);
+  }
+
+  return { root, word: title };
 }
 
-/**
- * One-shot mend motes for green hero names. Transform and opacity only, no loops.
- * @param {HTMLDivElement} root
- * @param {number} seed
- */
-function appendGroveMendFx(root, seed) {
-  for (let i = 0; i < 2; i++) {
-    const ring = document.createElement('span');
-    ring.className = i === 0
-      ? 'boss-ability-float-mend'
-      : 'boss-ability-float-mend boss-ability-float-mend--gold';
-    ring.style.animationDelay = `${i * 0.32}s`;
-    root.appendChild(ring);
+/** A row of flame tongues that flicker behind the banner until the card leaves. */
+function appendFlameTongues(title, rand) {
+  const flames = span('afx-flames', title);
+  const count = 9;
+  for (let i = 0; i < count; i++) {
+    const t = span('afx-tongue', flames);
+    const edge = Math.abs(i - (count - 1) / 2) / ((count - 1) / 2);
+    t.style.setProperty('--x', `${6 + (i / (count - 1)) * 88 + (rand() - 0.5) * 5}%`);
+    t.style.setProperty('--h', `${(1 - edge * 0.45) * (0.9 + rand() * 0.5)}`);
+    t.style.setProperty('--delay', `${0.3 + rand() * 0.25}s`);
+    t.style.setProperty('--flick', `${0.34 + rand() * 0.22}s`);
   }
+}
 
-  // Dots, gold sparks, healing pluses, and a couple of leaves. Finite rise, then done.
-  const kinds = ['', '', '', '--gold', '--gold', '', '--plus', '--plus', '--leaf', '--leaf'];
-  for (let i = 0; i < kinds.length; i++) {
-    const mote = document.createElement('span');
-    const kind = kinds[i];
-    mote.className = kind
-      ? `boss-ability-float-mote boss-ability-float-mote${kind}`
-      : 'boss-ability-float-mote';
-    const origin = 4 + ((i * 19 + (seed % 17)) % 88);
-    const drift = (i % 2 === 0 ? 1 : -1) * (6 + ((i * 7 + seed) % 16));
-    mote.style.setProperty('--origin-x', `${origin}%`);
-    mote.style.setProperty('--drift', `${drift}px`);
-    mote.style.setProperty('--delay', `${(i % 5) * 0.2 + (i > 5 ? 0.55 : 0)}s`);
-    mote.style.setProperty('--dur', `${2.5 + (i % 4) * 0.4}s`);
-    root.appendChild(mote);
+/** Shockwaves, a ring of spark streaks, and embers that lift off the banner once. */
+function appendFireFx(title, rand) {
+  for (let i = 0; i < 3; i++) {
+    const ring = span(i === 0 ? 'afx-ring afx-ring--hot' : 'afx-ring', title);
+    ring.style.animationDelay = `${0.32 + i * 0.1}s`;
   }
+  const sparks = 22;
+  for (let i = 0; i < sparks; i++) {
+    const s = span(i % 3 === 0 ? 'afx-spark afx-spark--hot' : 'afx-spark', title);
+    const a = (i / sparks) * 360 + rand() * 14;
+    // Flatter spray: sideways streaks fly further than vertical ones.
+    const side = Math.abs(Math.sin((a * Math.PI) / 180));
+    s.style.setProperty('--a', `${a}deg`);
+    s.style.setProperty('--d', `${(70 + rand() * 80) * (0.7 + side * 0.9)}px`);
+    s.style.setProperty('--delay', `${0.34 + rand() * 0.08}s`);
+    s.style.setProperty('--len', `${14 + rand() * 22}px`);
+  }
+  for (let i = 0; i < 18; i++) {
+    const e = span(i % 3 === 0 ? 'afx-ember afx-ember--ash' : 'afx-ember', title);
+    e.style.setProperty('--x', `${4 + rand() * 92}%`);
+    e.style.setProperty('--drift', `${(rand() - 0.5) * 60}px`);
+    e.style.setProperty('--rise', `${80 + rand() * 100}px`);
+    e.style.setProperty('--delay', `${0.42 + rand() * 2}s`);
+    e.style.setProperty('--dur', `${1.2 + rand() * 1}s`);
+  }
+}
+
+/** Halos, and light motes, sparkles and leaves drifting up out of the name once. */
+function appendBlessingFx(title, rand) {
+  for (let i = 0; i < 2; i++) {
+    const ring = span(i ? 'afx-halo afx-halo--gold' : 'afx-halo', title);
+    ring.style.animationDelay = `${0.2 + i * 0.28}s`;
+  }
+  const kinds = [
+    'mote', 'mote', 'mote--gold', 'mote--gold', 'mote--gold', 'sparkle', 'sparkle', 'sparkle', 'leaf', 'leaf',
+    'mote', 'mote--gold', 'sparkle', 'leaf', 'mote', 'mote--gold', 'sparkle', 'leaf', 'mote--gold', 'sparkle',
+  ];
+  kinds.forEach((kind, i) => {
+    const m = span(`afx-${kind.split('--')[0]}${kind.includes('--') ? ` afx-mote--gold` : ''}`, title);
+    m.style.setProperty('--x', `${4 + rand() * 92}%`);
+    m.style.setProperty('--drift', `${(rand() - 0.5) * 46}px`);
+    m.style.setProperty('--rise', `${70 + rand() * 80}px`);
+    m.style.setProperty('--spin', `${(rand() - 0.5) * 220}deg`);
+    m.style.setProperty('--delay', `${0.25 + (i / kinds.length) * 1.8 + rand() * 0.2}s`);
+    m.style.setProperty('--dur', `${1.7 + rand() * 1}s`);
+    m.style.setProperty('--sz', `${0.75 + rand() * 0.6}`);
+  });
 }

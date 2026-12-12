@@ -1,9 +1,10 @@
 /**
- * Hero-blessing hologram polish for map sprites + inventory icons.
+ * Hero-blessing polish for map sprites + inventory icons.
  *
- * Same iridescent source-atop foil on both surfaces (opaque sprite pixels only).
+ * Same gilded foil, card shine and rim light on both surfaces (see blessingFx.js).
  */
 
+import { paintBlessedSprite } from './blessingFx.js';
 import {
   CONFIG,
   areHeroBlessingVisualsEnabled,
@@ -115,10 +116,6 @@ function getHoloScratchCtx(cssW, cssH) {
   }
   return holoScratchCtx;
 }
-
-/** Foil hue / sweep speed (sec⁻¹ scale on `nowSec`). */
-const HERO_BLESSING_HOLO_TIME_SCALE = 2.16;
-
 /** Cached map holo blits — recomposite at {@link getHeroBlessingHoloTimeBucket} rate, blit every frame. */
 /** @type {Map<string, { canvas: HTMLCanvasElement, bucket: number, pw: number, ph: number }>} */
 const mapHoloBlitCache = new Map();
@@ -142,7 +139,7 @@ export function purgeMapHoloBlitCache() {
 }
 
 /**
- * Paint holo-tinted sprite into `sctx` (0,0)–(pw,ph). Caller sizes the canvas.
+ * Paint the blessed sprite into `sctx` (0,0)–(pw,ph). Caller sizes the canvas.
  * @param {CanvasRenderingContext2D} sctx
  * @param {CanvasImageSource} sprite
  * @param {number} pw
@@ -161,60 +158,7 @@ function compositeBlessedSprite(sctx, sprite, pw, ph, nowSec, phase, options = {
   sctx.imageSmoothingEnabled = true;
   sctx.imageSmoothingQuality = fastHolo ? 'medium' : 'high';
   const placed = drawSpriteIntoBox(sctx, sprite, pw, ph, contain);
-  paintIridescentHolo(sctx, pw, ph, nowSec, phase, { fastHolo });
-  sctx.globalCompositeOperation = 'destination-in';
-  sctx.drawImage(
-    /** @type {CanvasImageSource} */ (sprite),
-    placed.ox,
-    placed.oy,
-    placed.dw,
-    placed.dh
-  );
-  sctx.globalCompositeOperation = 'source-over';
-}
-
-/**
- * Paint a money/security-thread hologram onto opaque sprite pixels already on `sctx`.
- * @param {CanvasRenderingContext2D} sctx
- * @param {number} w
- * @param {number} h
- * @param {number} nowSec
- * @param {number} phase
- */
-function paintIridescentHolo(sctx, w, h, nowSec, phase, options = {}) {
-  const fast = options.fastHolo === true;
-  const t = nowSec * HERO_BLESSING_HOLO_TIME_SCALE + phase;
-  const hue = (t * 55) % 360;
-  const ang = t * 0.85;
-  const cx = w * 0.5;
-  const cy = h * 0.5;
-  const reach = Math.max(w, h) * 0.85;
-  const x0 = cx + Math.cos(ang) * reach;
-  const y0 = cy + Math.sin(ang) * reach;
-  const x1 = cx - Math.cos(ang) * reach;
-  const y1 = cy - Math.sin(ang) * reach;
-
-  sctx.globalCompositeOperation = 'source-atop';
-  const g = sctx.createLinearGradient(x0, y0, x1, y1);
-  g.addColorStop(0, `hsla(${hue % 360}, 95%, 58%, 0.34)`);
-  g.addColorStop(0.2, `hsla(${(hue + 55) % 360}, 92%, 62%, 0.28)`);
-  g.addColorStop(0.4, `hsla(${(hue + 120) % 360}, 95%, 60%, 0.32)`);
-  g.addColorStop(0.6, `hsla(${(hue + 185) % 360}, 90%, 58%, 0.28)`);
-  g.addColorStop(0.8, `hsla(${(hue + 250) % 360}, 95%, 62%, 0.3)`);
-  g.addColorStop(1, `hsla(${(hue + 310) % 360}, 92%, 58%, 0.34)`);
-  sctx.fillStyle = g;
-  sctx.fillRect(0, 0, w, h);
-
-  if (!fast) {
-    const g2 = sctx.createLinearGradient(0, h, w, 0);
-    g2.addColorStop(0, `hsla(${(hue + 40) % 360}, 85%, 55%, 0.2)`);
-    g2.addColorStop(0.5, `hsla(${(hue + 160) % 360}, 80%, 60%, 0.16)`);
-    g2.addColorStop(1, `hsla(${(hue + 280) % 360}, 85%, 55%, 0.2)`);
-    sctx.fillStyle = g2;
-    sctx.fillRect(0, 0, w, h);
-  }
-
-  sctx.globalCompositeOperation = 'source-over';
+  paintBlessedSprite(sctx, sprite, pw, ph, placed, nowSec, phase);
 }
 
 /**

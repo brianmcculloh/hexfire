@@ -1893,6 +1893,9 @@ export const CONFIG = {
    */
   DISABLE_HERO_BLESSING_VISUALS: false,
 
+  /** Debug preview: show the blessing visuals on every tower and blessable item. Cosmetic only. */
+  DEBUG_FORCE_HERO_BLESSING_VISUALS: false,
+
   /**
    * Device-pixel cap for inventory blessing holo canvases (reduces Retina repaint cost).
    */
@@ -2167,12 +2170,15 @@ export const CONFIG = {
     // Boss ability SFX: key = ability type (e.g. scatter-strike.wav). soundMode in ability: 'once' | 'loop' | 'multiple'
     'scatter-strike': 'assets/sounds/sfx/bosses/scatter-strike.wav',
     'holy-fire': 'assets/sounds/sfx/bosses/holy-fire.wav',
+    'sigil-holy-fire': 'assets/sounds/sfx/bosses/sigil-holy-fire.wav',
     fireball: 'assets/sounds/sfx/bosses/fireball.wav',
+    'sigil-fireball': 'assets/sounds/sfx/bosses/sigil-fireball.wav',
     distraction: 'assets/sounds/sfx/bosses/distraction.wav',
     cursefire: 'assets/sounds/sfx/bosses/cursefire.wav',
     surround: 'assets/sounds/sfx/bosses/surround.wav',
     napalm: 'assets/sounds/sfx/bosses/napalm.wav',
     'provoked-burn': 'assets/sounds/sfx/bosses/provoked-burn.wav',
+    'sigil-provoked-burn': 'assets/sounds/sfx/bosses/sigil-provoked-burn.wav',
     'heat-seek': 'assets/sounds/sfx/bosses/heat-seek.wav',
     'mark-of-flame': 'assets/sounds/sfx/bosses/mark-of-flame.wav',
     'piercing-flame-a': 'assets/sounds/sfx/bosses/piercing-flame-a.wav',
@@ -2193,9 +2199,11 @@ export const CONFIG = {
     'meteor-strike': 'assets/sounds/sfx/bosses/meteor-strike.wav',
     'array-of-flames': 'assets/sounds/sfx/bosses/array-of-flames.wav',
     'doomfire': 'assets/sounds/sfx/bosses/doomfire.wav',
+    'sigil-doomfire': 'assets/sounds/sfx/bosses/sigil-doomfire.wav',
     firelash: 'assets/sounds/sfx/bosses/firelash.wav',
     'fire-breathe': 'assets/sounds/sfx/bosses/fire-breathe.wav',
     'fire-breathe-2': 'assets/sounds/sfx/bosses/fire-breathe-2.wav',
+    'sigil-fire-breathe': 'assets/sounds/sfx/bosses/sigil-fire-breathe.wav',
     'purify-a': 'assets/sounds/sfx/bosses/purify-a.wav',
     'purify-b': 'assets/sounds/sfx/bosses/purify-b.wav',
     'purify-c': 'assets/sounds/sfx/bosses/purify-c.wav',

@@ -1,5 +1,7 @@
-import { CONFIG } from '../config.js';
+import { CONFIG, getLevelTierSpritePath } from '../config.js';
 import { getRunHistoryFromStorage } from '../systems/runStatsSystem.js';
+import { PERFECT_MEDAL_SRC, STAR_FULL_SRC } from '../systems/starSystem.js';
+import { assetUrl } from './assetUrl.js';
 import { setLocalStorageItemWithRetry } from './localStorageQuota.js';
 
 const BESTS_KEY = 'hexfire_personal_bests_v1';
@@ -38,12 +40,14 @@ function loadBests() {
 /**
  * Compare this run against stored personal bests and persist any improvements.
  * Must run before the finished run is appended to run history (history seeds the first read).
- * @returns {Set<string>} keys from BEST_KEYS that this run beat
+ * @returns {{ beaten: Set<string>, previous: Record<string, number> }} keys from BEST_KEYS
+ *   that this run beat, and the bests as they stood before it
  */
 function recordPersonalBests(values, { eligible }) {
   const beaten = new Set();
-  if (!eligible) return beaten;
   const bests = loadBests();
+  const previous = Object.fromEntries(BEST_KEYS.map((key) => [key, toCount(bests[key])]));
+  if (!eligible) return { beaten, previous };
   for (const key of BEST_KEYS) {
     const v = toCount(values[key]);
     if (v > 0 && v > toCount(bests[key])) {
@@ -56,7 +60,7 @@ function recordPersonalBests(values, { eligible }) {
   } catch (e) {
     // ignore quota / privacy mode
   }
-  return beaten;
+  return { beaten, previous };
 }
 
 function tierShortName(text) {
@@ -81,40 +85,98 @@ export function collectRunHighlights(gameState, meta) {
     towersBuilt: Array.isArray(data.towerPlacements) ? data.towerPlacements.length : 0,
   };
   const eligible = !gameState?.wave?.isScenario && !gameState?.tutorialMode && !data.debugModeUsed;
-  const newBests = recordPersonalBests(values, { eligible });
+  const { beaten: newBests, previous: previousBests } = recordPersonalBests(values, { eligible });
   return {
     values,
     newBests,
+    previousBests,
     comboTier: comboTier ? { name: tierShortName(comboTier.text), color: comboTier.color } : null,
     vortexTier: vortexTier ? { name: tierShortName(vortexTier.text), color: vortexTier.color } : null,
   };
 }
 
-function card({ key, label, value, unit = '', sub = '', color = '', newBest = false, empty = false }) {
+function card({ key, label, value, unit = '', sub = '', color = '', icon = '', meter = null, newBest = false, empty = false }) {
   const style = color ? ` style="--hl-color:${color}"` : '';
   const valueHtml = empty
     ? '<span class="run-highlight-value run-highlight-value--empty">—</span>'
     : `<span class="run-highlight-value"><span class="run-highlight-count" data-count="${value}">${value.toLocaleString()}</span>${unit}</span>`;
+  const iconHtml = icon
+    ? `<span class="run-highlight-icon"><img src="${assetUrl(icon)}" alt="" /></span>`
+    : '';
+  const meterHtml = meter != null
+    ? `<span class="run-highlight-meter"><span style="--hl-fill:${Math.round(Math.max(0, Math.min(1, meter)) * 1000) / 10}%"></span></span>`
+    : '';
   return `
-    <div class="run-highlight-card${newBest ? ' run-highlight-card--best' : ''}${empty ? ' run-highlight-card--empty' : ''}" data-key="${key}"${style}>
+    <div class="run-highlight-card${icon ? ' run-highlight-card--icon' : ''}${newBest ? ' run-highlight-card--best' : ''}${empty ? ' run-highlight-card--empty' : ''}" data-key="${key}"${style}>
       ${newBest ? '<span class="run-highlight-best">New best!</span>' : ''}
+      ${iconHtml}
       <span class="run-highlight-label">${label}</span>
       ${valueHtml}
       <span class="run-highlight-sub">${sub}</span>
+      ${meterHtml}
     </div>`;
 }
 
-export function buildRunHighlightsHtml(highlights) {
-  if (!highlights) return '';
+/**
+ * Highlight cards for the ending screens: the run's record (level, grove, stars, perfects)
+ * on the first row, its feats (fires, combo, vortex, towers) on the second. The final
+ * score has its own plaque on the screen, so it isn't repeated here.
+ * @param {ReturnType<typeof collectRunHighlights>} highlights
+ * @param {{ level: number, groveLevel: number, stars: number, starsPossible: number,
+ *   perfects: number, wavesRated: number, fires: number }} record
+ */
+export function buildRunHighlightsHtml(highlights, record) {
+  if (!highlights || !record) return '';
   const { values, newBests, comboTier, vortexTier } = highlights;
+  const starsPossible = Math.max(0, record.starsPossible);
+  const wavesRated = Math.max(0, record.wavesRated);
   const cards = [
     card({
-      key: 'finalScore',
-      label: 'Score',
-      value: values.finalScore,
-      sub: `Wave ${values.finalWave.toLocaleString()}`,
-      color: '#ffd166',
-      newBest: newBests.has('finalScore') || newBests.has('finalWave'),
+      key: 'level',
+      label: 'Level',
+      value: record.level,
+      sub: 'reached',
+      color: '#b48bff',
+      icon: getLevelTierSpritePath(record.level),
+    }),
+    card({
+      key: 'groveLevel',
+      label: 'Grove',
+      value: record.groveLevel,
+      unit: '<small>lv</small>',
+      sub: 'Ancient Grove',
+      color: '#5ff2a0',
+      icon: 'assets/images/items/town.png',
+    }),
+    card({
+      key: 'stars',
+      label: 'Stars',
+      value: record.stars,
+      sub: starsPossible > 0 ? `of ${starsPossible.toLocaleString()}` : 'no waves rated',
+      color: '#ffd34d',
+      icon: STAR_FULL_SRC,
+      meter: starsPossible > 0 ? record.stars / starsPossible : 0,
+      empty: record.stars <= 0,
+    }),
+    card({
+      key: 'perfects',
+      label: 'Perfects',
+      value: record.perfects,
+      unit: '<small>×</small>',
+      sub: wavesRated > 0 ? `of ${wavesRated.toLocaleString()} waves` : 'no waves rated',
+      color: '#ff9f43',
+      icon: PERFECT_MEDAL_SRC,
+      meter: wavesRated > 0 ? record.perfects / wavesRated : 0,
+      empty: record.perfects <= 0,
+    }),
+    card({
+      key: 'fires',
+      label: 'Fires',
+      value: record.fires,
+      sub: 'extinguished',
+      color: '#28dfff',
+      icon: 'assets/images/misc/fires_extinguished.png',
+      empty: record.fires <= 0,
     }),
     card({
       key: 'bestCombo',
@@ -122,7 +184,8 @@ export function buildRunHighlightsHtml(highlights) {
       value: values.bestCombo,
       unit: '<small>hexes</small>',
       sub: comboTier ? comboTier.name : '61+ linked fires',
-      color: comboTier?.color || '#28DFFF',
+      color: comboTier?.color || '#ff7a30',
+      icon: 'assets/images/misc/combo_fire.png',
       newBest: newBests.has('bestCombo'),
       empty: values.bestCombo <= 0,
     }),
@@ -133,6 +196,7 @@ export function buildRunHighlightsHtml(highlights) {
       unit: '<small>×</small>',
       sub: vortexTier ? `${vortexTier.name} chain` : 'Chain vortex kills',
       color: vortexTier?.color || '#c77dff',
+      icon: 'assets/images/misc/combo_vortex.png',
       newBest: newBests.has('bestVortex'),
       empty: values.bestVortex <= 0,
     }),
@@ -141,7 +205,8 @@ export function buildRunHighlightsHtml(highlights) {
       label: 'Towers',
       value: values.towersBuilt,
       sub: values.towersBuilt > 0 ? 'built' : 'none placed',
-      color: '#00ff88',
+      color: '#8fb3ff',
+      icon: 'assets/images/misc/hammer.png',
       empty: values.towersBuilt <= 0,
     }),
   ];
@@ -153,13 +218,13 @@ export function buildRunHighlightsHtml(highlights) {
 }
 
 /**
- * Stagger the cards in and count their numbers up once the ending modal has faded in.
- * @param {HTMLElement|null} root - element containing `.run-highlights`
+ * Stagger the ending screen in and count its numbers up once the modal has faded in.
+ * @param {HTMLElement|null} root - element containing `.go-screen` (or a bare `.run-highlights`)
  * @param {number} delayMs
  * @param {{ countUp?: boolean }} [options]
  */
 export function playRunHighlightsReveal(root, delayMs = 0, { countUp = true } = {}) {
-  const wrap = root?.querySelector?.('.run-highlights');
+  const wrap = root?.querySelector?.('.go-screen') || root?.querySelector?.('.run-highlights');
   if (!wrap) return;
   const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   wrap.style.setProperty('--hl-delay', `${reduce ? 0 : delayMs}ms`);

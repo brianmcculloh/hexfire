@@ -11,6 +11,7 @@ import {
 } from '../config.js';
 import { getNeighbors, hexKey } from '../utils/hexMath.js';
 import { noteFireComboMoment, noteVortexComboMoment } from '../utils/runMoments.js';
+import { prewarmComboFlourishes } from '../utils/comboFloatFx.js';
 
 /**
  * @param {Array<{ q: number, r: number }>} hexes
@@ -70,6 +71,15 @@ function tierRank(tiers, tier) {
   return 1 - idx / (tiers.length - 1);
 }
 
+/** 0–1 presentation strength shared by the combo flourish text and the map burst. */
+function fireComboPower(tier) {
+  return 0.3 + 0.7 * tierRank(CONFIG.COMBO_TIERS, tier);
+}
+
+function vortexComboPower(tier) {
+  return 0.15 + 0.85 * tierRank(CONFIG.VORTEX_COMBO_TIERS, tier);
+}
+
 export class ComboSystem {
   constructor(gameState) {
     this.gameState = gameState;
@@ -83,6 +93,19 @@ export class ComboSystem {
     this.vortexLastEventTime = 0;
     /** performance.now() bound — fires/XP before vortex extinguishs settle must not open the modal. */
     this._vortexResolutionHoldUntil = 0;
+
+    prewarmComboFlourishes([
+      ...(CONFIG.COMBO_TIERS || []).map((tier) => ({
+        text: getComboDisplayText(tier, tier.minHexes),
+        color: tier.color,
+        power: fireComboPower(tier),
+      })),
+      ...(CONFIG.VORTEX_COMBO_TIERS || []).map((tier) => ({
+        text: getVortexComboDisplayText(tier, tier.minCount),
+        color: tier.color,
+        power: vortexComboPower(tier),
+      })),
+    ]);
   }
 
   /**
@@ -281,6 +304,7 @@ export class ComboSystem {
 
     const hexCount = component.length;
     const displayText = getComboDisplayText(tier, hexCount);
+    const power = fireComboPower(tier);
 
     this.gameState?.notificationSystem?.addComboNotification?.(
       center.q,
@@ -289,10 +313,11 @@ export class ComboSystem {
       tier.color,
       boostedXp,
       'fire',
+      power,
     );
     this.gameState?.renderer?.impactFx?.comboBurst(center.q, center.r, {
       color: tier.color,
-      power: 0.3 + 0.7 * tierRank(CONFIG.COMBO_TIERS, tier),
+      power,
       cells: component,
       kind: 'fire',
     });
@@ -340,6 +365,7 @@ export class ComboSystem {
 
     const count = events.length;
     const displayText = getVortexComboDisplayText(tier, count);
+    const power = vortexComboPower(tier);
 
     this.gameState?.notificationSystem?.addComboNotification?.(
       center.q,
@@ -348,10 +374,11 @@ export class ComboSystem {
       tier.color,
       boostedXp,
       'vortex',
+      power,
     );
     this.gameState?.renderer?.impactFx?.comboBurst(center.q, center.r, {
       color: tier.color,
-      power: 0.15 + 0.85 * tierRank(CONFIG.VORTEX_COMBO_TIERS, tier),
+      power,
       cells: events,
       kind: 'vortex',
     });

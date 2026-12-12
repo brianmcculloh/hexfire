@@ -110,7 +110,8 @@ import {
   getTotalRunFiresExtinguished,
   migrateRunHistoryStorage,
 } from './systems/runStatsSystem.js';
-import { buildRunHighlightsHtml, collectRunHighlights, playRunHighlightsReveal } from './utils/runHighlights.js';
+import { collectRunHighlights, playRunHighlightsReveal } from './utils/runHighlights.js';
+import { buildGameOverScreenHtml } from './utils/gameOverScreen.js';
 import { cancelMomentReel, playMomentReel, resetRunMoments } from './utils/runMoments.js';
 import {
   debugUnlockRandomAchievement,
@@ -122,8 +123,7 @@ import {
   getPerfectWaveCount,
   getStarRatingHudTooltipHtml,
   getTotalStarsEarned,
-  PERFECT_MEDAL_SRC,
-  STAR_FULL_SRC,
+  normalizeStarsByWave,
 } from './systems/starSystem.js';
 import { wireRunHistoryModal, openRunHistoryModal, closeRunHistoryModal } from './utils/runHistoryUI.js';
 import { wireLoreModal, openLoreModal, closeLoreModal } from './utils/loreUI.js';
@@ -183,7 +183,6 @@ import {
 import { getOwnedShopPricePassIds, getShopPricePassDef } from './utils/shopPricePasses.js';
 import {
   buildMetaProgressionGalleryHtml,
-  buildMetaProgressionUnlocksHtml,
   endMetaProgressionRunSnapshot,
   ensureMetaProgression,
   isMetaItemUnlocked,
@@ -12871,10 +12870,11 @@ function updateUI() {
   }
 
   const overlayDungeonsFloodedThisGroup = document.getElementById('overlayDungeonsFloodedThisGroup');
+  const overlayDigSiteCount = document.getElementById('overlayDigSiteCount');
   const overlayPlacedItems = document.getElementById('overlayPlacedItems');
   const mapTowersHeaderLabel = document.getElementById('mapTowersHeaderLabel');
   const towersCount = gameState.towerSystem?.getAllTowers?.().length || 0;
-  if (overlayDungeonsFloodedThisGroup || overlayPlacedItems || mapTowersHeaderLabel) {
+  if (overlayDungeonsFloodedThisGroup || overlayDigSiteCount || overlayPlacedItems || mapTowersHeaderLabel) {
     const waterTanksCount = gameState.waterTankSystem?.getAllWaterTanks?.().length || 0;
     const suppressionBombsCount = gameState.suppressionBombSystem?.getAllSuppressionBombs?.().length || 0;
     const tempItemsCount = gameState.tempPowerUpItemSystem?.getAllItems?.().length || 0;
@@ -12883,6 +12883,11 @@ function updateUI() {
     if (overlayDungeonsFloodedThisGroup) {
       setTextIfChanged(overlayDungeonsFloodedThisGroup, dungeonsFlooded);
       overlayDungeonsFloodedThisGroup.style.color = dungeonsFlooded === 0 ? '#FFFFFF' : '#FFD700';
+    }
+    if (overlayDigSiteCount) {
+      const digSiteCount = gameState.digSiteSystem?.getAllDigSites?.().filter((site) => site.isActive !== false).length || 0;
+      setTextIfChanged(overlayDigSiteCount, digSiteCount);
+      overlayDigSiteCount.style.color = digSiteCount === 0 ? '#FFFFFF' : '#FFD700';
     }
     if (mapTowersHeaderLabel) {
       setTextIfChanged(mapTowersHeaderLabel, String(towersCount));
@@ -17232,19 +17237,6 @@ function reopenGameOverModal() {
   }
 }
 
-function formatGameOverStatLine(label, value) {
-  return `<p>${label}: <span class="game-over-stat-value">${value}</span></p>`;
-}
-
-function formatGameOverIconStatLine(label, iconSrc, count, { multiplier = false } = {}) {
-  const n = Math.max(0, Math.floor(Number(count) || 0));
-  const shown = n.toLocaleString();
-  const value = multiplier
-    ? `<img class="game-over-stat-icon game-over-stat-icon--perfect" src="${iconSrc}" alt="" />×${shown}`
-    : `<img class="game-over-stat-icon" src="${iconSrc}" alt="" />${shown}`;
-  return `<p>${label}: <span class="game-over-stat-value game-over-stat-value-icons">${value}</span></p>`;
-}
-
 function hideGameOverModalToMap() {
   const modal = gameOverScreenIsFinalStand
     ? document.getElementById('waveCompleteModal')
@@ -17362,59 +17354,31 @@ function handleGameOver() {
   
   if (modal && statsDiv) {
     const modalInner = modal.querySelector('.modal');
-    const mapName = getWaveGroupName(currentGroup);
-    const waveSlotLabel = formatWaveGroupSlotDisplay(currentGroup, currentWaveInGroup);
-    const overallWave = Math.max(1, Math.floor(Number(gameState.wave?.number)) || 1);
-    const groveLevel = Math.max(1, Math.floor(Number(gameState.townLevel)) || 1);
-    const firesExtinguishedTotal = getTotalRunFiresExtinguished(gameState);
-    const completedWaveGroups = getCompletedWaveGroupForRunEnd();
-    const unlockCount = metaUnlocks.length;
-    const unlockLabelText = unlockCount === 1 ? 'NEW ITEM UNLOCKED!' : 'NEW ITEMS UNLOCKED!';
-    const unlockIntro = unlockCount === 1
-      ? `You beat wave group ${completedWaveGroups} and unlocked a new map item to use in your future runs!`
-      : `You beat wave group ${completedWaveGroups} and unlocked new map items to use in your future runs!`;
-    const unlockHtml = unlockCount > 0
-      ? buildMetaProgressionUnlocksHtml(metaUnlocks, {
-          labelText: unlockLabelText,
-          introText: unlockIntro,
-        })
-      : '';
-    const reachedWaveGroup30 = !!gameState.runStats?.data?.reachedWaveGroup30;
-    const waveGroup30SurvivalLine = reachedWaveGroup30
-      ? formatGameOverStatLine(
-          `${mapName} time survived`,
-          formatClockMinutesSeconds(gameState.runStats?.data?.waveGroup30SurvivalSeconds)
-        )
-      : '';
-
-    const statsHtml = `
-      <div class="game-over-columns${unlockCount > 0 ? ' game-over-columns--has-unlocks' : ''}">
-        <div class="game-over-column game-over-column-stats">
-          <div class="game-over-stats-frame">
-            <p><strong>Final Stats:</strong></p>
-            ${formatGameOverStatLine('Realm reached', mapName)}
-            ${formatGameOverStatLine('Wave group', `${waveSlotLabel} (overall wave ${overallWave})`)}
-            ${waveGroup30SurvivalLine}
-            ${formatGameOverStatLine('Level reached', gameState.player.level)}
-            ${formatGameOverStatLine('Ancient Grove level', groveLevel)}
-            ${formatGameOverStatLine('Fires Extinguished', firesExtinguishedTotal.toLocaleString())}
-            ${formatGameOverIconStatLine('Stars', assetUrl(STAR_FULL_SRC), getTotalStarsEarned(gameState))}
-            ${formatGameOverIconStatLine('Perfects', assetUrl(PERFECT_MEDAL_SRC), getPerfectWaveCount(gameState), { multiplier: true })}
-            ${formatGameOverStatLine('Final Score', finalScore.toLocaleString())}
-            <p class="leaderboard-submit-status" hidden></p>
-          </div>
-          ${buildRunHighlightsHtml(runHighlights)}
-          <div class="modal-choices game-over-stats-actions">
-            <div class="game-over-stats-actions-row">
-              <button class="choice-btn cta-button cta-blue" id="gameOverViewMapBtn">VIEW MAP</button>
-              <button class="choice-btn cta-button cta-blue" id="gameOverRunHistoryBtn">RUN HISTORY</button>
-            </div>
-            <button class="choice-btn cta-button game-over-main-menu-btn" id="gameOverMainMenuBtn">MAIN MENU</button>
-          </div>
-        </div>
-        ${unlockCount > 0 ? `<div class="game-over-column game-over-column-unlock">${unlockHtml}</div>` : ''}
-      </div>
-    `;
+    const starRows = normalizeStarsByWave(gameState.runStats?.data?.starsByWave);
+    const statsHtml = buildGameOverScreenHtml({
+      currentGroup,
+      waveSlotLabel: formatWaveGroupSlotDisplay(currentGroup, currentWaveInGroup),
+      overallWave: Math.max(1, Math.floor(Number(gameState.wave?.number)) || 1),
+      isFinalStand: gameOverScreenIsFinalStand,
+      survivalSeconds: gameState.runStats?.data?.reachedWaveGroup30
+        ? gameState.runStats?.data?.waveGroup30SurvivalSeconds
+        : null,
+      formatClock: formatClockMinutesSeconds,
+      finalScore,
+      highlights: runHighlights,
+      record: {
+        level: Math.max(1, Math.floor(Number(gameState.player.level)) || 1),
+        groveLevel: Math.max(1, Math.floor(Number(gameState.townLevel)) || 1),
+        stars: getTotalStarsEarned(gameState),
+        starsPossible: starRows.length * 3,
+        perfects: getPerfectWaveCount(gameState),
+        wavesRated: starRows.length,
+        fires: getTotalRunFiresExtinguished(gameState),
+      },
+      starRows,
+      unlocks: metaUnlocks,
+      completedWaveGroups: getCompletedWaveGroupForRunEnd(),
+    });
 
     const presentGameOverModal = () => {
     window.AudioManager?.playMusic?.('game_over', { loop: true });

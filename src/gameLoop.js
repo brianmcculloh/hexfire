@@ -799,12 +799,19 @@ export class GameLoop {
     // Draw grid
     if (this.gameState.gridSystem) {
       this.renderer.drawGrid(this.gameState.gridSystem);
+      this.renderer.drawMapAtmosphere(this.gameState.gridSystem);
       this.renderer.drawMapPathIntro(this.gameState.gridSystem);
     }
     
+    // Boss targeting sigils: washes sit under the fires, the circles over them.
+    if (this.gameState.gridSystem) {
+      this.renderer.drawBossSigils(this.gameState.gridSystem, 'ground');
+    }
+
     // Draw fires
     if (this.gameState.gridSystem) {
       this.renderer.drawFires(this.gameState.gridSystem);
+      this.renderer.drawBossSigils(this.gameState.gridSystem, 'overlay');
     }
 
     // Wet / scorched / frosted hex aftermath under towers and pickups
@@ -977,6 +984,7 @@ export class GameLoop {
       this.renderer.drawVortexes(this.gameState.vortexSystem);
     }
     this.renderer.drawVortexSpawnGhosts();
+    this.renderer.drawVortexCollapses();
 
     // Draw all fire particles (after water particles, before notifications)
     if (!skipAmbientCombatFx) {
@@ -1046,6 +1054,11 @@ export class GameLoop {
     // Burning occupied-hex borders drain with fire intensity (late pass, above shields/turrets).
     if (this.gameState.gridSystem) {
       this.renderer.drawBurningOccupiedHexBorders(this.gameState.gridSystem);
+    }
+
+    // Arming countdown sits on top of that border so the digit stays readable.
+    if (this.gameState.suppressionBombSystem) {
+      this.renderer.drawSuppressionBombs(this.gameState.suppressionBombSystem, { pass: 'countdown' });
     }
 
     // Dungeon flood geyser: above tower streams, turrets, fire, and HP bars so the burst reads

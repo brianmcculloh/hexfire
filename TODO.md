@@ -6,14 +6,13 @@ Check placement of all new tip speech boxes (reset tips and play through)
 
 Check dig site spawning. i'm on wave 5-5 and only one dig site exists (there are currently 11 dungeon entrances, which is fine)
     --wave 6-2 already had 3 dig sites
+    --wave 6-4 had 5 which is almost too many, so actually i think we're good
 
 When usage resets, do an Opus High pass on:
-    --improvements on the actual map visuals (the actual hex graphics maybe?)
     --review for full TD type game feature set and then pivot to content updates only
 
 Test achievements
-    --standardize achievement toast width
-    --should they use image frames as the backgrounds
+    --how do the widths and background frames look - they should be standardized
 
 Current playtest phase: features
     --after we're done adding new features, then we need to transition to balance and bug playtests, not adding any new features (freeze them)
@@ -33,6 +32,10 @@ Playthroughs needed after mechanics are solidified
     --a run chasing all three different archetypes
     --a run to figure out difficulty
 
+BETA:
+    --make sure all analytics possible are being tracked for later analytics stats and usage
+    --ask if that's a good way to tweak balance later or if chat recommends some additional info
+    --need to get this right before wasting precious beta testers' time
 
 
 

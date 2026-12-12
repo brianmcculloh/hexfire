@@ -1193,6 +1193,7 @@ export class VortexSystem {
       this.waveExtinguishXpTotal = xp;
     }
 
+    this.gameState.renderer?.triggerVortexCollapse?.(item);
     this.destroyItem(item.id);
 
     addPlayerScore(this.gameState, Math.max(10, Math.floor(xp / 5)));

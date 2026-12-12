@@ -323,6 +323,12 @@ export class HexelixirSystem {
     };
   }
 
+  /** Seconds since the current heal began, or null when no heal is running. */
+  getHealElapsed() {
+    const session = this._healSession;
+    return session ? session.duration - session.timeRemaining : null;
+  }
+
   clearAllHexelixirs() {
     this.hexelixirs.forEach((item) => {
       this.gridSystem.removeHexelixir(item.q, item.r);

@@ -2027,6 +2027,68 @@ body.placing-item .side-panel .inventory-item:not(.locked) {
     position: absolute;
 }
 
+/* Blessed card: gilded frame that breathes, light rising from the floor of the card,
+   a shine crossing every few seconds and a BLESSED chip in the free corner. */
+@keyframes heroBlessedFrame {
+    0%, 100% { --cf-edge: #9c6f22; --cf-glint: #ffe39a; --cf-tint: rgba(255, 190, 70, 0.26); }
+    50% { --cf-edge: #e0a83c; --cf-glint: #ffffff; --cf-tint: rgba(255, 214, 110, 0.42); }
+}
+
+/* Motes drift up continuously; the shine waits, then crosses in the last stretch. */
+@keyframes heroBlessedLight {
+    0% { background-position: 0 0, 0 0, -160% 0, 0 0; }
+    58% { background-position: 0 -41.76px, 0 -63.8px, -160% 0, 0 0; }
+    100% { background-position: 0 -72px, 0 -110px, 260% 0, 0 0; }
+}
+
+.inventory-item.hero-blessed {
+    animation: heroBlessedFrame 2.6s ease-in-out infinite;
+}
+
+.inventory-item.hero-blessed:not(.upgradeable-pulse)::before {
+    content: '';
+    position: absolute;
+    inset: 1px;
+    clip-path: polygon(13px 0, 100% 0, 100% calc(100% - 13px), calc(100% - 13px) 100%, 0 100%, 0 13px);
+    pointer-events: none;
+    background:
+        radial-gradient(circle 1.6px at 22% 30%, rgba(255, 244, 205, 0.95), transparent 100%) 0 0 / 46px 72px repeat,
+        radial-gradient(circle 1.1px at 70% 60%, rgba(255, 214, 120, 0.85), transparent 100%) 0 0 / 38px 110px repeat,
+        linear-gradient(105deg, transparent 38%, rgba(255, 246, 214, 0.32) 48%, rgba(255, 255, 255, 0.5) 50%, rgba(255, 210, 110, 0.22) 53%, transparent 62%) -160% 0 / 60% 100% no-repeat,
+        radial-gradient(ellipse 70% 55% at 50% 100%, rgba(255, 196, 80, 0.28), transparent 72%);
+    -webkit-mask-image: linear-gradient(to top, #000 40%, rgba(0, 0, 0, 0.35) 100%);
+    mask-image: linear-gradient(to top, #000 40%, rgba(0, 0, 0, 0.35) 100%);
+    animation: heroBlessedLight 3.2s linear infinite;
+}
+
+.inventory-item.hero-blessed:not(.newly-unlocked):not(.upgradeable-pulse):not(.shop-sold-out):not(.museum-on-loan):not(.museum-traded)::after {
+    content: '✦ BLESSED';
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    padding: 4px 6px 3px;
+    font-family: var(--hud-label-font);
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 1.2px;
+    line-height: 1;
+    color: #ffe08a;
+    background: linear-gradient(180deg, rgba(255, 210, 100, 0.26), rgba(255, 170, 50, 0.12));
+    box-shadow: inset 0 0 0 1px rgba(255, 210, 110, 0.6), 0 0 10px rgba(255, 190, 70, 0.35);
+    border-radius: 2px;
+    text-shadow: 0 0 6px rgba(255, 200, 90, 0.8);
+    z-index: 2;
+    pointer-events: none;
+    white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .inventory-item.hero-blessed,
+    .inventory-item.hero-blessed:not(.upgradeable-pulse)::before {
+        animation: none;
+    }
+}
+
 /* Sixagon art is a tight hex. 25% larger than the 64px item icons, nudged down to sit in the frame like upgrade plans. */
 .inventory-item.sixagon-inventory-card .icon {
     margin-top: 11px;
@@ -2808,49 +2870,20 @@ body.tutorial-mode .game-speed-btn {
     contain: layout style;
 }
 
-.timepiece-cinematic-backdrop {
+.timepiece-cinematic-desat {
     position: absolute;
     inset: 0;
-    background: #000;
+    background: #808080;
+    mix-blend-mode: saturation;
     opacity: 0;
     will-change: opacity;
 }
 
-.timepiece-cinematic-icon {
-    position: relative;
-    z-index: 2;
-    width: auto;
-    height: auto;
-    max-width: min(520px, 72vw);
-    max-height: min(520px, 72vh);
-    transform: translateY(10px);
-    object-fit: contain;
-    image-rendering: -webkit-optimize-contrast;
-    image-rendering: auto;
-    opacity: 0;
-    filter: drop-shadow(0 0 48px rgba(232, 197, 71, 0.35));
-    will-change: opacity, transform, left, top, width;
-    pointer-events: none;
-}
-
-/* Inventory → center screen (fixed layer above backdrop) */
-.timepiece-cinematic-icon.timepiece-cinematic-icon--flying {
-    position: fixed;
-    z-index: 1502;
-    max-width: none;
-    max-height: none;
-    margin: 0;
-    transform: none;
-}
-
-.timepiece-cinematic-icon.timepiece-cinematic-icon--centered {
-    position: fixed;
-    z-index: 1502;
-    left: 50%;
-    top: 50%;
-    max-width: min(520px, 72vw);
-    max-height: min(520px, 72vh);
-    transform: translate(-50%, calc(-50% + 10px));
+.timepiece-cinematic-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
 }
 
 /* Clash-style wave-complete star showcase (center pops, then fly to the title) */
@@ -4201,428 +4234,625 @@ body > .character-speech-bubble {
     }
 }
 
-/* Large floating boss ability name — Luckiest Guy slam + 3D extrude + jitter + embers */
-.boss-ability-float-text {
+/* ========== Ability title cards: boss abilities + hero blessings ==========
+ * Built in src/utils/bossAbilityFloatFx.js. Transform/opacity animations only, each plays once.
+ * The JS sets --fs (title size) and --exit (when the outro starts).
+ */
+.afx {
+    --fs: 60px;
+    --exit: 2.95s;
+    --fill: linear-gradient(180deg, #fffbea 0%, #ffe39a 24%, #ffa033 47%, #e23d0c 70%, #6a0800 100%);
+    --stroke: rgba(36, 4, 0, 0.92);
+    --edge: #ffab3d;
+    --edge-hot: #fff3cf;
+    --plate: rgba(22, 4, 0, 0.74);
+    --kicker: #ffcf8a;
+    --kicker-glow: rgba(255, 130, 30, 0.85);
+    --spark: #ffad45;
+    --spark-hot: #fff4d6;
+    --ring: rgba(255, 150, 60, 0.95);
+    --bloom: rgba(255, 110, 25, 0.66);
+    --bloom-core: rgba(255, 244, 210, 0.9);
+    --tongue-core: rgba(255, 246, 205, 0.95);
+    --tongue: rgba(255, 138, 28, 0.72);
+    --tongue-edge: rgba(200, 30, 0, 0);
+    --glow-shadow:
+        0 0 1px var(--stroke),
+        0 0 2px var(--stroke),
+        0 0 3px var(--stroke),
+        0 2px 0 #2a0500,
+        0 4px 0 #160200,
+        0 6px 0 #070000,
+        0 10px 18px rgba(0, 0, 0, 0.8),
+        0 0 12px rgba(255, 110, 30, 0.9),
+        0 0 30px rgba(255, 60, 0, 0.6),
+        0 0 64px rgba(210, 30, 0, 0.42);
+    position: relative;
     display: flex;
-    justify-content: flex-end;
-    align-items: flex-end;
+    flex-direction: column;
+    align-items: center;
     pointer-events: none;
     line-height: 1;
     overflow: visible;
 }
 
-.boss-ability-float-jitter {
-    position: relative;
-    display: inline-block;
-    transform-origin: right bottom;
-    animation: bossAbilityJitter 0.15s linear 0.48s infinite;
+.afx--summoned {
+    --fill: linear-gradient(180deg, #fff0f0 0%, #ffb3a8 24%, #ff5a4a 48%, #c4102c 72%, #4a0016 100%);
+    --stroke: rgba(34, 0, 8, 0.92);
+    --edge: #ff6a5a;
+    --edge-hot: #ffe0da;
+    --plate: rgba(24, 0, 8, 0.72);
+    --kicker: #ff9d94;
+    --kicker-glow: rgba(255, 50, 60, 0.85);
+    --spark: #ff6a5a;
+    --spark-hot: #ffe6e0;
+    --ring: rgba(255, 80, 80, 0.92);
+    --bloom: rgba(255, 40, 60, 0.6);
+    --bloom-core: rgba(255, 228, 220, 0.88);
+    --tongue-core: rgba(255, 228, 218, 0.95);
+    --tongue: rgba(255, 52, 64, 0.7);
+    --tongue-edge: rgba(120, 0, 30, 0);
+    --glow-shadow:
+        0 0 1px var(--stroke),
+        0 0 2px var(--stroke),
+        0 0 3px var(--stroke),
+        0 2px 0 #2a0008,
+        0 4px 0 #160004,
+        0 6px 0 #070002,
+        0 10px 18px rgba(0, 0, 0, 0.8),
+        0 0 12px rgba(255, 60, 70, 0.9),
+        0 0 30px rgba(230, 20, 50, 0.6),
+        0 0 64px rgba(160, 0, 40, 0.42);
 }
 
-.boss-ability-float-word {
+.afx--grove {
+    --fill: linear-gradient(180deg, #ffffff 0%, #f6ffd6 22%, #c9ff72 46%, #5fdc6a 70%, #17703e 100%);
+    --stroke: rgba(4, 32, 12, 0.9);
+    --edge: #ffd06a;
+    --edge-hot: #fffbe6;
+    --plate: rgba(2, 20, 10, 0.66);
+    --kicker: #ffe7a8;
+    --kicker-glow: rgba(255, 215, 120, 0.8);
+    --spark: #c8ff80;
+    --spark-hot: #fffbe0;
+    --bloom: rgba(200, 255, 140, 0.55);
+    --bloom-core: rgba(255, 255, 232, 0.85);
+    --glow-shadow:
+        0 0 1px var(--stroke),
+        0 0 2px var(--stroke),
+        0 0 3px var(--stroke),
+        0 2px 0 #0b3a14,
+        0 4px 0 #062408,
+        0 6px 0 #020d03,
+        0 10px 18px rgba(0, 0, 0, 0.72),
+        0 0 12px rgba(180, 255, 120, 0.85),
+        0 0 30px rgba(255, 230, 140, 0.45),
+        0 0 64px rgba(80, 255, 140, 0.32);
+}
+
+/* Caster line over the name */
+.afx-kicker {
     position: relative;
-    z-index: 2;
-    display: inline-block;
-    font-family: "Luckiest Guy", Impact, sans-serif;
-    font-weight: 400;
-    letter-spacing: 0.06em;
-    line-height: 0.95;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 0.75em;
+    margin: 0 0 0.3em 0.42em;
+    font-family: "Exo 2", sans-serif;
+    font-weight: 800;
+    font-size: max(11px, calc(var(--fs) * 0.22));
+    letter-spacing: 0.42em;
     white-space: nowrap;
-    transform-origin: right bottom;
-    -webkit-text-stroke: 2px #140200;
-    paint-order: stroke fill;
-    text-shadow:
-        0 3px 0 #3a0800,
-        0 6px 0 #1c0400,
-        0 9px 0 #090100,
-        0 12px 0 #000,
-        0 16px 18px rgba(0, 0, 0, 0.62),
-        0 0 10px currentColor,
-        0 0 22px currentColor,
-        0 0 44px currentColor;
+    color: var(--kicker);
+    text-shadow: 0 1px 0 #000, 0 0 10px var(--kicker-glow);
     animation:
-        bossAbilityWordPop 0.62s cubic-bezier(0.16, 1.55, 0.32, 1) both,
-        bossAbilityWordGlow 0.9s ease-in-out 0.55s infinite alternate;
+        afxKickerIn 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) 0.22s both,
+        afxFadeOut 0.45s ease-in var(--exit) forwards;
 }
 
-.boss-ability-float-ghost {
-    position: absolute;
-    left: 0;
-    top: 0;
-    z-index: 1;
-    font-family: "Luckiest Guy", Impact, sans-serif;
-    font-weight: 400;
-    letter-spacing: 0.06em;
-    line-height: 0.95;
-    white-space: nowrap;
-    color: #ff2a00;
-    opacity: 0.28;
-    pointer-events: none;
-    mix-blend-mode: screen;
-    animation: bossAbilityGhost 0.13s linear 0.48s infinite;
-}
-
-.boss-ability-float-word::before {
+.afx-kicker::before,
+.afx-kicker::after {
     content: '';
+    width: 2.6em;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, currentColor);
+    box-shadow: 0 0 6px var(--kicker-glow);
+}
+
+.afx-kicker::after {
+    background: linear-gradient(90deg, currentColor, transparent);
+    margin-left: -0.42em;
+}
+
+.afx-title {
+    position: relative;
+    display: inline-block;
+    padding: 0.14em 0.5em 0.18em;
+    font-family: "Cinzel", "Times New Roman", serif;
+    font-weight: 900;
+    font-size: var(--fs);
+    letter-spacing: 0.07em;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.afx-title * {
+    font-family: inherit;
+}
+
+/* Smoky banner with gilded edges that wipes out from the anchor side */
+.afx-plate {
     position: absolute;
-    left: -10%;
-    right: -6%;
-    top: 46%;
-    height: 5px;
-    pointer-events: none;
-    background: linear-gradient(
-        90deg,
-        transparent 0%,
-        currentColor 18%,
-        #fff6d2 50%,
-        currentColor 82%,
-        transparent 100%
-    );
-    filter: blur(0.4px);
-    transform: scaleX(0);
+    z-index: 0;
+    left: -0.4em;
+    right: -0.4em;
+    top: 0.2em;
+    bottom: 0.04em;
+    background: linear-gradient(90deg, transparent 0%, var(--plate) 22%, var(--plate) 78%, transparent 100%);
     transform-origin: right center;
-    animation: bossAbilitySlash 0.42s cubic-bezier(0.16, 0.84, 0.32, 1) 0.08s both;
-}
-
-.boss-ability-float-ring {
-    position: absolute;
-    right: 8%;
-    bottom: 16%;
-    width: 22px;
-    height: 22px;
-    border: 3px solid currentColor;
-    border-radius: 50%;
-    opacity: 0;
-    pointer-events: none;
-    box-shadow: 0 0 12px currentColor;
-    animation: bossAbilityRing 0.72s ease-out forwards;
-}
-
-.boss-ability-float-spark {
-    position: absolute;
-    right: 12%;
-    bottom: 30%;
-    width: 6px;
-    height: 6px;
-    margin: -3px 0 0 -3px;
-    border-radius: 50%;
-    background: currentColor;
-    box-shadow: 0 0 8px currentColor;
-    pointer-events: none;
-    animation: bossAbilitySpark 0.64s ease-out forwards;
-    animation-delay: var(--delay, 0s);
-}
-
-.boss-ability-float-spark--hot {
-    background: #fff6d2;
-    box-shadow: 0 0 10px #fff6d2, 0 0 4px currentColor;
-}
-
-.boss-ability-float-ember {
-    position: absolute;
-    right: var(--origin-x, 20%);
-    bottom: 18%;
-    width: 3px;
-    height: 5px;
-    border-radius: 60% 60% 40% 40%;
-    background: currentColor;
-    box-shadow: 0 0 5px currentColor;
-    pointer-events: none;
-    opacity: 0;
-    animation: bossAbilityEmber var(--dur, 1.3s) linear var(--delay, 0s) infinite;
-}
-
-/* Hero casts: same slam, grove green, anchored on the left so the name grows out from the portrait */
-.boss-ability-float-text--grove {
-    color: #8dff45;
-    justify-content: flex-start;
-}
-
-.boss-ability-float-text--grove .boss-ability-float-jitter,
-.boss-ability-float-text--grove .boss-ability-float-word {
-    transform-origin: left bottom;
-}
-
-.boss-ability-float-text--grove .boss-ability-float-ghost {
-    color: #d6ff9a;
-}
-
-.boss-ability-float-text--grove .boss-ability-float-word {
-    -webkit-text-stroke: 2px #062006;
-    text-shadow:
-        0 3px 0 #0d3d0a,
-        0 6px 0 #072806,
-        0 9px 0 #031403,
-        0 12px 0 #000,
-        0 16px 18px rgba(0, 0, 0, 0.62),
-        0 0 10px currentColor,
-        0 0 22px currentColor,
-        0 0 44px currentColor;
     animation:
-        bossAbilityWordPop 0.62s cubic-bezier(0.16, 1.55, 0.32, 1) both,
-        bossAbilityWordGlowGrove 0.9s ease-in-out 0.55s infinite alternate;
+        afxPlateIn 0.5s cubic-bezier(0.2, 0.9, 0.2, 1) 0.04s both,
+        afxPlateOut 0.6s ease-in calc(var(--exit) + 0.15s) forwards;
 }
 
-.boss-ability-float-text--grove .boss-ability-float-word::before {
+.afx--left .afx-plate {
     transform-origin: left center;
 }
 
-.boss-ability-float-text--grove .boss-ability-float-ring {
-    right: auto;
-    left: 8%;
-}
-
-.boss-ability-float-text--grove .boss-ability-float-spark {
-    right: auto;
-    left: 12%;
-}
-
-.boss-ability-float-text--grove .boss-ability-float-ember {
-    right: auto;
-    left: var(--origin-x, 20%);
-}
-
-/* Green hero names, including Ancient Blessing: no boss shake, no fire sparks. */
-.boss-ability-float-text--grove .boss-ability-float-jitter,
-.boss-ability-float-text--hero .boss-ability-float-jitter {
-    animation: none;
-}
-
-.boss-ability-float-text--grove .boss-ability-float-ghost,
-.boss-ability-float-text--grove .boss-ability-float-ring,
-.boss-ability-float-text--grove .boss-ability-float-spark,
-.boss-ability-float-text--grove .boss-ability-float-ember,
-.boss-ability-float-text--hero .boss-ability-float-ghost {
-    display: none;
-}
-
-/* Soft mend halo and rising light. Transform/opacity only, each plays once. */
-.boss-ability-float-mend {
-    position: absolute;
-    left: 22%;
-    bottom: 18%;
-    width: 42px;
-    height: 42px;
-    border: 3px solid #d6ff9a;
-    border-radius: 50%;
-    opacity: 0;
-    pointer-events: none;
-    box-shadow: 0 0 14px rgba(198, 255, 130, 0.95);
-    animation: bossAbilityMendRing 1.9s ease-out forwards;
-}
-
-.boss-ability-float-mend--gold {
-    border-color: #ffe7a8;
-    box-shadow: 0 0 14px rgba(255, 220, 130, 0.9);
-}
-
-.boss-ability-float-mote {
-    position: absolute;
-    left: var(--origin-x, 20%);
-    bottom: 28%;
-    width: 12px;
-    height: 12px;
-    margin: -6px 0 0 -6px;
-    border-radius: 50%;
-    background: #d4ff8a;
-    box-shadow: 0 0 10px #e8ffb0, 0 0 3px #ffffff;
-    pointer-events: none;
-    opacity: 0;
-    animation: bossAbilityMendRise var(--dur, 1.5s) ease-out var(--delay, 0s) forwards;
-}
-
-.boss-ability-float-mote--gold {
-    width: 11px;
-    height: 11px;
-    background: #fff6c2;
-    box-shadow: 0 0 12px #ffe9a4, 0 0 3px #ffffff;
-}
-
-.boss-ability-float-mote--plus {
-    width: 22px;
-    height: 22px;
-    margin: -11px 0 0 -11px;
-    background: transparent;
-    box-shadow: none;
-    animation-name: bossAbilityMendRiseSpin;
-}
-
-.boss-ability-float-mote--plus::before,
-.boss-ability-float-mote--plus::after {
+.afx-plate::before,
+.afx-plate::after {
     content: '';
     position: absolute;
+    left: 5%;
+    right: 5%;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--edge) 22%, var(--edge-hot) 50%, var(--edge) 78%, transparent);
+    box-shadow: 0 0 8px var(--edge);
+}
+
+.afx-plate::before {
+    top: -1px;
+}
+
+.afx-plate::after {
+    bottom: -1px;
+}
+
+.afx-gem {
+    position: absolute;
+    z-index: 1;
+    bottom: 0.04em;
+    width: 8px;
+    height: 8px;
+    margin: 0 0 -4px -4px;
+    background: var(--edge-hot);
+    box-shadow: 0 0 6px var(--edge), 0 0 14px var(--edge);
+    animation:
+        afxGem 0.5s ease-out 0.4s both,
+        afxFadeOut 0.4s ease-in var(--exit) forwards;
+}
+
+.afx-gem--a {
+    left: 2%;
+}
+
+.afx-gem--b {
+    left: 98%;
+}
+
+/* Static glow + extrude, behind the letters; only its opacity moves */
+.afx-glow {
+    position: absolute;
+    z-index: 2;
+    left: 0.5em;
+    top: 0.14em;
+    color: transparent;
+    white-space: nowrap;
+    text-shadow: var(--glow-shadow);
+    animation:
+        afxGlowIn 0.5s ease-out 0.3s both,
+        afxGlowBreathe 1.3s ease-in-out 0.9s 2 alternate,
+        afxFadeOut 0.5s ease-in var(--exit) forwards;
+}
+
+.afx-letters {
+    position: relative;
+    z-index: 3;
+    display: inline-block;
+}
+
+.afx--fire .afx-letters,
+.afx--summoned .afx-letters {
+    animation: afxImpact 0.42s ease-out 0.34s both;
+}
+
+/* Gradient-filled letters; the first background layer is a sheen band that sweeps across once */
+.afx-ch {
+    display: inline-block;
+    color: transparent;
+    background-image:
+        linear-gradient(100deg, transparent 38%, rgba(255, 255, 255, 0.95) 50%, transparent 62%),
+        var(--fill);
+    background-size: 320% 100%, 100% 100%;
+    background-position: 140% 0, 0 0;
+    background-repeat: no-repeat;
+    -webkit-background-clip: text;
+    background-clip: text;
+    animation:
+        afxSlam 0.55s cubic-bezier(0.18, 1.45, 0.35, 1) calc(0.06s + var(--i) * 0.032s) both,
+        afxSheen 0.6s ease-out calc(0.72s + var(--i) * 0.04s) both,
+        afxLetterOut 0.55s ease-in calc(var(--exit) + var(--i) * 0.022s) forwards;
+}
+
+.afx--grove .afx-ch {
+    animation:
+        afxRise 0.7s cubic-bezier(0.2, 0.8, 0.25, 1) calc(0.08s + var(--i) * 0.036s) both,
+        afxSheen 0.7s ease-out calc(0.8s + var(--i) * 0.045s) both,
+        afxLetterOut 0.6s ease-in calc(var(--exit) + var(--i) * 0.022s) forwards;
+}
+
+.afx-ch--space {
+    width: 0.32em;
+}
+
+.afx-bloom {
+    position: absolute;
+    z-index: 0;
+    left: 8%;
+    right: 8%;
+    top: -45%;
+    bottom: -45%;
+    background: radial-gradient(closest-side, var(--bloom-core), var(--bloom) 38%, transparent);
+    opacity: 0;
+    animation: afxBloom 1s ease-out 0.3s both;
+}
+
+.afx-flare {
+    position: absolute;
+    z-index: 4;
+    left: -12%;
+    right: -12%;
+    top: 54%;
+    height: 3px;
+    margin-top: -1.5px;
+    background: linear-gradient(90deg, transparent, var(--edge) 30%, #fff 50%, var(--edge) 70%, transparent);
+    box-shadow: 0 0 10px var(--edge);
+    opacity: 0;
+    animation: afxFlare 0.75s cubic-bezier(0.2, 0.8, 0.2, 1) 0.34s both;
+}
+
+.afx--grove .afx-flare {
+    animation-delay: 0.5s;
+}
+
+/* Fire: ground shockwaves, spark streaks, rising embers */
+.afx-ring {
+    position: absolute;
+    z-index: 1;
+    left: 50%;
+    top: 58%;
+    width: 2.2em;
+    height: 2.2em;
+    margin: -1.1em 0 0 -1.1em;
+    border-radius: 50%;
+    border: 3px solid var(--ring);
+    box-shadow: 0 0 16px var(--ring), inset 0 0 12px var(--ring);
+    opacity: 0;
+    animation: afxRing 0.9s cubic-bezier(0.15, 0.7, 0.3, 1) both;
+}
+
+.afx-ring--hot {
+    border-width: 2px;
+    border-color: var(--spark-hot);
+    box-shadow: 0 0 10px var(--spark-hot), 0 0 22px var(--ring);
+    animation-duration: 0.6s;
+}
+
+/* Flame tongues: they light with the impact and flicker behind the banner */
+.afx-flames {
+    position: absolute;
+    z-index: 1;
+    left: 0;
+    right: 0;
+    bottom: 0.5em;
+    height: 0;
+}
+
+.afx-tongue {
+    position: absolute;
+    left: var(--x, 50%);
+    bottom: 0;
+    width: 0.9em;
+    height: calc(1.05em * var(--h, 1));
+    margin-left: -0.45em;
+    clip-path: polygon(50% 0, 58% 22%, 72% 44%, 88% 66%, 94% 84%, 82% 100%, 18% 100%, 6% 84%, 12% 66%, 28% 44%, 42% 22%);
+    background: radial-gradient(ellipse 50% 100% at 50% 100%, var(--tongue-core) 0 24%, var(--tongue) 58%, var(--tongue-edge) 100%);
+    transform-origin: 50% 100%;
+    opacity: 0;
+    animation:
+        afxTongueIn 0.35s ease-out var(--delay, 0.34s) both,
+        afxTongue var(--flick, 0.4s) ease-in-out calc(var(--delay, 0.34s) + 0.35s) 8 alternate,
+        afxFadeOut 0.45s ease-in var(--exit) forwards;
+}
+
+.afx-spark {
+    position: absolute;
+    z-index: 4;
+    left: 50%;
+    top: 55%;
+    width: 3px;
+    height: var(--len, 12px);
+    margin-left: -1.5px;
+    border-radius: 2px;
+    background: linear-gradient(to top, transparent, var(--spark));
+    box-shadow: 0 0 8px var(--spark);
+    opacity: 0;
+    transform-origin: 50% 100%;
+    animation: afxSpark 0.65s cubic-bezier(0.1, 0.7, 0.3, 1) var(--delay, 0.34s) both;
+}
+
+.afx-spark--hot {
+    width: 4px;
+    background: linear-gradient(to top, transparent, var(--spark-hot));
+    box-shadow: 0 0 8px var(--spark-hot), 0 0 3px var(--spark);
+}
+
+.afx-ember {
+    position: absolute;
+    z-index: 4;
+    left: var(--x, 50%);
+    bottom: 18%;
+    width: 5px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--spark-hot);
+    box-shadow: 0 0 8px var(--spark), 0 0 16px var(--spark);
+    opacity: 0;
+    animation: afxEmber var(--dur, 1.6s) ease-out var(--delay, 0.6s) both;
+}
+
+.afx-ember--ash {
+    width: 3px;
+    height: 3px;
+    background: var(--spark);
+    box-shadow: 0 0 6px var(--spark);
+}
+
+/* Blessing: god rays, halos, motes, sparkles and leaves */
+.afx-rays {
+    position: absolute;
+    z-index: 0;
     left: 50%;
     top: 50%;
-    background: #f8ffd8;
-    border-radius: 1px;
-    box-shadow: 0 0 8px #f4ffc0, 0 0 2px #ffffff;
+    width: 9em;
+    height: 9em;
+    margin: -4.5em 0 0 -4.5em;
+    background: repeating-conic-gradient(
+        from 0deg,
+        rgba(255, 246, 190, 0) 0deg 9deg,
+        rgba(255, 246, 190, 0.62) 12deg,
+        rgba(255, 246, 190, 0) 15deg 24deg
+    );
+    -webkit-mask-image: radial-gradient(circle, #000 10%, transparent 66%);
+    mask-image: radial-gradient(circle, #000 10%, transparent 66%);
+    opacity: 0;
+    animation: afxRays 3.4s ease-out 0.1s both;
 }
 
-.boss-ability-float-mote--plus::before {
-    width: 22px;
-    height: 4px;
-    margin: -2px 0 0 -11px;
+/* A shaft of light that lands on the name as the letters rise */
+.afx-beam {
+    position: absolute;
+    z-index: 0;
+    left: 50%;
+    bottom: 34%;
+    width: 4.6em;
+    height: 6.5em;
+    margin-left: -2.3em;
+    background: linear-gradient(to top, rgba(255, 253, 228, 0.95), rgba(226, 255, 180, 0.6) 34%, rgba(214, 255, 170, 0) 100%);
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 32%, #000 68%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 32%, #000 68%, transparent);
+    transform-origin: 50% 100%;
+    opacity: 0;
+    animation: afxBeam 1.7s cubic-bezier(0.2, 0.8, 0.3, 1) 0.04s both;
 }
 
-.boss-ability-float-mote--plus::after {
-    width: 4px;
-    height: 22px;
-    margin: -11px 0 0 -2px;
-}
-
-.boss-ability-float-mote--leaf {
-    width: 16px;
-    height: 26px;
-    margin: -13px 0 0 -8px;
-    border-radius: 80% 0 80% 0;
-    background: #5ae06a;
-    box-shadow: 0 0 8px rgba(120, 255, 140, 0.85);
-    animation-name: bossAbilityMendRiseSpin;
-}
-
-.boss-ability-float-ember--ash {
-    width: 2px;
-    height: 2px;
+.afx-halo {
+    position: absolute;
+    z-index: 1;
+    left: 50%;
+    top: 54%;
+    width: 2.4em;
+    height: 2.4em;
+    margin: -1.2em 0 0 -1.2em;
     border-radius: 50%;
-    background: #fff1c2;
-    box-shadow: 0 0 4px #fff1c2;
+    border: 2px solid rgba(200, 255, 150, 0.95);
+    box-shadow: 0 0 16px rgba(170, 255, 120, 0.9), inset 0 0 12px rgba(170, 255, 120, 0.6);
+    opacity: 0;
+    animation: afxHalo 1.6s cubic-bezier(0.2, 0.7, 0.3, 1) both;
 }
 
-@keyframes bossAbilityWordPop {
-    0% { transform: scale(0.22) rotate(-8deg); }
-    58% { transform: scale(1.18) rotate(2deg); }
-    100% { transform: scale(1) rotate(0deg); }
+.afx-halo--gold {
+    border-color: rgba(255, 232, 160, 0.95);
+    box-shadow: 0 0 16px rgba(255, 220, 130, 0.85), inset 0 0 12px rgba(255, 220, 130, 0.5);
 }
 
-@keyframes bossAbilityWordGlowGrove {
-    0% {
-        text-shadow:
-            0 3px 0 #0d3d0a,
-            0 6px 0 #072806,
-            0 9px 0 #031403,
-            0 12px 0 #000,
-            0 16px 18px rgba(0, 0, 0, 0.62),
-            0 0 8px currentColor,
-            0 0 18px currentColor,
-            0 0 34px currentColor;
-    }
-    100% {
-        text-shadow:
-            0 3px 0 #0d3d0a,
-            0 6px 0 #072806,
-            0 9px 0 #031403,
-            0 12px 0 #000,
-            0 16px 18px rgba(0, 0, 0, 0.62),
-            0 0 14px currentColor,
-            0 0 30px currentColor,
-            0 0 56px currentColor;
-    }
+.afx-mote,
+.afx-sparkle,
+.afx-leaf {
+    position: absolute;
+    z-index: 4;
+    left: var(--x, 50%);
+    bottom: 22%;
+    opacity: 0;
+    animation: afxFloat var(--dur, 2s) ease-out var(--delay, 0.4s) both;
 }
 
-@keyframes bossAbilityWordGlow {
-    0% {
-        text-shadow:
-            0 3px 0 #3a0800,
-            0 6px 0 #1c0400,
-            0 9px 0 #090100,
-            0 12px 0 #000,
-            0 16px 18px rgba(0, 0, 0, 0.62),
-            0 0 8px currentColor,
-            0 0 18px currentColor,
-            0 0 34px currentColor;
-    }
-    100% {
-        text-shadow:
-            0 3px 0 #3a0800,
-            0 6px 0 #1c0400,
-            0 9px 0 #090100,
-            0 12px 0 #000,
-            0 16px 18px rgba(0, 0, 0, 0.62),
-            0 0 14px currentColor,
-            0 0 30px currentColor,
-            0 0 56px currentColor;
-    }
+.afx-mote {
+    width: calc(14px * var(--sz, 1));
+    height: calc(14px * var(--sz, 1));
+    border-radius: 50%;
+    background: radial-gradient(circle, #fff 0 22%, #c8ff80 42%, rgba(140, 255, 120, 0) 72%);
 }
 
-@keyframes bossAbilityJitter {
-    0% { transform: translate(0, 0) rotate(0deg); }
-    11% { transform: translate(1.7px, -1.3px) rotate(-0.55deg); }
-    23% { transform: translate(-1.9px, 0.8px) rotate(0.5deg); }
-    35% { transform: translate(1.2px, 1.6px) rotate(0.2deg); }
-    48% { transform: translate(-1.5px, -1.1px) rotate(-0.45deg); }
-    61% { transform: translate(2px, 0.5px) rotate(0.6deg); }
-    74% { transform: translate(-0.9px, 1.4px) rotate(-0.2deg); }
-    87% { transform: translate(1px, -1.5px) rotate(0.35deg); }
-    100% { transform: translate(0, 0) rotate(0deg); }
+.afx-mote--gold {
+    background: radial-gradient(circle, #fff 0 22%, #ffe9a0 42%, rgba(255, 210, 110, 0) 72%);
 }
 
-@keyframes bossAbilityGhost {
-    0% { transform: translate(0, 0); opacity: 0.12; }
-    25% { transform: translate(2px, -1px); opacity: 0.4; }
-    50% { transform: translate(-2.2px, 0.7px); opacity: 0.16; }
-    75% { transform: translate(1.1px, 1.4px); opacity: 0.34; }
-    100% { transform: translate(0, 0); opacity: 0.12; }
+.afx-sparkle {
+    width: calc(22px * var(--sz, 1));
+    height: calc(22px * var(--sz, 1));
+    background: radial-gradient(circle, #fff 0 16%, #fff3b8 30%, rgba(255, 230, 140, 0) 62%);
+    clip-path: polygon(50% 0, 58% 42%, 100% 50%, 58% 58%, 50% 100%, 42% 58%, 0 50%, 42% 42%);
 }
 
-@keyframes bossAbilitySlash {
+.afx-leaf {
+    width: calc(10px * var(--sz, 1));
+    height: calc(16px * var(--sz, 1));
+    border-radius: 80% 0 80% 0;
+    background: linear-gradient(135deg, #c4ff8a, #2fb35a);
+    box-shadow: 0 0 8px rgba(120, 255, 140, 0.7);
+}
+
+@keyframes afxKickerIn {
+    0% { opacity: 0; transform: translateY(8px); }
+    100% { opacity: 1; transform: none; }
+}
+
+@keyframes afxFadeOut {
+    to { opacity: 0; }
+}
+
+@keyframes afxPlateIn {
     0% { opacity: 0; transform: scaleX(0); }
-    35% { opacity: 1; transform: scaleX(1); }
-    100% { opacity: 0; transform: scaleX(1.08); }
+    40% { opacity: 1; }
+    100% { opacity: 1; transform: scaleX(1); }
 }
 
-@keyframes bossAbilityRing {
-    0% { opacity: 0.9; transform: scale(0.35); }
-    100% { opacity: 0; transform: scale(4.2); }
+@keyframes afxPlateOut {
+    to { opacity: 0; transform: scaleX(0.3); }
 }
 
-@keyframes bossAbilitySpark {
-    0% { opacity: 1; transform: translate(0, 0) scale(1); }
-    100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.15); }
+@keyframes afxGem {
+    0% { opacity: 0; transform: rotate(45deg) scale(0); }
+    60% { opacity: 1; transform: rotate(45deg) scale(1.7); }
+    100% { opacity: 1; transform: rotate(45deg) scale(1); }
 }
 
-@keyframes bossAbilityEmber {
-    0% { opacity: 0; transform: translate(0, 6px) scale(0.55); }
-    12% { opacity: 0.9; }
-    100% { opacity: 0; transform: translate(var(--drift, 8px), -78px) scale(0.2); }
+@keyframes afxGlowIn {
+    0% { opacity: 0; }
+    100% { opacity: 1; }
 }
 
-@keyframes bossAbilityMendRing {
-    0% { opacity: 1; transform: scale(0.5); }
-    40% { opacity: 0.9; }
-    100% { opacity: 0; transform: scale(3.8); }
+@keyframes afxGlowBreathe {
+    0% { opacity: 1; }
+    100% { opacity: 0.82; }
 }
 
-@keyframes bossAbilityMendRise {
-    0% { opacity: 0; transform: translate(0, 8px) scale(0.55); }
-    8% { opacity: 1; }
-    62% { opacity: 1; }
-    100% { opacity: 0; transform: translate(var(--drift, 10px), -110px) scale(1.05); }
+@keyframes afxSlam {
+    0% { opacity: 0; transform: translateY(-0.55em) scale(1.9) rotate(var(--tilt, 0deg)); }
+    55% { opacity: 1; transform: translateY(0.04em) scale(0.93) rotate(0deg); }
+    100% { opacity: 1; transform: none; }
 }
 
-@keyframes bossAbilityMendRiseSpin {
-    0% { opacity: 0; transform: translate(0, 6px) scale(0.6) rotate(-16deg); }
-    10% { opacity: 1; }
-    62% { opacity: 1; }
-    100% { opacity: 0; transform: translate(var(--drift, 10px), -120px) scale(1.1) rotate(22deg); }
+@keyframes afxRise {
+    0% { opacity: 0; transform: translateY(0.45em) scale(0.85); }
+    60% { opacity: 1; }
+    100% { opacity: 1; transform: none; }
+}
+
+@keyframes afxSheen {
+    0% { background-position: 140% 0, 0 0; }
+    100% { background-position: -40% 0, 0 0; }
+}
+
+@keyframes afxLetterOut {
+    0% { opacity: 1; transform: none; }
+    100% { opacity: 0; transform: translate(var(--fan, 0px), -0.35em) scale(1.08); }
+}
+
+@keyframes afxImpact {
+    0% { transform: translate(0, 0); }
+    15% { transform: translate(-3px, 2px); }
+    30% { transform: translate(3px, -2px); }
+    45% { transform: translate(-2px, -1px); }
+    60% { transform: translate(2px, 1px); }
+    80% { transform: translate(-1px, 0); }
+    100% { transform: translate(0, 0); }
+}
+
+@keyframes afxBloom {
+    0% { opacity: 0; transform: scale(0.4, 0.6); }
+    25% { opacity: 1; }
+    100% { opacity: 0; transform: scale(1.25, 1.1); }
+}
+
+@keyframes afxFlare {
+    0% { opacity: 0; transform: scaleX(0.1) scaleY(1.6); }
+    30% { opacity: 1; }
+    100% { opacity: 0; transform: scaleX(1.1) scaleY(0.4); }
+}
+
+@keyframes afxRing {
+    0% { opacity: 0.95; transform: scale(0.3, 0.12); }
+    100% { opacity: 0; transform: scale(5.5, 1.8); }
+}
+
+@keyframes afxTongueIn {
+    0% { opacity: 0; transform: scale(0.5, 0.1); }
+    100% { opacity: 0.95; transform: skewX(-4deg); }
+}
+
+@keyframes afxTongue {
+    0% { transform: skewX(-4deg); }
+    100% { transform: translateY(-2px) scale(0.84, 1.22) skewX(5deg); }
+}
+
+@keyframes afxBeam {
+    0% { opacity: 0; transform: scale(0.25, 0.2); }
+    22% { opacity: 1; transform: scale(1, 1); }
+    100% { opacity: 0; transform: scale(1.7, 1.05); }
+}
+
+@keyframes afxSpark {
+    0% { opacity: 1; transform: rotate(var(--a)) translateY(0) scaleY(0.4); }
+    30% { opacity: 1; transform: rotate(var(--a)) translateY(calc(var(--d) * -0.55)) scaleY(1.4); }
+    100% { opacity: 0; transform: rotate(var(--a)) translateY(calc(var(--d) * -1)) scaleY(0.3); }
+}
+
+@keyframes afxEmber {
+    0% { opacity: 0; transform: translate(0, 0) scale(0.6); }
+    15% { opacity: 1; }
+    100% { opacity: 0; transform: translate(var(--drift, 0px), calc(var(--rise, 80px) * -1)) scale(0.2); }
+}
+
+@keyframes afxRays {
+    0% { opacity: 0; transform: rotate(-10deg) scale(0.5); }
+    18% { opacity: 0.9; }
+    70% { opacity: 0.6; }
+    100% { opacity: 0; transform: rotate(22deg) scale(1.15); }
+}
+
+@keyframes afxHalo {
+    0% { opacity: 1; transform: scale(0.3, 0.14); }
+    100% { opacity: 0; transform: scale(4, 1.5); }
+}
+
+@keyframes afxFloat {
+    0% { opacity: 0; transform: translate(0, 8px) scale(0.5) rotate(0deg); }
+    14% { opacity: 1; }
+    70% { opacity: 0.9; }
+    100% { opacity: 0; transform: translate(var(--drift, 0px), calc(var(--rise, 90px) * -1)) scale(1) rotate(var(--spin, 0deg)); }
+}
+
+.afx--still,
+.afx--still * {
+    animation: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .boss-ability-float-word {
-        animation: none;
-        transform: none;
-    }
-    .boss-ability-float-jitter {
-        animation: none;
-        transform: none;
-    }
-    .boss-ability-float-word::before,
-    .boss-ability-float-ghost,
-    .boss-ability-float-ring,
-    .boss-ability-float-spark,
-    .boss-ability-float-ember,
-    .boss-ability-float-mend,
-    .boss-ability-float-mote {
-        animation: none;
-        display: none;
+    .afx,
+    .afx * {
+        animation: none !important;
     }
 }
 
@@ -5062,12 +5292,8 @@ body > .character-speech-bubble {
     pointer-events: none;
     display: none;
     max-width: 320px;
-    padding: 12px;
-    border-radius: 8px;
-    background: rgba(13, 18, 26, 0.94);
-    border: 2px solid rgba(40, 55, 85, 0.65);
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.85);
-    color: #ffffff;
+    padding: 12px 16px;
+    color: var(--hud-ink);
     font-size: 13px;
     line-height: 1.5;
     font-family: 'Exo 2', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
@@ -5076,10 +5302,20 @@ body > .character-speech-bubble {
 
 #settingsModal .splash-menu-tooltip:not([hidden]) {
     display: block;
+    transform-origin: 50% 100%;
+    animation: game-tooltip-pop 170ms cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #settingsModal .splash-menu-tooltip:not([hidden]) {
+        animation: none;
+    }
 }
 
 #settingsModal .splash-menu-tooltip-inner {
-    color: #ffffff;
+    position: relative;
+    z-index: 2;
+    color: var(--hud-ink);
     font-size: 13px;
     line-height: 1.5;
 }
@@ -7488,10 +7724,21 @@ body.tutorial-mode:has(#confirmModal.active) .tutorial-arrow {
     flex-shrink: 0;
 }
 
-/* Hero blessing on map HUD: keep icons visible (no holo canvas); subtle foil shimmer on the sprite. */
+/* Hero blessing on map HUD: keep icons visible (no holo canvas); gold halo that breathes. */
+@keyframes heroBlessedHudGlow {
+    0%, 100% { filter: drop-shadow(0 0 0 rgba(255, 246, 214, 0.9)) drop-shadow(0 0 4px rgba(255, 200, 90, 0.7)) drop-shadow(0 0 9px rgba(236, 146, 40, 0.35)); }
+    50% { filter: drop-shadow(0 0 1px rgba(255, 246, 214, 1)) drop-shadow(0 0 6px rgba(255, 210, 100, 0.95)) drop-shadow(0 0 14px rgba(236, 146, 40, 0.55)); }
+}
+
 .bottom-edge-power-ups .power-up-indicator.hero-blessed img {
-    filter: drop-shadow(0 0 5px rgba(120, 220, 255, 0.55))
-        drop-shadow(0 0 10px rgba(200, 140, 255, 0.35));
+    animation: heroBlessedHudGlow 2.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bottom-edge-power-ups .power-up-indicator.hero-blessed img {
+        animation: none;
+        filter: drop-shadow(0 0 5px rgba(255, 200, 90, 0.8));
+    }
 }
 
 /* Tooltips for bottom-edge power-ups now use the centralized #game-tooltip system */
@@ -11331,8 +11578,8 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
 
 /* Two-column game over (stats + unlocks): room for stats + readable unlock cards */
 #gameOverModal .modal:has(.game-over-columns--has-unlocks) {
-    max-width: min(980px, calc(100vw - 40px));
-    width: min(980px, calc(100vw - 40px));
+    max-width: min(1000px, calc(100vw - 40px));
+    width: min(1000px, calc(100vw - 40px));
 }
 
 #gameOverModal .game-over-stats:has(.game-over-columns--has-unlocks) {
@@ -11347,17 +11594,30 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
     gap: 12px;
     /* .modal h2 uses translateY(-10px) which clips the skull inside overflow scroll areas */
     transform: none;
-    margin-top: 0;
-    margin-bottom: 2px;
+    width: 100%;
+    height: 64px;
+    margin: 0 auto 4px;
     overflow: visible;
+    font-size: 34px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #fff;
+    text-shadow: 0 2px 0 rgba(0, 0, 0, 0.8), 0 0 18px rgba(255, 80, 60, 0.55);
 }
 
 #gameOverModal .game-over-title-icon {
-    width: 56px;
+    width: 48px;
     height: auto;
     flex-shrink: 0;
     image-rendering: crisp-edges;
     display: block;
+    filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.7));
+}
+
+#gameOverModal .game-over-title + .modal-subtitle {
+    margin: 0 0 10px;
+    font-size: 15px;
 }
 
 #gameOverModal .game-over-columns {
@@ -11367,7 +11627,7 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
 }
 
 #gameOverModal .game-over-columns--has-unlocks {
-    gap: 28px;
+    gap: 26px;
 }
 
 #gameOverModal .game-over-column {
@@ -11381,83 +11641,571 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
     gap: 16px;
 }
 
-#gameOverModal .game-over-stats-frame {
+/* --- Game over screen (game over + wave 30 final stand) ------------------------
+ * Realm banner with the run's journey, final score plaque, run highlight cards, and
+ * the meta unlock reveal. Built by gameOverScreen.js.
+ */
+.go-screen {
+    --hl-delay: 0ms;
     text-align: left;
-    box-sizing: border-box;
-    font-size: 20px;
-    min-width: 0;
+    text-shadow: none;
 }
 
-/* Stats well inside the game over / final stand modals: chamfered inset with a hairline ring. */
-#gameOverModal .game-over-stats-frame,
-#waveCompleteModal.victory-modal--final-stand .game-over-stats-frame {
-    --cut: 14px;
+.go-screen .game-over-column-stats {
+    width: 560px;
+    max-width: 100%;
+    gap: 10px;
+}
+
+.go-screen p {
+    padding: 0;
+}
+
+.go-eyebrow {
+    font-family: var(--hud-label-font);
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--hud-ink-dim);
+}
+
+.go-eyebrow b {
+    margin-left: 8px;
+    padding-left: 9px;
+    border-left: 1px solid rgba(255, 255, 255, 0.22);
+    color: rgba(255, 200, 160, 0.95);
+    font-weight: 800;
+}
+
+/* Realm banner: the realm's own art behind a dark ember wash, chamfered like the HUD cards. */
+.go-realm {
+    --cut: 16px;
     --k: calc(var(--cut) + 0.41px);
     position: relative;
     isolation: isolate;
-    padding: 28px 32px 30px;
+    overflow: hidden;
+    padding: 13px 20px 13px;
+    clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+    background: #06080e;
 }
 
-#gameOverModal .game-over-stats-frame::before,
-#gameOverModal .game-over-stats-frame::after,
-#waveCompleteModal.victory-modal--final-stand .game-over-stats-frame::before,
-#waveCompleteModal.victory-modal--final-stand .game-over-stats-frame::after {
+.go-realm::before,
+.go-realm::after {
     content: '';
     position: absolute;
     inset: 0;
-    z-index: -1;
     pointer-events: none;
 }
 
-#gameOverModal .game-over-stats-frame::before,
-#waveCompleteModal.victory-modal--final-stand .game-over-stats-frame::before {
-    clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+.go-realm::before {
+    z-index: -1;
     background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.045), transparent 40%),
-        rgba(2, 4, 9, 0.5);
+        radial-gradient(ellipse 60% 90% at 0% 100%, rgba(255, 86, 40, 0.3), transparent 70%),
+        linear-gradient(90deg, rgba(6, 8, 14, 0.94) 0%, rgba(6, 8, 14, 0.74) 46%, rgba(6, 8, 14, 0.2) 100%),
+        linear-gradient(0deg, rgba(6, 8, 14, 0.96) 0%, rgba(6, 8, 14, 0) 58%),
+        var(--go-realm-art) center 42% / cover no-repeat;
+    transform-origin: 70% 40%;
+    animation: goRealmDrift 26s ease-in-out infinite alternate;
 }
 
-#gameOverModal .game-over-stats-frame::after,
-#waveCompleteModal.victory-modal--final-stand .game-over-stats-frame::after {
+.go-realm::after {
+    z-index: 1;
     clip-path: polygon(evenodd,
         var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut), var(--cut) 0,
         var(--k) 1px, 1px var(--k), 1px calc(100% - 1px), calc(100% - var(--k)) calc(100% - 1px), calc(100% - 1px) calc(100% - var(--k)), calc(100% - 1px) 1px, var(--k) 1px);
     background:
-        radial-gradient(120px 80px at 0 0, rgba(var(--modal-accent-hi, var(--hud-ember-hi)), 0.7), transparent 100%),
-        var(--hud-edge);
+        radial-gradient(160px 90px at 0 0, rgba(255, 150, 90, 0.85), transparent 100%),
+        linear-gradient(180deg, rgba(255, 190, 150, 0.4), rgba(255, 130, 90, 0.16) 50%, rgba(255, 110, 70, 0.3));
 }
 
-#gameOverModal .game-over-stat-value {
-    color: #00FF88;
-    font-weight: bold;
+@keyframes goRealmDrift {
+    from { transform: scale(1.02); }
+    to { transform: scale(1.1) translateX(-2%); }
 }
 
-#gameOverModal .game-over-stat-value-icons {
-    display: inline-flex;
-    align-items: center;
+.go-realm-body {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.go-realm-name {
+    font-family: var(--hud-label-font);
+    font-size: 29px;
+    font-weight: 800;
+    line-height: 1.1;
+    color: #fff;
+    text-shadow: 0 2px 0 rgba(0, 0, 0, 0.8), 0 0 18px rgba(255, 120, 60, 0.45);
+}
+
+.go-realm-chips {
+    display: flex;
+    flex-wrap: wrap;
     gap: 6px;
-    vertical-align: middle;
+    margin-top: 6px;
 }
 
-#gameOverModal .game-over-stat-icon {
-    width: 28px;
-    height: 28px;
+.go-chip {
+    --chip: 200, 215, 245;
+    padding: 4px 8px 3px;
+    font-family: var(--hud-label-font);
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    line-height: 1.2;
+    white-space: nowrap;
+    color: rgb(var(--chip));
+    background: rgba(var(--chip), 0.12);
+    box-shadow: inset 0 0 0 1px rgba(var(--chip), 0.42);
+    border-radius: 2px;
+}
+
+.go-chip--ember { --chip: 255, 150, 110; }
+.go-chip--clock { --chip: 120, 230, 220; }
+
+.go-chip--best {
+    --chip: 255, 211, 77;
+    box-shadow: inset 0 0 0 1px rgba(var(--chip), 0.7), 0 0 10px rgba(255, 190, 60, 0.35);
+}
+
+/* Journey: one pointy-top hex per realm, rated by that realm's stars. */
+.go-journey {
+    position: relative;
+    margin-top: 10px;
+}
+
+.go-journey-track {
+    display: grid;
+    grid-template-columns: repeat(var(--go-pips), minmax(0, 1fr));
+    gap: 3px;
+    align-items: center;
+}
+
+.go-pip {
+    --pip: rgba(150, 170, 210, 0.16);
+    justify-self: center;
+    width: 100%;
+    max-width: 17px;
+    aspect-ratio: 0.866;
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+    background: var(--pip);
+}
+
+.go-pip--s1 { --pip: linear-gradient(180deg, #8ea3cf, #4d5f88); }
+.go-pip--s2 { --pip: linear-gradient(180deg, #b8d6ff, #4f86d8); }
+.go-pip--s3 { --pip: linear-gradient(180deg, #ffe7a0, #e0a62a); }
+.go-pip--perfect { --pip: radial-gradient(circle at 50% 38%, #ffffff 0 18%, #ffe39a 40%, #ff9f2e 100%); }
+.go-pip--ahead.go-pip--beyond { --pip: rgba(255, 110, 80, 0.18); }
+
+.go-pip--fell,
+.go-pip--stand {
+    --pip: radial-gradient(circle at 50% 40%, #fff2e0 0 14%, #ff7a3c 45%, #c02a18 100%);
+    transform: scale(1.18);
+    animation: goPipPulse 1.6s ease-in-out infinite;
+}
+
+.go-pip--stand {
+    --pip: radial-gradient(circle at 50% 40%, #ffffff 0 14%, #d6b4ff 45%, #7a3cd6 100%);
+}
+
+@keyframes goPipPulse {
+    0%, 100% { filter: brightness(1); }
+    50% { filter: brightness(1.45); }
+}
+
+/* Final score plaque */
+.go-score {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 78px;
+    padding: 4px 22px 4px 10px;
+    box-sizing: border-box;
+}
+
+.go-score::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    clip-path: polygon(var(--cc) 0, 100% 0, 100% calc(100% - var(--cc)), calc(100% - var(--cc)) 100%, 0 100%, 0 var(--cc));
+    background: linear-gradient(105deg, transparent 40%, rgba(255, 244, 205, 0.22) 50%, transparent 60%) no-repeat;
+    background-size: 300% 100%;
+    background-position: 150% 0;
+}
+
+.go-score-medal {
+    --md-rim-hi: #ffe28a;
+    --md-rim: #9a7426;
+    --md-rim-lo: #3b2b0c;
+    --md-tint: rgba(255, 200, 60, 0.32);
+    flex: 0 0 auto;
+    width: 62px;
+    height: 70px;
+    display: grid;
+    place-items: center;
+}
+
+.go-score-medal img {
+    width: 40px;
+    height: 40px;
     object-fit: contain;
-    image-rendering: auto;
-    flex-shrink: 0;
+    filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.6));
 }
 
-#gameOverModal .game-over-stat-icon--perfect {
-    width: 26px;
-    height: 26px;
+.go-score-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.go-score-label {
+    font-family: var(--hud-label-font);
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: rgba(255, 214, 130, 0.85);
+}
+
+.go-score-value {
+    font-family: var(--hud-num-font);
+    font-size: 46px;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+    background: linear-gradient(180deg, #fff8dc 0%, #ffd34d 55%, #e3951c 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 2px 0 rgba(60, 30, 0, 0.9)) drop-shadow(0 0 14px rgba(255, 190, 60, 0.3));
+}
+
+/* Luckiest Guy's baseline sits high in the em box; drop the figure onto the label's rhythm. */
+.go-score-value > span {
+    font-family: inherit;
+    position: relative;
+    top: 0.12em;
+}
+
+.go-score-pb {
+    margin-left: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    padding-left: 12px;
+    border-left: 1px solid rgba(255, 214, 130, 0.18);
+}
+
+.go-score-pb .go-score-label {
+    font-size: 10px;
+    color: rgba(255, 214, 130, 0.6);
+}
+
+.go-score-pb b {
+    font-family: var(--hud-num-font);
+    font-size: 22px;
+    font-weight: 400;
+    line-height: 1;
+    color: rgba(255, 236, 190, 0.85);
+    transform: translateY(0.12em);
+}
+
+.go-score .leaderboard-submit-status {
+    margin: 2px 0 0;
+    font-size: 12px;
+    text-align: left;
+    color: rgba(255, 213, 106, 0.72);
+}
+
+.go-score--best {
+    --cf-edge: #b08a2c;
+    --cf-glint: #fff1b0;
+}
+
+.go-score-best {
+    position: absolute;
+    top: 50%;
+    right: 20px;
+    transform: translateY(-50%) rotate(-4deg);
+    padding: 6px 12px 5px;
+    font-family: var(--hud-label-font);
+    font-size: 13px;
+    font-weight: 900;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #3a2000;
+    background: linear-gradient(180deg, #ffe08a, #ffb703);
+    border-radius: 3px;
+    box-shadow: 0 0 16px rgba(255, 190, 60, 0.55), 0 2px 4px rgba(0, 0, 0, 0.5);
+}
+
+/* Meta unlocks: the payoff column. */
+.go-unlocks {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    height: 100%;
+    text-align: center;
+}
+
+.go-unlocks-head {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding-top: 6px;
+}
+
+.go-screen .go-unlocks-title {
+    margin: 2px 0 0;
+    padding: 0;
+    transform: none;
+    font-family: var(--hud-label-font);
+    font-size: 25px;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    line-height: 1.15;
+    text-transform: uppercase;
+    background: linear-gradient(180deg, #fff8dc, #ffd34d 60%, #f0a52a);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 0 12px rgba(255, 190, 60, 0.4));
+}
+
+.go-unlocks-copy {
+    margin: 0;
+    font-size: 13px;
+    color: var(--hud-ink-dim);
+}
+
+.go-unlocks-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    flex: 1 1 auto;
+}
+
+.go-unlock-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 12px 18px 18px;
+    flex: 1 1 auto;
+    justify-content: center;
+}
+
+.go-unlock-art {
+    --go-art: 250px;
+    --go-art-scale: 1.9;
+    position: relative;
+    width: 100%;
+    height: calc(var(--go-art) * 0.84);
+    display: grid;
+    place-items: center;
+}
+
+.go-unlocks--multi .go-unlock-art {
+    --go-art: 150px;
+    --go-art-scale: 1.2;
+}
+
+.go-unlock-rays,
+.go-unlock-glow {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    pointer-events: none;
+}
+
+.go-unlock-rays {
+    width: calc(var(--go-art) * 1.3);
+    height: calc(var(--go-art) * 1.3);
+    margin: calc(var(--go-art) * -0.65) 0 0 calc(var(--go-art) * -0.65);
+    background: repeating-conic-gradient(rgba(255, 222, 130, 0.26) 0deg 5deg, transparent 5deg 18deg);
+    -webkit-mask-image: radial-gradient(circle, #000 18%, transparent 64%);
+    mask-image: radial-gradient(circle, #000 18%, transparent 64%);
+    animation: goRaysSpin 22s linear infinite;
+}
+
+.go-unlock-glow {
+    width: calc(var(--go-art) * 0.72);
+    height: calc(var(--go-art) * 0.72);
+    margin: calc(var(--go-art) * -0.36) 0 0 calc(var(--go-art) * -0.36);
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 218, 120, 0.5), rgba(255, 170, 50, 0.14) 45%, transparent 70%);
+    animation: goGlowPulse 2.6s ease-in-out infinite;
+}
+
+.go-unlock-icon {
+    position: relative;
+    display: grid;
+    place-items: center;
+    filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.6));
+    animation: goUnlockFloat 3.4s ease-in-out infinite;
+}
+
+.go-unlock-icon .placement-new-item-icon {
+    width: calc(var(--go-art) * 0.5) !important;
+    max-height: calc(var(--go-art) * 0.56);
+}
+
+/* Composite art (tower base + turret, burning stacks) is laid out at a fixed size, so scale it. */
+.go-unlock-icon .meta-progression-tower-icon {
+    transform: scale(var(--go-art-scale));
+}
+
+.go-unlock-icon .meta-burning-stack,
+.go-unlock-icon .meta-burning-pair {
+    transform: scale(calc(var(--go-art-scale) * 0.8));
+}
+
+.go-unlock-name {
+    margin-top: 6px;
+    font-family: var(--hud-label-font);
+    font-size: 17px;
+    font-weight: 900;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #fff;
+    text-shadow: 0 0 12px rgba(255, 200, 90, 0.45);
+}
+
+.go-screen .go-unlock-desc {
+    margin: 4px 0 0;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--hud-ink-dim);
+}
+
+@keyframes goRaysSpin {
+    to { transform: rotate(360deg); }
+}
+
+@keyframes goGlowPulse {
+    0%, 100% { opacity: 0.75; transform: scale(0.94); }
+    50% { opacity: 1; transform: scale(1.06); }
+}
+
+@keyframes goUnlockFloat {
+    0%, 100% { transform: translateY(2px); }
+    50% { transform: translateY(-4px); }
+}
+
+/* Entrance: banner, plaque, then the cards; unlocks land last with a flash. */
+.run-highlights--reveal .go-realm,
+.run-highlights--reveal .go-score,
+.run-highlights--reveal .go-unlocks-head {
+    animation: goRise 0.6s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+
+.run-highlights--reveal .go-realm { animation-delay: var(--hl-delay); }
+.run-highlights--reveal .go-score { animation-delay: calc(var(--hl-delay) + 120ms); }
+.run-highlights--reveal .go-unlocks-head { animation-delay: calc(var(--hl-delay) + 900ms); }
+
+.run-highlights--reveal .go-score::after {
+    animation: runHighlightShine 4.2s ease-in-out calc(var(--hl-delay) + 1.6s) infinite;
+}
+
+.run-highlights--reveal .go-unlock-card {
+    animation: goUnlockIn 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.3) backwards;
+    animation-delay: calc(var(--hl-delay) + 1100ms + var(--go-i, 0) * 260ms);
+}
+
+.run-highlights--reveal .go-unlock-art::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 160px;
+    height: 160px;
+    margin: -80px 0 0 -80px;
+    border-radius: 50%;
+    pointer-events: none;
+    background: radial-gradient(circle, rgba(255, 250, 225, 0.95), rgba(255, 210, 110, 0.5) 35%, transparent 70%);
+    opacity: 0;
+    animation: goUnlockFlash 0.9s ease-out forwards;
+    animation-delay: calc(var(--hl-delay) + 1250ms + var(--go-i, 0) * 260ms);
+}
+
+@keyframes goRise {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+}
+
+@keyframes goUnlockIn {
+    from { opacity: 0; transform: translateY(16px) scale(0.86); }
+    to { opacity: 1; transform: none; }
+}
+
+@keyframes goUnlockFlash {
+    0% { opacity: 0; transform: scale(0.3); }
+    25% { opacity: 1; }
+    100% { opacity: 0; transform: scale(1.6); }
+}
+
+/* Narrow screens: unlocks stack above the stats instead of beside them. */
+@media (max-width: 1040px) {
+    #gameOverModal .modal:has(.game-over-columns--has-unlocks),
+    #waveCompleteModal.victory-modal--final-stand .modal:has(.game-over-columns--has-unlocks) {
+        width: auto;
+    }
+
+    .go-screen.game-over-columns--has-unlocks {
+        flex-direction: column;
+        align-items: center;
+    }
+
+    #gameOverModal .go-screen.game-over-columns--has-unlocks .game-over-column,
+    #waveCompleteModal.victory-modal--final-stand .go-screen.game-over-columns--has-unlocks .game-over-column {
+        flex: 0 0 auto;
+        width: 560px;
+        max-width: 100%;
+    }
+
+    .go-screen .game-over-column-unlock {
+        order: -1;
+    }
+
+    .go-unlocks-list {
+        flex-direction: row;
+    }
+
+    .go-unlock-card {
+        flex: 1 1 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .go-realm::before,
+    .go-pip--fell,
+    .go-pip--stand,
+    .go-unlock-rays,
+    .go-unlock-glow,
+    .go-unlock-icon,
+    .run-highlights--reveal .go-realm,
+    .run-highlights--reveal .go-score,
+    .run-highlights--reveal .go-score::after,
+    .run-highlights--reveal .go-unlocks-head,
+    .run-highlights--reveal .go-unlock-card,
+    .run-highlights--reveal .go-unlock-art::after {
+        animation: none;
+    }
 }
 
 /* Run highlights strip (game over + wave 30 final stand) */
 .run-highlights {
-    --hl-delay: 0ms;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 4px;
     text-align: center;
 }
 
@@ -11602,18 +12350,82 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
     box-shadow: 0 0 10px rgba(255, 190, 60, 0.6), 0 2px 4px rgba(0, 0, 0, 0.5);
 }
 
+/* Icon cards: art in a soft halo of the card colour; optional meter along the base. */
+.run-highlight-card--icon {
+    padding: 9px 4px 12px;
+}
+
+.run-highlight-icon {
+    position: relative;
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    margin-bottom: 3px;
+}
+
+.run-highlight-icon::before {
+    content: '';
+    position: absolute;
+    inset: -8px;
+    border-radius: 50%;
+    background: radial-gradient(circle, color-mix(in srgb, var(--hl-color) 38%, transparent), transparent 68%);
+}
+
+.run-highlight-icon img {
+    position: relative;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6));
+}
+
+.run-highlight-meter {
+    position: absolute;
+    left: 14%;
+    right: 14%;
+    bottom: 6px;
+    height: 3px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+}
+
+.run-highlight-meter > span {
+    display: block;
+    width: var(--hl-fill);
+    height: 100%;
+    border-radius: inherit;
+    background: var(--hl-color);
+    box-shadow: 0 0 6px var(--hl-color);
+    transform-origin: left center;
+}
+
+.run-highlights--reveal .run-highlight-meter > span {
+    animation: runHighlightMeter 1.1s cubic-bezier(0.3, 0.7, 0.3, 1) calc(var(--hl-delay) + 600ms) backwards;
+}
+
+@keyframes runHighlightMeter {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+}
+
 .run-highlights--reveal .run-highlights-title {
-    animation: runHighlightIn 0.5s ease-out var(--hl-delay) backwards;
+    animation: runHighlightIn 0.5s ease-out calc(var(--hl-delay) + 220ms) backwards;
 }
 
 .run-highlights--reveal .run-highlight-card {
     animation: runHighlightCardIn 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards;
 }
 
-.run-highlights--reveal .run-highlight-card:nth-child(1) { animation-delay: calc(var(--hl-delay) + 80ms); }
-.run-highlights--reveal .run-highlight-card:nth-child(2) { animation-delay: calc(var(--hl-delay) + 180ms); }
-.run-highlights--reveal .run-highlight-card:nth-child(3) { animation-delay: calc(var(--hl-delay) + 280ms); }
-.run-highlights--reveal .run-highlight-card:nth-child(4) { animation-delay: calc(var(--hl-delay) + 380ms); }
+.run-highlights--reveal .run-highlight-card:nth-child(1) { animation-delay: calc(var(--hl-delay) + 280ms); }
+.run-highlights--reveal .run-highlight-card:nth-child(2) { animation-delay: calc(var(--hl-delay) + 350ms); }
+.run-highlights--reveal .run-highlight-card:nth-child(3) { animation-delay: calc(var(--hl-delay) + 420ms); }
+.run-highlights--reveal .run-highlight-card:nth-child(4) { animation-delay: calc(var(--hl-delay) + 490ms); }
+.run-highlights--reveal .run-highlight-card:nth-child(5) { animation-delay: calc(var(--hl-delay) + 560ms); }
+.run-highlights--reveal .run-highlight-card:nth-child(6) { animation-delay: calc(var(--hl-delay) + 630ms); }
+.run-highlights--reveal .run-highlight-card:nth-child(7) { animation-delay: calc(var(--hl-delay) + 700ms); }
+.run-highlights--reveal .run-highlight-card:nth-child(8) { animation-delay: calc(var(--hl-delay) + 770ms); }
 
 .run-highlights--reveal .run-highlight-card--best::after {
     animation: runHighlightShine 2.8s ease-in-out calc(var(--hl-delay) + 1.4s) infinite;
@@ -11647,7 +12459,8 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
     .run-highlights--reveal .run-highlights-title,
     .run-highlights--reveal .run-highlight-card,
     .run-highlights--reveal .run-highlight-card--best::after,
-    .run-highlights--reveal .run-highlight-best {
+    .run-highlights--reveal .run-highlight-best,
+    .run-highlights--reveal .run-highlight-meter > span {
         animation: none;
     }
 }
@@ -11687,35 +12500,22 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
 
 /* With unlock cards beside stats, keep a stable stats column; unlock column is intentionally narrower */
 #gameOverModal .game-over-columns--has-unlocks .game-over-column-stats {
-    flex: 0 0 530px;
-    width: 530px;
-    max-width: 530px;
+    flex: 0 0 540px;
+    width: 540px;
+    max-width: 540px;
 }
 
 #gameOverModal .game-over-columns--has-unlocks .game-over-column-unlock {
     flex: 1 1 0;
-    min-width: 260px;
-    max-width: 360px;
-}
-
-#gameOverModal .game-over-column-unlock .meta-progression-unlocks {
-    margin-top: 0;
-}
-
-#gameOverModal .game-over-column-unlock .placement-new-items-container {
-    max-width: none;
-}
-
-#gameOverModal .game-over-column-unlock .placement-new-item-frame {
-    width: 100%;
-    min-height: 148px;
-    height: auto;
+    min-width: 290px;
+    max-width: 340px;
+    align-self: stretch;
 }
 
 /* Wave group 30 death: victory cast + the same game-over stats frame */
 #waveCompleteModal.victory-modal--final-stand .modal:has(.game-over-columns--has-unlocks) {
-    max-width: min(980px, calc(100vw - 40px));
-    width: min(980px, calc(100vw - 40px));
+    max-width: min(1000px, calc(100vw - 40px));
+    width: min(1000px, calc(100vw - 40px));
 }
 
 #waveCompleteModal.victory-modal--final-stand #waveStats {
@@ -11732,7 +12532,7 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
 }
 
 #waveCompleteModal.victory-modal--final-stand .game-over-columns--has-unlocks {
-    gap: 28px;
+    gap: 26px;
 }
 
 #waveCompleteModal.victory-modal--final-stand .game-over-column {
@@ -11744,45 +12544,6 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
     display: flex;
     flex-direction: column;
     gap: 16px;
-}
-
-#waveCompleteModal.victory-modal--final-stand .game-over-stats-frame {
-    text-align: left;
-    box-sizing: border-box;
-    font-size: 20px;
-    min-width: 0;
-    width: 100%;
-    text-shadow:
-        0 0 4px rgba(0, 0, 0, 1),
-        0 0 10px rgba(0, 0, 0, 1),
-        0 4px 10px rgba(0, 0, 0, 1),
-        0 0 28px rgba(0, 0, 0, 1),
-        0 8px 48px rgba(0, 0, 0, 1);
-}
-
-#waveCompleteModal.victory-modal--final-stand .game-over-stat-value {
-    color: #00FF88;
-    font-weight: bold;
-}
-
-#waveCompleteModal.victory-modal--final-stand .game-over-stat-value-icons {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    vertical-align: middle;
-}
-
-#waveCompleteModal.victory-modal--final-stand .game-over-stat-icon {
-    width: 28px;
-    height: 28px;
-    object-fit: contain;
-    image-rendering: auto;
-    flex-shrink: 0;
-}
-
-#waveCompleteModal.victory-modal--final-stand .game-over-stat-icon--perfect {
-    width: 26px;
-    height: 26px;
 }
 
 #waveCompleteModal.victory-modal--final-stand .game-over-stats-actions {
@@ -11818,29 +12579,16 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
 }
 
 #waveCompleteModal.victory-modal--final-stand .game-over-columns--has-unlocks .game-over-column-stats {
-    flex: 0 0 530px;
-    width: 530px;
-    max-width: 530px;
+    flex: 0 0 540px;
+    width: 540px;
+    max-width: 540px;
 }
 
 #waveCompleteModal.victory-modal--final-stand .game-over-columns--has-unlocks .game-over-column-unlock {
     flex: 1 1 0;
-    min-width: 260px;
-    max-width: 360px;
-}
-
-#waveCompleteModal.victory-modal--final-stand .game-over-column-unlock .meta-progression-unlocks {
-    margin-top: 0;
-}
-
-#waveCompleteModal.victory-modal--final-stand .game-over-column-unlock .placement-new-items-container {
-    max-width: none;
-}
-
-#waveCompleteModal.victory-modal--final-stand .game-over-column-unlock .placement-new-item-frame {
-    width: 100%;
-    min-height: 148px;
-    height: auto;
+    min-width: 290px;
+    max-width: 340px;
+    align-self: stretch;
 }
 
 .game-over-return-btn {
@@ -12804,22 +13552,23 @@ body.left-overlays-collapsed .overlay-left-toggle {
 
 .hud-map-stats {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 5px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
 }
 
 .hud-chip {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
+    gap: 2px;
     height: 30px;
     min-width: 0;
+    padding: 0 1px;
 }
 
 .hud-chip-icon {
-    width: 20px;
-    height: 20px;
+    width: 18px;
+    height: 18px;
     object-fit: contain;
     image-rendering: pixelated;
     flex: 0 0 auto;
@@ -14309,16 +15058,116 @@ body.hint-active .minimap-zoom-hex * {
     cursor: var(--cursor-default) !important;
 }
 
-/* Tooltip Styles - match modal pattern exactly */
+/* --- Tooltips ---------------------------------------------------------------
+   One frame for every tooltip (#game-tooltip: map, shop/inventory, realm map,
+   HUD; #splash-menu-tooltip: main menu). Same family as .hud-panel and the
+   modal dialogs: chamfered top-left / bottom-right corners, dark navy glass,
+   a 1px steel ring with ember glints in the cut corners and an ember tick on
+   the top edge. Glass and ring live on pseudo-elements so the backdrop blur
+   still works (no filter / clip-path / opacity on the tooltip itself).
+   --tt-accent recolours the glints and tick. */
+#game-tooltip,
+#settingsModal .splash-menu-tooltip {
+    --cut: 12px;
+    --tt-accent: var(--hud-ember);
+    --tt-accent-hi: var(--hud-ember-hi);
+    --tt-tint: linear-gradient(168deg, rgba(26, 33, 54, 0.9), rgba(10, 13, 23, 0.94) 55%, rgba(15, 11, 19, 0.95));
+    isolation: isolate;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    color: var(--hud-ink);
+}
+
 #game-tooltip {
     position: fixed !important; /* Fixed positioning to appear above sidebar (which is also fixed) */
-    overflow: hidden; /* Ensure blur layer doesn't overflow */
-    background: transparent; /* Transparent - blur is in ::before */
-    border: none; /* Border is in ::after */
+    overflow: hidden;
     max-width: 320px;
     text-wrap: pretty;
+    transform-origin: 50% 100%;
     /* Above gameplay hints (#hintArrow is 200000). Hero-portrait tooltips stay higher. */
     z-index: 210000 !important;
+}
+
+#game-tooltip::before,
+#game-tooltip::after,
+#settingsModal .splash-menu-tooltip::before,
+#settingsModal .splash-menu-tooltip::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+/* Glass: tint, ember tick on the top edge, corner warmth, a faint top sheen. */
+#game-tooltip::before,
+#settingsModal .splash-menu-tooltip::before {
+    z-index: -2;
+    clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+    background:
+        linear-gradient(90deg, rgb(var(--tt-accent-hi)), rgba(var(--tt-accent), 0)) calc(var(--cut) + 8px) 0 / 64px 2px no-repeat,
+        radial-gradient(40px 7px at calc(var(--cut) + 26px) 0, rgba(var(--tt-accent), 0.45), transparent 100%),
+        linear-gradient(180deg, rgba(232, 238, 252, 0.06), rgba(232, 238, 252, 0) 34px),
+        radial-gradient(ellipse 110% 46% at 0% 0%, rgba(var(--tt-accent), 0.18), transparent 70%),
+        radial-gradient(ellipse 80% 36% at 100% 100%, rgba(var(--tt-accent), 0.08), transparent 70%),
+        var(--tt-tint);
+    -webkit-backdrop-filter: blur(12px) saturate(1.35);
+    backdrop-filter: blur(12px) saturate(1.35);
+}
+
+/* 1px ring cut to the same shape (outer + inner outline joined by a slit, even-odd). */
+#game-tooltip::after,
+#settingsModal .splash-menu-tooltip::after {
+    z-index: -1;
+    --k: calc(var(--cut) + 0.41px);
+    clip-path: polygon(evenodd,
+        var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut), var(--cut) 0,
+        var(--k) 1px, 1px var(--k), 1px calc(100% - 1px), calc(100% - var(--k)) calc(100% - 1px), calc(100% - 1px) calc(100% - var(--k)), calc(100% - 1px) 1px, var(--k) 1px);
+    background:
+        radial-gradient(110px 80px at 0 0, rgba(var(--tt-accent-hi), 0.95), rgba(var(--tt-accent), 0.5) 38%, transparent 100%),
+        radial-gradient(84px 60px at 100% 100%, rgba(var(--tt-accent), 0.75), transparent 100%),
+        linear-gradient(180deg, rgba(232, 238, 252, 0.4), rgba(190, 204, 238, 0.16) 40%, rgba(190, 204, 238, 0.12));
+}
+
+body.hud-glass-lite #game-tooltip::before,
+body.hud-glass-lite #settingsModal .splash-menu-tooltip::before {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    --tt-tint: var(--hud-tint-lite);
+}
+
+/* Pop in from the cursor side: transform on the box, fades on the layers and content
+   (opacity on the box itself would stop the glass from blurring the map). */
+/* Only on hidden → shown (.game-tooltip--enter is set by the tooltip system), so live
+   content rewrites on map tooltips don't replay it. */
+#game-tooltip.game-tooltip--enter {
+    animation: game-tooltip-pop 170ms cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+
+#game-tooltip.game-tooltip--enter::before,
+#game-tooltip.game-tooltip--enter::after,
+#game-tooltip.game-tooltip--enter > * {
+    animation: game-tooltip-fade 140ms ease-out both;
+}
+
+@keyframes game-tooltip-pop {
+    from { transform: translateY(6px) scale(0.96); }
+    to { transform: none; }
+}
+
+@keyframes game-tooltip-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #game-tooltip.game-tooltip--enter,
+    #game-tooltip.game-tooltip--enter::before,
+    #game-tooltip.game-tooltip--enter::after,
+    #game-tooltip.game-tooltip--enter > * {
+        animation: none;
+    }
 }
 
 /* Main menu modal is a separate stacking context; pin tooltips above splash buttons. */
@@ -14326,17 +15175,16 @@ body:has(#settingsModal.active) #game-tooltip:not(.game-tooltip--hero-portrait) 
     z-index: 300000 !important;
 }
 
-/* Main menu: solid card (backdrop-filter on ::before often fails to paint over the splash). */
+/* Main menu: backdrop blur often fails to paint over the splash, so the glass is opaque. */
 #game-tooltip.game-tooltip--splash-menu {
     z-index: 2147483646 !important;
-    background: rgba(13, 18, 26, 0.94) !important;
-    border: 2px solid rgba(40, 55, 85, 0.65) !important;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.85) !important;
 }
 
 #game-tooltip.game-tooltip--splash-menu::before,
-#game-tooltip.game-tooltip--splash-menu::after {
-    display: none !important;
+#settingsModal .splash-menu-tooltip::before {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    --tt-tint: var(--hud-tint-lite);
 }
 
 #game-tooltip.game-tooltip--hero-portrait {
@@ -14344,49 +15192,39 @@ body:has(#settingsModal.active) #game-tooltip:not(.game-tooltip--hero-portrait) 
 }
 
 #game-tooltip.game-tooltip--temp-powerup-pickup {
+    --cut: 8px;
     max-width: max-content !important;
     width: max-content;
-    padding: 8px 10px !important;
+    padding: 8px 12px !important;
 }
 
-/* Blur layer behind the tooltip - same pattern as modals */
-#game-tooltip::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background: rgba(13, 18, 26, 0.6); /* Darkened background color (COLOR_BACKGROUND #101620 darkened by 20%) */
-    -webkit-backdrop-filter: blur(10px) saturate(150%);
-    backdrop-filter: blur(10px) saturate(150%);
-    border-radius: 8px;
-    z-index: -1; /* Behind content but can still blur what's behind the tooltip */
-    /* Force hardware acceleration for blur */
-    transform: translateZ(0);
-    will-change: backdrop-filter;
-}
-
-/* Border on the tooltip itself */
-#game-tooltip::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    border: 2px solid rgba(40, 55, 85, 0.6); /* Match overlay panel border color */
-    border-radius: 8px;
-    pointer-events: none;
-    z-index: 1; /* Above the blur layer */
-}
-
-/* Content wrapper - ensure content is above blur and border */
+/* Content sits above the glass and ring. */
 #game-tooltip > * {
     position: relative;
-    z-index: 2; /* Above border */
-    opacity: 1; /* 85% opacity for content */
+    z-index: 2;
     text-wrap: pretty;
+}
+
+/* Inline dividers in tooltip markup → the HUD hairline. */
+#game-tooltip [style*="border-top"] {
+    border-top-color: var(--hud-rule) !important;
+}
+
+#game-tooltip [style*="border-bottom"] {
+    border-bottom-color: var(--hud-rule) !important;
+}
+
+/* Inline callouts (accent bar on the left): square them into chamfered wells. */
+#game-tooltip [style*="border-left"] {
+    border-radius: 0 !important;
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%);
+}
+
+/* Between stacked tooltips (e.g. a tower on a burning hex): ember-led hairline. */
+#game-tooltip .game-tooltip-sep {
+    height: 1px;
+    margin: 12px 0;
+    background: linear-gradient(90deg, rgba(var(--tt-accent-hi), 0.85), rgba(var(--tt-accent), 0.35) 22%, var(--hud-rule) 48%, rgba(176, 192, 228, 0));
 }
 
 #game-tooltip,
@@ -14413,6 +15251,7 @@ body:has(#settingsModal.active) #game-tooltip:not(.game-tooltip--hero-portrait) 
 #game-tooltip .tooltip-item-name {
     letter-spacing: 0.5px;
     transform: translateY(0.21em);
+    text-shadow: 0 2px 0 rgba(4, 6, 14, 0.75), 0 0 14px rgba(0, 0, 0, 0.35);
 }
 
 #game-tooltip .game-tooltip-group-feat-award-header {
@@ -14513,8 +15352,8 @@ body:has(#settingsModal.active) #game-tooltip:not(.game-tooltip--hero-portrait) 
     min-width: 0;
     height: 6px;
     border-radius: 3px;
-    background: rgba(0, 0, 0, 0.55);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+    background: var(--hud-well);
+    box-shadow: inset 0 0 0 1px rgba(190, 204, 238, 0.22), inset 0 1px 2px rgba(0, 0, 0, 0.6);
     overflow: hidden;
 }
 
@@ -20371,44 +21210,64 @@ body.tutorial-mode #tutorialStartOverBtn.tutorial-allowed * {
 
 .map-progression-tooltip-title {
     display: flex;
-    flex-direction: column;
+    flex-direction: column-reverse;
     align-items: flex-start;
-    gap: 2px;
-    margin-bottom: 8px;
-    line-height: 1.35;
+    gap: 0;
+    margin-bottom: 10px;
+    line-height: 1.2;
 }
 
 .map-progression-tooltip-name {
-    font-weight: 700;
-    font-size: 14px;
+    font-family: var(--hud-num-font);
+    font-weight: 400;
+    font-size: 20px;
+    letter-spacing: 0.6px;
+    line-height: 1;
+    color: var(--hud-ink);
     text-transform: uppercase;
-    letter-spacing: 0.4px;
-    color: #fff;
+    transform: translateY(0.18em);
+    text-shadow: 0 2px 0 rgba(4, 6, 14, 0.75), 0 0 14px rgba(0, 0, 0, 0.35);
 }
 
 .map-progression-tooltip-group-num {
-    font-weight: 400;
-    font-size: 11px;
-    color: rgba(148, 163, 184, 0.92);
-    text-transform: none;
-    letter-spacing: 0;
+    font-family: var(--hud-label-font);
+    font-weight: 700;
+    font-size: 10px;
+    color: rgb(var(--tt-accent-hi, var(--hud-ember-hi)));
+    text-transform: uppercase;
+    letter-spacing: 1.6px;
     font-style: normal;
 }
 
+/* Status chip: small chamfered tag in the status colour. */
 .map-progression-tooltip-status {
-    margin: 0 0 8px;
-    font-weight: 700;
-    font-size: 11px;
-    letter-spacing: 0.6px;
+    --chip: 255, 154, 46;
+    display: inline-block;
+    margin: 0 0 10px;
+    padding: 3px 10px 3px;
+    font-family: var(--hud-label-font);
+    font-weight: 800;
+    font-size: 10px;
+    letter-spacing: 1.4px;
     line-height: 1.3;
+    color: rgb(var(--chip));
+    background:
+        linear-gradient(90deg, rgba(var(--chip), 0.24), rgba(var(--chip), 0.08));
+    box-shadow: inset 0 0 0 1px rgba(var(--chip), 0.45);
+    clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
 }
 
 .map-progression-tooltip-status--conquered {
-    color: #ff9a2e;
+    --chip: 255, 154, 46;
 }
 
 .map-progression-tooltip-status--current {
-    color: #00ff88;
+    --chip: 0, 255, 136;
+}
+
+#game-tooltip:has(.map-progression-tooltip-status--current) {
+    --tt-accent: 0, 230, 128;
+    --tt-accent-hi: 150, 255, 200;
 }
 
 .map-progression-tooltip-characters {
@@ -20417,7 +21276,13 @@ body.tutorial-mode #tutorialStartOverBtn.tutorial-allowed * {
     gap: 4px;
     margin-bottom: 10px;
     padding-bottom: 10px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    border-bottom: 1px solid var(--hud-rule);
+}
+
+.map-progression-tooltip-characters:last-child {
+    margin-bottom: 0;
+    padding-bottom: 0;
+    border-bottom: none;
 }
 
 .map-progression-tooltip-row--power span:last-child {
@@ -20443,14 +21308,15 @@ body.tutorial-mode #tutorialStartOverBtn.tutorial-allowed * {
 }
 
 .map-progression-tooltip-row span:first-child {
-    color: rgba(203, 213, 225, 0.95);
+    color: var(--hud-ink-dim);
 }
 
 .map-progression-tooltip-row span:last-child {
-    font-weight: 600;
-    color: #fff;
+    font-weight: 700;
+    color: var(--hud-ink);
     text-align: right;
     white-space: nowrap;
+    font-variant-numeric: tabular-nums;
 }
 
 .map-progression-tooltip-row--stars {
@@ -20494,8 +21360,11 @@ body.tutorial-mode #tutorialStartOverBtn.tutorial-allowed * {
     flex-direction: column;
     gap: 3px;
     margin: 2px 0 6px;
-    padding: 6px 0 6px 8px;
-    border-left: 2px solid rgba(255, 213, 74, 0.35);
+    padding: 6px 8px 6px 10px;
+    background:
+        linear-gradient(180deg, rgba(255, 213, 74, 0.7), rgba(255, 213, 74, 0.15)) 0 0 / 2px 100% no-repeat,
+        var(--hud-well);
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%);
 }
 
 .map-progression-tooltip-row--wave {
@@ -20614,7 +21483,7 @@ body.tutorial-mode #tutorialStartOverBtn.tutorial-allowed * {
 .map-progression-tooltip-foot {
     margin: 0;
     font-size: 11px;
-    color: rgba(148, 163, 184, 0.92);
+    color: var(--hud-ink-faint);
     line-height: 1.4;
 }
 

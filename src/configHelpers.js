@@ -1778,6 +1778,12 @@ const HERO_BLESSING_TOWER_PARAM_MAP = Object.freeze({
  * @returns {{ towers: ReadonlySet<string>, items: ReadonlySet<HeroBlessingItemKind> }}
  */
 export function getHeroBlessingVisualTargets(gameState) {
+  if (CONFIG.DEBUG_FORCE_HERO_BLESSING_VISUALS) {
+    return {
+      towers: new Set(Object.values(HERO_BLESSING_TOWER_PARAM_MAP)),
+      items: new Set(['suppression-bomb', 'shield', 'permanent-powerup']),
+    };
+  }
   const pattern = getHeroBlessingVisualPattern(gameState);
   if (!pattern) return EMPTY_HERO_BLESSING_VISUAL_TARGETS;
 

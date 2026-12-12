@@ -18,7 +18,7 @@ import {
   playModalEnterAnimation,
   prefersReducedModalMotion,
 } from './modal.js';
-import { mountInfoScreenHero } from './infoScreenHero.js';
+import { mountInfoScreenHero, unmountInfoScreenHero } from './infoScreenHero.js';
 import {
   MAP_FX_CURRENT_SCALE,
   MAP_FX_ENTER_BASE_MS,
@@ -781,7 +781,12 @@ export function openMapProgressionModal(gameState, options = {}) {
   playModalEnterAnimation(modal);
   modal.style.pointerEvents = 'auto';
   modal.setAttribute('aria-hidden', 'false');
-  mountInfoScreenHero(modal, 'realms');
+  const currentGroup = Math.floor(Number(gameState?.waveSystem?.currentWaveGroup) || 1);
+  if (mode === 'gate' && currentGroup <= 1) {
+    unmountInfoScreenHero(modal);
+  } else {
+    mountInfoScreenHero(modal, 'realms');
+  }
   if (mode === 'review') {
     wasGamePausedBeforeMapReview = !!(typeof window !== 'undefined' && window.gameLoop?.isPaused);
     if (typeof window !== 'undefined' && window.pauseGameWithAudio) {

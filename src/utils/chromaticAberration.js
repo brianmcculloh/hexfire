@@ -7,6 +7,7 @@
 const FILTER_ID = 'hexfire-chroma';
 
 let clearTimer = 0;
+let startTimer = 0;
 
 function reducedMotion() {
   try {
@@ -17,7 +18,7 @@ function reducedMotion() {
 }
 
 /**
- * @param {{ ms?: number, px?: number }} [opts]
+ * @param {{ ms?: number, px?: number, delayMs?: number }} [opts]
  */
 export function triggerChromaticAberration(opts = {}) {
   if (typeof document === 'undefined') return;
@@ -28,15 +29,29 @@ export function triggerChromaticAberration(opts = {}) {
 
   const px = Math.max(1, Math.min(14, Number(opts.px) || 4));
   const ms = Math.max(160, Number(opts.ms) || 420);
-  const red = filter.querySelector('#chromaOffsetR');
-  const blue = filter.querySelector('#chromaOffsetB');
-  if (red) red.setAttribute('dx', String(-px));
-  if (blue) blue.setAttribute('dx', String(px));
+  const delayMs = Math.max(0, Number(opts.delayMs) || 0);
 
-  canvas.classList.add('chromatic-aberration');
-  if (clearTimer) clearTimeout(clearTimer);
-  clearTimer = window.setTimeout(() => {
-    clearTimer = 0;
-    canvas.classList.remove('chromatic-aberration');
-  }, ms);
+  const apply = () => {
+    const red = filter.querySelector('#chromaOffsetR');
+    const blue = filter.querySelector('#chromaOffsetB');
+    if (red) red.setAttribute('dx', String(-px));
+    if (blue) blue.setAttribute('dx', String(px));
+    canvas.classList.add('chromatic-aberration');
+    if (clearTimer) clearTimeout(clearTimer);
+    clearTimer = window.setTimeout(() => {
+      clearTimer = 0;
+      canvas.classList.remove('chromatic-aberration');
+    }, ms);
+  };
+
+  if (startTimer) clearTimeout(startTimer);
+  if (delayMs > 0) {
+    startTimer = window.setTimeout(() => {
+      startTimer = 0;
+      apply();
+    }, delayMs);
+  } else {
+    startTimer = 0;
+    apply();
+  }
 }

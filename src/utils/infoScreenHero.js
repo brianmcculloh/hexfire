@@ -39,7 +39,7 @@ const INFO_SCREEN_HEROES = {
     name: 'Cheebry',
     title: 'The Guide',
     speech:
-      'Why so many towers, and what makes them unique? Let me explain!',
+      'Why so many towers, and what makes them unique? Let\'s explore!',
   },
   achievements: {
     src: 'assets/images/creatures/hero4.png',
@@ -181,5 +181,28 @@ export function mountInfoScreenHero(overlay, heroId) {
     reveal();
   } else {
     img.addEventListener('load', () => reveal(), { once: true });
+  }
+}
+
+/**
+ * Removes the portrait, bubble, and content gutter so the screen lays out centered.
+ * @param {HTMLElement | null | undefined} overlay
+ */
+export function unmountInfoScreenHero(overlay) {
+  if (!overlay) return;
+  overlay.classList.remove('info-screen-hero');
+
+  const wrapper = overlay.querySelector(':scope > .info-screen-portrait');
+  if (wrapper) {
+    if (wrapper._infoHeroPulse) clearTimeout(wrapper._infoHeroPulse);
+    wrapper.remove();
+  }
+
+  const bubble = overlay.querySelector(':scope > .info-screen-hero-bubble');
+  if (bubble) {
+    if (bubble._infoHeroRaf != null) cancelAnimationFrame(bubble._infoHeroRaf);
+    if (bubble._infoHeroReveal) clearTimeout(bubble._infoHeroReveal);
+    if (bubble._infoHeroHide) clearTimeout(bubble._infoHeroHide);
+    bubble.remove();
   }
 }

@@ -217,12 +217,14 @@ export class NotificationSystem {
    * @param {string} color - Hex color for the phrase and bonus XP line
    * @param {number} [xp] - Boosted combo XP awarded (shown under the phrase)
    * @param {'fire'|'vortex'} [comboKind] - Which combo icon floats above the phrase
+   * @param {number} [power] - 0–1 tier strength; bigger combos get a bigger flourish and stay up longer
    */
-  addComboNotification(q, r, text, color, xp = 0, comboKind = 'fire') {
+  addComboNotification(q, r, text, color, xp = 0, comboKind = 'fire', power = 0.5) {
     const displayText = String(text || '').toUpperCase();
     const xpAmount = Math.max(0, Math.round(Number(xp)) || 0);
     const tint = color || '#00F0FF';
     const kind = comboKind === 'vortex' ? 'vortex' : 'fire';
+    const comboPower = Math.max(0, Math.min(1, Number(power) || 0));
     this.notifications.push({
       id: this.nextId++,
       q,
@@ -230,9 +232,11 @@ export class NotificationSystem {
       text: displayText,
       color: tint,
       life: 0,
-      maxLife: CONFIG.COMBO_FLOAT_DURATION_SEC ?? 2.0,
+      maxLife: (CONFIG.COMBO_FLOAT_DURATION_SEC ?? 2.0) + comboPower,
       isCombo: true,
       comboKind: kind,
+      comboPower,
+      comboXp: xpAmount,
       comboXpText: xpAmount > 0 ? `+${xpAmount.toLocaleString()} XP` : '',
       comboBurst: createComboBurst(this.nextId, tint),
     });

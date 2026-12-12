@@ -203,11 +203,11 @@ export const HINTS = [
       {
         point: 'selector',
         message:
-          'You can change your {towerName} Tower settings by clicking the tower on the map, or by clicking the gear over here.',
+          'You can change your {towerName} Tower settings by clicking the tower on the map, or by clicking the target over here.',
         buttonText: 'Got it',
         advanceOnClick: true,
         arrowSide: 'right',
-        offsetX: -72,
+        offsetX: -37,
         offsetY: 0,
       },
     ],

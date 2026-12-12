@@ -295,6 +295,7 @@ export class HeroAbilitySystem {
     this.gameState?.renderer?.triggerBossAbilityText?.(ability.name || ability.type, {
       layer: 'hero',
       tone: 'grove',
+      caster: getActiveHeroPowerPattern(this.gameState)?.name,
     });
 
     switch (ability.type) {

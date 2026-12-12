@@ -6,7 +6,7 @@
     <title>Hexfire - Tower Defense</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@300;400;500;600;700;800;900&family=Luckiest+Guy&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Exo+2:wght@300;400;500;600;700;800;900&family=Luckiest+Guy&display=swap" rel="stylesheet">
     <link rel="icon" type="image/png" href="assets/images/misc/hexfire-logomark.png">
     <link rel="preload" href="assets/images/ui/cursor-drag.png" as="image">
     <link rel="preload" href="assets/images/ui/cursor-default.png" as="image">
@@ -174,6 +174,10 @@
                     <span class="hud-chip overlay-row-tooltip" id="overlayDungeonsFloodedThisGroupTip">
                         <img src="assets/images/items/dungeon_1.png" class="hud-chip-icon" alt="" />
                         <span class="hud-chip-value" id="overlayDungeonsFloodedThisGroup">0</span>
+                    </span>
+                    <span class="hud-chip overlay-row-tooltip" data-tooltip="Dig Sites — dig sites currently on the map.">
+                        <img src="assets/images/items/dig_site_1.png" class="hud-chip-icon" alt="" />
+                        <span class="hud-chip-value" id="overlayDigSiteCount">0</span>
                     </span>
                 </div>
                 <div class="hud-par" id="overlayParMeter">
@@ -466,7 +470,7 @@
     <div id="gameOverModal" class="modal-overlay save-load-mask">
         <div class="modal modal-frame-9patch">
             <div class="modal-frame-content">
-                <h2 class="game-over-title">
+                <h2 class="game-over-title hud-banner hud-banner--red">
                     <img src="assets/images/misc/death.png" alt="" class="game-over-title-icon">
                     <span>Game Over</span>
                 </h2>
