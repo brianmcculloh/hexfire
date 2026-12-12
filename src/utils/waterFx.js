@@ -158,7 +158,7 @@ function bloomSprite() {
   });
 }
 
-/** Spray fan opening toward +x (nozzle flare and tip plume). */
+/** Spray fan opening toward +x (nozzle flare). */
 function fanSprite() {
   return sprite('fan', 128, 64, (g, w, h) => {
     const grad = g.createRadialGradient(0, h / 2, 0, 0, h / 2, w);
@@ -190,6 +190,15 @@ function fanSprite() {
 }
 
 const PATH_MAX = 30;
+const BREAKUP_DROPS = 5;
+const frac = (v) => v - Math.floor(v);
+
+/** Rope narrows over its last stretch so the break into drops reads as a pinch-off. */
+function endTaper(u) {
+  if (u <= 0.78) return 1;
+  const k = (u - 0.78) / 0.22;
+  return 1 - 0.42 * k * k * (3 - 2 * k);
+}
 const topX = new Float32Array(PATH_MAX + 1);
 const topY = new Float32Array(PATH_MAX + 1);
 const botY = new Float32Array(PATH_MAX + 1);
@@ -231,7 +240,7 @@ export function drawWaterStream(ctx, sx, sy, ex, ey, o) {
   for (let i = 0; i <= n; i++) {
     const u = i / n;
     const x = len * u;
-    const base = half * (0.42 + 0.58 * Math.pow(u, 0.7));
+    const base = half * (0.42 + 0.58 * Math.pow(u, 0.7)) * endTaper(u);
     const wob = motion ? 0.1 + 0.05 * u : 0;
     topX[i] = x;
     topY[i] = -base * (1 + wob * Math.sin(x * k1 - t * 15 + seed));
@@ -255,20 +264,28 @@ export function drawWaterStream(ctx, sx, sy, ex, ey, o) {
   ctx.restore();
 
   const tip = o.tip !== false;
-  if (tip && !o.simple && motion) {
-    // Droplets thrown off the break-up point, each on its own looping life.
+  if (tip) {
+    // The narrowed rope pinches off into a chain of drops that keep flying forward and
+    // shrink away, instead of ending in a burst.
     const bead = beadSprite(STREAM_MID);
     const tt = o.t || 0;
-    for (let i = 0; i < 4; i++) {
-      const hs = h01(i * 31 + ((seed * 977) | 0));
-      const life = (tt * (1.6 + hs * 0.9) + hs) % 1;
-      const spread = (h01(i * 17 + 5) - 0.5) * 1.6;
-      const dist = half * (1.2 + life * (3.2 + hs * 2.4));
-      const bx = len - half * 0.8 + Math.cos(spread) * dist;
-      const by = Math.sin(spread) * dist + life * life * half * 1.4 * flip;
-      const r = half * (0.36 + hs * 0.22) * (1 - life * 0.6);
+    const gap = half * 1.35;
+    const cycle = motion ? tt * 5.5 + seed * 0.37 : 0.5;
+    const phase = frac(cycle);
+    const born = Math.floor(cycle);
+    const count = o.simple ? 3 : BREAKUP_DROPS;
+    for (let i = 0; i < count; i++) {
+      const j = i + phase;
+      const k = j / count;
+      // Per-drop identity survives the phase wrap, so each drop keeps its size and drift.
+      const id = h01(((born - i) * 7.31 + seed * 13) | 0);
+      // Drops spread apart as they fly, and drift slightly off the line.
+      const bx = len - half * 0.15 + gap * j * (1 + j * 0.12);
+      const by = (id - 0.5) * half * 0.9 * k * flip;
+      const r = half * (0.38 + id * 0.24) * (1 - k * 0.65);
       const s = (r / bead.refRadius) * bead.size;
-      ctx.globalAlpha = baseAlpha * (1 - life) * 0.95;
+      // Fade in off the rope end so drops don't pop into existence, then out with distance.
+      ctx.globalAlpha = baseAlpha * Math.min(1, (i + phase) * 1.6) * (1 - k) * 0.95;
       ctx.drawImage(bead.canvas, bx - s / 2, by - s / 2, s, s);
     }
     ctx.globalAlpha = baseAlpha;
@@ -278,7 +295,7 @@ export function drawWaterStream(ctx, sx, sy, ex, ey, o) {
   ctx.globalCompositeOperation = 'lighter';
   if (!o.simple) {
     const bw = half * 5;
-    ctx.drawImage(bloomSprite(), 0, -bw / 2, len + half * 1.5, bw);
+    ctx.drawImage(bloomSprite(), 0, -bw / 2, len + half * 0.4, bw);
   }
 
   // Streaks racing downstream, one stamp per segment so they follow the taper.
@@ -316,14 +333,6 @@ export function drawWaterStream(ctx, sx, sy, ex, ey, o) {
 
   const fan = fanSprite();
   const flick = motion ? 0.88 + 0.12 * Math.sin(t * 47 + seed * 3) : 1;
-  if (tip) {
-    // Breaks up just past the last hit hex centre, inside that hex.
-    const pl = half * 5.6 * flick;
-    const pw = half * 4.6 * (0.92 + 0.08 * flick);
-    ctx.globalAlpha = baseAlpha * 0.85;
-    ctx.drawImage(fan, len - half * 2.1, -pw / 2, pl, pw);
-    ctx.globalAlpha = baseAlpha;
-  }
   if (o.nozzle !== false) {
     const glow = glowSprite(STREAM_MID);
     const gs = half * (3.4 + 0.5 * flick);
@@ -377,24 +386,35 @@ export function beadSprite(rgb) {
   return entry;
 }
 
-/** Elongated droplet streak pointing +x, for flung / falling water. */
-export function streakSprite(rgb) {
-  return sprite(`streak:${rgbKey(rgb)}`, 64, 16, (g, w, h) => {
-    const grad = g.createLinearGradient(0, 0, w, 0);
-    grad.addColorStop(0, rgba(...rgb, 0));
-    grad.addColorStop(0.55, rgba(...rgb, 0.55));
-    grad.addColorStop(0.86, rgba(...lift(rgb, 0.7), 0.95));
-    grad.addColorStop(1, rgba(255, 255, 255, 0));
-    g.fillStyle = grad;
+/**
+ * Rain streak, head at +x: bright white-blue core inside a deeper blue sheath so it reads
+ * on dark rock and on light grass alike.
+ */
+export function rainStreakSprite() {
+  return sprite('rainStreak', 96, 20, (g, w, h) => {
+    const sheath = g.createLinearGradient(0, 0, w, 0);
+    sheath.addColorStop(0, 'rgba(70,140,235,0)');
+    sheath.addColorStop(0.5, 'rgba(70,140,235,0.45)');
+    sheath.addColorStop(0.9, 'rgba(70,140,235,0.75)');
+    sheath.addColorStop(1, 'rgba(70,140,235,0)');
+    g.fillStyle = sheath;
     g.beginPath();
     g.moveTo(0, h / 2);
-    g.quadraticCurveTo(w * 0.7, h * 0.12, w * 0.93, h * 0.3);
-    g.arc(w * 0.88, h / 2, h * 0.22, -Math.PI / 2, Math.PI / 2);
-    g.quadraticCurveTo(w * 0.7, h * 0.88, 0, h / 2);
+    g.quadraticCurveTo(w * 0.72, h * 0.14, w * 0.9, h * 0.22);
+    g.arc(w * 0.88, h / 2, h * 0.28, -Math.PI / 2, Math.PI / 2);
+    g.quadraticCurveTo(w * 0.72, h * 0.86, 0, h / 2);
     g.fill();
-    g.fillStyle = 'rgba(255,255,255,0.9)';
+    const core = g.createLinearGradient(0, 0, w, 0);
+    core.addColorStop(0, 'rgba(225,245,255,0)');
+    core.addColorStop(0.55, 'rgba(225,245,255,0.7)');
+    core.addColorStop(0.88, 'rgba(255,255,255,1)');
+    core.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = core;
     g.beginPath();
-    g.ellipse(w * 0.86, h * 0.42, h * 0.12, h * 0.07, 0, 0, TAU);
+    g.moveTo(w * 0.08, h / 2);
+    g.quadraticCurveTo(w * 0.72, h * 0.34, w * 0.88, h * 0.36);
+    g.arc(w * 0.88, h / 2, h * 0.14, -Math.PI / 2, Math.PI / 2);
+    g.quadraticCurveTo(w * 0.72, h * 0.66, w * 0.08, h / 2);
     g.fill();
   });
 }
@@ -660,6 +680,7 @@ export function prewarmWaterFx() {
   fanSprite();
   glowSprite(STREAM_MID);
   beadSprite([100, 200, 255]);
+  rainStreakSprite();
 }
 
 export const WATER_STREAM_RGB = STREAM_MID;

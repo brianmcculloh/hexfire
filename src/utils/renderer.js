@@ -46,7 +46,7 @@ import { drawSampleDig } from './sampleDigFx.js';
 import { drawBlessingCrown, drawBlessingGround, prewarmBlessingFx } from './blessingFx.js';
 import { drawVortexCollapse, drawVortexOver, drawVortexUnder, prewarmVortexFx, vortexPalette } from './vortexFx.js';
 import { drawTowerGround, silhouetteOf, drawSpriteSheen, sheenPhase, recoilAt, drawMuzzleSplash, towerTypeRgb, prewarmTowerFx } from './towerFx.js';
-import { drawWaterStream, drawWaterOrb, orbSprite, beadSprite, streakSprite, ringSprite, splatSprite, glowSprite as waterGlowSprite, shadowSprite as waterShadowSprite, prewarmWaterFx } from './waterFx.js';
+import { drawWaterStream, drawWaterOrb, orbSprite, beadSprite, rainStreakSprite, ringSprite, splatSprite, glowSprite as waterGlowSprite, shadowSprite as waterShadowSprite, prewarmWaterFx } from './waterFx.js';
 import { cssToRgb, drawSampleAnger, drawSampleCollect, drawSampleStrikes } from './sampleAngerFx.js';
 import {
   drawEmpBlast,
@@ -5471,9 +5471,9 @@ export class Renderer {
     
     // Short-lived drops (fall + splash ≈ 0.55s) instead of 2s drifting blobs, so a
     // denser-looking shower still holds fewer live objects.
-    spawnChance *= 1.25;
+    spawnChance *= 1.6;
     const drops = this.rainDrops;
-    if (drops.length >= 900) return;
+    if (drops.length >= 1200) return;
     const hexR = CONFIG.HEX_RADIUS;
     const levelScale = 0.9 + (powerLevel - 1) * 0.1;
     for (let h = 0; h < affectedHexes.length; h++) {
@@ -23722,9 +23722,8 @@ export class Renderer {
     const ctx = this.ctx;
     const vis = ctx.globalAlpha * this.getWaterVisualAlphaScale();
     if (vis <= 0.01) return;
-    const RAIN = [120, 196, 255];
     const FOAM = [190, 232, 255];
-    const streak = streakSprite(RAIN);
+    const streak = rainStreakSprite();
     const ring = ringSprite(FOAM);
     const bead = beadSprite(FOAM);
     const bk = bead.size / bead.refRadius;
@@ -23743,25 +23742,25 @@ export class Renderer {
       const gy = base.y + d.gy;
       if (!this.isHexInViewport(gx, gy)) continue;
       if (d.splash < 0) {
-        const L = 13 * d.size;
-        const W = 3.2 * d.size;
+        const L = 19 * d.size;
+        const W = 5 * d.size;
         // Head at the drop position, tail trailing back up the fall line.
         const hx = gx - fc * d.z;
         const hy = gy - fs * d.z;
-        const a = vis * 0.8 * Math.min(1, (110 - d.z) / 30 + 0.35);
+        const a = vis * 1.45 * Math.min(1, (110 - d.z) / 30 + 0.45);
         this._batchSpriteRot(streak, hx, hy, fc, fs, -L, -W / 2, L, W, Math.min(1, a));
         continue;
       }
       const u = d.splash;
       const fade = 1 - u;
-      const rr = (2.5 + u * 9) * d.size;
-      this._batchSprite(ring, gx - rr, gy - rr * 0.5, rr * 2, rr, vis * fade * 0.75);
+      const rr = (3 + u * 11) * d.size;
+      this._batchSprite(ring, gx - rr, gy - rr * 0.5, rr * 2, rr, Math.min(1, vis * fade * 1.35));
       if (splashBeads && u < 0.7) {
         const v = u / 0.7;
         const hop = 4 * v * (1 - v) * 6 * d.size;
         const bs = 1.1 * d.size * bk;
         const spread = (2 + v * 6) * d.size;
-        const ba = vis * (1 - v) * 0.9;
+        const ba = Math.min(1, vis * (1 - v) * 1.3);
         const c = Math.cos(d.seed);
         this._batchSprite(bead.canvas, gx - spread * c - bs / 2, gy - hop - bs / 2, bs, bs, ba);
         this._batchSprite(bead.canvas, gx + spread * (0.6 + 0.4 * c) - bs / 2, gy - hop * 0.8 - bs / 2, bs * 0.8, bs * 0.8, ba);
