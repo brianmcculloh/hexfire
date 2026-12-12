@@ -45,6 +45,8 @@ import { drawSpawnerAltarBase, drawSpawnerAltarFront } from './spawnerAltar.js';
 import { drawSampleDig } from './sampleDigFx.js';
 import { drawBlessingCrown, drawBlessingGround, prewarmBlessingFx } from './blessingFx.js';
 import { drawVortexCollapse, drawVortexOver, drawVortexUnder, prewarmVortexFx, vortexPalette } from './vortexFx.js';
+import { drawTowerGround, silhouetteOf, drawSpriteSheen, sheenPhase, recoilAt, drawMuzzleSplash, towerTypeRgb, prewarmTowerFx } from './towerFx.js';
+import { drawWaterStream, drawWaterOrb, orbSprite, beadSprite, streakSprite, ringSprite, splatSprite, glowSprite as waterGlowSprite, shadowSprite as waterShadowSprite, prewarmWaterFx } from './waterFx.js';
 import { cssToRgb, drawSampleAnger, drawSampleCollect, drawSampleStrikes } from './sampleAngerFx.js';
 import {
   drawEmpBlast,
@@ -763,6 +765,8 @@ export class Renderer {
     const prewarmFx = () => {
       prewarmVortexFx();
       prewarmBlessingFx();
+      prewarmWaterFx();
+    prewarmTowerFx();
     };
     if (typeof requestIdleCallback === 'function') requestIdleCallback(prewarmFx, { timeout: 4000 });
     else setTimeout(prewarmFx, 1500);
@@ -802,6 +806,8 @@ export class Renderer {
      */
     this.jetMist = [];
     this.jetMistPool = [];
+    this.rainDrops = [];
+    this.rainDropPool = [];
     /** @type {Map<string, number>} fractional spawn credit per stream segment id */
     this._jetMistSpawnAcc = new Map();
     /**
@@ -5463,57 +5469,32 @@ export class Renderer {
     }
     spawnChance *= emitScale;
     
-    // Generate particles for each affected hex
-    affectedHexes.forEach(hexCoord => {
-      const { x, y } = axialToPixel(hexCoord.q, hexCoord.r);
-      const screenX = x + this.offsetX;
-      const screenY = y + this.offsetY;
-      
-      const actualParticlesPerHex = Math.random() < spawnChance ? 1 : 0;
-      
-      for (let i = 0; i < actualParticlesPerHex; i++) {
-        // Random position within the entire hex area
-        const randomOffsetX = (Math.random() - 0.5) * CONFIG.HEX_RADIUS * 1.6;
-        const randomOffsetY = (Math.random() - 0.5) * CONFIG.HEX_RADIUS * 1.6;
-        
-        // Rain particles fall slowly downward with slight randomness
-        const velocityX = (Math.random() - 0.5) * 5; // Small horizontal drift
-        const velocityY = 15 + Math.random() * 10; // Slow downward fall: 15-25 pixels/second
-        
-        // Create rain particle at random position within hex (shifted up by half hex height)
-        const particle = this.createWaterParticle(
-          screenX + randomOffsetX,
-          screenY + randomOffsetY - 25, // Shift up by 25px (35px - 10px adjustment)
-          velocityX,
-          velocityY,
-          1.5 + Math.random() * 0.8, // Shorter life: 1.5-2.3 seconds (reduced for stability)
-          this.getRandomWaterColor(),
-          hexCoord.q, // Pass hex coordinates for scroll compensation
-          hexCoord.r
-        );
-        
-        if (CONFIG.ORGANIC_WATER_STREAMS) {
-          this._styleOrganicWaterParticle(particle, 'rain', { level: powerLevel });
-        } else {
-          // Non-organic fallback: same spectrum shift (floor up a lot, top up a little)
-          const levelSize = 1.05 + (powerLevel - 1) * 0.1; // L1: 1.05 … L5: 1.45
-          particle.size = (3.6 + Math.random() * 1.8) * levelSize; // was ~1.7–4.3
-          particle.sizeMultiplier = 0.75 + Math.random() * 0.3;
-          particle.alphaScale = 1.5625 * (0.95 + (powerLevel - 1) * 0.05);
-        }
-        
-        // Rain particles stay within hex boundaries
-        particle.maxDistance = CONFIG.HEX_RADIUS * 0.7; // Limit to 70% of hex radius
-        particle.startOffsetX = particle.offsetX; // Store relative start position
-        particle.startOffsetY = particle.offsetY;
-        
-        // Add to tower's particle array
-        if (!this.waterParticles.has(tower.id)) {
-          this.waterParticles.set(tower.id, []);
-        }
-        this.waterParticles.get(tower.id).push(particle);
-      }
-    });
+    // Short-lived drops (fall + splash ≈ 0.55s) instead of 2s drifting blobs, so a
+    // denser-looking shower still holds fewer live objects.
+    spawnChance *= 1.25;
+    const drops = this.rainDrops;
+    if (drops.length >= 900) return;
+    const hexR = CONFIG.HEX_RADIUS;
+    const levelScale = 0.9 + (powerLevel - 1) * 0.1;
+    for (let h = 0; h < affectedHexes.length; h++) {
+      if (Math.random() >= spawnChance) continue;
+      const hexCoord = affectedHexes[h];
+      const d = this.rainDropPool.pop() || {};
+      // Landing point inside the hex (pointy-top: wider than tall)
+      const ang = Math.random() * Math.PI * 2;
+      const rad = Math.sqrt(Math.random()) * hexR * 0.72;
+      d.towerId = tower.id;
+      d.hexQ = hexCoord.q;
+      d.hexR = hexCoord.r;
+      d.gx = Math.cos(ang) * rad;
+      d.gy = Math.sin(ang) * rad * 0.86;
+      d.z = 60 + Math.random() * 50;
+      d.vz = 420 + Math.random() * 160;
+      d.splash = -1;
+      d.size = levelScale * (0.85 + Math.random() * 0.4);
+      d.seed = Math.random() * 6.283;
+      drops.push(d);
+    }
   }
 
   /**
@@ -5578,8 +5559,8 @@ export class Renderer {
         case 4: fillerDensityDivisor = 30; break; // Range 4: current density
         default: fillerDensityDivisor = 30; break;
     }
-    // Organic: denser micro-fillers, but each is much smaller (net overdraw similar/better)
-    if (organic) fillerDensityDivisor *= 0.72;
+    // Organic: the stream rope fills the corridor; fillers are just a light aerosol
+    if (organic) fillerDensityDivisor *= 5;
     
     const baseFillerCount = Math.max(2, Math.floor(distance / fillerDensityDivisor));
     // Continuous 60 Hz stream emitter — stochastic scale (no min-1 floor) + stream
@@ -5632,8 +5613,8 @@ export class Renderer {
         }
         if (isSpreadTower) particle.size *= powerLevel === 1 ? 1.1 : 1.18;
         particle.sizeMultiplier = 0.75 + Math.random() * 0.45;
-        particle.spriteVariant = 'soft';
-        particle.alphaScale = 0.75 + Math.random() * 0.35;
+        particle.spriteVariant = roll < 0.9 ? 'soft' : 'bead';
+        particle.alphaScale = 0.55 + Math.random() * 0.3;
       } else {
         // Progressive size range based on power level (same for jet and spread towers)
         let sizeRange;
@@ -5745,6 +5726,8 @@ export class Renderer {
     const [glowR, glowG, glowB] = this._getPulsingBurstGlowRgb();
     const [coreR, coreG, coreB] = this._getPulsingBurstRgb();
 
+    (this._pulsePopAt || (this._pulsePopAt = new Map())).set(tower.id, performance.now());
+
     // Fill the tower hex, then a brief splash; dies fast so tiles show between pulses
     const flashLife = 0.14 + powerLevel * 0.02;
     this.pulseBurstFlashes.push({
@@ -5763,8 +5746,18 @@ export class Renderer {
       glowB,
     });
 
-    // Expanding water-sheet arcs — broken wedges, thin, snappy fade-out
-    const arcCount = Math.max(6, Math.round((simplified ? tier.arcs * 0.6 : tier.arcs) * countScale));
+    this.pulseBurstShells.push({
+      kind: 'ring',
+      hexQ: tower.q,
+      hexR: tower.r,
+      age: 0,
+      duration: 0.34 + powerLevel * 0.02,
+      maxRadius: maxReach * 0.92,
+      alpha: Math.min(1, 0.85 * alphaScale),
+    });
+
+    // Broken spray arcs riding behind the shockwave
+    const arcCount = Math.max(4, Math.round((simplified ? tier.arcs * 0.3 : tier.arcs * 0.5) * countScale));
     for (let i = 0; i < arcCount; i++) {
       const [ar, ag, ab] = this._getPulsingBurstRgb();
       const [gr, gg, gb] = this._getPulsingBurstGlowRgb();
@@ -6001,10 +5994,12 @@ export class Renderer {
     // Outer layer alpha (map-reveal, etc.) × water-visibility. Effect-local alphas are
     // clamped to ≤1 before multiply so high power tiers can't saturate past the slider.
     const visScale = ctx.globalAlpha * wVis;
+    const WATER = [226, 246, 255];
+    const WARM = [255, 186, 96];
 
     ctx.save();
 
-    // Center splash pop — hex fill on the tower tile, then a bright white core
+    // Center splash pop — hex fill on the tower tile, then a soft white bloom
     for (let i = 0; i < this.pulseBurstFlashes.length; i++) {
       const f = this.pulseBurstFlashes[i];
       const { x, y } = axialToPixel(f.hexQ, f.hexR);
@@ -6017,13 +6012,10 @@ export class Renderer {
       const alpha = localAlpha * visScale;
       if (alpha <= 0.02) continue;
       const radius = f.radius * (0.55 + (1 - t) * 0.9);
-      const gr = f.glowR ?? 255;
-      const gg = f.glowG ?? 190;
-      const gb = f.glowB ?? 110;
 
       if (f.hexFill) {
         const hexVerts = getHexVertices(sx, sy);
-        ctx.globalAlpha = alpha * 0.55;
+        ctx.globalAlpha = alpha * 0.4;
         ctx.fillStyle = `rgba(${f.r},${f.g},${f.b},0.9)`;
         ctx.beginPath();
         ctx.moveTo(hexVerts[0].x, hexVerts[0].y);
@@ -6034,21 +6026,12 @@ export class Renderer {
         ctx.fill();
       }
 
-      // Put Water visibility entirely in globalAlpha; gradient stops stay relative (0–1).
       ctx.globalAlpha = alpha;
-      const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, radius);
-      grad.addColorStop(0, 'rgba(255,255,255,1)');
-      grad.addColorStop(0.28, `rgba(${f.r},${f.g},${f.b},0.75)`);
-      grad.addColorStop(0.55, 'rgba(255,255,255,0.25)');
-      grad.addColorStop(0.78, `rgba(${gr},${gg},${gb},0.28)`);
-      grad.addColorStop(1, `rgba(${gr},${gg},${gb},0)`);
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(sx, sy, radius, 0, Math.PI * 2);
-      ctx.fill();
+      const d = radius * 2.2;
+      ctx.drawImage(waterGlowSprite(WATER), sx - d / 2, sy - d / 2, d, d);
     }
 
-    // Expanding water-sheet arcs
+    // Shockwave: foam ring over a warm glow, plus broken spray arcs
     for (let i = 0; i < this.pulseBurstShells.length; i++) {
       const shell = this.pulseBurstShells[i];
       if (shell.age < 0) continue;
@@ -6057,123 +6040,91 @@ export class Renderer {
       const sy = y + offsetY;
       if (!this.isHexInViewport(sx, sy)) continue;
       const u = Math.min(1, shell.age / shell.duration);
+
+      if (shell.kind === 'ring') {
+        const ease = 1 - Math.pow(1 - u, 3);
+        const radius = Math.max(4, shell.maxRadius * ease);
+        const fade = u < 0.3 ? 1 : Math.pow(1 - (u - 0.3) / 0.7, 1.3);
+        const alpha = Math.min(1, shell.alpha * fade) * visScale;
+        if (alpha <= 0.02) continue;
+        const dw = radius * 2 * (64 / 58);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = alpha * 0.55;
+        const dg = dw * 1.06;
+        ctx.drawImage(ringSprite(WARM), sx - dg / 2, sy - dg / 2, dg, dg);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(ringSprite(WATER), sx - dw / 2, sy - dw / 2, dw, dw);
+        continue;
+      }
+
       // Ease-out expand, alpha dies hard near the end
       const ease = 1 - (1 - u) * (1 - u);
       const warp = shell.radiusWarp || 1;
       const radius = Math.max(3, shell.maxRadius * ease * warp);
       const fade = u < 0.55 ? 1 : Math.pow(1 - (u - 0.55) / 0.45, 1.6);
-      const localAlpha = Math.min(1, shell.alpha * fade);
-      const alpha = localAlpha * visScale;
+      const alpha = Math.min(1, shell.alpha * fade) * visScale;
       if (alpha <= 0.02) continue;
 
       const start = shell.startAngle ?? 0;
       const end = shell.endAngle ?? (start + Math.PI * 0.8);
-      const lineW = Math.max(2.5, shell.lineWidth * (1.15 - u * 0.65));
-      const gr = shell.glowR ?? 255;
-      const gg = shell.glowG ?? 185;
-      const gb = shell.glowB ?? 100;
-
-      ctx.save();
+      const lineW = Math.max(1.6, shell.lineWidth * (0.8 - u * 0.5));
       ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-
       if (shell.hasOrangeAccent) {
-        ctx.globalAlpha = alpha * 0.4;
-        ctx.strokeStyle = `rgba(${gr},${gg},${gb},0.95)`;
-        ctx.lineWidth = lineW * 1.7;
+        ctx.globalAlpha = alpha * 0.35;
+        ctx.strokeStyle = `rgba(${shell.glowR ?? 255},${shell.glowG ?? 185},${shell.glowB ?? 100},0.95)`;
+        ctx.lineWidth = lineW * 1.8;
         ctx.beginPath();
         ctx.arc(sx, sy, radius, start, end);
         ctx.stroke();
       }
-
-      // Main white water sheet
-      ctx.globalAlpha = alpha;
+      ctx.globalAlpha = alpha * 0.85;
       ctx.strokeStyle = `rgba(${shell.r},${shell.g},${shell.b},0.95)`;
       ctx.lineWidth = lineW;
       ctx.beginPath();
       ctx.arc(sx, sy, radius, start, end);
       ctx.stroke();
-
-      // Bright white highlight edge
-      ctx.globalAlpha = alpha * 0.85;
-      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
-      ctx.lineWidth = Math.max(1.5, lineW * 0.35);
-      ctx.beginPath();
-      ctx.arc(sx, sy, radius, start, end);
-      ctx.stroke();
-      ctx.restore();
     }
+    ctx.globalCompositeOperation = 'source-over';
 
-    // Flung water droplets — elongated along travel, distinct shapes (not fog blobs)
+    // Flung droplets — lit beads stretched along travel, one sprite batch
     const mists = this.pulseMists;
-    for (let i = 0; i < mists.length; i++) {
-      const p = mists[i];
-      const { x, y } = axialToPixel(p.hexQ, p.hexR);
-      const sx = x + offsetX + p.ox;
-      const sy = y + offsetY + p.oy;
-      if (!this.isHexInViewport(sx, sy)) continue;
+    if (mists.length) {
+      const bead = beadSprite(WATER);
+      const warmBead = beadSprite(WARM);
+      const k = bead.size / bead.refRadius;
+      this._beginSpriteBatch('source-over');
+      for (let i = 0; i < mists.length; i++) {
+        const p = mists[i];
+        const { x, y } = axialToPixel(p.hexQ, p.hexR);
+        const sx = x + offsetX + p.ox;
+        const sy = y + offsetY + p.oy;
+        if (!this.isHexInViewport(sx, sy)) continue;
 
-      const lifeRatio = Math.max(0, Math.min(1, p.life / p.maxLife));
-      // Quick pop-in, hold briefly, hard fade — map readable between pulses
-      const envelope = lifeRatio < 0.12
-        ? lifeRatio / 0.12
-        : lifeRatio > 0.45
-          ? Math.pow((1 - lifeRatio) / 0.55, 1.35)
-          : 1;
-      const localAlpha = Math.min(1, envelope * p.alphaScale);
-      const alpha = localAlpha * visScale;
-      if (alpha <= 0.03) continue;
+        const lifeRatio = Math.max(0, Math.min(1, p.life / p.maxLife));
+        // Quick pop-in, hold briefly, hard fade — map readable between pulses
+        const envelope = lifeRatio < 0.12
+          ? lifeRatio / 0.12
+          : lifeRatio > 0.45
+            ? Math.pow((1 - lifeRatio) / 0.55, 1.35)
+            : 1;
+        const alpha = Math.min(1, envelope * p.alphaScale) * visScale;
+        if (alpha <= 0.03) continue;
 
-      const radius = Math.max(2.2, p.size);
-      const stretch = p.stretch || 1.5;
-      const rot = p.rotation ?? 0;
-      const gr = p.glowR ?? 255;
-      const gg = p.glowG ?? 185;
-      const gb = p.glowB ?? 100;
-
-      ctx.save();
-      ctx.translate(sx, sy);
-      ctx.rotate(rot);
-      ctx.scale(stretch, 1 / Math.max(0.65, Math.sqrt(stretch)));
-      ctx.globalAlpha = alpha;
-
-      // Solid-ish water droplet body (sharper falloff than fog)
-      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
-      grad.addColorStop(0, 'rgba(255,255,255,0.95)');
-      grad.addColorStop(0.35, `rgba(${p.r},${p.g},${p.b},0.85)`);
-      grad.addColorStop(0.75, `rgba(${p.r},${p.g},${p.b},0.35)`);
-      grad.addColorStop(1, `rgba(${p.r},${p.g},${p.b},0)`);
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(0, 0, radius, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Specular white highlight
-      ctx.globalAlpha = alpha * 0.9;
-      ctx.fillStyle = 'rgba(255,255,255,0.9)';
-      ctx.beginPath();
-      ctx.ellipse(-radius * 0.22, -radius * 0.28, radius * 0.28, radius * 0.18, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Optional orange accent spark on some droplets
-      if (p.hasOrangeAccent) {
-        ctx.globalAlpha = alpha * 0.75;
-        ctx.fillStyle = `rgba(${gr},${gg},${gb},0.9)`;
-        ctx.beginPath();
-        ctx.arc(radius * 0.35, radius * 0.1, Math.max(1.2, radius * 0.22), 0, Math.PI * 2);
-        ctx.fill();
+        const radius = Math.max(1.8, p.size * 0.72);
+        const stretch = p.stretch || 1.5;
+        const rot = p.rotation ?? 0;
+        const c = Math.cos(rot);
+        const s = Math.sin(rot);
+        const w = radius * stretch * k;
+        const h = (radius / Math.max(0.65, Math.sqrt(stretch))) * k;
+        this._batchSpriteRot(bead.canvas, sx, sy, c, s, -w / 2, -h / 2, w, h, alpha);
+        if (p.hasOrangeAccent) {
+          const a = radius * 0.45 * k;
+          this._batchSpriteRot(warmBead.canvas, sx, sy, c, s, w * 0.18 - a / 2, -a / 2, a, a, alpha * 0.85);
+        }
       }
-
-      // Tiny bright sparkle flecks for splash diversity
-      if (p.isSparkle) {
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = 'rgba(255,255,255,1)';
-        ctx.beginPath();
-        ctx.arc(radius * 0.55, -radius * 0.15, Math.max(1, radius * 0.16), 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      ctx.restore();
+      this._endSpriteBatch();
     }
 
     ctx.restore();
@@ -6275,7 +6226,7 @@ export class Renderer {
         startTime: flashStart,
         duration: flashDuration,
         color: centerFlashColor,
-        opacityScale: explosionAlphaScale,
+        opacityScale: explosionAlphaScale * 0.5,
       });
     }
 
@@ -6299,62 +6250,71 @@ export class Renderer {
       this.bombBlastWashes.push(w);
     }
 
-    const shellCount = simplified ? 3 : Math.min(7, 4 + Math.min(3, impactHexes.length > 19 ? 3 : impactHexes.length > 7 ? 2 : 1));
     const TAU = Math.PI * 2;
-    for (let i = 0; i < shellCount; i++) {
-      const span = simplified
-        ? TAU * (0.55 + Math.random() * 0.45)
-        : TAU * (0.7 + Math.random() * 0.3);
-      const startAngle = Math.random() * TAU;
+    const rgb = [pal.r, pal.g, pal.b];
+    const core = [pal.coreR, pal.coreG, pal.coreB];
+    const crownR = Math.min(maxReach * 0.85, hexR * (1.05 + Math.min(1.1, impactHexes.length * 0.06)));
+    // Splash crown thrown up from the impact point.
+    this.bombBlastShells.push({
+      kind: 'splat',
+      hexQ: centerQ,
+      hexR: centerR,
+      age: 0,
+      duration: 0.42,
+      maxRadius: crownR,
+      alpha: alphaScale * 0.95,
+      variant: (Math.random() * 3) | 0,
+      rot: Math.random() * TAU,
+      rgb,
+      core,
+      bombFamilyVis: !isPerimeter,
+    });
+    // Foam ring racing out over the damage zone, plus a fainter echo.
+    const busy = this.bombBlastShells.length > 48;
+    const ringCount = simplified || busy ? 1 : 2;
+    for (let i = 0; i < ringCount; i++) {
       this.bombBlastShells.push({
+        kind: 'ring',
         hexQ: centerQ,
         hexR: centerR,
-        age: -Math.random() * 0.03,
-        duration: 0.22 + Math.random() * 0.1,
-        maxRadius: maxReach * (0.78 + Math.random() * 0.22),
-        lineWidth: (10 + Math.random() * 7) * (simplified ? 0.85 : 1),
-        alpha: alphaScale * (0.5 + Math.random() * 0.28),
-        startAngle,
-        endAngle: startAngle + span,
-        r: pal.r,
-        g: pal.g,
-        b: pal.b,
-        coreR: pal.coreR,
-        coreG: pal.coreG,
-        coreB: pal.coreB,
+        age: -i * 0.07,
+        duration: 0.36 + i * 0.12,
+        maxRadius: maxReach * (0.86 + i * 0.16),
+        alpha: alphaScale * (i === 0 ? 0.85 : 0.45),
+        rgb,
+        core,
         bombFamilyVis: !isPerimeter,
       });
     }
 
     if (simplified) return;
 
-    const dropletCount = Math.min(16, 8 + Math.min(8, Math.round(impactHexes.length * 0.22)));
+    // Droplets lobbed up out of the splash, falling back onto the zone.
+    const liveDrops = this.bombBlastDroplets.length;
+    const loadScale = liveDrops > 320 ? 0.35 : liveDrops > 160 ? 0.6 : 1;
+    const dropletCount = Math.round(Math.min(16, 8 + Math.min(8, Math.round(impactHexes.length * 0.3))) * loadScale);
     for (let i = 0; i < dropletCount; i++) {
       const p = this._acquireBombBlastDroplet();
       const angle = Math.random() * TAU;
-      const birth = Math.random() * hexR * 0.25;
-      const speed = maxReach * (2.4 + Math.random() * 2.2);
+      const birth = Math.random() * hexR * 0.2;
+      const vz = 150 + Math.random() * 170;
+      const flight = (2 * vz) / 900;
+      const reach = maxReach * (0.35 + Math.random() * 0.6);
+      const speed = reach / flight;
       p.hexQ = centerQ;
       p.hexR = centerR;
       p.ox = Math.cos(angle) * birth;
       p.oy = Math.sin(angle) * birth;
       p.vx = Math.cos(angle) * speed;
       p.vy = Math.sin(angle) * speed;
-      p.life = 0.22 + Math.random() * 0.14;
+      p.z = 0;
+      p.vz = vz;
+      p.life = flight + 0.14;
       p.maxLife = p.life;
-      p.size = (14 + Math.random() * 16);
-      p.grow = 18 + Math.random() * 16;
-      p.stretch = 1.15 + Math.random() * 0.55;
-      p.rotation = angle;
-      p.friction = 0.82 + Math.random() * 0.08;
-      p.maxReach = maxReach * (0.88 + Math.random() * 0.12);
-      p.alphaScale = alphaScale * (0.55 + Math.random() * 0.3);
-      p.r = pal.r;
-      p.g = pal.g;
-      p.b = pal.b;
-      p.coreR = pal.coreR;
-      p.coreG = pal.coreG;
-      p.coreB = pal.coreB;
+      p.landed = false;
+      p.size = 2.2 + Math.random() * 3.2;
+      p.alphaScale = alphaScale * (0.8 + Math.random() * 0.2);
+      p.rgb = Math.random() < 0.3 ? core : rgb;
       p.bombFamilyVis = !isPerimeter;
       this.bombBlastDroplets.push(p);
     }
@@ -6402,22 +6362,19 @@ export class Renderer {
     const dropPool = this.bombBlastDropletPool;
     for (let i = drops.length - 1; i >= 0; i--) {
       const p = drops[i];
-      p.ox += p.vx * dt;
-      p.oy += p.vy * dt;
-      p.vx *= p.friction;
-      p.vy *= p.friction;
-      p.size += p.grow * dt;
-      p.life -= dt;
-      const distSq = p.ox * p.ox + p.oy * p.oy;
-      const maxR = p.maxReach;
-      if (distSq > maxR * maxR) {
-        const dist = Math.sqrt(distSq) || 1;
-        const s = maxR / dist;
-        p.ox *= s;
-        p.oy *= s;
-        p.vx *= 0.25;
-        p.vy *= 0.25;
+      if (!p.landed) {
+        p.ox += p.vx * dt;
+        p.oy += p.vy * dt;
+        p.vz -= 900 * dt;
+        p.z += p.vz * dt;
+        if (p.z <= 0) {
+          p.z = 0;
+          p.landed = true;
+          p.life = Math.min(p.life, 0.14);
+          p.maxLife = 0.14;
+        }
       }
+      p.life -= dt;
       if (p.life <= 0) {
         const last = drops.length - 1;
         if (i !== last) drops[i] = drops[last];
@@ -6445,6 +6402,10 @@ export class Renderer {
     const offsetY = this.offsetY;
     const hexCache = this._particleHexScreenCache;
     hexCache.clear();
+    // Barrages stack dozens of washes on the same hexes; thin the light layers so the
+    // board stays readable underneath instead of summing to white.
+    const washCrowd = Math.min(1, Math.sqrt(14 / Math.max(1, this.bombBlastWashes.length)));
+    const ringCrowd = Math.min(1, Math.sqrt(16 / Math.max(1, this.bombBlastShells.length)));
 
     ctx.save();
 
@@ -6458,15 +6419,15 @@ export class Renderer {
       const t = Math.max(0, w.life / w.maxLife);
       const envelope = Math.sin(t * Math.PI);
       const localAlpha = Math.min(1, w.alpha * envelope);
-      const alpha = localAlpha * visScale * (w.bombFamilyVis ? bombFamilyDim : 1);
+      const alpha = localAlpha * visScale * (w.bombFamilyVis ? bombFamilyDim : 1) * washCrowd;
       if (alpha <= 0.02) continue;
-      ctx.globalAlpha = alpha * 0.55;
-      this.drawHex(sx, sy, `rgba(${w.r},${w.g},${w.b},1)`, null);
       ctx.globalAlpha = alpha * 0.32;
+      this.drawHex(sx, sy, `rgba(${w.r},${w.g},${w.b},1)`, null);
+      ctx.globalAlpha = alpha * 0.1;
       this.drawHex(sx, sy, `rgba(${w.coreR},${w.coreG},${w.coreB},1)`, null);
     }
 
-    // Pass 2: soft nebulous bloom over each hex (baked sprite, not per-frame gradients)
+    // Pass 2: soft bloom over each hex (baked sprite, not per-frame gradients)
     ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < this.bombBlastWashes.length; i++) {
       const w = this.bombBlastWashes[i];
@@ -6476,79 +6437,76 @@ export class Renderer {
       if (!this.isHexInViewport(sx, sy)) continue;
       const t = Math.max(0, w.life / w.maxLife);
       const envelope = Math.sin(t * Math.PI);
-      const localAlpha = Math.min(1, w.alpha * envelope * 0.7);
-      const alpha = localAlpha * visScale * (w.bombFamilyVis ? bombFamilyDim : 1);
+      const localAlpha = Math.min(1, w.alpha * envelope * 0.32);
+      const alpha = localAlpha * visScale * (w.bombFamilyVis ? bombFamilyDim : 1) * washCrowd;
       if (alpha <= 0.02) continue;
       const sprite = this._getFxGlowSprite(
         w.coreR, w.coreG, w.coreB, w.r, w.g, w.b, w.r, w.g, w.b, 'soft'
       );
-      const radius = w.size * (0.72 + (1 - t) * 0.38);
+      const radius = w.size * (0.5 + (1 - t) * 0.26);
       ctx.globalAlpha = alpha;
       ctx.drawImage(sprite.canvas, sx - radius, sy - radius * 0.92, radius * 2, radius * 1.84);
     }
 
-    // Pass 3: expanding blast rings from the impact center
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (let i = 0; i < this.bombBlastShells.length; i++) {
-      const shell = this.bombBlastShells[i];
-      if (shell.age < 0) continue;
+    // Pass 3: foam rings racing outward (additive)
+    const shells = this.bombBlastShells;
+    this._beginSpriteBatch('lighter');
+    for (let i = 0; i < shells.length; i++) {
+      const shell = shells[i];
+      if (shell.kind !== 'ring' || shell.age < 0) continue;
       const base = this._hexScreenCached(shell.hexQ, shell.hexR, hexCache);
-      const sx = base.x;
-      const sy = base.y;
-      if (!this.isHexInViewport(sx, sy)) continue;
+      if (!this.isHexInViewport(base.x, base.y)) continue;
       const u = Math.min(1, shell.age / shell.duration);
-      const ease = 1 - (1 - u) * (1 - u);
+      const ease = 1 - Math.pow(1 - u, 3);
       const radius = Math.max(4, shell.maxRadius * ease);
-      const fade = u < 0.5 ? 1 : Math.pow(1 - (u - 0.5) / 0.5, 1.5);
-      const localAlpha = Math.min(1, shell.alpha * fade);
-      const alpha = localAlpha * visScale * (shell.bombFamilyVis ? bombFamilyDim : 1);
+      const fade = u < 0.35 ? 1 : Math.pow(1 - (u - 0.35) / 0.65, 1.4);
+      const alpha = Math.min(1, shell.alpha * fade) * visScale * (shell.bombFamilyVis ? bombFamilyDim : 1) * ringCrowd;
       if (alpha <= 0.02) continue;
-      const lineW = Math.max(3, shell.lineWidth * (1.1 - u * 0.55));
-      ctx.globalAlpha = alpha * 0.45;
-      ctx.strokeStyle = `rgba(${shell.coreR},${shell.coreG},${shell.coreB},0.95)`;
-      ctx.lineWidth = lineW * 1.65;
-      ctx.beginPath();
-      ctx.arc(sx, sy, radius, shell.startAngle, shell.endAngle);
-      ctx.stroke();
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = `rgba(${shell.r},${shell.g},${shell.b},0.95)`;
-      ctx.lineWidth = lineW;
-      ctx.beginPath();
-      ctx.arc(sx, sy, radius, shell.startAngle, shell.endAngle);
-      ctx.stroke();
-      ctx.globalAlpha = alpha * 0.7;
-      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-      ctx.lineWidth = Math.max(1.4, lineW * 0.28);
-      ctx.beginPath();
-      ctx.arc(sx, sy, radius, shell.startAngle, shell.endAngle);
-      ctx.stroke();
+      const d = radius * 2 * (64 / 58);
+      this._batchSprite(ringSprite(shell.core), base.x - d / 2, base.y - d / 2, d, d, alpha);
+    }
+    this._endSpriteBatch();
+
+    // Pass 4: splash crown (painted, so it reads as liquid rather than light), then droplets
+    this._beginSpriteBatch('source-over');
+    for (let i = 0; i < shells.length; i++) {
+      const shell = shells[i];
+      if (shell.kind !== 'splat' || shell.age < 0) continue;
+      const base = this._hexScreenCached(shell.hexQ, shell.hexR, hexCache);
+      if (!this.isHexInViewport(base.x, base.y)) continue;
+      const u = Math.min(1, shell.age / shell.duration);
+      const grow = 0.38 + 0.62 * (1 - Math.pow(1 - u, 2.4));
+      const fade = u < 0.3 ? 1 : 1 - (u - 0.3) / 0.7;
+      const alpha = Math.min(1, shell.alpha * fade * fade) * visScale * (shell.bombFamilyVis ? bombFamilyDim : 1);
+      if (alpha <= 0.02) continue;
+      const d = shell.maxRadius * 2 * grow;
+      this._batchSpriteRot(
+        splatSprite(shell.rgb, shell.variant),
+        base.x, base.y, Math.cos(shell.rot), Math.sin(shell.rot),
+        -d / 2, -d / 2, d, d, alpha
+      );
     }
 
-    // Pass 4: a few large mist blobs (whole blast, not per hex)
+    // Pass 5: droplets arcing up out of the splash and falling back
     for (let i = 0; i < this.bombBlastDroplets.length; i++) {
       const p = this.bombBlastDroplets[i];
       const base = this._hexScreenCached(p.hexQ, p.hexR, hexCache);
-      const sx = base.x + p.ox;
-      const sy = base.y + p.oy;
-      if (!this.isHexInViewport(sx, sy)) continue;
+      const gx = base.x + p.ox;
+      const gy = base.y + p.oy;
+      if (!this.isHexInViewport(gx, gy)) continue;
       const lifeRatio = Math.max(0, Math.min(1, p.life / p.maxLife));
-      const envelope = Math.sin(lifeRatio * Math.PI);
-      const localAlpha = Math.min(1, envelope * p.alphaScale);
-      const alpha = localAlpha * visScale * (p.bombFamilyVis ? bombFamilyDim : 1);
+      const alpha = Math.min(1, p.alphaScale * (p.landed ? lifeRatio : 1)) * visScale * (p.bombFamilyVis ? bombFamilyDim : 1);
       if (alpha <= 0.03) continue;
-      const sprite = this._getFxGlowSprite(
-        p.coreR, p.coreG, p.coreB, p.r, p.g, p.b, p.r, p.g, p.b, 'mist'
-      );
-      const size = Math.max(6, p.size);
-      const stretch = p.stretch || 1.3;
-      ctx.save();
-      ctx.translate(sx, sy);
-      ctx.rotate(p.rotation || 0);
-      ctx.globalAlpha = alpha;
-      ctx.drawImage(sprite.canvas, -size * stretch * 0.55, -size * 0.5, size * stretch * 1.1, size);
-      ctx.restore();
+      if (p.landed) {
+        const rr = p.size * (1.6 + (1 - lifeRatio) * 2.2);
+        this._batchSprite(ringSprite(p.rgb), gx - rr, gy - rr * 0.55, rr * 2, rr * 1.1, alpha * 0.7);
+        continue;
+      }
+      const bead = beadSprite(p.rgb);
+      const d = (p.size / bead.refRadius) * bead.size;
+      this._batchSprite(bead.canvas, gx - d / 2, gy - p.z - d / 2, d, d, alpha);
     }
+    this._endSpriteBatch();
 
     ctx.restore();
   }
@@ -6613,8 +6571,8 @@ export class Renderer {
         case 4: densityDivisor = 50; break;
         default: densityDivisor = 50; break;
     }
-    // Organic: a few more particles, but average size drops — overdraw stays in budget
-    if (organic) densityDivisor *= 0.85;
+    // Organic: the stream rope carries the body, so droplets only texture it
+    if (organic) densityDivisor *= 1.5;
     
     const baseParticleCount = Math.floor(distance / densityDivisor);
       // Stream floor keeps spray particles coming under global budget pressure
@@ -6758,9 +6716,15 @@ export class Renderer {
           const organicPowerScale = 0.72 + (jetSizeMultiplier - 1.3) * 0.35;
           particle.size = baseSize * organicPowerScale * spreadSizeMultiplier * spreadPowerSizeMultiplier;
           particle.sizeMultiplier = 0.85 + Math.random() * 0.35;
-          particle.spriteVariant = 'soft';
-          // Micros read better a touch brighter; large ones a touch softer
-          particle.alphaScale = baseSize < 1.1 ? 0.95 + Math.random() * 0.25 : 0.7 + Math.random() * 0.25;
+          // Micro aerosol stays soft; anything droplet-sized becomes a lit bead.
+          if (baseSize < 1.0) {
+            particle.spriteVariant = 'soft';
+            particle.alphaScale = 0.6 + Math.random() * 0.2;
+          } else {
+            particle.spriteVariant = 'bead';
+            particle.size *= 0.82;
+            particle.alphaScale = 0.85 + Math.random() * 0.2;
+          }
         } else {
           // Particle size - more uniform sizes to prevent large clusters
           const baseSizeMin = 1.5;
@@ -8192,6 +8156,8 @@ export class Renderer {
       this.updateWaterTankBubbles(deltaTime);
       // Soft mist / shear spray on jet & spread streams (full visuals only)
       this.updateJetMist(deltaTime);
+      // Rain tower drops: fall, ripple, splash
+      this.updateRainDrops(deltaTime);
       // Pulsing tower radial blasts (dedicated FX; consumes pendingPulseBurst)
       this.updatePulseBursts(deltaTime);
       // Bomber / sentinel / perimeter / charge impact sheets (dedicated FX)
@@ -8212,6 +8178,7 @@ export class Renderer {
     this.waterParticles.clear();
     this.fireParticles.clear();
     this.jetMist.length = 0;
+    this.rainDrops.length = 0;
     this.pulseBurstFlashes.length = 0;
     this.pulseBurstShells.length = 0;
     this.pulseMists.length = 0;
@@ -13536,6 +13503,15 @@ export class Renderer {
       }
       this.ctx.fillStyle = fillColor;
       this.ctx.fillRect(barX, barY, fillWidth, barHeight);
+      // Gloss: lit top edge, shaded underside, bright leading edge.
+      this.ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
+      this.ctx.fillRect(barX, barY, fillWidth, barHeight * 0.4);
+      this.ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+      this.ctx.fillRect(barX, barY + barHeight * 0.68, fillWidth, barHeight * 0.32);
+      if (fillPercent < 1 && fillWidth > 2) {
+        this.ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+        this.ctx.fillRect(barX + fillWidth - 1, barY, 1, barHeight);
+      }
       this.ctx.restore();
     }
 
@@ -14166,7 +14142,18 @@ export class Renderer {
       }
     }
     
-    if (!pickedUp && this._isTowerBlessedThisFrame(tower)) {
+    const blessedNow = !pickedUp && this._isTowerBlessedThisFrame(tower);
+    if (!pickedUp) {
+      drawTowerGround(this.ctx, screenX, screenY, CONFIG.HEX_RADIUS, {
+        type: tower.type,
+        power: tower.powerLevel || 1,
+        t: performance.now() / 1000,
+        phase: heroBlessingPhaseFromSeed(tower.id || `${tower.q},${tower.r}`),
+        motion: this._mapPolishMotion(),
+        blessed: blessedNow,
+      });
+    }
+    if (blessedNow) {
       drawBlessingGround(
         this.ctx,
         screenX,
@@ -14739,9 +14726,9 @@ export class Renderer {
    * @param {number} endX - Ending X position
    * @param {number} endY - Ending Y position
    */
-  drawWaterBeam(tower, startX, startY, endX, endY) {
+  drawWaterBeam(tower, startX, startY, endX, endY, beamIndex = 0) {
     if (CONFIG.ORGANIC_WATER_STREAMS) {
-      this._drawOrganicWaterBeam(tower, startX, startY, endX, endY);
+      this._drawOrganicWaterBeam(tower, startX, startY, endX, endY, beamIndex);
       return;
     }
 
@@ -14806,52 +14793,30 @@ export class Renderer {
   }
 
   /**
-   * Soft ribbon core for organic jet/spread streams.
-   * Same endpoints as gameplay targeting — no lateral wanders onto unused hexes.
-   * Cost: 2 strokes (sheath + bright core), no particles.
+   * Organic jet/spread stream: tapered liquid rope with flow streaks, glints, nozzle flare
+   * and tip plume (waterFx.drawWaterStream). Same endpoints as gameplay targeting.
+   * Spread fans share one nozzle flare (beam 0).
    */
-  _drawOrganicWaterBeam(tower, startX, startY, endX, endY) {
+  _drawOrganicWaterBeam(tower, startX, startY, endX, endY, beamIndex = 0) {
     const powerLevel = tower.powerLevel || 1;
     const visualBoost = this._getJetSpreadPowerVisualBoost(powerLevel);
-    const coreWidth = (2.2 + (powerLevel - 1) * 2.1) * visualBoost; // slightly thinner than classic hard beam
-    const time = performance.now() * 0.0018;
-    const flow = (time % 1);
-    const gradient = this.ctx.createLinearGradient(startX, startY, endX, endY);
-
-    // Soft flowing ribbon — lower peak alpha so soft sprites + mist carry the look
-    for (let i = 0; i <= 8; i++) {
-      const pos = i / 8;
-      const pulse = Math.max(0, 1 - Math.abs(pos - flow) / 0.28);
-      const a = (0.22 + pulse * 0.38) * visualBoost;
-      if (pos < 0.15 || pos > 0.9) {
-        gradient.addColorStop(pos, `rgba(70, 170, 255, ${a * 0.65})`);
-      } else if (pulse > 0.35) {
-        gradient.addColorStop(pos, `rgba(210, 245, 255, ${a})`);
-      } else {
-        gradient.addColorStop(pos, `rgba(120, 210, 255, ${a * 0.85})`);
-      }
+    const coreWidth = (2.2 + (powerLevel - 1) * 2.1) * visualBoost;
+    const isSpread = tower.type === CONFIG.TOWER_TYPE_SPREAD;
+    const half = (coreWidth * 0.8 + 1.9) * (isSpread ? 0.84 : 1);
+    let seed = this._waterStreamSeeds?.get(tower.id);
+    if (seed === undefined) {
+      if (!this._waterStreamSeeds) this._waterStreamSeeds = new Map();
+      seed = heroBlessingPhaseFromSeed(String(tower.id || `${tower.q},${tower.r}`));
+      this._waterStreamSeeds.set(tower.id, seed);
     }
-
-    this.ctx.save();
-    this.ctx.lineCap = 'round';
-    this.ctx.lineJoin = 'round';
-
-    // Soft mid sheath (source-over — reads as volume without additive blowout)
-    this.ctx.strokeStyle = `rgba(100, 195, 255, ${0.18 * visualBoost})`;
-    this.ctx.lineWidth = coreWidth * 2.35;
-    this.ctx.beginPath();
-    this.ctx.moveTo(startX, startY);
-    this.ctx.lineTo(endX, endY);
-    this.ctx.stroke();
-
-    // Bright animated core
-    this.ctx.strokeStyle = gradient;
-    this.ctx.lineWidth = coreWidth;
-    this.ctx.beginPath();
-    this.ctx.moveTo(startX, startY);
-    this.ctx.lineTo(endX, endY);
-    this.ctx.stroke();
-    this.ctx.restore();
+    drawWaterStream(this.ctx, startX, startY, endX, endY, {
+      half,
+      t: performance.now() / 1000,
+      seed: seed + beamIndex * 1.37,
+      simple: this.isSimplifiedWaterVisualsEnabled(),
+      nozzle: beamIndex === 0,
+      motion: this._mapPolishMotion(),
+    });
   }
 
   /**
@@ -14861,6 +14826,8 @@ export class Renderer {
    */
   drawWaterBeamBloom(tower, startX, startY, endX, endY) {
     if (this.isSimplifiedWaterVisualsEnabled() || CONFIG.DISABLE_ALL_WATER_EFFECTS) return;
+    // Organic streams paint their own bloom inside drawWaterStream.
+    if (CONFIG.ORGANIC_WATER_STREAMS) return;
     const dx = endX - startX;
     const dy = endY - startY;
     if (dx * dx + dy * dy < 4) return;
@@ -15027,7 +14994,7 @@ export class Renderer {
           // Soft bloom under the beam (full visuals only)
           this.drawWaterBeamBloom(tower, screenStartX, screenStartY, screenTargetX, screenTargetY);
           // Draw thin animated water beam underneath particles
-          this.drawWaterBeam(tower, screenStartX, screenStartY, screenTargetX, screenTargetY);
+          this.drawWaterBeam(tower, screenStartX, screenStartY, screenTargetX, screenTargetY, index);
           
           if (spawnSprayParticles) {
             // Generate main spray particles (pass index to identify center beam for special adjustments)
@@ -15824,69 +15791,34 @@ export class Renderer {
   }
 
   /**
-   * Soft comet tail behind a water projectile — drawn before the head so direction reads when paused.
-   * @param {number} drawX
-   * @param {number} drawY
-   * @param {number} r - Head radius (px)
-   * @param {number} travelAngle - Radians; +X in rotated space is flight direction
-   * @param {number} br
-   * @param {number} bg
-   * @param {number} bb
-   * @param {number} [intensity=1]
+   * Fixed body colour per projectile family (one cached orb sprite each).
+   * @param {'bomber'|'sentinel'|'perimeter'|'charge'} kind
+   * @returns {number[]}
    */
-  _drawWaterProjectileTail(drawX, drawY, r, travelAngle, br, bg, bb, intensity = 1) {
-    const tailSizeScale = 0.85;
-    const tailLen = r * 5.2 * tailSizeScale;
-    const tailWidth = r * 1.38 * tailSizeScale;
-    const peakA = 0.82 * intensity;
-    const underA = peakA * 0.52;
-
-    this.ctx.save();
-    this.ctx.translate(drawX, drawY);
-    this.ctx.rotate(travelAngle);
-
-    // Wider soft under-streak (behind) so the tail reads at a glance when paused.
-    const underGrad = this.ctx.createLinearGradient(-tailLen * 1.15, 0, r * 0.4, 0);
-    underGrad.addColorStop(0, `rgba(${br}, ${bg}, ${bb}, 0)`);
-    underGrad.addColorStop(0.3, `rgba(${br}, ${bg}, ${bb}, ${underA * 0.38})`);
-    underGrad.addColorStop(0.62, `rgba(${br}, ${bg}, ${bb}, ${underA * 0.78})`);
-    underGrad.addColorStop(1, `rgba(${br}, ${bg}, ${bb}, ${underA})`);
-    this.ctx.beginPath();
-    this.ctx.moveTo(r * 0.42, 0);
-    this.ctx.bezierCurveTo(r * 0.04, -tailWidth * 0.88, -tailLen * 0.92, -tailWidth * 0.62, -tailLen * 1.15, 0);
-    this.ctx.bezierCurveTo(-tailLen * 0.92, tailWidth * 0.62, r * 0.04, tailWidth * 0.88, r * 0.42, 0);
-    this.ctx.closePath();
-    this.ctx.fillStyle = underGrad;
-    this.ctx.fill();
-
-    const grad = this.ctx.createLinearGradient(-tailLen, 0, r * 0.58, 0);
-    grad.addColorStop(0, `rgba(${br}, ${bg}, ${bb}, 0)`);
-    grad.addColorStop(0.28, `rgba(${br}, ${bg}, ${bb}, ${peakA * 0.38})`);
-    grad.addColorStop(0.55, `rgba(${br}, ${bg}, ${bb}, ${peakA * 0.72})`);
-    grad.addColorStop(0.8, `rgba(${br}, ${bg}, ${bb}, ${peakA * 0.94})`);
-    grad.addColorStop(1, `rgba(${br}, ${bg}, ${bb}, ${peakA})`);
-
-    this.ctx.beginPath();
-    this.ctx.moveTo(r * 0.55, 0);
-    this.ctx.bezierCurveTo(r * 0.08, -tailWidth * 0.62, -tailLen * 0.8, -tailWidth * 0.48, -tailLen, 0);
-    this.ctx.bezierCurveTo(-tailLen * 0.8, tailWidth * 0.48, r * 0.08, tailWidth * 0.62, r * 0.55, 0);
-    this.ctx.closePath();
-    this.ctx.fillStyle = grad;
-    this.ctx.fill();
-
-    this.ctx.restore();
+  _bombOrbRgb(kind) {
+    const cache = this._bombOrbRgbCache || (this._bombOrbRgbCache = {});
+    let rgb = cache[kind];
+    if (rgb) return rgb;
+    if (kind === 'perimeter') rgb = this._boostWaterBombSaturation(40, 205, 255, 1.35);
+    else if (kind === 'sentinel') rgb = this._boostWaterBombSaturation(212, 248, 165);
+    else if (kind === 'charge') rgb = this._boostWaterBombSaturation(80, 255, 100);
+    else rgb = this._toneBomberWaterColor(255, 62, 212, 1.35);
+    cache[kind] = rgb;
+    return rgb;
   }
 
   /**
-   * In-flight water bombs and trajectory markers: layered circles with tower-tinted pulse.
+   * In-flight water bombs and trajectory markers: a glossy tower-tinted water orb with a wake.
    * Bomber: electric pink/fuchsia water; Sentinel: cool bright lemon/chartreuse water; Charge: electric neon green; Perimeter: electric neon blue.
    * @param {number} screenX
    * @param {number} screenY
-   * @param {{ idSalt?: number, impactLevel?: number, timeOffset?: number, sizeScale?: number, jitter?: boolean, animationDamp?: number, sentinelTint?: boolean, perimeterTint?: boolean, chargeTint?: boolean, travelAngle?: number }} [opts]
-   * @param {number} [opts.travelAngle] - Flight direction (radians); draws a subtle comet tail when set.
+   * @param {{ idSalt?: number, impactLevel?: number, timeOffset?: number, sizeScale?: number, jitter?: boolean, animationDamp?: number, sentinelTint?: boolean, perimeterTint?: boolean, chargeTint?: boolean, travelAngle?: number, groundY?: number, height?: number }} [opts]
+   * @param {number} [opts.travelAngle] - Flight direction (radians); draws a wake when set.
    * @param {number} [opts.animationDamp] - 1 = full motion (in-flight bombs). Lower for aim line only (e.g. 0.5 = half movement & half color-cycle speed).
    * @param {boolean} [opts.sentinelTint] - Cool lemon/chartreuse palette (sentinel); default is cool violet-magenta (bomber).
    * @param {boolean} [opts.chargeTint] - Electric neon green palette (charge tower).
+   * @param {number} [opts.groundY] - Screen y of the ground under an arcing bomb (draws a contact shadow).
+   * @param {number} [opts.height] - Arc height above groundY in px.
    */
   _drawBomberWaterProjectile(screenX, screenY, opts = {}) {
     const idSalt = opts.idSalt ?? 0;
@@ -15894,238 +15826,68 @@ export class Renderer {
     const allowPower5 = opts.sentinelTint === true || opts.perimeterTint === true || opts.chargeTint === true;
     const impactLevel = Math.min(allowPower5 ? 5 : 4, Math.max(1, rawImpact));
     const sizeScale = opts.sizeScale ?? 1;
-    const useJitter = opts.jitter !== false;
+    const inFlight = opts.jitter !== false;
     const timeOffset = opts.timeOffset ?? 0;
     const d = opts.animationDamp != null && Number.isFinite(opts.animationDamp) ? opts.animationDamp : 1;
+    const motion = this._mapPolishMotion();
 
-    const t = performance.now() * 0.0055 + idSalt + timeOffset;
-    const jitterAmp = 1.15 * sizeScale;
-    let jx = 0;
-    let jy = 0;
-    if (useJitter) {
-      const dj = d;
-      jx =
-        jitterAmp * Math.sin(t * 22 * dj + idSalt) +
-        jitterAmp * 0.5 * Math.sin(t * 31.7 * dj + idSalt * 0.8);
-      jy =
-        jitterAmp * Math.cos(t * 24.2 * dj + idSalt * 1.2) +
-        jitterAmp * 0.5 * Math.cos(t * 28.4 * dj + idSalt);
-    }
-    const drawX = screenX + jx;
-    const drawY = screenY + jy;
-
-    const wobble =
-      1 +
-      d *
-        (0.2 * Math.sin(t * 1.4 * d) +
-          0.14 * Math.sin(t * 2.6 * d + 1.1) +
-          0.08 * Math.sin(t * 5.5 * d + sizeScale * 0.5));
-    const BASE_RADIUS_AT_IMPACT_3 = 12.5 * (1 + 0.28 * (3 - 1));
     const sentinelTint = opts.sentinelTint === true;
+    const perimeterTint = opts.perimeterTint === true;
+    const chargeTint = opts.chargeTint === true;
     const sentinelVis = sentinelTint ? (CONFIG.SENTINEL_PROJECTILE_VISUAL || {}) : null;
+    const BASE_RADIUS_AT_IMPACT_3 = 12.5 * (1 + 0.28 * (3 - 1));
     const defaultImpactSizeMult = { 1: 0.6, 2: 0.8, 3: 1, 4: 1.2, 5: 1.4 };
     const sentinelImpactSize = sentinelVis?.impactSizeMult || defaultImpactSizeMult;
     const impactSizeMult = (sentinelTint ? sentinelImpactSize : defaultImpactSizeMult)[impactLevel] ?? 1;
     const sentinelGlobalSize = sentinelTint ? (sentinelVis?.globalSizeScale ?? 0.8) : 1;
-    const baseRadius = BASE_RADIUS_AT_IMPACT_3 * impactSizeMult * sizeScale * sentinelGlobalSize;
-    const r = baseRadius * wobble;
+    // The orb's glossy halo reads larger than the old flat discs, so the body sits a bit smaller.
+    const r = BASE_RADIUS_AT_IMPACT_3 * impactSizeMult * sizeScale * sentinelGlobalSize * 0.78;
 
     const travelAngle = opts.travelAngle;
     const hasTail = Number.isFinite(travelAngle);
-    const tailExtent = hasTail ? r * 5.5 * 0.85 : 0;
-    const maxR = baseRadius * 1.45 * 1.35 + tailExtent + (useJitter ? jitterAmp : 0);
-    if (!this.isInViewport(screenX, screenY, maxR)) {
-      return;
+    const maxR = r * 2.4 + (hasTail ? r * 5.4 : 0) + (opts.height || 0);
+    if (!this.isInViewport(screenX, screenY, maxR)) return;
+
+    const tSec = (performance.now() / 1000) * d * (motion ? 1 : 0) + timeOffset + idSalt;
+    const colorPhase = motion ? (Math.sin(tSec * 18.7) + 1) / 2 : 0.5;
+    const kind = perimeterTint ? 'perimeter' : sentinelTint ? 'sentinel' : chargeTint ? 'charge' : 'bomber';
+    const rgb = this._bombOrbRgb(kind);
+
+    // Sentinel keeps its visibility-slider curve: layer alpha, body fill and tail all lerp.
+    let layerMul = 1;
+    let wakeMul = inFlight ? 1 : 0.75;
+    let glowMul = 1;
+    if (sentinelTint && sentinelVis) {
+      const waterVisT = this._waterVisibilityUnit();
+      layerMul = this._sentinelWaterVisLerp(sentinelVis, 'layerAlphaScale', waterVisT, 1)
+        * (this._sentinelWaterVisLerp(sentinelVis, 'bodyFillAlpha', waterVisT, 0.84) / 0.84);
+      wakeMul *= this._sentinelWaterVisLerp(sentinelVis, 'tailAlphaScale', waterVisT, 0.62) / 0.62;
+      glowMul = this._sentinelWaterVisLerp(sentinelVis, inFlight ? 'glowAlphaJitter' : 'glowAlphaStill', waterVisT, 0.5) / 0.54;
     }
 
-    const colorPhase = (Math.sin(t * 3.4 * d) + 1) / 2;
-    const perimeterTint = opts.perimeterTint === true;
-    const chargeTint = opts.chargeTint === true;
-    const pulseCycle = sentinelVis?.pulseAlphaCycle
-      || { min: sentinelVis?.pulseAlphaMin ?? 0.34, max: sentinelVis?.pulseAlphaMax ?? 0.62 };
-    const sentinelPulseAlpha = sentinelVis
-      ? pulseCycle.min + (pulseCycle.max - pulseCycle.min) * colorPhase
-      : null;
-    const sentinelColorSwing = sentinelVis?.colorPulseSwing ?? 0.55;
-    const waterVisT = this._waterVisibilityUnit();
-    const sentinelLayerVisMult = sentinelTint && sentinelVis
-      ? this._sentinelWaterVisLerp(sentinelVis, 'layerAlphaScale', waterVisT, 1)
-      : 1;
-    const sentinelBodyFillA = sentinelTint && sentinelVis
-      ? this._sentinelWaterVisLerp(sentinelVis, 'bodyFillAlpha', waterVisT, 0.84)
-      : null;
-    const sentinelTailScale = sentinelTint && sentinelVis
-      ? this._sentinelWaterVisLerp(sentinelVis, 'tailAlphaScale', waterVisT, 0.62)
-      : null;
-    const sentinelGlowJitter = sentinelTint && sentinelVis
-      ? this._sentinelWaterVisLerp(sentinelVis, 'glowAlphaJitter', waterVisT, 0.54)
-      : null;
-    const sentinelGlowStill = sentinelTint && sentinelVis
-      ? this._sentinelWaterVisLerp(sentinelVis, 'glowAlphaStill', waterVisT, 0.46)
-      : null;
-    const sentinelAuraOuter = sentinelTint && sentinelVis
-      ? this._sentinelWaterVisLerp(sentinelVis, 'organicAuraOuter', waterVisT, 0.14)
-      : null;
-    const sentinelAuraInner = sentinelTint && sentinelVis
-      ? this._sentinelWaterVisLerp(sentinelVis, 'organicAuraInner', waterVisT, 0.26)
-      : null;
-    let br;
-    let bg;
-    let bb;
-    if (perimeterTint) {
-      [br, bg, bb] = this._boostWaterBombSaturation(
-        20 + colorPhase * 40,
-        195 + colorPhase * 60,
-        255,
-        1.35,
-      );
-    } else if (sentinelTint) {
-      const c = colorPhase * sentinelColorSwing;
-      [br, bg, bb] = this._boostWaterBombSaturation(
-        200 + c * 45,
-        238 + c * 17,
-        145 + c * 95,
-      );
-    } else if (chargeTint) {
-      [br, bg, bb] = this._boostWaterBombSaturation(
-        55 + colorPhase * 45,
-        255,
-        70 + colorPhase * 50,
-      );
-    } else {
-      [br, bg, bb] = this._toneBomberWaterColor(
-        255,
-        35 + colorPhase * 55,
-        185 + colorPhase * 70,
-        1.35,
-      );
-    }
+    const ctx = this.ctx;
+    const base = ctx.globalAlpha;
 
-    if (hasTail) {
-      const tailIntensity = useJitter ? 1 : 0.95;
-      const tailAlphaScale = sentinelTint ? sentinelTailScale : 1;
-      this._drawWaterProjectileTail(drawX, drawY, r, travelAngle, br, bg, bb, tailIntensity * tailAlphaScale);
-    }
+    // Charged-water pulse under the orb keeps each family's colour identity alive.
+    const glow = waterGlowSprite(rgb);
+    const gs = r * (3.3 + 0.6 * colorPhase);
+    ctx.globalAlpha = base * layerMul * Math.min(1, (0.26 + 0.2 * colorPhase) * glowMul * (inFlight ? 1 : 0.8));
+    ctx.drawImage(glow, screenX - gs / 2, screenY - gs / 2, gs, gs);
+    ctx.globalAlpha = base * layerMul;
 
-    const bombColor = `rgb(${br}, ${bg}, ${bb})`;
-    const organic = !!CONFIG.ORGANIC_WATER_STREAMS;
+    drawWaterOrb(ctx, screenX, screenY, r, {
+      rgb,
+      angle: hasTail ? travelAngle : undefined,
+      t: tSec,
+      seed: idSalt * 7.3,
+      wake: hasTail ? wakeMul : 0,
+      beads: inFlight && hasTail,
+      wobble: inFlight ? d : d * 0.6,
+      groundY: opts.groundY,
+      height: opts.height,
+    });
 
-    if (organic) {
-      // Soft nebulous aura (additive) — cheap 1–2 fills, no per-frame radial gradients.
-      // Keeps the tower-tint identity while reading more like a wet glowing droplet.
-      const auraOuter = sentinelTint
-        ? (useJitter ? sentinelAuraOuter : sentinelAuraOuter * 0.85)
-        : (useJitter ? 0.16 : 0.12);
-      const auraInner = sentinelTint
-        ? (useJitter ? sentinelAuraInner : sentinelAuraInner * 0.85)
-        : (useJitter ? 0.28 : 0.22);
-      this.ctx.save();
-      const sentinelAdditiveThreshold = sentinelVis?.additiveAuraWaterVisibility ?? 0.55;
-      const sentinelUseAdditive = sentinelTint && waterVisT >= sentinelAdditiveThreshold;
-      this.ctx.globalCompositeOperation = sentinelUseAdditive || !sentinelTint ? 'lighter' : 'source-over';
-      const auraOuterA = auraOuter;
-      const auraInnerA = auraInner;
-      this.ctx.beginPath();
-      this.ctx.arc(drawX, drawY, r * 2.15, 0, 2 * Math.PI);
-      this.ctx.fillStyle = `rgba(${br}, ${bg}, ${bb}, ${auraOuterA})`;
-      this.ctx.fill();
-      this.ctx.beginPath();
-      this.ctx.arc(drawX, drawY, r * 1.55, 0, 2 * Math.PI);
-      this.ctx.fillStyle = `rgba(${br}, ${bg}, ${bb}, ${auraInnerA})`;
-      this.ctx.fill();
-      this.ctx.restore();
-    }
-
-    const glowA = perimeterTint
-      ? (useJitter ? 0.68 : 0.58)
-      : sentinelTint
-      ? (useJitter ? sentinelGlowJitter : sentinelGlowStill)
-      : chargeTint
-      ? (useJitter ? 0.68 : 0.58)
-      : (useJitter ? 0.78 : 0.68);
-    const glowFillA = organic ? glowA * 0.72 : glowA;
-    this.ctx.beginPath();
-    this.ctx.arc(drawX, drawY, r * (organic ? 1.28 : 1.42), 0, 2 * Math.PI);
-    this.ctx.fillStyle = `rgba(${br}, ${bg}, ${bb}, ${glowFillA})`;
-    this.ctx.fill();
-
-    this.ctx.beginPath();
-    this.ctx.arc(drawX, drawY, r * (organic ? 0.92 : 1), 0, 2 * Math.PI);
-    if (sentinelTint) {
-      this.ctx.fillStyle = `rgba(${br}, ${bg}, ${bb}, ${sentinelBodyFillA})`;
-    } else {
-      this.ctx.fillStyle = bombColor;
-    }
-    this.ctx.fill();
-
-    this.ctx.beginPath();
-    this.ctx.arc(drawX, drawY, r * (organic ? 0.32 : 0.38), 0, 2 * Math.PI);
-    if (perimeterTint) {
-      const [ir, ig, ib] = this._boostWaterBombSaturation(130 + colorPhase * 90, 235 + colorPhase * 20, 255, 1.35);
-      this.ctx.fillStyle = `rgba(${ir}, ${ig}, ${ib}, ${0.54 + 0.32 * colorPhase})`;
-    } else if (sentinelTint) {
-      const [ir, ig, ib] = this._boostWaterBombSaturation(215, 255, 185 + colorPhase * sentinelColorSwing * 55);
-      const coreCycle = sentinelVis?.coreAlphaCycle
-        || { min: sentinelVis?.coreAlphaMin ?? 0.34, max: sentinelVis?.coreAlphaMax ?? 0.58 };
-      const coreA = (coreCycle.min + (coreCycle.max - coreCycle.min) * colorPhase) * sentinelLayerVisMult;
-      this.ctx.fillStyle = `rgba(${ir}, ${ig}, ${ib}, ${coreA})`;
-    } else if (chargeTint) {
-      const [ir, ig, ib] = this._boostWaterBombSaturation(190 + colorPhase * 65, 255, 130 + colorPhase * 60);
-      this.ctx.fillStyle = `rgba(${ir}, ${ig}, ${ib}, ${0.52 + 0.34 * colorPhase})`;
-    } else {
-      const [ir, ig, ib] = this._toneBomberWaterColor(
-        255,
-        130 + colorPhase * 80,
-        220 + colorPhase * 35,
-        1.35,
-        BOMBER_WATER_CORE_BRIGHTNESS_LIFT,
-      );
-      this.ctx.fillStyle = `rgba(${ir}, ${ig}, ${ib}, ${0.58 + 0.34 * colorPhase})`;
-    }
-    this.ctx.fill();
-
-    const rimR = r * ((organic ? 1.08 : 1.18) + d * 0.07 * Math.sin(t * 2.1 * d));
-    this.ctx.beginPath();
-    this.ctx.arc(drawX, drawY, rimR, 0, 2 * Math.PI);
-    if (perimeterTint) {
-      const [rr, rg, rb] = this._boostWaterBombSaturation(50, 205, 255, 1.35);
-      this.ctx.strokeStyle = `rgba(${rr}, ${rg}, ${rb}, ${0.86 + 0.12 * useJitter})`;
-    } else if (sentinelTint) {
-      const [rr, rg, rb] = this._boostWaterBombSaturation(185, 255, 175);
-      const rimA = (sentinelPulseAlpha ?? 0.5)
-        * (0.88 + 0.12 * (useJitter ? 1 : 0.85))
-        * sentinelLayerVisMult;
-      this.ctx.strokeStyle = `rgba(${rr}, ${rg}, ${rb}, ${rimA})`;
-    } else if (chargeTint) {
-      const [rr, rg, rb] = this._boostWaterBombSaturation(85, 255, 95);
-      this.ctx.strokeStyle = `rgba(${rr}, ${rg}, ${rb}, ${0.84 + 0.14 * useJitter})`;
-    } else {
-      const [rr, rg, rb] = this._toneBomberWaterColor(255, 75, 210, 1.35);
-      this.ctx.strokeStyle = `rgba(${rr}, ${rg}, ${rb}, ${0.9 + 0.12 * useJitter})`;
-    }
-    this.ctx.lineWidth = Math.max(0.9, (organic ? 2.1 : 2.5) * sizeScale);
-    this.ctx.stroke();
-
-    this.ctx.beginPath();
-    this.ctx.arc(drawX, drawY, r * (organic ? 0.62 : 0.72), 0, 2 * Math.PI);
-    if (perimeterTint) {
-      const [er, eg, eb] = this._boostWaterBombSaturation(30, 175, 255, 1.35);
-      this.ctx.strokeStyle = `rgba(${er}, ${eg}, ${eb}, ${0.5 + d * 0.26 * Math.sin(t * 3 * d)})`;
-    } else if (sentinelTint) {
-      const [er, eg, eb] = this._boostWaterBombSaturation(170, 250, 190);
-      const edgeMin = pulseCycle.min;
-      const edgeSpan = (pulseCycle.max - edgeMin) * 0.42;
-      const edgeA = (edgeMin * 0.92 + d * edgeSpan * Math.sin(t * 3 * d)) * sentinelLayerVisMult;
-      this.ctx.strokeStyle = `rgba(${er}, ${eg}, ${eb}, ${edgeA})`;
-    } else if (chargeTint) {
-      const [er, eg, eb] = this._boostWaterBombSaturation(55, 245, 65);
-      this.ctx.strokeStyle = `rgba(${er}, ${eg}, ${eb}, ${0.48 + d * 0.26 * Math.sin(t * 3 * d)})`;
-    } else {
-      const [er, eg, eb] = this._toneBomberWaterColor(255, 45, 185, 1.35);
-      this.ctx.strokeStyle = `rgba(${er}, ${eg}, ${eb}, ${0.54 + d * 0.28 * Math.sin(t * 3 * d)})`;
-    }
-    this.ctx.lineWidth = Math.max(0.55, 1.25 * sizeScale);
-    this.ctx.stroke();
+    ctx.globalAlpha = base;
   }
 
   /**
@@ -16152,17 +15914,25 @@ export class Renderer {
         const screenY = y + this.offsetY;
         const { x: startX, y: startY } = axialToPixel(bomb.startQ, bomb.startR);
         const { x: targetX, y: targetY } = axialToPixel(bomb.targetQ, bomb.targetR);
-        const travelAngle = Math.atan2(targetY - startY, targetX - startX);
         const idSalt = (bomb.id?.length || 0) * 0.31;
         const impactLevel = Math.floor(bomb.impactLevel || bomb.powerLevel || 3);
         const isPerimeter = bomb.isPerimeter === true;
         const isSentinelBomb = bomb.isSentinel === true;
+        // Lob arc is purely visual: the bomb still lands on its target hex at progress 1.
+        const fdx = targetX - startX;
+        const fdy = targetY - startY;
+        const flightLen = Math.hypot(fdx, fdy);
+        const arcScale = isPerimeter ? 0.45 : bomb.isCharge ? 0.6 : 1;
+        const arcH = Math.min(36, Math.max(10, flightLen * 0.22)) * arcScale;
+        const prog = Math.max(0, Math.min(1, Number(bomb.progress) || 0));
+        const lift = arcH * 4 * prog * (1 - prog);
+        const travelAngle = Math.atan2(fdy - arcH * 4 * (1 - 2 * prog), fdx);
         let projectileAlpha = projectileBoost * (isPerimeter ? 1 : bombDim);
         if (isSentinelBomb) {
           projectileAlpha *= this.getSentinelProjectileVisibilityAlphaScale();
         }
         this.ctx.globalAlpha = parentAlpha * projectileAlpha;
-        this._drawBomberWaterProjectile(screenX, screenY, {
+        this._drawBomberWaterProjectile(screenX, screenY - lift, {
           idSalt,
           impactLevel,
           jitter: true,
@@ -16171,6 +15941,8 @@ export class Renderer {
           perimeterTint: isPerimeter,
           chargeTint: bomb.isCharge === true,
           travelAngle,
+          groundY: screenY,
+          height: lift,
         });
       });
     }
@@ -16196,6 +15968,13 @@ export class Renderer {
    * @param {string} towerId - Tower ID
    */
   cleanupTowerParticles(towerId) {
+    const drops = this.rainDrops;
+    for (let i = drops.length - 1; i >= 0; i--) {
+      if (drops[i].towerId !== towerId) continue;
+      this.rainDropPool.push(drops[i]);
+      drops[i] = drops[drops.length - 1];
+      drops.pop();
+    }
     // Clean up Canvas 2D particles
     const particles = this.waterParticles.get(towerId);
     if (particles) {
@@ -19810,9 +19589,17 @@ export class Renderer {
    * @returns {{ canvas: HTMLCanvasElement, refRadius: number, halfSize: number, size: number }}
    */
   _getWaterParticleSprite(colorBase, variant = 'default') {
-    const cacheKey = variant === 'soft' ? `${colorBase}|soft` : colorBase;
+    const cacheKey = variant === 'default' ? colorBase : `${colorBase}|${variant}`;
     let entry = this._waterParticleSpriteCache.get(cacheKey);
     if (entry) return entry;
+
+    if (variant === 'bead') {
+      const m = typeof colorBase === 'string' ? colorBase.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i) : null;
+      entry = beadSprite(m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [100, 200, 255]);
+      _evictOldestSprite(this._waterParticleSpriteCache, this._waterParticleSpriteCacheMax);
+      this._waterParticleSpriteCache.set(cacheKey, entry);
+      return entry;
+    }
 
     const REF_RADIUS = 16;
     // Soft aura extends a bit further; still modest — overdraw is dominated by live size,
@@ -19889,7 +19676,10 @@ export class Renderer {
    */
   drawAllWaterParticles() {
     if (CONFIG.DISABLE_ALL_WATER_EFFECTS) return; // Diagnostic: skip drawing any water particles
-    if (this.waterParticles.size === 0) return;
+    if (this.waterParticles.size === 0) {
+      this.drawRainDrops();
+      return;
+    }
 
     // Viewport culling bounds (margin keeps fade-in/out smooth). ctx is in CSS-pixel
     // space (scaled by DPR), so we cull against CSS dims — using device-pixel
@@ -19971,7 +19761,8 @@ export class Renderer {
         // Neighboring particles often alternate colors, so a "same as last" shortcut misses;
         // each particle remembers its own sprite instead.
         const colorBase = particle.cachedColorBase || 'rgba(100, 200, 255, ';
-        const variant = particle.spriteVariant === 'soft' ? 'soft' : 'default';
+        const sv = particle.spriteVariant;
+        const variant = sv === 'soft' || sv === 'bead' ? sv : 'default';
         let sprite = particle.spriteEntry;
         if (!sprite || particle.spriteEntryBase !== colorBase || particle.spriteEntryVariant !== variant) {
           sprite = this._getWaterParticleSprite(colorBase, variant);
@@ -19999,6 +19790,7 @@ export class Renderer {
 
     if (layer) layer.end(ctx);
     this.ctx.restore();
+    this.drawRainDrops();
   }
 
   /**
@@ -20304,8 +20096,7 @@ export class Renderer {
         
         // Draw turret sprite
         if (turretSprite && turretSprite.complete && turretSprite.naturalWidth > 0 && turretSprite.naturalHeight > 0) {
-          this.ctx.save();
-          this.ctx.translate(screenX, screenY);
+          const ctx = this.ctx;
           // Hub sits slightly low/right in the art vs the pad; nudge in screen space
           // so the turret centers on the base at any facing.
           const turretNudgeX = 0;
@@ -20315,17 +20106,21 @@ export class Renderer {
             tower.type === CONFIG.TOWER_TYPE_PULSING
               ? -2
               : -1;
-          this.ctx.translate(turretNudgeX, turretNudgeY);
-          
+
           // Check if tower is rotatable (jet, spread, bomber) or non-rotatable (rain, pulsing)
           const isRotatable = tower.type === CONFIG.TOWER_TYPE_JET || tower.type === CONFIG.TOWER_TYPE_SPREAD || tower.type === CONFIG.TOWER_TYPE_BOMBER || tower.type === CONFIG.TOWER_TYPE_CHARGE;
-          
+
           let turretHeightMultiplier = this.getTowerTurretHeightMultiplier(tower.type, rangeLevel);
-          
+
+          // Screen-space facing for aimed turrets (null for spinners), forward shift, rotation.
+          let aim = null;
+          let shiftX = 0;
+          let shiftY = 0;
+          let rotation;
           if (isRotatable) {
             // Rotatable towers: rotate turret with shift forward (angle eases; gameplay facing is instant)
             const angle = this._getRotatableTurretVisualAngle(tower);
-            
+
             // Shift turret forward in the direction the tower is facing (before rotation)
             // Jet range level 2: 18px (15px + 3px more)
             // Spread towers: 10px (15px - 5px left: 3px + 2px)
@@ -20353,32 +20148,47 @@ export class Renderer {
               offsetDistance = getChargeTurretOffsetPx(rangeLevel);
             }
             offsetDistance *= CONFIG.MAP_TOWER_SPRITE_SCALE ?? 1;
-            const offsetX = Math.cos(angle) * offsetDistance;
-            const offsetY = Math.sin(angle) * offsetDistance;
-            this.ctx.translate(offsetX, offsetY);
-            
+            shiftX = Math.cos(angle) * offsetDistance;
+            shiftY = Math.sin(angle) * offsetDistance;
+            aim = angle;
             // Rotate 90 degrees counter-clockwise (add π/2) to align turret sprite with direction
-            this.ctx.rotate(angle + Math.PI / 2);
+            rotation = angle + Math.PI / 2;
+          } else if (tower.type === CONFIG.TOWER_TYPE_PERIMETER) {
+            // Aim turret at current ring target; shift forward so pivot sits at cannon base.
+            const aimAngle = towerSystem.getPerimeterTurretAngleRadians(tower);
+            const offsetDistance = getPerimeterTurretOffsetPx(rangeLevel) * (CONFIG.MAP_TOWER_SPRITE_SCALE ?? 1);
+            shiftX = Math.cos(aimAngle) * offsetDistance;
+            shiftY = Math.sin(aimAngle) * offsetDistance;
+            aim = aimAngle;
+            rotation = aimAngle + Math.PI / 2;
           } else {
-            if (tower.type === CONFIG.TOWER_TYPE_PERIMETER) {
-              // Aim turret at current ring target; shift forward so pivot sits at cannon base.
-              const aimAngle = towerSystem.getPerimeterTurretAngleRadians(tower);
-              const offsetDistance = getPerimeterTurretOffsetPx(rangeLevel) * (CONFIG.MAP_TOWER_SPRITE_SCALE ?? 1);
-              const offsetX = Math.cos(aimAngle) * offsetDistance;
-              const offsetY = Math.sin(aimAngle) * offsetDistance;
-              this.ctx.translate(offsetX, offsetY);
-              this.ctx.rotate(aimAngle + Math.PI / 2);
-            } else {
-              // Rain, pulsing, sentinel: slow continuous rotation (no translation, centered over base)
-              // Rotate slowly: 1 full rotation every 8 seconds (2π / 8 = 0.785 radians per second)
-              const rotationSpeed = 0.785; // radians per second
-              const rotationAngle = this.turretRotationTime * rotationSpeed;
-              this.ctx.rotate(rotationAngle);
+            // Rain, pulsing, sentinel: slow continuous rotation (no translation, centered over base)
+            // Rotate slowly: 1 full rotation every 8 seconds (2π / 8 = 0.785 radians per second)
+            const rotationSpeed = 0.785; // radians per second
+            rotation = this.turretRotationTime * rotationSpeed;
+          }
+
+          // Firing feedback (visual only): aimed bomb turrets kick back, spinners pop.
+          const motion = this._mapPolishMotion();
+          const sinceShot = tower.lastBombFiredAt ? Date.now() - tower.lastBombFiredAt : -1;
+          const kick = motion ? recoilAt(sinceShot) : 0;
+          let pop = 1;
+          if (aim !== null && kick > 0) {
+            shiftX -= Math.cos(aim) * 3.4 * kick;
+            shiftY -= Math.sin(aim) * 3.4 * kick;
+          } else if (tower.type === CONFIG.TOWER_TYPE_SENTINEL && kick > 0) {
+            pop = 1 + 0.07 * kick;
+          } else if (tower.type === CONFIG.TOWER_TYPE_PULSING && motion) {
+            const at = this._pulsePopAt?.get(tower.id);
+            const since = at ? performance.now() - at : -1;
+            if (since >= 0 && since < 260) {
+              const k = since / 260;
+              pop = 1 + 0.1 * Math.sin(Math.min(1, k * 1.6) * Math.PI) * (1 - k);
             }
           }
 
           turretHeightMultiplier *= CONFIG.MAP_TOWER_SPRITE_SCALE ?? 1;
-          
+
           // Turret size: preserve sprite aspect ratio. Rotatable towers rotate 90° so draw
           // width maps to on-screen height and draw height to on-screen width.
           const aspectRatio = turretSprite.naturalWidth / turretSprite.naturalHeight;
@@ -20413,6 +20223,28 @@ export class Renderer {
             drawX -= vis.dx * (turretWidth / turretSprite.naturalWidth);
             drawY -= vis.dy * (turretHeight / turretSprite.naturalHeight);
           }
+
+          const applyTurretTransform = (ox, oy) => {
+            ctx.translate(screenX + turretNudgeX + shiftX + ox, screenY + turretNudgeY + shiftY + oy);
+            ctx.rotate(rotation);
+            if (pop !== 1) ctx.scale(pop, pop);
+          };
+
+          // Drop shadow from the turret's own silhouette: lifts it off the pad.
+          const smooth = this.getSmoothScaledTowerSprite(turretSprite, turretWidth, turretHeight, turretBrightness);
+          if (smooth) {
+            const lift = origin.pickedUp ? 2.2 : 1;
+            ctx.save();
+            applyTurretTransform(2.4 * lift, 4.2 * lift);
+            ctx.globalAlpha *= origin.pickedUp ? 0.28 : 0.4;
+            ctx.imageSmoothingEnabled = true;
+            ctx.drawImage(silhouetteOf(smooth), drawX, drawY, turretWidth, turretHeight);
+            ctx.restore();
+          }
+
+          const blessedTurret = this._isTowerBlessedThisFrame(tower);
+          ctx.save();
+          applyTurretTransform(0, 0);
           this._beginTowerBlessingHolo(tower, this._blessingTargetsCache, 'turret');
           this._drawSmoothTowerSprite(
             turretSprite,
@@ -20423,8 +20255,28 @@ export class Renderer {
             turretBrightness
           );
           this._endTowerBlessingHolo();
+          if (smooth && motion && !blessedTurret && !origin.pickedUp) {
+            const u = sheenPhase(performance.now() / 1000, heroBlessingPhaseFromSeed(tower.id || `${tower.q},${tower.r}`));
+            if (u >= 0) drawSpriteSheen(ctx, smooth, drawX, drawY, turretWidth, turretHeight, u);
+          }
+          ctx.restore();
 
-          this.ctx.restore();
+          if (
+            aim !== null &&
+            kick > 0 &&
+            (tower.type === CONFIG.TOWER_TYPE_BOMBER ||
+              tower.type === CONFIG.TOWER_TYPE_CHARGE ||
+              tower.type === CONFIG.TOWER_TYPE_PERIMETER)
+          ) {
+            const reach = turretHeight * 0.5 - 1;
+            const mx = screenX + turretNudgeX + shiftX + Math.cos(aim) * reach;
+            const my = screenY + turretNudgeY + shiftY + Math.sin(aim) * reach;
+            const kind = tower.type === CONFIG.TOWER_TYPE_PERIMETER ? 'perimeter' : tower.type === CONFIG.TOWER_TYPE_CHARGE ? 'charge' : 'bomber';
+            ctx.save();
+            ctx.globalAlpha *= this.getWaterVisualAlphaScale();
+            drawMuzzleSplash(ctx, mx, my, aim, 32 * (CONFIG.MAP_TOWER_SPRITE_SCALE ?? 1), this._bombOrbRgb(kind), kick);
+            ctx.restore();
+          }
         }
         if (this._isTowerBlessedThisFrame(tower)) {
           drawBlessingCrown(
@@ -23831,6 +23683,93 @@ export class Renderer {
    * Pattern mirrors vault/dungeon smoulder sparks: credit spawn, pool, additive draw.
    */
 
+  /**
+   * Rain drops: fall to their landing point, then ripple + tiny splash.
+   * @param {number} deltaTime
+   */
+  updateRainDrops(deltaTime) {
+    const drops = this.rainDrops;
+    if (!drops.length) return;
+    if (CONFIG.DISABLE_ALL_WATER_EFFECTS || !CONFIG.USE_WATER_PARTICLES) {
+      for (let i = 0; i < drops.length; i++) this.rainDropPool.push(drops[i]);
+      drops.length = 0;
+      return;
+    }
+    const dt = Math.max(0, Math.min(0.05, Number(deltaTime) || 0));
+    for (let i = drops.length - 1; i >= 0; i--) {
+      const d = drops[i];
+      if (d.splash < 0) {
+        d.z -= d.vz * dt;
+        if (d.z <= 0) {
+          d.z = 0;
+          d.splash = 0;
+        }
+        continue;
+      }
+      d.splash += dt / 0.36;
+      if (d.splash >= 1) {
+        this.rainDropPool.push(d);
+        drops[i] = drops[drops.length - 1];
+        drops.pop();
+      }
+    }
+  }
+
+  /** Draw rain drops (called at the end of drawAllWaterParticles, same layer). */
+  drawRainDrops() {
+    const drops = this.rainDrops;
+    if (!drops.length || CONFIG.DISABLE_ALL_WATER_EFFECTS) return;
+    const ctx = this.ctx;
+    const vis = ctx.globalAlpha * this.getWaterVisualAlphaScale();
+    if (vis <= 0.01) return;
+    const RAIN = [120, 196, 255];
+    const FOAM = [190, 232, 255];
+    const streak = streakSprite(RAIN);
+    const ring = ringSprite(FOAM);
+    const bead = beadSprite(FOAM);
+    const bk = bead.size / bead.refRadius;
+    const splashBeads = !this.isSimplifiedWaterVisualsEnabled() && drops.length < 500;
+    // Slight wind slant; streak sprite points +x, so rotate to fall down-left.
+    const fallAng = Math.PI / 2 + 0.16;
+    const fc = Math.cos(fallAng);
+    const fs = Math.sin(fallAng);
+    const hexCache = this._particleHexScreenCache;
+    hexCache.clear();
+    this._beginSpriteBatch('source-over');
+    for (let i = 0; i < drops.length; i++) {
+      const d = drops[i];
+      const base = this._hexScreenCached(d.hexQ, d.hexR, hexCache);
+      const gx = base.x + d.gx;
+      const gy = base.y + d.gy;
+      if (!this.isHexInViewport(gx, gy)) continue;
+      if (d.splash < 0) {
+        const L = 13 * d.size;
+        const W = 3.2 * d.size;
+        // Head at the drop position, tail trailing back up the fall line.
+        const hx = gx - fc * d.z;
+        const hy = gy - fs * d.z;
+        const a = vis * 0.8 * Math.min(1, (110 - d.z) / 30 + 0.35);
+        this._batchSpriteRot(streak, hx, hy, fc, fs, -L, -W / 2, L, W, Math.min(1, a));
+        continue;
+      }
+      const u = d.splash;
+      const fade = 1 - u;
+      const rr = (2.5 + u * 9) * d.size;
+      this._batchSprite(ring, gx - rr, gy - rr * 0.5, rr * 2, rr, vis * fade * 0.75);
+      if (splashBeads && u < 0.7) {
+        const v = u / 0.7;
+        const hop = 4 * v * (1 - v) * 6 * d.size;
+        const bs = 1.1 * d.size * bk;
+        const spread = (2 + v * 6) * d.size;
+        const ba = vis * (1 - v) * 0.9;
+        const c = Math.cos(d.seed);
+        this._batchSprite(bead.canvas, gx - spread * c - bs / 2, gy - hop - bs / 2, bs, bs, ba);
+        this._batchSprite(bead.canvas, gx + spread * (0.6 + 0.4 * c) - bs / 2, gy - hop * 0.8 - bs / 2, bs * 0.8, bs * 0.8, ba);
+      }
+    }
+    this._endSpriteBatch();
+  }
+
   _acquireJetMist() {
     const p = this.jetMistPool.pop();
     return p || {};
@@ -24071,9 +24010,9 @@ export class Renderer {
       // Base rates; power levels thicken the jet visually a bit.
       // Organic: more soft mist / fewer shear flecks (nebulous aura without extra particles).
       const powerBoost = 1 + (seg.power - 1) * 0.18;
-      const mistRate = (organic ? 22 : 14) * seg.rateScale * powerBoost;
-      const fleckRate = (organic ? 12 : 22) * seg.rateScale * powerBoost;
-      const glintRate = (organic ? 8 : 6) * seg.rateScale * powerBoost;
+      const mistRate = (organic ? 7 : 14) * seg.rateScale * powerBoost;
+      const fleckRate = (organic ? 16 : 22) * seg.rateScale * powerBoost;
+      const glintRate = (organic ? 4 : 6) * seg.rateScale * powerBoost;
       const totalRate = mistRate + fleckRate + glintRate;
 
       let credit = this._jetMistSpawnAcc.get(seg.id) || 0;
@@ -24197,7 +24136,7 @@ export class Renderer {
     const ctx = this.ctx;
     const wVis = this.getWaterVisualAlphaScale() * this.getJetStreamVisibilityLift();
     const organic = !!CONFIG.ORGANIC_WATER_STREAMS;
-    const mistAlphaPeak = organic ? 0.38 : 0.28;
+    const mistAlphaPeak = organic ? 0.2 : 0.28;
     const hexCache = this._particleHexScreenCache;
     hexCache.clear();
 
