@@ -6572,7 +6572,7 @@ export class Renderer {
         default: densityDivisor = 50; break;
     }
     // Organic: the stream rope carries the body, so droplets only texture it
-    if (organic) densityDivisor *= 1.5;
+    if (organic) densityDivisor *= 2.1;
     
     const baseParticleCount = Math.floor(distance / densityDivisor);
       // Stream floor keeps spray particles coming under global budget pressure

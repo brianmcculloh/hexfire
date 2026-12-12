@@ -1,9 +1,9 @@
 /**
  * Tower water, painted once and stamped per frame.
  *
- * Streams (jet / spread): a tapered liquid rope along the gameplay axis. Deep-blue Fresnel
- * edges, a bright core, streaks that race toward the tip, running glints on the lit side, a
- * pressure flare at the nozzle and a spray plume where the jet breaks up.
+ * Streams (jet / spread): a translucent tapered rope along the gameplay axis inside a churning
+ * mist sleeve. Turbulent edges shed droplets, aerated streaks race toward the tip, a pressure
+ * flare sits at the nozzle and the rope pinches off into drops where the jet breaks up.
  *
  * Projectiles (bomber / sentinel / perimeter / charge): glossy liquid orbs that wobble in
  * flight, trail beads, and arc above a ground shadow.
@@ -94,15 +94,15 @@ function bodyGradient(ctx) {
   let grad = bodyGradients.get(ctx);
   if (grad) return grad;
   grad = ctx.createLinearGradient(0, -1, 0, 1);
-  grad.addColorStop(0, rgba(...shade(STREAM_DEEP, 0.8), 0.98));
-  grad.addColorStop(0.1, rgba(...STREAM_DEEP, 0.95));
-  grad.addColorStop(0.24, rgba(...STREAM_MID, 0.88));
-  grad.addColorStop(0.36, rgba(...lift(STREAM_MID, 0.6), 0.9));
-  grad.addColorStop(0.42, rgba(...STREAM_HOT, 0.96));
-  grad.addColorStop(0.5, rgba(...lift(STREAM_MID, 0.45), 0.86));
-  grad.addColorStop(0.72, rgba(...STREAM_MID, 0.8));
-  grad.addColorStop(0.9, rgba(...STREAM_DEEP, 0.92));
-  grad.addColorStop(1, rgba(...shade(STREAM_DEEP, 0.62), 0.98));
+  grad.addColorStop(0, rgba(...lift(STREAM_DEEP, 0.15), 0.55));
+  grad.addColorStop(0.1, rgba(...STREAM_DEEP, 0.78));
+  grad.addColorStop(0.26, rgba(...STREAM_MID, 0.74));
+  grad.addColorStop(0.38, rgba(...lift(STREAM_MID, 0.5), 0.8));
+  grad.addColorStop(0.46, rgba(...lift(STREAM_MID, 0.7), 0.82));
+  grad.addColorStop(0.56, rgba(...lift(STREAM_MID, 0.35), 0.72));
+  grad.addColorStop(0.74, rgba(...STREAM_MID, 0.66));
+  grad.addColorStop(0.9, rgba(...STREAM_DEEP, 0.74));
+  grad.addColorStop(1, rgba(...shade(STREAM_DEEP, 0.75), 0.5));
   bodyGradients.set(ctx, grad);
   return grad;
 }
@@ -133,6 +133,51 @@ function flowSprite() {
       }
     }
   });
+}
+
+const MIST_W = 256;
+const MIST_H = 64;
+/**
+ * Aerated sleeve tile, seamless along x: overlapping soft puffs, densest near the rope edges
+ * and thinning outward, so the jet reads as churning water rather than a hard bar.
+ */
+function mistSprite() {
+  return sprite('streamMist', MIST_W, MIST_H, (g, w, h) => {
+    for (let i = 0; i < 90; i++) {
+      // Two bands hugging the edges (y≈0.3 / 0.7), plus a few strays further out.
+      const side = h01(i * 5 + 1) < 0.5 ? -1 : 1;
+      const spread = Math.pow(h01(i * 5 + 2), 1.6);
+      const y = h * (0.5 + side * (0.12 + spread * 0.3));
+      const x = h01(i * 5 + 3) * w;
+      const r = h * (0.08 + h01(i * 5 + 4) * 0.13) * (1 - spread * 0.35);
+      const a = (0.16 + h01(i * 7 + 9) * 0.26) * (1 - spread * 0.55);
+      const c = h01(i * 11) < 0.5 ? [215, 240, 255] : [150, 210, 255];
+      for (const ox of [x, x - w, x + w]) {
+        const grad = g.createRadialGradient(ox, y, 0, ox, y, r);
+        grad.addColorStop(0, rgba(...c, a));
+        grad.addColorStop(0.55, rgba(...c, a * 0.45));
+        grad.addColorStop(1, rgba(...c, 0));
+        g.fillStyle = grad;
+        g.fillRect(ox - r, y - r, r * 2, r * 2);
+      }
+    }
+  });
+}
+
+/** Stamp a seamless tile along the rope, one segment per tile so it follows the taper. */
+function stampAlong(ctx, img, iw, ih, len, half, tile, scroll, heightK, yOff) {
+  const segs = Math.ceil((len + scroll) / tile) + 1;
+  for (let s = 0; s < segs; s++) {
+    const x0 = s * tile - scroll;
+    const xa = Math.max(0, x0);
+    const xb = Math.min(len, x0 + tile);
+    if (xb <= xa) continue;
+    const um = ((xa + xb) * 0.5) / len;
+    const hh = half * (0.42 + 0.58 * Math.pow(um, 0.7)) * endTaper(um) * heightK;
+    const srcX = ((xa - x0) / tile) * iw;
+    const srcW = ((xb - xa) / tile) * iw;
+    ctx.drawImage(img, srcX, 0, Math.max(1, srcW), ih, xa, yOff - hh, xb - xa, hh * 2);
+  }
 }
 
 /** Soft halo strip stretched along a stream: gaussian across, faded at both ends. */
@@ -241,13 +286,21 @@ export function drawWaterStream(ctx, sx, sy, ex, ey, o) {
     const u = i / n;
     const x = len * u;
     const base = half * (0.42 + 0.58 * Math.pow(u, 0.7)) * endTaper(u);
-    const wob = motion ? 0.1 + 0.05 * u : 0;
+    const wob = motion ? 0.11 + 0.07 * u : 0;
     topX[i] = x;
-    topY[i] = -base * (1 + wob * Math.sin(x * k1 - t * 15 + seed));
-    botY[i] = base * (1 + wob * Math.sin(x * k2 - t * 12.5 + seed * 1.7));
+    topY[i] = -base * (1 + wob * (Math.sin(x * k1 - t * 15 + seed) + 0.45 * Math.sin(x * 0.31 - t * 27 + seed * 2.1)));
+    botY[i] = base * (1 + wob * (Math.sin(x * k2 - t * 12.5 + seed * 1.7) + 0.45 * Math.sin(x * 0.27 - t * 24 + seed * 0.6)));
   }
   const tipR = (botY[n] - topY[n]) * 0.5;
   const tipC = (botY[n] + topY[n]) * 0.5;
+
+  if (!o.simple) {
+    // Churning sleeve drifting downstream slower than the water inside it.
+    const mist = mistSprite();
+    const tile = Math.max(120, half * 32);
+    ctx.globalAlpha = baseAlpha;
+    stampAlong(ctx, mist, MIST_W, MIST_H, len, half, tile, (t * 85 + seed * 40) % tile, 2.7, 0);
+  }
 
   // Body in normalised y so one cached gradient fits every width.
   ctx.save();
@@ -262,6 +315,30 @@ export function drawWaterStream(ctx, sx, sy, ex, ey, o) {
   ctx.fillStyle = bodyGradient(ctx);
   ctx.fill();
   ctx.restore();
+
+  if (!o.simple && motion) {
+    // Droplets peeling off both edges, drifting downstream and outward before fading.
+    const bead = beadSprite(STREAM_MID);
+    const tt = o.t || 0;
+    const shed = Math.min(9, Math.max(3, Math.round(len / 30)));
+    for (let i = 0; i < shed; i++) {
+      const hs = h01(i * 37 + ((seed * 311) | 0));
+      const life = frac(tt * (1.1 + hs * 0.8) + hs * 3.7);
+      const cyc = Math.floor(tt * (1.1 + hs * 0.8) + hs * 3.7);
+      const id = h01(((cyc * 13 + i * 101) ^ ((seed * 57) | 0)) | 0);
+      const u0 = 0.12 + id * 0.8;
+      const side = id < 0.5 ? -1 : 1;
+      const x = len * u0 + life * half * (3 + hs * 3);
+      if (x > len) continue;
+      const edge = half * (0.42 + 0.58 * Math.pow(u0, 0.7)) * endTaper(u0);
+      const y = side * (edge * 0.9 + life * half * (0.9 + id * 0.9));
+      const r = half * (0.2 + hs * 0.2) * (1 - life * 0.5);
+      const sz = (r / bead.refRadius) * bead.size;
+      ctx.globalAlpha = baseAlpha * Math.min(1, life * 5) * (1 - life) * 0.9;
+      ctx.drawImage(bead.canvas, x - sz / 2, y - sz / 2, sz, sz);
+    }
+    ctx.globalAlpha = baseAlpha;
+  }
 
   const tip = o.tip !== false;
   if (tip) {
@@ -295,35 +372,25 @@ export function drawWaterStream(ctx, sx, sy, ex, ey, o) {
   ctx.globalCompositeOperation = 'lighter';
   if (!o.simple) {
     const bw = half * 5;
+    ctx.globalAlpha = baseAlpha * 0.5;
     ctx.drawImage(bloomSprite(), 0, -bw / 2, len + half * 0.4, bw);
+    ctx.globalAlpha = baseAlpha;
   }
 
-  // Streaks racing downstream, one stamp per segment so they follow the taper.
+  // Aerated streaks racing downstream.
   const flow = flowSprite();
-  const tile = Math.max(70, half * 22);
-  const scroll = (t * 260) % tile;
-  const segs = Math.ceil((len + scroll) / tile) + 1;
+  const flowTile = Math.max(70, half * 22);
   ctx.globalAlpha = baseAlpha * 0.9;
-  for (let s = 0; s < segs; s++) {
-    const x0 = s * tile - scroll;
-    const xa = Math.max(0, x0);
-    const xb = Math.min(len, x0 + tile);
-    if (xb <= xa) continue;
-    const um = ((xa + xb) * 0.5) / len;
-    const hh = half * (0.42 + 0.58 * Math.pow(um, 0.7)) * 1.05;
-    const srcX = ((xa - x0) / tile) * FLOW_W;
-    const srcW = ((xb - xa) / tile) * FLOW_W;
-    ctx.drawImage(flow, srcX, 0, Math.max(1, srcW), FLOW_H, xa, -hh, xb - xa, hh * 2);
-  }
+  stampAlong(ctx, flow, FLOW_W, FLOW_H, len, half, flowTile, (t * 260) % flowTile, 1.05, 0);
   ctx.globalAlpha = baseAlpha;
 
   // Running glints on the lit side.
   ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(255,255,255,0.6)';
-  ctx.lineWidth = Math.max(0.7, half * 0.16);
-  const dashA = Math.max(4, half * 2.6);
-  const dashB = Math.max(6, half * 4.5);
-  ctx.setLineDash([dashA, dashB, dashA * 0.45, dashB * 0.8]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+  ctx.lineWidth = Math.max(0.7, half * 0.14);
+  const dashA = Math.max(3, half * 1.6);
+  const dashB = Math.max(6, half * 5.5);
+  ctx.setLineDash([dashA, dashB, dashA * 0.4, dashB * 0.6, dashA * 0.8, dashB * 1.3]);
   ctx.lineDashOffset = -t * 300;
   ctx.beginPath();
   ctx.moveTo(len * 0.06, -flip * half * 0.26);
@@ -677,6 +744,7 @@ export function splashGlow(rgb) {
 export function prewarmWaterFx() {
   shadowSprite();
   flowSprite();
+  mistSprite();
   fanSprite();
   glowSprite(STREAM_MID);
   beadSprite([100, 200, 255]);
