@@ -346,7 +346,10 @@ export function drawWaterStream(ctx, sx, sy, ex, ey, o) {
     // shrink away, instead of ending in a burst.
     const bead = beadSprite(STREAM_MID);
     const tt = o.t || 0;
-    const gap = half * 1.35;
+    const count0 = o.simple ? 3 : BREAKUP_DROPS;
+    // Short, thick jets (range 1, high power) would fling the trail far past the target hex.
+    const fullReach = half * 1.35 * count0 * (1 + count0 * 0.12);
+    const gap = half * 1.35 * Math.min(1, (len * 0.28) / fullReach);
     const cycle = motion ? tt * 5.5 + seed * 0.37 : 0.5;
     const phase = frac(cycle);
     const born = Math.floor(cycle);
