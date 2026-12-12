@@ -5488,8 +5488,10 @@ export class Renderer {
       d.hexR = hexCoord.r;
       d.gx = Math.cos(ang) * rad;
       d.gy = Math.sin(ang) * rad * 0.86;
-      d.z = 60 + Math.random() * 50;
-      d.vz = 420 + Math.random() * 160;
+      // Low start so streaks overlap at most about half a hex above the rain area.
+      d.z = 22 + Math.random() * 22;
+      d.z0 = d.z;
+      d.vz = 220 + Math.random() * 70;
       d.splash = -1;
       d.size = levelScale * (0.85 + Math.random() * 0.4);
       d.seed = Math.random() * 6.283;
@@ -23822,7 +23824,7 @@ export class Renderer {
         // Head at the drop position, tail trailing back up the fall line.
         const hx = gx - fc * d.z;
         const hy = gy - fs * d.z;
-        const a = vis * 1.45 * Math.min(1, (110 - d.z) / 30 + 0.45);
+        const a = vis * 1.45 * Math.min(1, (d.z0 - d.z) / 10 + 0.45);
         this._batchSpriteRot(streak, hx, hy, fc, fs, -L, -W / 2, L, W, Math.min(1, a));
         continue;
       }
