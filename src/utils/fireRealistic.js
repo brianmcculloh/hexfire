@@ -164,6 +164,7 @@ function buildRamp(rgb) {
     filled: new Uint8Array(FRAMES),
     filledCount: 0,
     pattern: null,
+    glow: null,
   };
 }
 
@@ -291,4 +292,44 @@ function fillRealistic(r, x, y, radius, animationKey, color, opacity, hotCoreAlp
   ctx.imageSmoothingEnabled = prevSmooth;
 }
 
+/** Soft radial light in the fire's mid-flame color, baked once per ramp. */
+function glowSprite(entry) {
+  if (entry.glow) return entry.glow;
+  const S = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const g = canvas.getContext('2d');
+  const o = 150 * 4;
+  const rgb = `${entry.lut[o]}, ${entry.lut[o + 1]}, ${entry.lut[o + 2]}`;
+  const grad = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  grad.addColorStop(0, `rgba(${rgb}, 1)`);
+  grad.addColorStop(0.45, `rgba(${rgb}, 0.8)`);
+  grad.addColorStop(0.75, `rgba(${rgb}, 0.32)`);
+  grad.addColorStop(1, `rgba(${rgb}, 0)`);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, S, S);
+  entry.glow = canvas;
+  return canvas;
+}
+
+/**
+ * Light spilling from a fire onto the ground around it. The renderer calls this for each
+ * burning hex / vortex before the fire fills, inside one 'lighter' pass.
+ * @param {number} strength - 0–1 (fill level × how exposed the hex is)
+ */
+function groundGlow(r, x, y, radius, color, strength, phase) {
+  const entry = colorEntry(r, color);
+  if (!entry) return;
+  const t = r.flashAnimationTime || 0;
+  const flicker = 0.8 + 0.13 * Math.sin(t * 6.3 + phase) + 0.07 * Math.sin(t * 14.7 + phase * 1.7);
+  const a = 0.75 * strength * flicker;
+  if (a < 0.01) return;
+  const d = radius * 3.5;
+  r.ctx.globalAlpha = Math.min(1, a);
+  r.ctx.drawImage(glowSprite(entry), x - d / 2, y - d / 2, d, d);
+}
+
+fillRealistic.groundGlow = groundGlow;
+fillRealistic.vortexFills = true;
 FIRE_STYLE_EXTRAS.realistic = fillRealistic;

@@ -300,8 +300,14 @@ const _TONGUE_LEAN = [-0.04, 0.03, 0.05];
  * Extra fire interior styles keyed by CONFIG.FIRE_VISUAL_STYLE name, registered by optional
  * modules (see fireStylesDev.js). Each value: (renderer, x, y, radius, animationKey, color,
  * opacity, hotCoreAlphaMult) => void, filling through the current path. Unknown → classic.
+ * Optional properties on the function: `vortexFills` (also used for vortex hex fills) and
+ * `groundGlow(renderer, x, y, radius, color, strength, phase)` (see _drawFireGroundGlow).
  */
 export const FIRE_STYLE_EXTRAS = {};
+
+/** Axial neighbor offsets, for the ground-glow exposure count. */
+const _GLOW_NEIGHBOR_DQ = [1, 1, 0, -1, -1, 0];
+const _GLOW_NEIGHBOR_DR = [0, -1, -1, 0, 1, 1];
 
 /** Three flame tongues on a shared bed; the inner (white-hot) set is narrower and shorter. */
 function _bakeFireTongueMask(c, inner) {
@@ -11572,6 +11578,7 @@ export class Renderer {
    */
   drawFires(gridSystem) {
     const burningHexes = gridSystem.getBurningHexes();
+    this._drawFireGroundGlow(burningHexes);
     if (burningHexes.length === 0) return;
 
     const fireInset = CONFIG.FIRE_HEX_INSET || 5;
@@ -11690,6 +11697,64 @@ export class Renderer {
       ctx.lineWidth = 2;
       ctx.stroke();
     }
+  }
+
+  /**
+   * Ground glow under fires and vortex fills, for styles that provide `groundGlow`. Drawn before
+   * the fills so it lights the ground (and sits under towers). Only hexes on the edge of a fire
+   * field glow, scaled by how many neighbors aren't burning, so big fields don't wash out.
+   * @param {Array<Object>} burningHexes
+   */
+  _drawFireGroundGlow(burningHexes) {
+    if (this.isSimplifiedFireVisualsEnabled()) return;
+    const extra = FIRE_STYLE_EXTRAS[this.fireVisualStyle || CONFIG.FIRE_VISUAL_STYLE];
+    const glow = extra && extra.groundGlow;
+    if (!glow) return;
+    const vortexes = this.gameState?.vortexSystem?.items;
+    if (burningHexes.length === 0 && !(vortexes && vortexes.size)) return;
+
+    const burning = this._fireGlowBurning || (this._fireGlowBurning = new Set());
+    burning.clear();
+    for (let i = 0; i < burningHexes.length; i++) {
+      burning.add((burningHexes[i].q + 4096) * 8192 + burningHexes[i].r + 4096);
+    }
+    const ctx = this.ctx;
+    const R = CONFIG.HEX_RADIUS;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.imageSmoothingEnabled = true;
+    for (let i = 0; i < burningHexes.length; i++) {
+      const hex = burningHexes[i];
+      if (hex.hasVortex) continue;
+      const key = (hex.q + 4096) * 8192 + hex.r + 4096;
+      let open = 0;
+      for (let d = 0; d < 6; d++) {
+        if (!burning.has(key + _GLOW_NEIGHBOR_DQ[d] * 8192 + _GLOW_NEIGHBOR_DR[d])) open++;
+      }
+      if (open === 0) continue;
+      const { x, y } = axialToPixel(hex.q, hex.r);
+      const sx = x + this.offsetX;
+      const sy = y + this.offsetY;
+      if (!this.isHexInViewport(sx, sy)) continue;
+      const max = hex.maxExtinguishTime || 0;
+      const level = max > 0 ? Math.min(1, Math.max(0, (hex.extinguishProgress || 0) / max)) : 1;
+      const color = this._fireFrameDisplayColor(hex.fireType);
+      glow(this, sx, sy, R, color, level * (0.35 + 0.65 * (open / 6)), hex.q * 2.17 + hex.r * 3.41);
+    }
+    if (vortexes) {
+      for (const item of vortexes.values()) {
+        if (!item.isActive) continue;
+        const { x, y } = axialToPixel(item.q, item.r);
+        const sx = x + this.offsetX;
+        const sy = y + this.offsetY;
+        if (!this.isHexInViewport(sx, sy)) continue;
+        const level = Math.max(1, Math.floor(Number(item.level) || 1));
+        const levelCfg = getVortexLevelConfig(level, { isFast: !!item.isFast }) || {};
+        const strength = 0.4 + 0.6 * this._vortexFillLevel(item);
+        glow(this, sx, sy, R, this._vortexFillColor(levelCfg), strength, item.q * 2.17 + item.r * 3.41);
+      }
+    }
+    ctx.restore();
   }
 
   /**
@@ -13043,10 +13108,12 @@ export class Renderer {
   /**
    * Interior of a burning hex, filled through the current path (organic hex or lick-cut polygon).
    * CONFIG.FIRE_VISUAL_STYLE picks the look; renderer.fireVisualStyle overrides it (console A/B).
-   * Vortex fills (no _fireLook) always keep the classic hot core.
+   * Vortex fills (no _fireLook) keep the classic hot core unless the style sets `vortexFills`.
    */
   _fillFireInterior(x, y, radius, animationKey, color, opacity, hotCoreAlphaMult) {
-    const style = this._fireLook ? (this.fireVisualStyle || CONFIG.FIRE_VISUAL_STYLE) : 'classic';
+    const name = this.fireVisualStyle || CONFIG.FIRE_VISUAL_STYLE;
+    const extra = FIRE_STYLE_EXTRAS[name];
+    const style = this._fireLook || (extra && extra.vortexFills) ? name : 'classic';
     if (style === 'tongues') this._fillFireTongues(x, y, radius, animationKey, color, opacity, hotCoreAlphaMult);
     else if (FIRE_STYLE_EXTRAS[style]) FIRE_STYLE_EXTRAS[style](this, x, y, radius, animationKey, color, opacity, hotCoreAlphaMult);
     else this._fillFireHotCore(x, y, radius, animationKey, color, opacity, hotCoreAlphaMult);
@@ -22404,6 +22471,19 @@ export class Renderer {
     };
   }
 
+  /** Vortex hex fill color for a level config (blackfyre levels animate like blackfyre fires). */
+  _vortexFillColor(levelCfg) {
+    return levelCfg.blackfyreVisuals === true
+      ? this._fireFrameDisplayColor(CONFIG.FIRE_TYPE_BLACKFYRE)
+      : (levelCfg.color || CONFIG.COLOR_FIRE_FLAME || '#FF8C00');
+  }
+
+  /** Vortex HP as a 0–1 hex fill level. */
+  _vortexFillLevel(item) {
+    const raw = (item.health || 0) / Math.max(1, item.maxHealth || 1);
+    return raw < 0 ? 0 : raw > 1 ? 1 : raw;
+  }
+
   /**
    * Draw vortexes: draining fire-style fill + icon overlay.
    * @param {import('../systems/vortexSystem.js').VortexSystem} vortexSystem
@@ -22436,12 +22516,8 @@ export class Renderer {
       const isFast = !!item.isFast;
       const levelCfg = getVortexLevelConfig(level, { isFast }) || {};
       const blackfyreVisuals = levelCfg.blackfyreVisuals === true;
-      const fillColor = blackfyreVisuals
-        ? getFireTypeDisplayColor(CONFIG.FIRE_TYPE_BLACKFYRE)
-        : (levelCfg.color || CONFIG.COLOR_FIRE_FLAME || '#FF8C00');
-      const maxHealth = Math.max(1, item.maxHealth || 1);
-      const rawFill = (item.health || 0) / maxHealth;
-      const fillLevel = rawFill < 0 ? 0 : rawFill > 1 ? 1 : rawFill;
+      const fillColor = this._vortexFillColor(levelCfg);
+      const fillLevel = this._vortexFillLevel(item);
 
       // Spin icon in place; fast variants use 2× rps from fastLevels config.
       const spinRps = Math.max(0, Number(levelCfg.spinRevolutionsPerSecond) || 0.35);
