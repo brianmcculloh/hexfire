@@ -306,6 +306,9 @@ const _TONGUE_LEAN = [-0.04, 0.03, 0.05];
 export const FIRE_STYLE_EXTRAS = {};
 
 /** Axial neighbor offsets, for the ground-glow exposure count. */
+// CSS px of board baked past each viewport edge (see _gridStaticCacheFitsOffset).
+const GRID_STATIC_CACHE_PAD = 256;
+
 const _GLOW_NEIGHBOR_DQ = [1, 1, 0, -1, -1, 0];
 const _GLOW_NEIGHBOR_DR = [0, -1, -1, 0, 1, 1];
 
@@ -1078,8 +1081,11 @@ export class Renderer {
     this._fxGlowSpriteCache?.clear?.();
     this._fireParticleSpriteCache?.clear?.();
     this._fireHotCoreSpriteCache?.clear?.();
+    this._solidHexSprites?.clear?.();
+    this._solidBarSprites?.clear?.();
     this.backgroundCache = null;
     this.gridStaticCache = null;
+    this._gridStaticCanvas = null;
     this.gridRenderCache = null;
   }
 
@@ -6006,6 +6012,7 @@ export class Renderer {
     const WARM = [255, 186, 96];
 
     ctx.save();
+    this._beginSpriteBatch('source-over');
 
     // Center splash pop — hex fill on the tower tile, then a soft white bloom
     for (let i = 0; i < this.pulseBurstFlashes.length; i++) {
@@ -6022,86 +6029,42 @@ export class Renderer {
       const radius = f.radius * (0.55 + (1 - t) * 0.9);
 
       if (f.hexFill) {
-        const hexVerts = getHexVertices(sx, sy);
-        ctx.globalAlpha = alpha * 0.4;
-        ctx.fillStyle = `rgba(${f.r},${f.g},${f.b},0.9)`;
-        ctx.beginPath();
-        ctx.moveTo(hexVerts[0].x, hexVerts[0].y);
-        for (let v = 1; v < hexVerts.length; v++) {
-          ctx.lineTo(hexVerts[v].x, hexVerts[v].y);
-        }
-        ctx.closePath();
-        ctx.fill();
+        const hs = this._getSolidHexSprite(f.r, f.g, f.b);
+        this._batchSprite(hs.canvas, sx - hs.half, sy - hs.half, hs.size, hs.size, alpha * 0.4 * 0.9);
       }
 
-      ctx.globalAlpha = alpha;
       const d = radius * 2.2;
-      ctx.drawImage(waterGlowSprite(WATER), sx - d / 2, sy - d / 2, d, d);
+      this._batchSprite(waterGlowSprite(WATER), sx - d / 2, sy - d / 2, d, d, alpha);
     }
 
-    // Shockwave: foam ring over a warm glow, plus broken spray arcs
+    // Shockwave: foam ring over a warm glow (the broken spray arcs are drawPulseBurstArcs)
     for (let i = 0; i < this.pulseBurstShells.length; i++) {
       const shell = this.pulseBurstShells[i];
-      if (shell.age < 0) continue;
+      if (shell.age < 0 || shell.kind !== 'ring') continue;
       const { x, y } = axialToPixel(shell.hexQ, shell.hexR);
       const sx = x + offsetX;
       const sy = y + offsetY;
       if (!this.isHexInViewport(sx, sy)) continue;
       const u = Math.min(1, shell.age / shell.duration);
-
-      if (shell.kind === 'ring') {
-        const ease = 1 - Math.pow(1 - u, 3);
-        const radius = Math.max(4, shell.maxRadius * ease);
-        const fade = u < 0.3 ? 1 : Math.pow(1 - (u - 0.3) / 0.7, 1.3);
-        const alpha = Math.min(1, shell.alpha * fade) * visScale;
-        if (alpha <= 0.02) continue;
-        const dw = radius * 2 * (64 / 58);
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = alpha * 0.55;
-        const dg = dw * 1.06;
-        ctx.drawImage(ringSprite(WARM), sx - dg / 2, sy - dg / 2, dg, dg);
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.globalAlpha = alpha;
-        ctx.drawImage(ringSprite(WATER), sx - dw / 2, sy - dw / 2, dw, dw);
-        continue;
-      }
-
-      // Ease-out expand, alpha dies hard near the end
-      const ease = 1 - (1 - u) * (1 - u);
-      const warp = shell.radiusWarp || 1;
-      const radius = Math.max(3, shell.maxRadius * ease * warp);
-      const fade = u < 0.55 ? 1 : Math.pow(1 - (u - 0.55) / 0.45, 1.6);
+      const ease = 1 - Math.pow(1 - u, 3);
+      const radius = Math.max(4, shell.maxRadius * ease);
+      const fade = u < 0.3 ? 1 : Math.pow(1 - (u - 0.3) / 0.7, 1.3);
       const alpha = Math.min(1, shell.alpha * fade) * visScale;
       if (alpha <= 0.02) continue;
-
-      const start = shell.startAngle ?? 0;
-      const end = shell.endAngle ?? (start + Math.PI * 0.8);
-      const lineW = Math.max(1.6, shell.lineWidth * (0.8 - u * 0.5));
-      ctx.lineCap = 'round';
-      if (shell.hasOrangeAccent) {
-        ctx.globalAlpha = alpha * 0.35;
-        ctx.strokeStyle = `rgba(${shell.glowR ?? 255},${shell.glowG ?? 185},${shell.glowB ?? 100},0.95)`;
-        ctx.lineWidth = lineW * 1.8;
-        ctx.beginPath();
-        ctx.arc(sx, sy, radius, start, end);
-        ctx.stroke();
-      }
-      ctx.globalAlpha = alpha * 0.85;
-      ctx.strokeStyle = `rgba(${shell.r},${shell.g},${shell.b},0.95)`;
-      ctx.lineWidth = lineW;
-      ctx.beginPath();
-      ctx.arc(sx, sy, radius, start, end);
-      ctx.stroke();
+      const dw = radius * 2 * (64 / 58);
+      const dg = dw * 1.06;
+      this._setSpriteBatchMode('lighter');
+      this._batchSprite(ringSprite(WARM), sx - dg / 2, sy - dg / 2, dg, dg, alpha * 0.55);
+      this._setSpriteBatchMode('source-over');
+      this._batchSprite(ringSprite(WATER), sx - dw / 2, sy - dw / 2, dw, dw, alpha);
     }
-    ctx.globalCompositeOperation = 'source-over';
 
-    // Flung droplets — lit beads stretched along travel, one sprite batch
+    // Flung droplets — lit beads stretched along travel
     const mists = this.pulseMists;
     if (mists.length) {
       const bead = beadSprite(WATER);
       const warmBead = beadSprite(WARM);
       const k = bead.size / bead.refRadius;
-      this._beginSpriteBatch('source-over');
       for (let i = 0; i < mists.length; i++) {
         const p = mists[i];
         const { x, y } = axialToPixel(p.hexQ, p.hexR);
@@ -6132,10 +6095,67 @@ export class Renderer {
           this._batchSpriteRot(warmBead.canvas, sx, sy, c, s, w * 0.18 - a / 2, -a / 2, a, a, alpha * 0.85);
         }
       }
-      this._endSpriteBatch();
     }
+    this._endSpriteBatch();
 
     ctx.restore();
+  }
+
+  /**
+   * Broken spray arcs riding behind each pulse shockwave. These are real strokes, so they
+   * draw after the water GL run instead of splitting it.
+   */
+  drawPulseBurstArcs() {
+    if (CONFIG.DISABLE_ALL_WATER_EFFECTS || !CONFIG.USE_WATER_PARTICLES) return;
+    const shells = this.pulseBurstShells;
+    if (!shells.length) return;
+    const ctx = this.ctx;
+    const wVis = this.getWaterExplosionVisualAlphaScale();
+    if (wVis <= 0.001) return;
+    const visScale = ctx.globalAlpha * wVis;
+    let saved = false;
+
+    for (let i = 0; i < shells.length; i++) {
+      const shell = shells[i];
+      if (shell.age < 0 || shell.kind === 'ring') continue;
+      const { x, y } = axialToPixel(shell.hexQ, shell.hexR);
+      const sx = x + this.offsetX;
+      const sy = y + this.offsetY;
+      if (!this.isHexInViewport(sx, sy)) continue;
+      const u = Math.min(1, shell.age / shell.duration);
+
+      // Ease-out expand, alpha dies hard near the end
+      const ease = 1 - (1 - u) * (1 - u);
+      const warp = shell.radiusWarp || 1;
+      const radius = Math.max(3, shell.maxRadius * ease * warp);
+      const fade = u < 0.55 ? 1 : Math.pow(1 - (u - 0.55) / 0.45, 1.6);
+      const alpha = Math.min(1, shell.alpha * fade) * visScale;
+      if (alpha <= 0.02) continue;
+
+      if (!saved) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        saved = true;
+      }
+      const start = shell.startAngle ?? 0;
+      const end = shell.endAngle ?? (start + Math.PI * 0.8);
+      const lineW = Math.max(1.6, shell.lineWidth * (0.8 - u * 0.5));
+      if (shell.hasOrangeAccent) {
+        ctx.globalAlpha = alpha * 0.35;
+        ctx.strokeStyle = `rgba(${shell.glowR ?? 255},${shell.glowG ?? 185},${shell.glowB ?? 100},0.95)`;
+        ctx.lineWidth = lineW * 1.8;
+        ctx.beginPath();
+        ctx.arc(sx, sy, radius, start, end);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.strokeStyle = `rgba(${shell.r},${shell.g},${shell.b},0.95)`;
+      ctx.lineWidth = lineW;
+      ctx.beginPath();
+      ctx.arc(sx, sy, radius, start, end);
+      ctx.stroke();
+    }
+    if (saved) ctx.restore();
   }
 
   /**
@@ -6416,6 +6436,7 @@ export class Renderer {
     const ringCrowd = Math.min(1, Math.sqrt(16 / Math.max(1, this.bombBlastShells.length)));
 
     ctx.save();
+    this._beginSpriteBatch('source-over');
 
     // Pass 1: hex-shaped water sheet — uniform coverage of the actual impact zone
     for (let i = 0; i < this.bombBlastWashes.length; i++) {
@@ -6429,14 +6450,14 @@ export class Renderer {
       const localAlpha = Math.min(1, w.alpha * envelope);
       const alpha = localAlpha * visScale * (w.bombFamilyVis ? bombFamilyDim : 1) * washCrowd;
       if (alpha <= 0.02) continue;
-      ctx.globalAlpha = alpha * 0.32;
-      this.drawHex(sx, sy, `rgba(${w.r},${w.g},${w.b},1)`, null);
-      ctx.globalAlpha = alpha * 0.1;
-      this.drawHex(sx, sy, `rgba(${w.coreR},${w.coreG},${w.coreB},1)`, null);
+      const sheet = this._getSolidHexSprite(w.r, w.g, w.b);
+      this._batchSprite(sheet.canvas, sx - sheet.half, sy - sheet.half, sheet.size, sheet.size, alpha * 0.32);
+      const core = this._getSolidHexSprite(w.coreR, w.coreG, w.coreB);
+      this._batchSprite(core.canvas, sx - core.half, sy - core.half, core.size, core.size, alpha * 0.1);
     }
 
     // Pass 2: soft bloom over each hex (baked sprite, not per-frame gradients)
-    ctx.globalCompositeOperation = 'lighter';
+    this._setSpriteBatchMode('lighter');
     for (let i = 0; i < this.bombBlastWashes.length; i++) {
       const w = this.bombBlastWashes[i];
       const base = this._hexScreenCached(w.hexQ, w.hexR, hexCache);
@@ -6452,13 +6473,11 @@ export class Renderer {
         w.coreR, w.coreG, w.coreB, w.r, w.g, w.b, w.r, w.g, w.b, 'soft'
       );
       const radius = w.size * (0.5 + (1 - t) * 0.26);
-      ctx.globalAlpha = alpha;
-      ctx.drawImage(sprite.canvas, sx - radius, sy - radius * 0.92, radius * 2, radius * 1.84);
+      this._batchSprite(sprite.canvas, sx - radius, sy - radius * 0.92, radius * 2, radius * 1.84, alpha);
     }
 
     // Pass 3: foam rings racing outward (additive)
     const shells = this.bombBlastShells;
-    this._beginSpriteBatch('lighter');
     for (let i = 0; i < shells.length; i++) {
       const shell = shells[i];
       if (shell.kind !== 'ring' || shell.age < 0) continue;
@@ -6473,10 +6492,9 @@ export class Renderer {
       const d = radius * 2 * (64 / 58);
       this._batchSprite(ringSprite(shell.core), base.x - d / 2, base.y - d / 2, d, d, alpha);
     }
-    this._endSpriteBatch();
 
     // Pass 4: splash crown (painted, so it reads as liquid rather than light), then droplets
-    this._beginSpriteBatch('source-over');
+    this._setSpriteBatchMode('source-over');
     for (let i = 0; i < shells.length; i++) {
       const shell = shells[i];
       if (shell.kind !== 'splat' || shell.age < 0) continue;
@@ -10365,11 +10383,6 @@ export class Renderer {
     const cullBlurMargin = WATER_RADAR_BLUR_PX / Math.max(mapZoom, 1e-6);
 
     const { cssW, cssH, dpr, sharp, blurred } = buffers;
-    const sharpCtx = sharp.getContext('2d');
-    sharpCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    sharpCtx.globalAlpha = 1;
-    sharpCtx.clearRect(0, 0, cssW, cssH);
-
     const coverRadius = (CONFIG.HEX_RADIUS + 2) * mapZoom;
     const hexes = [];
     for (const [key, rate] of coverage) {
@@ -10387,6 +10400,35 @@ export class Renderer {
     if (hexes.length === 0) return;
     hexes.sort((a, b) => a.t - b.t);
 
+    // Coverage rarely changes between frames: reuse the blurred veil and the DOM labels
+    // until the visible hexes, their colors, or the canvas size change.
+    let sigA = cssW * 3 + cssH * 7 + dpr * 11 + mapZoom * 13 + hexes.length;
+    let sigB = 0;
+    for (let i = 0; i < hexes.length; i++) {
+      const hx = hexes[i];
+      sigA += hx.sx * (i + 1) + hx.sy * (i + 7);
+      sigB += (hx.t * 997 + hx.rate) * (i + 3);
+    }
+    const veil = this._waterRadarVeil;
+    const labelRoot = document.getElementById('waterPowerHexLabels');
+    const reuse = veil && veil.sigA === sigA && veil.sigB === sigB && veil.blurred === blurred
+      && (!labelRoot || (!labelRoot.hidden && labelRoot.childElementCount === hexes.length));
+    this._waterRadarVeil = { sigA, sigB, blurred, opacity };
+    if (reuse) {
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.globalAlpha *= opacity * WATER_RADAR_VEIL;
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(blurred, 0, 0, cssW, cssH);
+      ctx.restore();
+      if (labelRoot && veil.opacity !== opacity) labelRoot.style.opacity = String(opacity);
+      return;
+    }
+
+    const sharpCtx = sharp.getContext('2d');
+    sharpCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    sharpCtx.globalAlpha = 1;
+    sharpCtx.clearRect(0, 0, cssW, cssH);
     for (let i = 0; i < hexes.length; i++) {
       const { sx, sy, t } = hexes[i];
       const { r, g, b } = waterRadarRgb(t, true);
@@ -11041,8 +11083,7 @@ export class Renderer {
         cache.structureVersion !== structureVersion ||
         cache.width !== (this.canvasCssWidth ?? (this.canvas.width / (this.dpr || 1))) ||
         cache.height !== (this.canvasCssHeight ?? (this.canvas.height / (this.dpr || 1))) ||
-        cache.offsetX !== this.offsetX ||
-        cache.offsetY !== this.offsetY ||
+        !this._gridStaticCacheFitsOffset(cache) ||
         cache.pathIntroHidden !== !!this.pathIntro ||
         cache.groveIntroHidden !== groveHidden ||
         cache.polishRealm !== this._mapPolishRealmGroup() ||
@@ -11054,15 +11095,19 @@ export class Renderer {
       }
 
       if (canUseStaticCache && this.gridStaticCache?.canvas) {
-        this.ctx.save();
+        const c = this.gridStaticCache;
+        const s = c.scale;
         this.ctx.drawImage(
-          this.gridStaticCache.canvas,
+          c.canvas,
+          Math.round((c.pad - (this.offsetX - c.offsetX)) * s),
+          Math.round((c.pad - (this.offsetY - c.offsetY)) * s),
+          Math.round(c.width * s),
+          Math.round(c.height * s),
           0,
           0,
-          this.gridStaticCache.width,
-          this.gridStaticCache.height
+          c.width,
+          c.height
         );
-        this.ctx.restore();
 
         if (groveHidden) {
           this.drawPathSilhouetteOutlines(gridSystem);
@@ -13825,36 +13870,78 @@ export class Renderer {
     // Grove health bar is drawn in drawAllWorldHealthBarsAfterParticles() so particles never cover it
   }
 
+  /**
+   * The static grid cache is baked GRID_STATIC_CACHE_PAD px past each viewport edge, so
+   * scrolling shifts the blit instead of rebuilding every frame. The blit snaps to whole
+   * device pixels; once the camera stops on an offset it doesn't match exactly, rebake.
+   */
+  _gridStaticCacheFitsOffset(cache) {
+    const dx = this.offsetX - cache.offsetX;
+    const dy = this.offsetY - cache.offsetY;
+    const moving = this.offsetX !== this._gridCachePrevOffsetX || this.offsetY !== this._gridCachePrevOffsetY;
+    this._gridCachePrevOffsetX = this.offsetX;
+    this._gridCachePrevOffsetY = this.offsetY;
+    if (Math.abs(dx) > cache.pad || Math.abs(dy) > cache.pad) return false;
+    if (moving) return true;
+    const s = cache.scale;
+    return Number.isInteger(dx * s) && Number.isInteger(dy * s);
+  }
+
   buildGridStaticCache(gridSystem) {
     if (this.isBuildingGridCache) return;
 
     const w = this.canvasCssWidth ?? (this.canvas.width / (this.dpr || 1));
     const h = this.canvasCssHeight ?? (this.canvas.height / (this.dpr || 1));
+    const pad = GRID_STATIC_CACHE_PAD;
 
     // Backing store at device resolution (capped at 2x) so the board is not upscaled on Retina.
     const scale = Math.min(2, Math.max(1, this.dpr || 1));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(w * scale));
-    canvas.height = Math.max(1, Math.round(h * scale));
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    const cw = Math.max(1, Math.round((w + pad * 2) * scale));
+    const ch = Math.max(1, Math.round((h + pad * 2) * scale));
+    let canvas = this._gridStaticCanvas;
+    let ctx = canvas?.getContext('2d');
+    if (canvas && ctx && canvas.width === cw && canvas.height === ch) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, cw, ch);
+    } else {
+      canvas = document.createElement('canvas');
+      canvas.width = cw;
+      canvas.height = ch;
+      ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      this._gridStaticCanvas = canvas;
+    }
+    ctx.setTransform(scale, 0, 0, scale, pad * scale, pad * scale);
     ctx.imageSmoothingQuality = 'high';
 
     const prevCtx = this.ctx;
     const prevIsBuilding = this.isBuildingGridCache;
+    const prevBounds = this._viewportBounds;
     this.ctx = ctx;
     this.isBuildingGridCache = true;
+    if (prevBounds) {
+      this._viewportBounds = {
+        margin: prevBounds.margin,
+        minX: prevBounds.minX - pad,
+        minY: prevBounds.minY - pad,
+        maxX: prevBounds.maxX + pad,
+        maxY: prevBounds.maxY + pad,
+      };
+    }
 
     // Draw the grid into the offscreen canvas (skip dynamic town center)
-    this.drawGrid(gridSystem);
-
-    this.ctx = prevCtx;
-    this.isBuildingGridCache = prevIsBuilding;
+    try {
+      this.drawGrid(gridSystem);
+    } finally {
+      this.ctx = prevCtx;
+      this.isBuildingGridCache = prevIsBuilding;
+      this._viewportBounds = prevBounds;
+    }
 
     this.gridStaticCache = {
       canvas,
       scale,
+      pad,
       width: w,
       height: h,
       offsetX: this.offsetX,
@@ -20013,6 +20100,75 @@ export class Renderer {
     this._spriteBatch = null;
   }
 
+  /** Change the blend mode mid-batch. Free inside a GL run; otherwise it costs a composite. */
+  _setSpriteBatchMode(mode) {
+    if (mode === this._spriteBatchMode) return;
+    const layer = this._spriteBatch;
+    this._spriteBatchMode = mode;
+    if (!layer) {
+      this.ctx.globalCompositeOperation = mode;
+    } else if (layer.inRun) {
+      layer.setMode(mode);
+    } else {
+      const ctx = this.ctx;
+      layer.end(ctx);
+      layer.begin(ctx.canvas.width, ctx.canvas.height, ctx.getTransform(), mode);
+    }
+  }
+
+  /**
+   * Solid hex the size of drawHex's fill, for sprite batches. Draw it over
+   * (x - s.half, y - s.half, s.size, s.size).
+   * @returns {{ canvas: HTMLCanvasElement, size: number, half: number }}
+   */
+  _getSolidHexSprite(r, g, b) {
+    const cache = this._solidHexSprites || (this._solidHexSprites = new Map());
+    r = Math.round(r) & 255;
+    g = Math.round(g) & 255;
+    b = Math.round(b) & 255;
+    const key = (r << 16) | (g << 8) | b;
+    let s = cache.get(key);
+    if (s) return s;
+    if (cache.size > 64) cache.clear();
+    const R = CONFIG.HEX_RADIUS;
+    const half = R + 1;
+    const size = half * 2;
+    const scale = Math.max(1, Math.min(3, this.dpr || 1));
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = Math.ceil(size * scale);
+    const c = canvas.getContext('2d');
+    c.setTransform(scale, 0, 0, scale, 0, 0);
+    const v = getHexVertices(half, half);
+    c.beginPath();
+    c.moveTo(v[0].x, v[0].y);
+    for (let i = 1; i < v.length; i++) c.lineTo(v[i].x, v[i].y);
+    c.closePath();
+    c.fillStyle = `rgb(${r},${g},${b})`;
+    c.fill();
+    s = { canvas, size, half };
+    cache.set(key, s);
+    return s;
+  }
+
+  /** Small solid block for drawing thin lines as stretched sprites. */
+  _getSolidBarSprite(r, g, b) {
+    const cache = this._solidBarSprites || (this._solidBarSprites = new Map());
+    r = Math.round(r) & 255;
+    g = Math.round(g) & 255;
+    b = Math.round(b) & 255;
+    const key = (r << 16) | (g << 8) | b;
+    let canvas = cache.get(key);
+    if (canvas) return canvas;
+    if (cache.size > 64) cache.clear();
+    canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 4;
+    const c = canvas.getContext('2d');
+    c.fillStyle = `rgb(${r},${g},${b})`;
+    c.fillRect(0, 0, 4, 4);
+    cache.set(key, canvas);
+    return canvas;
+  }
+
   /**
    * Share one GL composite across consecutive sprite-batch draws (see GlSpriteLayer.openRun).
    * Draw functions called inside a run must call _flushGlRun() before any 2D drawing.
@@ -24305,8 +24461,8 @@ export class Renderer {
     const hexCache = this._particleHexScreenCache;
     hexCache.clear();
 
-    // Everything here is additive, so mist, flecks and glint sprites share one sprite batch
-    // in any order, and the glint crosses can be stroked after it.
+    // Everything here is additive, so mist, flecks, glints and glint crosses share one sprite
+    // batch in any order (without GL the crosses are stroked after it).
     const crosses = this._jetGlintCrosses || (this._jetGlintCrosses = []);
     crosses.length = 0;
     this._beginSpriteBatch('lighter');
@@ -24366,7 +24522,16 @@ export class Renderer {
         const sprite = this._getMapFxSparkSprite(p.coreR, p.coreG, p.coreB);
         const draw = size * 4.4;
         this._batchSprite(sprite.canvas, screenX - draw * 0.5, screenY - draw * 0.5, draw, draw, Math.min(1, alpha));
-        crosses.push(p, screenX, screenY, size, alpha);
+        if (this._spriteBatch) {
+          // The cross as two 0.8px bars, at the stroke's globalAlpha × rgba alpha.
+          const bar = this._getSolidBarSprite(p.coreR, p.coreG, p.coreB);
+          const arm = size * 2.2;
+          const a = Math.min(1, alpha) * Math.min(1, alpha * 0.7);
+          this._batchSprite(bar, screenX - arm, screenY - 0.4, arm * 2, 0.8, a);
+          this._batchSprite(bar, screenX - 0.4, screenY - arm, 0.8, arm * 2, a);
+        } else {
+          crosses.push(p, screenX, screenY, size, alpha);
+        }
       }
     }
     this._endSpriteBatch();

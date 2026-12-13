@@ -953,13 +953,20 @@ export class GameLoop {
     // avoiding N-tower spray draw calls keeps upgrade-mode FPS near the vsync cap.
     // Do NOT skip for dungeon flood/reward — geyser spray must stay visible while paused.
     if (!skipAmbientCombatFx) {
-      this.renderer.drawAllWaterParticles();
-      // Soft mist / shear spray peeling off jet & spread streams (full visuals only)
-      this.renderer.drawJetMist();
-      // Pulsing tower radial water blasts (dedicated FX; under turrets so spray reads from the nozzle)
-      this.renderer.drawPulseBursts();
-      // Bomber-family impact sheets (hex wash + rings; dedicated FX, not the particle budget)
-      this.renderer.drawBomberBlasts();
+      // Shared GL run: one composite for the group. Anything here that draws 2D must flush the run first.
+      this.renderer.beginGlRun();
+      try {
+        this.renderer.drawAllWaterParticles();
+        // Soft mist / shear spray peeling off jet & spread streams (full visuals only)
+        this.renderer.drawJetMist();
+        // Pulsing tower radial water blasts (dedicated FX; under turrets so spray reads from the nozzle)
+        this.renderer.drawPulseBursts();
+        // Bomber-family impact sheets (hex wash + rings; dedicated FX, not the particle budget)
+        this.renderer.drawBomberBlasts();
+      } finally {
+        this.renderer.endGlRun();
+      }
+      this.renderer.drawPulseBurstArcs();
       // Heal vines above water spray, still under the sixagon sigil and turrets.
       this.renderer.drawSixagonHealVines();
       this.renderer.drawHexelixirHealVines();

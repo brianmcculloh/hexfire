@@ -8,6 +8,10 @@
  * layer once gives the same image.
  *
  * Sprites are the renderer's existing baked canvases, copied into an atlas on first use.
+ *
+ * Inside a run, 'lighter' sprites are written as premultiplied color with zero alpha. Source-over
+ * with zero source alpha is plain addition, so one layer can hold both modes in order and still
+ * composite exactly with a single source-over drawImage.
  */
 
 const ATLAS_SIZE = 2048;
@@ -29,6 +33,7 @@ uniform vec3 uRow1;
 uniform vec2 uViewport;
 out vec2 vUv;
 out float vAlpha;
+out float vKeep;
 void main() {
   vec2 l = aRect.xy + aCorner * aRect.zw;
   vec2 p = aPlace.xy + vec2(aPlace.z * l.x - aPlace.w * l.y, aPlace.w * l.x + aPlace.z * l.y);
@@ -36,7 +41,9 @@ void main() {
   vec2 clip = d / uViewport * 2.0 - 1.0;
   gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
   vUv = mix(aUv.xy, aUv.zw, aCorner);
-  vAlpha = aAlpha;
+  // Negative alpha marks an additive sprite (see the header).
+  vAlpha = abs(aAlpha);
+  vKeep = aAlpha < 0.0 ? 0.0 : 1.0;
 }`;
 
 const FRAG = `#version 300 es
@@ -44,9 +51,11 @@ precision mediump float;
 uniform sampler2D uAtlas;
 in vec2 vUv;
 in float vAlpha;
+in float vKeep;
 out vec4 outColor;
 void main() {
-  outColor = texture(uAtlas, vUv) * vAlpha;
+  vec4 c = texture(uAtlas, vUv) * vAlpha;
+  outColor = vec4(c.rgb, c.a * vKeep);
 }`;
 
 const IDENTITY = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
@@ -200,13 +209,15 @@ export class GlSpriteLayer {
   begin(width, height, transform, mode = 'source-over') {
     const gl = this.gl;
     if (this._run) {
-      if (mode !== this._mode) this.compositePending(this._runCtx);
-      else this._flushDraw();
-      this._mode = mode;
-      this._setTransform(transform);
+      if (!this._sameTransform(transform)) {
+        this._flushDraw();
+        this._setTransform(transform);
+      }
+      this.setMode(mode);
       return;
     }
     this._mode = mode;
+    this._additive = false;
     if (this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width;
       this.canvas.height = height;
@@ -221,7 +232,34 @@ export class GlSpriteLayer {
     gl.clear(gl.COLOR_BUFFER_BIT);
   }
 
+  /** True while a run is open (mode switches are free; see setMode). */
+  get inRun() {
+    return !!this._run;
+  }
+
+  /**
+   * Switch the blend mode for the sprites that follow, inside a run. Costs nothing: the queue
+   * keeps going and the whole run still composites once.
+   * @param {'source-over'|'lighter'} mode
+   */
+  setMode(mode) {
+    this._mode = mode;
+    this._additive = !!this._run && mode === 'lighter';
+  }
+
+  _sameTransform(t) {
+    const m = this._m;
+    return !!m && m[0] === t.a && m[1] === t.b && m[2] === t.c && m[3] === t.d && m[4] === t.e && m[5] === t.f;
+  }
+
   _setTransform(transform) {
+    const m = this._m || (this._m = [0, 0, 0, 0, 0, 0]);
+    m[0] = transform.a;
+    m[1] = transform.b;
+    m[2] = transform.c;
+    m[3] = transform.d;
+    m[4] = transform.e;
+    m[5] = transform.f;
     this._row0[0] = transform.a;
     this._row0[1] = transform.c;
     this._row0[2] = transform.e;
@@ -231,10 +269,9 @@ export class GlSpriteLayer {
   }
 
   /**
-   * Hold the layer open across several begin()/end() batches so consecutive batches with the
-   * same mode share one composite (source-over is associative, lighter is order-independent).
-   * A batch with a different mode composites what's pending first; closeRun() composites the
-   * rest. Anything drawn with 2D in the middle of a run must call compositePending() first.
+   * Hold the layer open across several begin()/end() batches so they share one composite,
+   * whatever their modes (see the header). closeRun() composites the rest. Anything drawn
+   * with 2D in the middle of a run must call compositePending() first.
    * @param {CanvasRenderingContext2D} ctx
    */
   openRun(ctx) {
@@ -248,13 +285,14 @@ export class GlSpriteLayer {
     this.compositePending(ctx);
     this._run = false;
     this._runCtx = null;
+    this._additive = false;
   }
 
   /** Composite what's been drawn so far and clear the layer, keeping the current batch state. */
   compositePending(ctx) {
     this._flushDraw();
     if (!this._drawnThisFrame) return;
-    this._composite(ctx, this._mode, 1, null);
+    this._composite(ctx, this._run ? 'source-over' : this._mode, 1, null);
     const gl = this.gl;
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -356,7 +394,7 @@ export class GlSpriteLayer {
     d[o++] = y;
     d[o++] = w;
     d[o++] = h;
-    d[o++] = alpha;
+    d[o++] = this._additive ? -alpha : alpha;
     d[o++] = uv[u];
     d[o++] = uv[u + 1];
     d[o++] = uv[u + 2];
@@ -385,7 +423,7 @@ export class GlSpriteLayer {
     gl.uniform3fv(this.uRow1, this._row1);
     gl.uniform2f(this.uViewport, this._width, this._height);
     gl.enable(gl.BLEND);
-    if (this._mode === 'lighter') gl.blendFunc(gl.ONE, gl.ONE);
+    if (this._mode === 'lighter' && !this._run) gl.blendFunc(gl.ONE, gl.ONE);
     else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
     gl.bindVertexArray(null);
