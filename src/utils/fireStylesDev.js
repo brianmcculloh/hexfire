@@ -6,9 +6,10 @@
 
 import { CONFIG } from '../config.js';
 import { FIRE_STYLE_EXTRAS } from './renderer.js';
+import './fireRealistic.js';
 
-const STYLES = ['tongues', 'flow', 'embers'];
-const LABELS = { tongues: 'Tongues', flow: 'Flow', embers: 'Embers' };
+const STYLES = ['tongues', 'flow', 'embers', 'realistic'];
+const LABELS = { tongues: 'Tongues', flow: 'Flow', embers: 'Embers', realistic: 'Realistic' };
 const STORAGE_KEY = 'hexfire.devFireStyle';
 
 function bakeRng(seed) {
