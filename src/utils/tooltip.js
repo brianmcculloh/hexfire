@@ -56,6 +56,20 @@ export function shopPriceLockedNote(originalCost) {
   return `<div style="color: #AAAAAA; margin-top: 8px; font-size: 12px; line-height: 1.4;">Original cost: $${base.toLocaleString()}<br>Price locked for this run</div>`;
 }
 
+/** Shop-only helper: when this item first appeared in the shop (player level). */
+export function shopUnlockedAtLevelNote(unlockLevel) {
+  const level = Math.max(1, Math.floor(Number(unlockLevel) || 0));
+  if (level <= 0) return '';
+  return `<div style="color: #AAAAAA; margin-top: 8px; font-size: 12px; line-height: 1.4;">Unlocked at Level ${level}</div>`;
+}
+
+/** Append {@link shopUnlockedAtLevelNote} after existing shop helper text. */
+export function appendShopUnlockedAtLevelNote(tooltipHtml, unlockLevel) {
+  const note = shopUnlockedAtLevelNote(unlockLevel);
+  if (!note) return tooltipHtml || '';
+  return `${tooltipHtml || ''}${note}`;
+}
+
 /**
  * Smooth a 0–1 fill ratio with rate-tracking so tooltip HP coasts between
  * discrete game-tick updates (same system as map bars / overlay).
@@ -342,6 +356,202 @@ export function getTooltipLevel() {
   return normalizeTooltipLevel(CONFIG.TOOLTIP_LEVEL, CONFIG.DISABLE_GAME_TOOLTIPS === true);
 }
 
+/**
+ * Hover intent: a settled pointer shows the tooltip immediately; a moving one
+ * waits briefly so sweeping across items does not flash tips.
+ * Speeds are px/ms. Aiming is a careful hover; faster motion is a pass-through.
+ */
+const HOVER_INTENT_AIM_SPEED = 0.6;
+const HOVER_INTENT_IDLE_MS = 36;
+const HOVER_INTENT_DWELL_MS = 170;
+const HOVER_INTENT_SPEED_WINDOW_MS = 48;
+const HOVER_INTENT_HOST_SELECTOR = [
+  '[data-tooltip]',
+  '[data-hexfire-tooltip-bound]',
+  '[data-debug-panel-tooltip-bound]',
+  '.inventory-item',
+  '.power-up-indicator',
+].join(', ');
+
+const pointerMotion = {
+  samples: [],
+  x: 0,
+  y: 0,
+  hoverEl: null,
+  listening: false,
+};
+
+function ensurePointerTracking() {
+  if (pointerMotion.listening || typeof document === 'undefined') return;
+  pointerMotion.listening = true;
+  document.addEventListener('pointermove', (event) => {
+    const now = performance.now();
+    pointerMotion.x = event.clientX;
+    pointerMotion.y = event.clientY;
+    if (event.target instanceof Element) pointerMotion.hoverEl = event.target;
+    const samples = pointerMotion.samples;
+    samples.push({ x: event.clientX, y: event.clientY, t: now });
+    const cutoff = now - 120;
+    while (samples.length > 2 && samples[0].t < cutoff) samples.shift();
+  }, { capture: true, passive: true });
+}
+
+/** @returns {'aim'|'fly'} */
+function readHoverMotion(now = performance.now()) {
+  ensurePointerTracking();
+  const samples = pointerMotion.samples;
+  if (samples.length === 0) return 'aim';
+  const newest = samples[samples.length - 1];
+  if (now - newest.t >= HOVER_INTENT_IDLE_MS) return 'aim';
+
+  let oldest = newest;
+  for (let i = samples.length - 1; i >= 0; i--) {
+    if (newest.t - samples[i].t > HOVER_INTENT_SPEED_WINDOW_MS) break;
+    oldest = samples[i];
+  }
+  const dt = newest.t - oldest.t;
+  const dist = Math.hypot(newest.x - oldest.x, newest.y - oldest.y);
+  // A short gap with almost no travel is a resting pointer, not a pass-through.
+  if (dt < 12) return dist >= 4 ? 'fly' : 'aim';
+  const speed = dist / dt;
+  return speed <= HOVER_INTENT_AIM_SPEED ? 'aim' : 'fly';
+}
+
+function cardSurface(el) {
+  let node = el;
+  while (
+    node?.parentElement &&
+    node.parentElement !== document.body &&
+    node.parentElement !== document.documentElement
+  ) {
+    const parent = node.parentElement;
+    if (parent.id === 'game-tooltip' || parent.id === 'splash-menu-tooltip') return node;
+    const a = node.getBoundingClientRect();
+    const p = parent.getBoundingClientRect();
+    const area = Math.max(1, a.width * a.height);
+    const pArea = Math.max(1, p.width * p.height);
+    const parentMuchBigger = pArea > area * 1.75 && (p.width > a.width + 16 || p.height > a.height + 16);
+    const parentHuge = p.width > window.innerWidth * 0.8 || p.height > window.innerHeight * 0.8;
+    if (parentMuchBigger && (parentHuge || (a.width >= 48 && a.height >= 36))) return node;
+    node = parent;
+  }
+  return node;
+}
+
+/** Element that should count as one tooltip target while the pointer moves inside it. */
+function hoverIntentElement(el) {
+  if (!el || el.nodeType !== 1) return null;
+  if (el.closest('#game-tooltip, #splash-menu-tooltip')) return null;
+  const marked = el.closest(HOVER_INTENT_HOST_SELECTOR);
+  if (marked) return marked;
+  const control = el.closest('button, [role="button"], a');
+  if (control && !control.closest('#game-tooltip, #splash-menu-tooltip')) return control;
+  return cardSurface(el);
+}
+
+function currentHoverIntentElement() {
+  ensurePointerTracking();
+  const raw = pointerMotion.hoverEl || document.elementFromPoint(pointerMotion.x, pointerMotion.y);
+  return hoverIntentElement(raw);
+}
+
+function fallbackHoverIntentKey(content) {
+  return `tip:${String(content).replace(/\d+/g, '#').slice(0, 160)}`;
+}
+
+/**
+ * Shared by game tooltips and the main-menu tooltip.
+ * `show(true)` means the pointer is aiming — reveal with no fade delay.
+ * `show(false)` means the dwell elapsed while the pointer was still moving.
+ * Leaving the target cancels via `cancel()` (mouseleave). The wait must not
+ * end itself from the target's border box: art and badges draw outside that
+ * box while the pointer is still on the item, and dropping the wait there
+ * never retries once the cursor stops.
+ * @returns {{ request: Function, cancel: Function }}
+ */
+export function createHoverIntentGate() {
+  ensurePointerTracking();
+  let hold = null;
+  let api = null;
+  let openKey = null;
+  let raf = 0;
+  let timer = 0;
+
+  const stop = () => {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+  };
+
+  const clearTimer = () => {
+    if (timer) clearTimeout(timer);
+    timer = 0;
+  };
+
+  const cancel = () => {
+    hold = null;
+    api = null;
+    openKey = null;
+    stop();
+    clearTimer();
+  };
+
+  const finish = (instant) => {
+    if (!hold || !api) return;
+    const show = api.show;
+    const key = hold.key;
+    hold = null;
+    openKey = key;
+    stop();
+    clearTimer();
+    show(instant);
+  };
+
+  const armTimer = () => {
+    clearTimer();
+    // rAF can stop if a frame bails. A resting cursor still gets the tooltip.
+    timer = setTimeout(() => finish(true), HOVER_INTENT_DWELL_MS);
+  };
+
+  const tick = () => {
+    raf = 0;
+    if (!hold || !api) return;
+    const aimed = readHoverMotion() === 'aim';
+    if (!aimed && performance.now() - hold.since < HOVER_INTENT_DWELL_MS) {
+      raf = requestAnimationFrame(tick);
+      return;
+    }
+    finish(aimed);
+  };
+
+  const request = (key, nextApi) => {
+    api = nextApi;
+    if (hold && hold.key === key) {
+      if (readHoverMotion() === 'aim') {
+        finish(true);
+        return;
+      }
+      if (!raf) raf = requestAnimationFrame(tick);
+      if (!timer) armTimer();
+      return;
+    }
+    if (readHoverMotion() === 'aim' || (openKey === key && openKey != null)) {
+      hold = null;
+      stop();
+      clearTimer();
+      openKey = key;
+      nextApi.show(true);
+      return;
+    }
+    if (typeof nextApi.conceal === 'function') nextApi.conceal();
+    openKey = null;
+    hold = { key, since: performance.now() };
+    armTimer();
+    if (!raf) raf = requestAnimationFrame(tick);
+  };
+
+  return { request, cancel };
+}
+
 /** Bold 14/16px line at the top of a tooltip is the item name. Status labels stay on Exo 2. */
 function markTooltipItemNames(root) {
   root.querySelectorAll('div, span').forEach((el) => {
@@ -370,8 +580,16 @@ export class TooltipSystem {
     this.mouseY = 0;
     /** True if the last show() came from the map canvas (live refresh in game loop). */
     this._fromCanvas = false;
+    /** True while a map tooltip is waiting on hover intent (not on screen yet). */
+    this._holdFromCanvas = false;
     /** Last HTML written to #game-tooltip; skipping duplicate writes keeps CSS animations running (canvas refreshes every frame). */
     this._lastRenderedHtml = null;
+    /** Hover-intent target currently shown, or null while hidden. */
+    this._intentKey = null;
+    /** Latest show() payload, including one deferred until the pointer settles. */
+    this._pendingPayload = null;
+    this._enterSnap = 0;
+    this._intentGate = createHoverIntentGate();
     /** When true, #game-tooltip is reparented under #settingsModal for correct stacking. */
     this.createTooltip();
   }
@@ -419,7 +637,7 @@ export class TooltipSystem {
    * @param {string|Array<string>} htmlContent - HTML content to display (single string or array of strings for multiple tooltips)
    * @param {number} mouseX - Mouse X position
    * @param {number} mouseY - Mouse Y position
-   * @param {{ allowInTutorial?: boolean, fromCanvas?: boolean, heroPortrait?: boolean }} [options] - allowInTutorial for UI during tutorial; fromCanvas when the map is the source (enables per-frame content refresh); heroPortrait raises stacking above speech bubbles
+   * @param {{ allowInTutorial?: boolean, fromCanvas?: boolean, heroPortrait?: boolean, intentKey?: string }} [options] - allowInTutorial for UI during tutorial; fromCanvas when the map is the source (enables per-frame content refresh); heroPortrait raises stacking above speech bubbles; intentKey separates map targets that share the canvas element
    */
   show(htmlContent, mouseX, mouseY, options = {}) {
     if (!this.tooltip) return;
@@ -429,30 +647,60 @@ export class TooltipSystem {
       this.hide();
       return;
     }
-    this._fromCanvas = fromCanvas;
-    this.tooltip.classList.toggle('game-tooltip--hero-portrait', options.heroPortrait === true);
     // Disable tooltips during tutorial to avoid cluttering the UI (exceptions via allowInTutorial)
     if (this.gameState?.tutorialMode && !options.allowInTutorial) {
       this.hide();
       return;
     }
-    
-    // Handle both single tooltip and multiple tooltips
+
     const contents = Array.isArray(htmlContent) ? htmlContent : [htmlContent];
-    
-    // Combine multiple tooltips with spacing
     let combinedContent = '';
     contents.forEach((content, index) => {
       if (index > 0) {
-        // Add spacing between tooltips (margin-top for visual separation)
         combinedContent += '<div class="game-tooltip-sep"></div>';
       }
       combinedContent += content;
     });
-    
-    this.currentContent = combinedContent;
-    this.mouseX = mouseX;
-    this.mouseY = mouseY;
+
+    const payload = { combinedContent, mouseX, mouseY, options };
+    const key = this._hoverIntentKey(options, combinedContent);
+
+    // Already reading this target: keep it current, including live map stats.
+    if (this.isVisible() && this._intentKey === key) {
+      this._pendingPayload = payload;
+      this._commitTooltip(payload);
+      return;
+    }
+
+    this._pendingPayload = payload;
+    this._holdFromCanvas = fromCanvas;
+    this._intentGate.request(key, {
+      conceal: () => this._concealTooltipForIntent(),
+      show: () => {
+        const pending = this._pendingPayload;
+        if (!pending) return;
+        this._holdFromCanvas = false;
+        this._intentKey = key;
+        this._commitTooltip(pending);
+      },
+    });
+  }
+
+  _hoverIntentKey(options, combinedContent) {
+    if (options.intentKey != null) return options.intentKey;
+    if (options.fromCanvas) return `canvas:${fallbackHoverIntentKey(combinedContent)}`;
+    return currentHoverIntentElement() ?? fallbackHoverIntentKey(combinedContent);
+  }
+
+  /**
+   * Put a prepared tooltip on screen, already at full opacity.
+   * @param {{ combinedContent: string, mouseX: number, mouseY: number, options: object }} payload
+   */
+  _commitTooltip(payload) {
+    const { combinedContent, mouseX, mouseY, options } = payload;
+    this._fromCanvas = options.fromCanvas === true;
+    this._holdFromCanvas = false;
+    this.tooltip.classList.toggle('game-tooltip--hero-portrait', options.heroPortrait === true);
 
     const blackfyreSpawnerTooltip = combinedContent.includes('game-tooltip-blackfyre-spawner');
     const tempPowerUpPickupTooltip = combinedContent.includes('game-tooltip-temp-powerup-pickup');
@@ -465,6 +713,10 @@ export class TooltipSystem {
     this.tooltip.classList.toggle('game-tooltip--temp-powerup-pickup', tempPowerUpPickupTooltip);
 
     const alreadyVisible = this.tooltip.style.display === 'block';
+    this.currentContent = combinedContent;
+    this.mouseX = mouseX;
+    this.mouseY = mouseY;
+
     if (alreadyVisible && combinedContent === this._lastRenderedHtml) {
       this._ensureTooltipOnBody();
       this._syncSplashMenuTooltipMode();
@@ -479,10 +731,34 @@ export class TooltipSystem {
     this._ensureTooltipOnBody();
     this._syncSplashMenuTooltipMode();
     this._syncAccent();
-    if (!alreadyVisible) this._playEnter();
+    // Show at full opacity. A fade started while display is still none never
+    // runs, and the fill stays at opacity 0 until the tab is backgrounded.
+    this._clearEnterMotion();
     this.tooltip.style.display = 'block';
     this.tooltip.style.maxWidth = tooltipMaxWidth;
     this._updatePositionAfterLayout();
+  }
+
+  /** Hide the box without cancelling a hover-intent wait for a new target. */
+  _concealTooltipForIntent() {
+    if (!this.tooltip) return;
+    if (this._enterSnap) {
+      cancelAnimationFrame(this._enterSnap);
+      this._enterSnap = 0;
+    }
+    this.tooltip.style.display = 'none';
+    this.tooltip.classList.remove(
+      'game-tooltip--enter',
+      'game-tooltip--intent',
+      'game-tooltip--hero-portrait',
+      'game-tooltip--temp-powerup-pickup',
+      'game-tooltip--splash-menu'
+    );
+    this.currentContent = null;
+    this._lastRenderedHtml = null;
+    this._fromCanvas = false;
+    this._intentKey = null;
+    this._clearTooltipHealthAnimations();
   }
 
   /**
@@ -528,14 +804,16 @@ export class TooltipSystem {
     }
   }
 
-  /** Entrance pop; only on hidden → shown so live content rewrites don't replay it. */
-  _playEnter() {
+  /** Drop a leftover fade. Entrance motion stays off so the glass cannot stick at opacity 0. */
+  _clearEnterMotion() {
     const el = this.tooltip;
-    el.classList.remove('game-tooltip--enter');
-    void el.offsetWidth;
-    el.classList.add('game-tooltip--enter');
+    if (!el) return;
+    el.classList.remove('game-tooltip--enter', 'game-tooltip--intent');
+    if (this._enterSnap) {
+      cancelAnimationFrame(this._enterSnap);
+      this._enterSnap = 0;
+    }
     clearTimeout(this._enterTimer);
-    this._enterTimer = setTimeout(() => el.classList.remove('game-tooltip--enter'), 220);
   }
 
   _updatePositionAfterLayout() {
@@ -553,12 +831,24 @@ export class TooltipSystem {
    */
   hide() {
     if (!this.tooltip) return;
-    
+
+    this._intentGate?.cancel();
+    this._pendingPayload = null;
+    this._holdFromCanvas = false;
+    this._intentKey = null;
+    if (this._enterSnap) {
+      cancelAnimationFrame(this._enterSnap);
+      this._enterSnap = 0;
+    }
+    clearTimeout(this._enterTimer);
+
     this.tooltip.style.display = 'none';
     this.tooltip.style.maxWidth = '320px';
     this.tooltip.classList.remove('game-tooltip--hero-portrait');
     this.tooltip.classList.remove('game-tooltip--temp-powerup-pickup');
     this.tooltip.classList.remove('game-tooltip--splash-menu');
+    this.tooltip.classList.remove('game-tooltip--enter');
+    this.tooltip.classList.remove('game-tooltip--intent');
     this.currentContent = null;
     this._fromCanvas = false;
     this._lastRenderedHtml = null;
@@ -672,7 +962,7 @@ export class TooltipSystem {
 
   /** True if the visible tooltip was opened from the map canvas (not inventory / UI). */
   isFromCanvas() {
-    return this._fromCanvas === true;
+    return this._fromCanvas === true || this._holdFromCanvas === true;
   }
 
   /**
@@ -683,7 +973,13 @@ export class TooltipSystem {
   updateMousePosition(mouseX, mouseY) {
     this.mouseX = mouseX;
     this.mouseY = mouseY;
-    this.updatePosition();
+    if (this._pendingPayload) {
+      this._pendingPayload.mouseX = mouseX;
+      this._pendingPayload.mouseY = mouseY;
+    }
+    if (this.tooltip?.style.display === 'block' && this.currentContent) {
+      this.updatePosition();
+    }
   }
 
   /**
@@ -2558,7 +2854,7 @@ export class TooltipSystem {
       : `<div style="flex: 1;"><div style="font-weight: bold; color: ${spawnerColor}; font-size: 14px;">${spawnerTitle}</div></div>`;
     
     let content = `<div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">`;
-    content += `<img src="assets/images/items/${spawnerGraphicFilename}" style="width: 32px; height: auto; image-rendering: crisp-edges;" />`;
+    content += `<img src="${assetUrl(`assets/images/items/${spawnerGraphicFilename}`)}" style="width: 32px; height: auto; image-rendering: crisp-edges;" />`;
     content += titleInner;
     content += `</div>`;
     content += `<div style="font-size: 14px; color: #FFFFFF; line-height: 1.4; margin-bottom: 12px;">${description}</div>`;

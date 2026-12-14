@@ -1,9 +1,9 @@
 // Progression System - Manages XP, leveling, and upgrades
 
-import { CONFIG, getFireTypeConfig, getLevelThreshold, getPlayerLevel, getComboXpLevelSpanCap, getTowerUnlockStatus, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, getTowerPower, getSpreadTowerPower, getPulsingPower, getRainPower, getPulsingAttackInterval, getBomberAttackInterval, getSentinelAttackInterval, getSentinelBaselinePowerPerImpactHex, getPerimeterShotIntervalSeconds, getPerimeterPower, getChargeAttackInterval, getChargePerHexPower, getPowerUpGraphicFilename, getBomberImpactSplashLabel, formatWaterDamageRate, formatEveryInterval, getHeroPowerXpGainMultiplier, getTowerDisplayName, getUpgradePlanCostForStep, getUpgradePlanCostToMax, getTowerTrackMaxLevel, canTowerBeUpgraded, getSuppressionBundleItemSpritePath } from '../config.js';
+import { CONFIG, getFireTypeConfig, getLevelThreshold, getPlayerLevel, getComboXpLevelSpanCap, getTowerUnlockStatus, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, getTowerPower, getSpreadTowerPower, getPulsingPower, getRainPower, getPulsingAttackInterval, getBomberAttackInterval, getSentinelAttackInterval, getSentinelBaselinePowerPerImpactHex, getPerimeterShotIntervalSeconds, getPerimeterPower, getChargeAttackInterval, getChargePerHexPower, getPowerUpGraphicFilename, getBomberImpactSplashLabel, formatWaterDamageRate, formatEveryInterval, getHeroPowerXpGainMultiplier, getTowerDisplayName, getUpgradePlanCostForStep, getUpgradePlanCostToMax, getTowerTrackMaxLevel, canTowerBeUpgraded, canAffordAnyTowerUpgrade, getTowerMaxAllUpgradeCost, getSuppressionBundleItemSpritePath } from '../config.js';
 import { assetUrl } from '../utils/assetUrl.js';
 import { isMetaItemUnlocked } from '../utils/metaProgression.js';
-import { isShopItemSeen } from '../utils/shopSeenItems.js';
+import { detectShopUnlockTransitions } from '../utils/shopSeenItems.js';
 import { awardSpecialtyPlansForLevels } from '../utils/specialtyUI.js';
 import { isItemRevealOpen, maybeRevealItem } from '../utils/itemReveal.js';
 import { pixelToAxial, axialToPixel } from '../utils/hexMath.js';
@@ -87,6 +87,30 @@ function createUpgradePlanCostButtonContent(label, cost) {
   return row;
 }
 
+/** Range/Speed or Power/Impact labels, icon, and hex art for an upgrade track. */
+function getUpgradeTrackPresentation(towerType, upgradeType) {
+  const isSpeed = towerType === CONFIG.TOWER_TYPE_PULSING
+    || towerType === CONFIG.TOWER_TYPE_BOMBER
+    || towerType === CONFIG.TOWER_TYPE_SENTINEL
+    || towerType === CONFIG.TOWER_TYPE_PERIMETER
+    || towerType === CONFIG.TOWER_TYPE_CHARGE;
+  const isBomber = towerType === CONFIG.TOWER_TYPE_BOMBER;
+  if (upgradeType === 'range') {
+    return {
+      upgradeLabel: isSpeed ? 'Speed' : 'Range',
+      upgradeImage: isSpeed ? 'assets/images/misc/speed.png' : 'assets/images/misc/range.png?v=2',
+      upgradeColor: isSpeed ? '#FFC41D' : '#00FF00',
+      defaultBackgroundImage: isSpeed ? 'hex-gold.png' : 'hex-green.png',
+    };
+  }
+  return {
+    upgradeLabel: isBomber ? 'Impact' : 'Power',
+    upgradeImage: isBomber ? 'assets/images/misc/impact.png' : 'assets/images/misc/power.png',
+    upgradeColor: isBomber ? '#F7375C' : '#00D9FF',
+    defaultBackgroundImage: isBomber ? 'hex-red.png' : 'hex-blue.png',
+  };
+}
+
 export class ProgressionSystem {
   constructor(gameState) {
     this.gameState = gameState;
@@ -124,10 +148,11 @@ export class ProgressionSystem {
    * @returns {string}
    */
   _discoveryKey(towerType, level = null) {
-    if (level != null && (towerType === 'suppression_bomb' || towerType === 'shield')) {
-      return `${towerType}_${level}`;
+    const normalized = towerType === 'upgrade_plan' ? 'upgrade_token' : towerType;
+    if (level != null && (normalized === 'suppression_bomb' || normalized === 'shield')) {
+      return `${normalized}_${level}`;
     }
-    return String(towerType || '');
+    return String(normalized || '');
   }
 
   /**
@@ -161,6 +186,7 @@ export class ProgressionSystem {
   clearUpgradeModalChrome(modal) {
     if (!modal) return;
     this.removeLevelUpPulseGraphic(modal);
+    modal.querySelector('.modal')?.classList.remove('confirm-upgrade-max-all');
     const frame = modal.querySelector('.modal-frame-content') || modal;
     frame.querySelectorAll('.confirm-upgrade-title-container').forEach((el) => el.remove());
     // Stale h2 titles from upgrade / level-up flows (including ones left outside the title container).
@@ -707,91 +733,20 @@ export class ProgressionSystem {
    * @returns {Array} Array of unlock objects with towerType, unlockLevel, and optional level
    */
   getNewlyUnlockedItems(previousLevel, newLevel) {
-    const allUnlockTypes = ['jet', 'rain', 'shield', 'spread', 'suppression_bomb', 'suppression_bundle', 'town_health', 'upgrade_token', 'pulsing', 'bomber', 'perimeter', 'charge'];
-    const newlyUnlocked = [];
-    
-    // Initialize newlyUnlockedItems if it doesn't exist
-    if (!this.gameState.player.newlyUnlockedItems) {
-      this.gameState.player.newlyUnlockedItems = new Set();
-    }
-    
-    for (const towerType of allUnlockTypes) {
-      if (!isMetaItemUnlocked(this.gameState, towerType)) continue;
+    const newlyUnlocked = detectShopUnlockTransitions(this.gameState, previousLevel, newLevel, {
+      isAnnounced: (key) => this.hasAnnouncedUnlock(key),
+      markAnnounced: (key) => this.markUnlockAnnounced(key),
+      getItemDisplayName: (type, level) => this.getItemDisplayName(type, level),
+      toast: (message) => {
+        this.gameState.notificationSystem?.showToast(message, 3000, 'positive');
+      },
+    });
 
-      // For suppression_bomb and shield, check each level individually
-      if (towerType === 'suppression_bomb' || towerType === 'shield') {
-        const maxLevel = towerType === 'suppression_bomb'
-          ? (CONFIG.SUPPRESSION_BOMB_MAX_LEVEL || 4)
-          : 1;
-        for (let level = 1; level <= maxLevel; level++) {
-          if (!isMetaItemUnlocked(this.gameState, `${towerType}_${level}`)) continue;
-          const currentStatus = getTowerUnlockStatus(towerType, newLevel, level, false);
-          const previousStatus = getTowerUnlockStatus(towerType, previousLevel, level, false);
-          const slotKey = `${towerType}_${level}`;
-          const wasAlreadySeen = isShopItemSeen(this.gameState, slotKey);
-          
-          const justUnlocked = !previousStatus.unlocked && currentStatus.unlocked;
-          const wasMissed = currentStatus.unlocked && !wasAlreadySeen && currentStatus.unlockLevel <= newLevel && previousStatus.unlocked;
-          
-          if (justUnlocked) {
-            this.gameState.player.seenShopItems.delete(slotKey);
-            this.gameState.player.seenShopItems.delete(towerType);
-            this.gameState.player.newlyUnlockedItems.add(slotKey);
-            // Announce once per run — level-up discoveries + missed-unlock modals share this gate.
-            if (!this.hasAnnouncedUnlock(slotKey)) {
-              this.markUnlockAnnounced(slotKey);
-              newlyUnlocked.push({ towerType, unlockLevel: currentStatus.unlockLevel, level });
-              const itemName = this.getItemDisplayName(towerType, level);
-              if (this.gameState.notificationSystem) {
-                this.gameState.notificationSystem.showToast(`${itemName} unlocked in the shop!`, 3000, 'positive');
-              }
-            }
-          } else if (wasMissed) {
-            this.gameState.player.seenShopItems.delete(slotKey);
-            this.gameState.player.seenShopItems.delete(towerType);
-            this.gameState.player.newlyUnlockedItems.add(slotKey);
-          }
-        }
-      } else {
-        // For other types, check as before
-        const currentStatus = getTowerUnlockStatus(towerType, newLevel, null, false);
-        
-        if (currentStatus.unlocked) {
-          const previousStatus = getTowerUnlockStatus(towerType, previousLevel, null, false);
-          const wasAlreadySeen = isShopItemSeen(this.gameState, towerType);
-          
-          const justUnlocked = !previousStatus.unlocked && currentStatus.unlocked;
-          const wasMissed = currentStatus.unlocked && !wasAlreadySeen && currentStatus.unlockLevel <= newLevel && previousStatus.unlocked;
-          
-          if (justUnlocked) {
-            this.gameState.player.seenShopItems.delete(towerType);
-            this.gameState.player.newlyUnlockedItems.add(towerType);
-            if (!this.hasAnnouncedUnlock(towerType)) {
-              this.markUnlockAnnounced(towerType);
-              newlyUnlocked.push({ towerType, unlockLevel: currentStatus.unlockLevel });
-              const itemName = this.getItemDisplayName(towerType);
-              if (this.gameState.notificationSystem) {
-                this.gameState.notificationSystem.showToast(`${itemName} unlocked in the shop!`, 3000, 'positive');
-              }
-            }
-          } else if (wasMissed) {
-            this.gameState.player.seenShopItems.delete(towerType);
-            this.gameState.player.newlyUnlockedItems.add(towerType);
-          }
-        }
-      }
+    if (newlyUnlocked.length > 0 || this.gameState.player.newlyUnlockedItems?.size > 0) {
+      window.updateInventory?.();
+      window.updateInventoryBadge?.();
     }
-    
-    // Update shop UI to show newly unlocked items with visual effects
-    if (newlyUnlocked.length > 0 || this.gameState.player.newlyUnlockedItems.size > 0) {
-      if (window.updateInventory) {
-        window.updateInventory();
-      }
-      if (window.updateInventoryBadge) {
-        window.updateInventoryBadge();
-      }
-    }
-    
+
     return newlyUnlocked;
   }
 
@@ -882,6 +837,36 @@ export class ProgressionSystem {
         description = 'Purchase upgrade plans to upgrade your towers';
         stats = 'Adds 1 upgrade plan';
         break;
+      case 'sentinel':
+        name = getTowerDisplayName('sentinel') || 'Sentinel Tower';
+        description = 'Charges and releases a powerful burst on a target hex';
+        stats = `Range: ${getTowerRange(1)} hex`;
+        break;
+      case 'emp':
+        name = 'E.M.P.';
+        description = 'Stops all fires on the map for a short time';
+        stats = 'Single-use inventory item';
+        break;
+      case 'hexelixir':
+        name = 'Hexelixir';
+        description = 'Heals the grove and boosts growth';
+        stats = 'Place on the map during placement';
+        break;
+      case 'parts_voucher':
+        name = 'Parts Voucher';
+        description = 'Sell a tower back to the shop for parts credit';
+        stats = 'Inventory consumable';
+        break;
+      case 'token_voucher':
+        name = 'Token Voucher';
+        description = 'Sell movement tokens back to the shop';
+        stats = 'Inventory consumable';
+        break;
+      case 'tower_sellback':
+        name = 'Sellback Supplies';
+        description = 'Sell towers from your inventory for currency';
+        stats = 'Inventory consumable';
+        break;
       default:
         name = 'Tower';
         description = 'New tower unlocked';
@@ -954,6 +939,66 @@ export class ProgressionSystem {
     if (unlock.towerType === 'upgrade_plan' || unlock.towerType === 'upgrade_token') {
       const img = document.createElement('img');
       img.src = 'assets/images/items/upgrade_token.png';
+      img.className = 'collectible-sprite-smooth';
+      img.style.cssText = 'width: 75px; height: auto;';
+      iconDiv.appendChild(img);
+      iconDiv.style.cssText = 'display: flex; justify-content: center; align-items: center;';
+      return iconDiv;
+    }
+
+    if (unlock.towerType === 'emp') {
+      const img = document.createElement('img');
+      img.src = 'assets/images/items/emp.png';
+      img.className = 'collectible-sprite-smooth';
+      img.style.cssText = 'width: 75px; height: auto;';
+      iconDiv.appendChild(img);
+      iconDiv.style.cssText = 'display: flex; justify-content: center; align-items: center;';
+      return iconDiv;
+    }
+
+    if (unlock.towerType === 'hexelixir') {
+      const img = document.createElement('img');
+      img.src = 'assets/images/items/hexelixir.png';
+      img.className = 'collectible-sprite-smooth';
+      img.style.cssText = 'width: 75px; height: auto;';
+      iconDiv.appendChild(img);
+      iconDiv.style.cssText = 'display: flex; justify-content: center; align-items: center;';
+      return iconDiv;
+    }
+
+    if (unlock.towerType === 'timepiece') {
+      const img = document.createElement('img');
+      img.src = 'assets/images/items/timepiece.png';
+      img.className = 'collectible-sprite-smooth';
+      img.style.cssText = 'width: 75px; height: auto;';
+      iconDiv.appendChild(img);
+      iconDiv.style.cssText = 'display: flex; justify-content: center; align-items: center;';
+      return iconDiv;
+    }
+
+    if (unlock.towerType === 'parts_voucher') {
+      const img = document.createElement('img');
+      img.src = 'assets/images/items/parts_voucher.png';
+      img.className = 'collectible-sprite-smooth';
+      img.style.cssText = 'width: 75px; height: auto;';
+      iconDiv.appendChild(img);
+      iconDiv.style.cssText = 'display: flex; justify-content: center; align-items: center;';
+      return iconDiv;
+    }
+
+    if (unlock.towerType === 'token_voucher') {
+      const img = document.createElement('img');
+      img.src = 'assets/images/items/token_voucher.png';
+      img.className = 'collectible-sprite-smooth';
+      img.style.cssText = 'width: 75px; height: auto;';
+      iconDiv.appendChild(img);
+      iconDiv.style.cssText = 'display: flex; justify-content: center; align-items: center;';
+      return iconDiv;
+    }
+
+    if (unlock.towerType === 'tower_sellback') {
+      const img = document.createElement('img');
+      img.src = 'assets/images/items/sellback.png';
       img.className = 'collectible-sprite-smooth';
       img.style.cssText = 'width: 75px; height: auto;';
       iconDiv.appendChild(img);
@@ -1602,6 +1647,7 @@ export class ProgressionSystem {
       if (modalInner) {
         modalInner.classList.add('skip-upgrade-modal');
         modalInner.classList.remove('modal-upgrade-token');
+        modalInner.classList.remove('confirm-upgrade-max-all');
       }
       
       // Hide the map selection notification when modal is shown
@@ -1864,6 +1910,52 @@ export class ProgressionSystem {
     }
 
     return { currentValue: '', upgradedValue: '', suffix: '' };
+  }
+
+  /**
+   * Inventory shortcut: same upgrade session as clicking upgrade plans, then this tower.
+   * Opens Choose an upgrade immediately.
+   * @param {'stored'|'purchased'} kind
+   * @param {number} index
+   */
+  openInventoryTowerUpgradeShortcut(kind, index) {
+    if (this.gameState.tutorialMode) return;
+    if (
+      this.gameState.isTowerSellbackMode ||
+      this.gameState.isMovementTokenMode ||
+      this.gameState.isRepairSelectionMode ||
+      this.gameState.isPartsRecycleMode ||
+      this.gameState.inputHandler?.selectedShieldForPlacement
+    ) {
+      return;
+    }
+
+    const list = kind === 'stored'
+      ? this.gameState.player.inventory.storedTowers
+      : this.gameState.player.inventory.purchasedTowers;
+    const tower = list?.[index];
+    if (!tower || !canAffordAnyTowerUpgrade(this.gameState, tower)) return;
+
+    if (window.AudioManager) window.AudioManager.playSFX('button2');
+
+    const towerId = kind === 'stored' ? `stored-${index}` : `purchased-${index}`;
+    const cardId = kind === 'stored' ? `stored-tower-${index}` : `tower-to-place-${index}`;
+
+    if (!this.gameState.isUpgradeSelectionMode) {
+      if (window.pauseGameWithAudio) window.pauseGameWithAudio({ loop: 'upgrade' });
+      this.updatePauseButtonState();
+      this.enableTowerSelectionMode();
+      if (window.toggleSidebar) window.toggleSidebar(true);
+      this.showMapSelectionInstructions();
+    }
+
+    const rect = document.getElementById(cardId)?.getBoundingClientRect?.() || null;
+    if (kind === 'stored') {
+      this.showTowerUpgradePopup(towerId, true, rect);
+    } else {
+      const fresh = this.gameState.player.inventory.purchasedTowers?.[index] || tower;
+      this.showTowerUpgradePopup(towerId, true, rect, fresh);
+    }
   }
 
   /**
@@ -2465,6 +2557,42 @@ export class ProgressionSystem {
       isMaxed: secondIsMaxed,
       maxLevel: secondMaxLevel,
     });
+
+    const maxAllCost = getTowerMaxAllUpgradeCost(this.gameState, tower);
+    if (maxAllCost > 0) {
+      const maxAllRow = document.createElement('div');
+      maxAllRow.className = 'tower-upgrade-max-all-row';
+      if (!buttonsDiv.querySelector('.tower-upgrade-max-btn')) {
+        maxAllRow.classList.add('tower-upgrade-max-all-row--below-hex');
+      }
+      const maxAllCanAfford = availablePlans >= maxAllCost;
+      const maxAllBtn = document.createElement('button');
+      maxAllBtn.type = 'button';
+      maxAllBtn.className = 'choice-btn cta-button cta-purple tower-upgrade-max-btn tower-upgrade-max-all-btn';
+      maxAllBtn.appendChild(createUpgradePlanCostButtonContent('Max All', maxAllCost));
+      if (maxAllCanAfford) {
+        maxAllBtn.onclick = () => {
+          this.transitionFromChooseUpgradeToConfirm(towerId, 'all', isInventory, true);
+        };
+      } else {
+        maxAllBtn.classList.add('tower-upgrade-max-btn--disabled');
+        maxAllBtn.addEventListener('mouseenter', () => {
+          if (this.gameState.inputHandler?.tooltipSystem) {
+            const rect = maxAllBtn.getBoundingClientRect();
+            this.gameState.inputHandler.tooltipSystem.show(
+              `<div style="color: #FF6B6B; font-weight: bold;">Insufficient plans!</div><div style="color: #FFFFFF; font-size: 14px; margin-top: 4px;">Need ${maxAllCost} plan${maxAllCost !== 1 ? 's' : ''}, have ${availablePlans}</div>`,
+              rect.left + rect.width / 2,
+              rect.top
+            );
+          }
+        });
+        maxAllBtn.addEventListener('mouseleave', () => {
+          this.gameState.inputHandler?.tooltipSystem?.hide();
+        });
+      }
+      maxAllRow.appendChild(maxAllBtn);
+      buttonsDiv.insertAdjacentElement('afterend', maxAllRow);
+    }
     
     // Cancel button (auto width, bottom area) - wrap in container like other modals
     const cancelContainer = document.createElement('div');
@@ -2733,6 +2861,7 @@ export class ProgressionSystem {
         modalInner.classList.remove('modal-upgrade-token');
         modalInner.classList.remove('skip-upgrade-modal');
         modalInner.classList.remove('modal-frame-9patch'); // Remove 9patch frame
+        modalInner.classList.toggle('confirm-upgrade-max-all', upgradeType === 'all');
       }
       
       // Get tower data
@@ -2768,46 +2897,42 @@ export class ProgressionSystem {
         }
       }
       
-      const isPulsing = towerType === CONFIG.TOWER_TYPE_PULSING;
-      const isBomber = towerType === CONFIG.TOWER_TYPE_BOMBER;
-      const isSentinel = towerType === CONFIG.TOWER_TYPE_SENTINEL;
-      const isPerimeter = towerType === CONFIG.TOWER_TYPE_PERIMETER;
-      const isCharge = towerType === CONFIG.TOWER_TYPE_CHARGE;
-      const upgradeLabel = upgradeType === 'range'
-        ? (isPulsing || isBomber || isSentinel || isPerimeter || isCharge ? 'Speed' : 'Range')
-        : (isBomber ? 'Impact' : 'Power');
-      const upgradeImage = upgradeType === 'range'
-        ? (isPulsing || isBomber || isSentinel || isPerimeter || isCharge ? 'assets/images/misc/speed.png' : 'assets/images/misc/range.png?v=2')
-        : (isBomber ? 'assets/images/misc/impact.png' : 'assets/images/misc/power.png');
-      const upgradeColor = upgradeType === 'range'
-        ? (isPulsing || isBomber || isSentinel || isPerimeter || isCharge ? '#FFC41D' : '#00FF00')
-        : (isBomber ? '#F7375C' : '#00D9FF');
-      const currentLevel = upgradeType === 'range' ? rangeLevel : powerLevel;
-      const trackMaxLevel = getTowerTrackMaxLevel(this.gameState, towerType, upgradeType === 'range' ? 'range' : 'power');
-      const newLevel = toMax ? trackMaxLevel : Math.min(trackMaxLevel, currentLevel + 1);
-      const requiredTokens = toMax
-        ? getUpgradePlanCostToMax(currentLevel, trackMaxLevel)
-        : getUpgradePlanCostForStep(currentLevel);
-      
-      // Determine background image based on upgrade type
-      let defaultBackgroundImage = 'hex-red.png'; // Default to red for Impact
-      if (upgradeLabel.toLowerCase() === 'range') {
-        defaultBackgroundImage = 'hex-green.png';
-      } else if (upgradeLabel.toLowerCase() === 'power') {
-        defaultBackgroundImage = 'hex-blue.png';
-      } else if (upgradeLabel.toLowerCase() === 'speed') {
-        defaultBackgroundImage = 'hex-gold.png';
-      } else if (upgradeLabel.toLowerCase() === 'impact') {
-        defaultBackgroundImage = 'hex-red.png';
-      }
-      
-      // Calculate upgraded tower levels
+      const isMaxAll = upgradeType === 'all';
+      let upgradeLabel = '';
+      let upgradeImage = '';
+      let upgradeColor = '#FFFFFF';
+      let defaultBackgroundImage = 'hex-red.png';
+      let currentLevel = upgradeType === 'range' ? rangeLevel : powerLevel;
+      let trackMaxLevel = 4;
+      let newLevel = currentLevel;
+      let requiredTokens = 0;
       let newRangeLevel = rangeLevel;
       let newPowerLevel = powerLevel;
-      if (upgradeType === 'range') {
-        newRangeLevel = toMax ? trackMaxLevel : Math.min(trackMaxLevel, rangeLevel + 1);
-      } else if (upgradeType === 'power') {
-        newPowerLevel = toMax ? trackMaxLevel : Math.min(trackMaxLevel, powerLevel + 1);
+
+      if (isMaxAll) {
+        const rangeMax = getTowerTrackMaxLevel(this.gameState, towerType, 'range');
+        const powerMax = getTowerTrackMaxLevel(this.gameState, towerType, 'power');
+        newRangeLevel = rangeMax;
+        newPowerLevel = powerMax;
+        requiredTokens = getUpgradePlanCostToMax(rangeLevel, rangeMax)
+          + getUpgradePlanCostToMax(powerLevel, powerMax);
+      } else {
+        const presentation = getUpgradeTrackPresentation(towerType, upgradeType);
+        upgradeLabel = presentation.upgradeLabel;
+        upgradeImage = presentation.upgradeImage;
+        upgradeColor = presentation.upgradeColor;
+        defaultBackgroundImage = presentation.defaultBackgroundImage;
+        currentLevel = upgradeType === 'range' ? rangeLevel : powerLevel;
+        trackMaxLevel = getTowerTrackMaxLevel(this.gameState, towerType, upgradeType === 'range' ? 'range' : 'power');
+        newLevel = toMax ? trackMaxLevel : Math.min(trackMaxLevel, currentLevel + 1);
+        requiredTokens = toMax
+          ? getUpgradePlanCostToMax(currentLevel, trackMaxLevel)
+          : getUpgradePlanCostForStep(currentLevel);
+        if (upgradeType === 'range') {
+          newRangeLevel = newLevel;
+        } else if (upgradeType === 'power') {
+          newPowerLevel = newLevel;
+        }
       }
       
       // Get tower image HTML for current and upgraded versions
@@ -2895,34 +3020,7 @@ export class ProgressionSystem {
       choicesDiv.style.alignItems = 'center';
       choicesDiv.innerHTML = '';
 
-      // Create hexagon container with same styling as upgrade buttons (must be square)
-      const hexagonContainer = document.createElement('div');
-      hexagonContainer.className = 'upgradeable-size-pulse'; // Add pulse animation
-      hexagonContainer.style.cssText = `
-        width: 369.53125px;
-        height: 369.53125px;
-        aspect-ratio: 1 / 1;
-        flex-shrink: 0;
-        margin-top: -40px;
-        margin-bottom: -40px;
-        padding: 12px;
-        background-image: url('assets/images/ui/${defaultBackgroundImage}');
-        background-size: 105% 105%;
-        background-position: center;
-        background-repeat: no-repeat;
-        background-color: transparent;
-        border: none;
-        border-radius: 0;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 2px;
-        text-align: center;
-        position: relative;
-      `;
-
-      const createLevelGraphicsContainer = (level, maxLevel, upgradeImage) => {
+      const createLevelGraphicsContainer = (level, maxLevel, graphicPath) => {
         const container = document.createElement('div');
         container.style.display = 'inline-flex';
         container.style.alignItems = 'center';
@@ -2930,7 +3028,7 @@ export class ProgressionSystem {
         container.style.gap = '0px';
         for (let i = 0; i < maxLevel; i++) {
           const img = document.createElement('img');
-          img.src = upgradeImage;
+          img.src = graphicPath;
           img.style.cssText = 'width: 18px; height: 18px; image-rendering: crisp-edges;';
           if (i < level) {
             img.style.filter = 'none';
@@ -2942,57 +3040,126 @@ export class ProgressionSystem {
         return container;
       };
 
-      const iconImg = document.createElement('img');
-      iconImg.src = upgradeImage;
-      iconImg.style.cssText = 'width: 68px; height: 68px; image-rendering: crisp-edges;';
-      hexagonContainer.appendChild(iconImg);
+      const buildConfirmHex = (spec) => {
+        const hexagonContainer = document.createElement('div');
+        hexagonContainer.className = 'upgradeable-size-pulse';
+        const bgImage = spec.isMaxed ? 'hex-dim.png' : spec.defaultBackgroundImage;
+        hexagonContainer.style.cssText = `
+          width: 369.53125px;
+          height: 369.53125px;
+          aspect-ratio: 1 / 1;
+          flex-shrink: 0;
+          margin-top: -40px;
+          margin-bottom: -40px;
+          padding: 12px;
+          background-image: url('assets/images/ui/${bgImage}');
+          background-size: 105% 105%;
+          background-position: center;
+          background-repeat: no-repeat;
+          background-color: transparent;
+          border: none;
+          border-radius: 0;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 2px;
+          text-align: center;
+          position: relative;
+        `;
 
-      const nameSpan = document.createElement('span');
-      nameSpan.textContent = upgradeLabel.toUpperCase();
-      nameSpan.style.color = upgradeColor;
-      nameSpan.style.fontWeight = 'bold';
-      nameSpan.style.fontSize = '18px';
-      hexagonContainer.appendChild(nameSpan);
+        const iconImg = document.createElement('img');
+        iconImg.src = spec.upgradeImage;
+        iconImg.style.cssText = 'width: 68px; height: 68px; image-rendering: crisp-edges;';
+        hexagonContainer.appendChild(iconImg);
 
-      const levelsRow = document.createElement('div');
-      levelsRow.style.display = 'flex';
-      levelsRow.style.alignItems = 'center';
-      levelsRow.style.justifyContent = 'center';
-      levelsRow.style.gap = '6px';
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = spec.upgradeLabel.toUpperCase();
+        nameSpan.style.color = spec.upgradeColor;
+        nameSpan.style.fontWeight = 'bold';
+        nameSpan.style.fontSize = '18px';
+        hexagonContainer.appendChild(nameSpan);
 
-      const currentContainer = createLevelGraphicsContainer(currentLevel, trackMaxLevel, upgradeImage);
-      levelsRow.appendChild(currentContainer);
+        const levelsRow = document.createElement('div');
+        levelsRow.style.display = 'flex';
+        levelsRow.style.alignItems = 'center';
+        levelsRow.style.justifyContent = 'center';
+        levelsRow.style.gap = '6px';
 
-      const arrowSpan = document.createElement('span');
-      arrowSpan.textContent = '→';
-      arrowSpan.style.color = upgradeColor;
-      levelsRow.appendChild(arrowSpan);
+        if (spec.isMaxed) {
+          levelsRow.appendChild(createLevelGraphicsContainer(spec.maxLevel, spec.maxLevel, spec.upgradeImage));
+        } else {
+          levelsRow.appendChild(createLevelGraphicsContainer(spec.currentLevel, spec.maxLevel, spec.upgradeImage));
+          const arrowSpan = document.createElement('span');
+          arrowSpan.textContent = '→';
+          arrowSpan.style.color = spec.upgradeColor;
+          levelsRow.appendChild(arrowSpan);
+          levelsRow.appendChild(createLevelGraphicsContainer(spec.newLevel, spec.maxLevel, spec.upgradeImage));
+        }
+        hexagonContainer.appendChild(levelsRow);
 
-      const nextContainer = createLevelGraphicsContainer(newLevel, trackMaxLevel, upgradeImage);
-      levelsRow.appendChild(nextContainer);
+        if (!spec.isMaxed) {
+          const { currentValue, upgradedValue, suffix } = this.getTowerUpgradePreviewValues(
+            spec.upgradeType,
+            spec.currentLevel,
+            spec.newLevel,
+            towerType
+          );
+          if (currentValue && upgradedValue) {
+            appendUpgradePreviewValueRow(hexagonContainer, {
+              currentValue,
+              upgradedValue,
+              suffix,
+              color: spec.upgradeColor,
+              upgradedColor: spec.upgradeColor,
+              wrap: towerType === 'bomber' && spec.upgradeType === 'power',
+            });
+          }
+        }
 
-      hexagonContainer.appendChild(levelsRow);
+        return hexagonContainer;
+      };
 
-      // Add value display row for all upgrade types (base stats only)
-      const { currentValue, upgradedValue, suffix } = this.getTowerUpgradePreviewValues(
-        upgradeType,
-        currentLevel,
-        newLevel,
-        towerType
-      );
+      const trackSpecs = isMaxAll
+        ? ['range', 'power'].map((type) => {
+          const presentation = getUpgradeTrackPresentation(towerType, type);
+          const lvl = type === 'range' ? rangeLevel : powerLevel;
+          const max = type === 'range' ? newRangeLevel : newPowerLevel;
+          return {
+            ...presentation,
+            upgradeType: type,
+            currentLevel: lvl,
+            newLevel: max,
+            maxLevel: max,
+            isMaxed: lvl >= max,
+          };
+        })
+        : [{
+          upgradeLabel,
+          upgradeImage,
+          upgradeColor,
+          defaultBackgroundImage,
+          upgradeType,
+          currentLevel,
+          newLevel,
+          maxLevel: trackMaxLevel,
+          isMaxed: false,
+        }];
 
-      if (currentValue && upgradedValue) {
-        appendUpgradePreviewValueRow(hexagonContainer, {
-          currentValue,
-          upgradedValue,
-          suffix,
-          color: upgradeColor,
-          upgradedColor: upgradeColor,
-          wrap: towerType === 'bomber' && upgradeType === 'power',
-        });
+      if (trackSpecs.length > 1) {
+        const optionsRow = document.createElement('div');
+        optionsRow.className = 'upgrade-options-row';
+        optionsRow.style.cssText = 'display: flex; gap: 0px; justify-content: center;';
+        for (const spec of trackSpecs) {
+          const column = document.createElement('div');
+          column.className = 'upgrade-option-column';
+          column.appendChild(buildConfirmHex(spec));
+          optionsRow.appendChild(column);
+        }
+        choicesDiv.appendChild(optionsRow);
+      } else {
+        choicesDiv.appendChild(buildConfirmHex(trackSpecs[0]));
       }
-
-      choicesDiv.appendChild(hexagonContainer);
       
       // Create button container for side-by-side buttons below the hexagon
       const buttonContainer = document.createElement('div');
@@ -3049,95 +3216,64 @@ export class ProgressionSystem {
   /**
    * Execute the upgrade and auto-resume
    * @param {string|null} towerId - Tower ID or 'stored-X' for stored towers
-   * @param {string} upgradeType - 'range' or 'power'
+   * @param {string} upgradeType - 'range', 'power', or 'all' (both tracks to max)
    * @param {boolean} isInventory - Whether this is for an inventory tower
    * @param {boolean} [toMax] - When true, upgrade this stat all the way to its current max
    * @param {{ reuseOverlay?: boolean }} [options] - When true, success UI replaces confirm content in-place (no backdrop blink)
    */
   executeUpgrade(towerId, upgradeType, isInventory, toMax = false, options = {}) {
     const { reuseOverlay = false } = options;
-    // First, determine the current level and required token cost
-    let currentLevel = 1;
-    let requiredTokens = 1;
-    const track = upgradeType === 'range' ? 'range' : 'power';
-    
-    if (towerId && towerId.startsWith('purchased-')) {
-      // Handle purchased tower upgrade
-      const index = parseInt(towerId.split('-')[1]);
-      const purchasedTowers = this.gameState.player.inventory.purchasedTowers || [];
-      const tower = purchasedTowers[index];
-      
-      if (tower) {
+    const tracks = upgradeType === 'all' ? ['range', 'power'] : [upgradeType];
+    const maxEach = upgradeType === 'all' || !!toMax;
+    let requiredTokens = 0;
+    /** @type {{ upgradeType: string, newLevel: number, plans: number }[]} */
+    const applied = [];
+
+    const applyTracks = (tower, { map = false } = {}) => {
+      if (!tower) return;
+      for (const type of tracks) {
+        const track = type === 'range' ? 'range' : 'power';
         const trackMax = getTowerTrackMaxLevel(this.gameState, tower.type, track);
-        currentLevel = upgradeType === 'range' ? tower.rangeLevel : tower.powerLevel;
-        requiredTokens = toMax
-          ? getUpgradePlanCostToMax(currentLevel, trackMax)
-          : getUpgradePlanCostForStep(currentLevel);
-        
-        if (upgradeType === 'range') {
-          tower.rangeLevel = toMax
-            ? trackMax
-            : Math.min(trackMax, tower.rangeLevel + 1);
-        } else if (upgradeType === 'power') {
-          tower.powerLevel = toMax
-            ? trackMax
-            : Math.min(trackMax, tower.powerLevel + 1);
+        const levelNow = type === 'range' ? (tower.rangeLevel || 1) : (tower.powerLevel || 1);
+        if (levelNow >= trackMax) continue;
+        const cost = maxEach
+          ? getUpgradePlanCostToMax(levelNow, trackMax)
+          : getUpgradePlanCostForStep(levelNow);
+        const newLevel = maxEach ? trackMax : Math.min(trackMax, levelNow + 1);
+
+        if (map && !maxEach) {
+          if (type === 'range') this.gameState.towerSystem.upgradeTowerRange(towerId);
+          else this.gameState.towerSystem.upgradeTowerPower(towerId);
+        } else if (type === 'range') {
+          tower.rangeLevel = newLevel;
+          if (map) this.gameState.towerSystem.updateTowerAffectedHexes(towerId);
+        } else {
+          tower.powerLevel = newLevel;
         }
-        
-        // Update inventory display to show upgrade levels
-        if (window.updateInventory) {
-          window.updateInventory();
-        }
+
+        requiredTokens += cost;
+        applied.push({ upgradeType: type, newLevel, plans: cost });
+      }
+    };
+
+    let upgradedTower = null;
+    if (towerId && towerId.startsWith('purchased-')) {
+      const index = parseInt(towerId.split('-')[1], 10);
+      upgradedTower = (this.gameState.player.inventory.purchasedTowers || [])[index] || null;
+      if (upgradedTower) {
+        applyTracks(upgradedTower);
+        if (window.updateInventory) window.updateInventory();
       }
     } else if (towerId && towerId.startsWith('stored-')) {
-      // Handle stored tower upgrade
-      const index = parseInt(towerId.split('-')[1]);
-      const storedTower = this.gameState.player.inventory.storedTowers[index];
-      if (storedTower) {
-        const trackMax = getTowerTrackMaxLevel(this.gameState, storedTower.type, track);
-        currentLevel = upgradeType === 'range' ? storedTower.rangeLevel : storedTower.powerLevel;
-        requiredTokens = toMax
-          ? getUpgradePlanCostToMax(currentLevel, trackMax)
-          : getUpgradePlanCostForStep(currentLevel);
-        
-        if (upgradeType === 'range') {
-          storedTower.rangeLevel = toMax
-            ? trackMax
-            : Math.min(trackMax, storedTower.rangeLevel + 1);
-        } else if (upgradeType === 'power') {
-          storedTower.powerLevel = toMax
-            ? trackMax
-            : Math.min(trackMax, storedTower.powerLevel + 1);
-        }
-        
-        // Update inventory display
-        if (window.updateInventory) {
-          window.updateInventory();
-        }
+      const index = parseInt(towerId.split('-')[1], 10);
+      upgradedTower = this.gameState.player.inventory.storedTowers?.[index] || null;
+      if (upgradedTower) {
+        applyTracks(upgradedTower);
+        if (window.updateInventory) window.updateInventory();
       }
     } else if (towerId) {
-      // Apply upgrade to existing tower on the map
-      const tower = this.gameState.towerSystem.getTower(towerId);
-      if (tower) {
-        const trackMax = getTowerTrackMaxLevel(this.gameState, tower.type, track);
-        currentLevel = upgradeType === 'range' ? tower.rangeLevel : tower.powerLevel;
-        requiredTokens = toMax
-          ? getUpgradePlanCostToMax(currentLevel, trackMax)
-          : getUpgradePlanCostForStep(currentLevel);
-        
-        if (toMax) {
-          if (upgradeType === 'range') {
-            tower.rangeLevel = trackMax;
-            this.gameState.towerSystem.updateTowerAffectedHexes(towerId);
-          } else if (upgradeType === 'power') {
-            tower.powerLevel = trackMax;
-          }
-        } else if (upgradeType === 'range') {
-          this.gameState.towerSystem.upgradeTowerRange(towerId);
-        } else if (upgradeType === 'power') {
-          this.gameState.towerSystem.upgradeTowerPower(towerId);
-        }
-      }
+      upgradedTower = this.gameState.towerSystem?.getTower(towerId) || null;
+      if (upgradedTower) applyTracks(upgradedTower, { map: true });
     }
     
     // Consume the required number of upgrade plans
@@ -3153,26 +3289,17 @@ export class ProgressionSystem {
     }
 
     const rs = this.gameState.runStats;
-    if (rs && plansToConsume > 0) {
-      if (towerId && towerId.startsWith('purchased-')) {
-        const index = parseInt(towerId.split('-')[1], 10);
-        const t = (this.gameState.player.inventory.purchasedTowers || [])[index];
-        if (t) {
-          const newLevel = upgradeType === 'range' ? t.rangeLevel : t.powerLevel;
-          rs.recordInventoryTowerUpgraded(t.type, upgradeType, newLevel, t.runStatsInstanceId ?? null, plansToConsume);
-        }
-      } else if (towerId && towerId.startsWith('stored-')) {
-        const index = parseInt(towerId.split('-')[1], 10);
-        const t = (this.gameState.player.inventory.storedTowers || [])[index];
-        if (t) {
-          const newLevel = upgradeType === 'range' ? t.rangeLevel : t.powerLevel;
-          rs.recordInventoryTowerUpgraded(t.type, upgradeType, newLevel, t.runStatsInstanceId ?? null, plansToConsume);
-        }
-      } else if (towerId) {
-        const t = this.gameState.towerSystem.getTower(towerId);
-        if (t) {
-          const newLevel = upgradeType === 'range' ? t.rangeLevel : t.powerLevel;
-          rs.recordMapTowerUpgraded(towerId, t.type, upgradeType, newLevel, t.runStatsInstanceId ?? null, plansToConsume);
+    if (rs && plansToConsume > 0 && upgradedTower && applied.length) {
+      let remaining = plansToConsume;
+      const onMap = !(towerId && (towerId.startsWith('purchased-') || towerId.startsWith('stored-')));
+      for (const row of applied) {
+        const spent = Math.min(row.plans, remaining);
+        remaining -= spent;
+        if (spent <= 0) continue;
+        if (onMap) {
+          rs.recordMapTowerUpgraded(towerId, upgradedTower.type, row.upgradeType, row.newLevel, upgradedTower.runStatsInstanceId ?? null, spent);
+        } else {
+          rs.recordInventoryTowerUpgraded(upgradedTower.type, row.upgradeType, row.newLevel, upgradedTower.runStatsInstanceId ?? null, spent);
         }
       }
     }
@@ -3354,6 +3481,18 @@ export class ProgressionSystem {
         return 'Suppression Bundle';
       case 'upgrade_plan':
         return 'Upgrade Plans';
+      case 'emp':
+        return 'E.M.P.';
+      case 'hexelixir':
+        return 'Hexelixir';
+      case 'timepiece':
+        return 'Timepiece';
+      case 'parts_voucher':
+        return 'Parts Voucher';
+      case 'token_voucher':
+        return 'Token Voucher';
+      case 'tower_sellback':
+        return 'Sellback Supplies';
       case 'tower_speed':
         return CONFIG.POWER_UPS?.tower_speed?.name || 'Tower Speed';
       case 'water_tanks':
@@ -3369,124 +3508,19 @@ export class ProgressionSystem {
   }
 
   checkAndShowUnlocks(previousLevel, newLevel) {
-    // Check all tower types to see if any unlocked
-    const allUnlockTypes = ['jet', 'rain', 'shield', 'spread', 'suppression_bomb', 'suppression_bundle', 'town_health', 'upgrade_token', 'pulsing', 'bomber', 'perimeter', 'charge'];
-    
-    // Initialize newlyUnlockedItems if it doesn't exist
-    if (!this.gameState.player.newlyUnlockedItems) {
-      this.gameState.player.newlyUnlockedItems = new Set();
-    }
-    
-    // Collect all newly unlocked items to show modals for
-    const newlyUnlocked = [];
-    
-    for (const towerType of allUnlockTypes) {
-      // Mirror getNewlyUnlockedItems(): items still gated behind meta-progression must not surface
-      // here either, otherwise the post-wave fallback can resurrect items the level-up modal
-      // (correctly) suppressed — producing the "duplicate / stale" unlock modal.
-      if (!isMetaItemUnlocked(this.gameState, towerType)) continue;
+    const newlyUnlocked = detectShopUnlockTransitions(this.gameState, previousLevel, newLevel, {
+      isAnnounced: (key) => this.hasAnnouncedUnlock(key),
+      getItemDisplayName: (type, level) => this.getItemDisplayName(type, level),
+      toast: (message) => {
+        this.gameState.notificationSystem?.showToast(message, 3000, 'positive');
+      },
+    });
 
-      // For suppression_bomb and shield, check each level individually
-      if (towerType === 'suppression_bomb' || towerType === 'shield') {
-        const maxLevel = towerType === 'suppression_bomb'
-          ? (CONFIG.SUPPRESSION_BOMB_MAX_LEVEL || 4)
-          : 1;
-        for (let level = 1; level <= maxLevel; level++) {
-          if (!isMetaItemUnlocked(this.gameState, `${towerType}_${level}`)) continue;
-          // Check if this level should be unlocked at the current level
-          // Unlocks are checked when wave is not active (between waves or after wave ends)
-          const currentStatus = getTowerUnlockStatus(towerType, newLevel, level, false);
-          
-          if (currentStatus.unlocked) {
-            // Check if it was unlocked at the previous level
-            const previousStatus = getTowerUnlockStatus(towerType, previousLevel, level, false);
-            
-            const slotKey = `${towerType}_${level}`;
-            const wasAlreadySeen = isShopItemSeen(this.gameState, slotKey);
-            
-          // Unlock if:
-          // 1. It just transitioned from locked to unlocked (normal case)
-          // 2. OR it should be unlocked but wasn't seen before (catches missed unlocks from massive level jumps)
-          // IMPORTANT: Only show modal if it actually just unlocked (wasn't unlocked at previous level)
-          const justUnlocked = !previousStatus.unlocked && currentStatus.unlocked;
-          // wasMissed: Item is unlocked but wasn't seen, but only if it was already unlocked at previous level
-          // (prevents showing modal for items that were already unlocked before this wave)
-          const wasMissed = currentStatus.unlocked && !wasAlreadySeen && currentStatus.unlockLevel <= newLevel && previousStatus.unlocked;
-          
-          if (justUnlocked) {
-              this.gameState.player.seenShopItems.delete(slotKey);
-              this.gameState.player.seenShopItems.delete(towerType);
-              this.gameState.player.newlyUnlockedItems.add(slotKey);
-              // Do not mark announced here — showUnlockModal marks when it actually presents
-              // (or defers under wave-complete). Skip if level-up discoveries already announced it.
-              if (!this.hasAnnouncedUnlock(slotKey)) {
-                newlyUnlocked.push({ towerType, unlockLevel: currentStatus.unlockLevel, level });
-                const itemName = this.getItemDisplayName(towerType, level);
-                if (this.gameState.notificationSystem) {
-                  this.gameState.notificationSystem.showToast(`${itemName} unlocked in the shop!`, 3000, 'positive');
-                }
-              }
-            } else if (wasMissed) {
-              this.gameState.player.seenShopItems.delete(slotKey);
-              this.gameState.player.seenShopItems.delete(towerType);
-              this.gameState.player.newlyUnlockedItems.add(slotKey);
-            }
-          }
-        }
-      } else {
-        // For other types, check as before
-        // Check if this item should be unlocked at the current level
-        // Unlocks are checked when wave is not active (between waves or after wave ends)
-        const currentStatus = getTowerUnlockStatus(towerType, newLevel, null, false);
-        
-        // If it should be unlocked at current level
-        if (currentStatus.unlocked) {
-          // Check if it was unlocked at the previous level
-          const previousStatus = getTowerUnlockStatus(towerType, previousLevel, null, false);
-          
-          const wasAlreadySeen = isShopItemSeen(this.gameState, towerType);
-          
-          // Unlock if:
-          // 1. It just transitioned from locked to unlocked (normal case)
-          // 2. OR it should be unlocked but wasn't seen before (catches missed unlocks from massive level jumps)
-          //    This ensures we catch any items that should be unlocked at or below current level
-          // IMPORTANT: Only show modal if it actually just unlocked (wasn't unlocked at previous level)
-          const justUnlocked = !previousStatus.unlocked && currentStatus.unlocked;
-          // wasMissed: Item is unlocked but wasn't seen, but only if it was already unlocked at previous level
-          // (prevents showing modal for items that were already unlocked before this wave)
-          const wasMissed = currentStatus.unlocked && !wasAlreadySeen && currentStatus.unlockLevel <= newLevel && previousStatus.unlocked;
-          
-          if (justUnlocked) {
-            this.gameState.player.seenShopItems.delete(towerType);
-            this.gameState.player.newlyUnlockedItems.add(towerType);
-            if (!this.hasAnnouncedUnlock(towerType)) {
-              newlyUnlocked.push({ towerType, unlockLevel: currentStatus.unlockLevel });
-              const itemName = this.getItemDisplayName(towerType);
-              if (this.gameState.notificationSystem) {
-                this.gameState.notificationSystem.showToast(`${itemName} unlocked in the shop!`, 3000, 'positive');
-              }
-            }
-          } else if (wasMissed) {
-            // Item was missed (e.g., player jumped multiple levels) - mark as unseen for shop highlighting
-            // but don't show unlock modal again (it was already unlocked before)
-            this.gameState.player.seenShopItems.delete(towerType);
-            this.gameState.player.newlyUnlockedItems.add(towerType);
-          }
-        }
-      }
+    if (newlyUnlocked.length > 0 || this.gameState.player.newlyUnlockedItems?.size > 0) {
+      window.updateInventory?.();
+      window.updateInventoryBadge?.();
     }
-    
-    // Immediately update shop UI to show newly unlocked items with visual effects
-    if (newlyUnlocked.length > 0 || this.gameState.player.newlyUnlockedItems.size > 0) {
-      if (window.updateInventory) {
-        window.updateInventory();
-      }
-      // Update badge count to show new items indicator
-      if (window.updateInventoryBadge) {
-        window.updateInventoryBadge();
-      }
-    }
-    
+
     // Show unlock modals for all newly unlocked items
     // Show them one at a time (the modal system should handle this)
     if (newlyUnlocked.length > 0) {

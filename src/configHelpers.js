@@ -513,6 +513,36 @@ export function canTowerBeUpgraded(gameState, tower) {
   return (tower.rangeLevel || 1) < rangeMax || (tower.powerLevel || 1) < powerMax;
 }
 
+/** Cheapest next-step plan cost on an open track, or null when nothing is left to upgrade. */
+export function getCheapestTowerUpgradeStepCost(gameState, tower) {
+  if (!tower || tower.broken) return null;
+  const costs = [];
+  const rangeLevel = tower.rangeLevel || 1;
+  const powerLevel = tower.powerLevel || 1;
+  const rangeMax = getTowerTrackMaxLevel(gameState, tower.type, 'range');
+  const powerMax = getTowerTrackMaxLevel(gameState, tower.type, 'power');
+  if (rangeLevel < rangeMax) costs.push(getUpgradePlanCostForStep(rangeLevel));
+  if (powerLevel < powerMax) costs.push(getUpgradePlanCostForStep(powerLevel));
+  if (!costs.length) return null;
+  return Math.min(...costs);
+}
+
+/** True when the player can pay for at least one upgrade step on this tower right now. */
+export function canAffordAnyTowerUpgrade(gameState, tower) {
+  const cost = getCheapestTowerUpgradeStepCost(gameState, tower);
+  if (cost == null) return false;
+  return (gameState?.player?.upgradePlans || 0) >= cost;
+}
+
+/** Plans required to take every open track on this tower to its current max. */
+export function getTowerMaxAllUpgradeCost(gameState, tower) {
+  if (!tower) return 0;
+  const rangeMax = getTowerTrackMaxLevel(gameState, tower.type, 'range');
+  const powerMax = getTowerTrackMaxLevel(gameState, tower.type, 'power');
+  return getUpgradePlanCostToMax(tower.rangeLevel || 1, rangeMax)
+    + getUpgradePlanCostToMax(tower.powerLevel || 1, powerMax);
+}
+
 export function getTowerSpriteUpgradeLevel(level) {
   const lv = Math.max(1, Math.floor(Number(level) || 1));
   return Math.min(TOWER_UPGRADE_BASE_MAX_LEVEL, lv);
@@ -3478,7 +3508,7 @@ export function getSuppressionBundleLevelWeight(level) {
 }
 
 /**
- * Pick one suppression bomb level from the bundle pool (weighted random).
+ * Pick one suppression bomb level from the bundle pool (weighted, loot stream).
  * @param {number[]} unlockedLevels Levels eligible this run (non-empty); falls back to [1].
  * @returns {number}
  */
@@ -3488,7 +3518,7 @@ export function pickRandomSuppressionBundleLevel(unlockedLevels) {
   let total = 0;
   for (const w of weights) total += w;
   if (total <= 0) return pool[0];
-  let r = Math.random() * total;
+  let r = rngLoot().nextFloat() * total;
   for (let i = 0; i < pool.length; i++) {
     r -= weights[i];
     if (r < 0) return pool[i];
@@ -3528,29 +3558,8 @@ export function getEscalatingShopBulkCost(unitCostFn, startPurchased, qty) {
 }
 
 function isConfigMetaProgressionUnlocked(itemId) {
-  const aliases = {
-    bomber: 'bomber_tower',
-    bomber_tower: 'bomber_tower',
-    sentinel: 'sentinel_tower',
-    sentinel_tower: 'sentinel_tower',
-    perimeter: 'perimeter_tower',
-    perimeter_tower: 'perimeter_tower',
-    charge: 'charge_tower',
-    charge_tower: 'charge_tower',
-    temp_power_up_spawn_boost: 'power_up_magnet',
-    increased_rares: 'increased_rares',
-    water_tanks: 'water_tanks',
-    fire_resistance: 'fire_resistance',
-    token_voucher: 'token_voucher',
-  };
-  const unlockId = aliases[itemId];
-  if (!unlockId) return true;
-  const def = CONFIG.META_PROGRESSION_UNLOCKS?.[unlockId];
-  if (!def) return true;
-  const progression = typeof window !== 'undefined' ? window.gameState?.meta?.progression : null;
-  if (!progression || typeof progression !== 'object') return false;
-  // Only explicit unlocks count — do not infer from bestCompletedWaveGroup (gradual release).
-  return Array.isArray(progression.unlockedIds) && progression.unlockedIds.includes(unlockId);
+  const gs = typeof window !== 'undefined' ? window.gameState : null;
+  return isMetaItemUnlocked(gs, itemId);
 }
 
 /**
@@ -4019,8 +4028,12 @@ export function getTowerUnlockStatus(towerType, playerLevel = 1, itemLevel = nul
   }
   
   if (!unlockEntry) {
-    // Default to unlocked if not found in progression
-    return { unlocked: true, unlockLevel: 0 };
+    const powerUp = CONFIG.POWER_UPS?.[lookupType];
+    if (powerUp != null && powerUp.unlockLevel != null) {
+      unlockEntry = { type: lookupType, unlockLevel: powerUp.unlockLevel };
+    } else {
+      return { unlocked: true, unlockLevel: 0 };
+    }
   }
   
   // Items unlock at the END of the wave, not when the level is reached during a wave

@@ -263,6 +263,43 @@ function buildAccoladeClaimConfirmIconHtml(awardId, spend, rewardBundle, gameSta
   return wrap.outerHTML;
 }
 
+/**
+ * Primary confirm CTA: "Claim" + award ribbon + x{spend} (mirrors upgrade-plan cost buttons).
+ * @param {GroupFeatId} awardId
+ * @param {number} spend
+ */
+function createAccoladeClaimButtonContent(awardId, spend) {
+  const pathColor = AWARD_COLUMN_COLORS[awardId] || '#FFFFFF';
+  const row = document.createElement('div');
+  row.style.cssText = 'display: flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap;';
+
+  const labelSpan = document.createElement('span');
+  labelSpan.textContent = 'Claim';
+  labelSpan.style.fontSize = 'inherit';
+  row.appendChild(labelSpan);
+
+  const awardImg = document.createElement('img');
+  awardImg.src = getGroupFeatSpriteUrl(awardId);
+  awardImg.alt = '';
+  awardImg.draggable = false;
+  awardImg.setAttribute('aria-hidden', 'true');
+  awardImg.className = 'collectible-sprite-smooth';
+  awardImg.style.cssText = 'width: 32px; height: auto; object-fit: contain; image-rendering: crisp-edges;';
+  row.appendChild(awardImg);
+
+  const costSpan = document.createElement('span');
+  costSpan.className = 'modal-luckiest-figure';
+  costSpan.textContent = `x${spend}`;
+  costSpan.style.color = pathColor;
+  costSpan.style.fontSize = '24px';
+  costSpan.style.textShadow = '0 0 25px rgba(0,0,0,.3), 0 0 10px rgba(0,0,0,.3), 0 0 5px rgba(0,0,0,.5)';
+  costSpan.style.marginLeft = '-6px';
+  costSpan.style.textTransform = 'none';
+  row.appendChild(costSpan);
+
+  return row;
+}
+
 /** @type {(() => void) | null} */
 let pendingPlacementAfterIntro = null;
 /** @type {boolean} */
@@ -482,11 +519,13 @@ export async function tryClaimAwardRedemption(gameState, awardId, threshold) {
 
   const spend = getAccoladeAwardSpendCost(threshold);
   const rewardBundle = getAwardRedemptionRewardBundle(gameState, awardId, threshold);
+  const awardLabel = GROUP_FEAT_LABELS[awardId] || awardId;
   const confirmed = await showConfirmModal({
-    title: 'Purchase with awards?',
+    title: `Claim ${awardLabel} Award?`,
     message: '',
     itemIcon: buildAccoladeClaimConfirmIconHtml(awardId, spend, rewardBundle, gameState),
-    confirmText: 'Purchase',
+    confirmText: 'Claim',
+    confirmButtonContent: createAccoladeClaimButtonContent(awardId, spend),
     cancelText: 'Cancel',
     confirmButtonClass: 'cta-lime',
   });

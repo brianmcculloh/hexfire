@@ -38,7 +38,11 @@ body.tutorial-mode .tutorial-allowed .tower-details-btn *,
 body.tutorial-mode .tower-settings-gear,
 body.tutorial-mode .tower-settings-gear *,
 body.tutorial-mode .tutorial-allowed .tower-settings-gear,
-body.tutorial-mode .tutorial-allowed .tower-settings-gear * {
+body.tutorial-mode .tutorial-allowed .tower-settings-gear *,
+body.tutorial-mode .inventory-tower-upgrade-shortcut,
+body.tutorial-mode .inventory-tower-upgrade-shortcut *,
+body.tutorial-mode .tutorial-allowed .inventory-tower-upgrade-shortcut,
+body.tutorial-mode .tutorial-allowed .inventory-tower-upgrade-shortcut * {
     cursor: var(--cursor-x) !important;
 }
 /* When placing tower/item during tutorial, canvas must inherit body cursor (red X / green +) - overrides tutorial-allowed */
@@ -4240,7 +4244,7 @@ body > .character-speech-bubble {
  */
 .afx {
     --fs: 60px;
-    --exit: 2.95s;
+    --exit: 3.45s;
     --fill: linear-gradient(180deg, #fffbea 0%, #ffe39a 24%, #ffa033 47%, #e23d0c 70%, #6a0800 100%);
     --stroke: rgba(36, 4, 0, 0.92);
     --edge: #ffab3d;
@@ -5458,7 +5462,7 @@ body > .character-speech-bubble {
     order: 10;
 }
 
-/* Main menu: Continue, then New → Tournament → Load → Options → Tutorial → Compendium. */
+/* Main menu: Continue, New, Tournament, Load — then Options, Tutorial, Compendium. */
 #settingsModal:not(.splash-screen--paused) #splashContinueBtn {
     order: 1;
 }
@@ -5475,19 +5479,74 @@ body > .character-speech-bubble {
     order: 4;
 }
 
-#settingsModal:not(.splash-screen--paused) #splashOptionsHubBtn {
+#settingsModal:not(.splash-screen--paused) .splash-menu-divider {
     order: 5;
 }
 
-#settingsModal:not(.splash-screen--paused) #splashTutorialBtn {
+#settingsModal:not(.splash-screen--paused) #splashOptionsHubBtn {
     order: 6;
 }
 
-#settingsModal:not(.splash-screen--paused) #splashCollectionHubBtn {
+#settingsModal:not(.splash-screen--paused) #splashTutorialBtn {
     order: 7;
 }
 
-/* Pause: Back, New Run, Save, then same tail through Compendium last. */
+#settingsModal:not(.splash-screen--paused) #splashCollectionHubBtn {
+    order: 8;
+}
+
+/* Play row is a step larger. Options, Tutorial, and Compendium stay at the default pill size. */
+#settingsModal .splash-menu-action {
+    height: 64px;
+    font-size: 17px;
+    letter-spacing: 2px;
+    --btn-cut: 18px;
+}
+
+#settingsModal .splash-menu-action .btn-chev {
+    width: 22px;
+    height: 15px;
+}
+
+.splash-menu-divider {
+    display: none;
+}
+
+#settingsModal .splash-menu-divider {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    width: 68%;
+    align-self: center;
+    height: 10px;
+    margin: 10px 0 8px;
+    pointer-events: none;
+    flex-shrink: 0;
+}
+
+#settingsModal .splash-menu-divider::before,
+#settingsModal .splash-menu-divider::after {
+    content: '';
+    flex: 1 1 auto;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(214, 224, 242, 0.5));
+}
+
+#settingsModal .splash-menu-divider::after {
+    background: linear-gradient(90deg, rgba(214, 224, 242, 0.5), transparent);
+}
+
+#settingsModal .splash-menu-divider > span {
+    width: 8px;
+    height: 9px;
+    flex: 0 0 auto;
+    background: rgba(228, 236, 250, 0.78);
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+    filter: drop-shadow(0 0 6px rgba(190, 210, 240, 0.45));
+}
+
+/* Pause: Back, New Run, Tournament, then Save and Load together. */
 #settingsModal.splash-screen--paused #closeSettingsBtn {
     order: 1;
 }
@@ -5496,11 +5555,11 @@ body > .character-speech-bubble {
     order: 2;
 }
 
-#settingsModal.splash-screen--paused #saveGameBtn {
+#settingsModal.splash-screen--paused #splashCompeteHubBtn {
     order: 3;
 }
 
-#settingsModal.splash-screen--paused #splashCompeteHubBtn {
+#settingsModal.splash-screen--paused #saveGameBtn {
     order: 4;
 }
 
@@ -5508,16 +5567,20 @@ body > .character-speech-bubble {
     order: 5;
 }
 
-#settingsModal.splash-screen--paused #splashOptionsHubBtn {
+#settingsModal.splash-screen--paused .splash-menu-divider {
     order: 6;
 }
 
-#settingsModal.splash-screen--paused #splashTutorialBtn {
+#settingsModal.splash-screen--paused #splashOptionsHubBtn {
     order: 7;
 }
 
-#settingsModal.splash-screen--paused #splashCollectionHubBtn {
+#settingsModal.splash-screen--paused #splashTutorialBtn {
     order: 8;
+}
+
+#settingsModal.splash-screen--paused #splashCollectionHubBtn {
+    order: 9;
 }
 
 .menu-hub-panel {
@@ -8431,7 +8494,7 @@ body.hud-glass-lite .modal.modal-frame-9patch::before {
 }
 
 .sentinel-mode-panel { --acc: 255, 200, 40; --acc-hi: 255, 234, 150; min-width: 150px; }
-.perimeter-mode-panel { --acc: 92, 142, 238; --acc-hi: 176, 208, 255; min-width: 150px; }
+.perimeter-mode-panel { --acc: 92, 142, 238; --acc-hi: 176, 208, 255; min-width: 230px; }
 .charge-mode-panel { --acc: 80, 236, 96; --acc-hi: 196, 255, 186; min-width: 230px; max-width: min(92vw, 360px); }
 .token-voucher-sellback-panel { --acc: 79, 195, 247; --acc-hi: 186, 232, 255; min-width: 260px; }
 .token-voucher-sellback-panel.auto-shields-panel { --acc: 255, 48, 207; --acc-hi: 255, 170, 236; }
@@ -8535,10 +8598,13 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
     margin-top: 12px;
 }
 
+.charge-mode-title:has(+ .tower-distance-slider-bounds),
+.perimeter-mode-title:has(+ .tower-distance-slider-bounds) {
+    margin-bottom: 6px;
+}
+
 /* --- Option tiles ---------------------------------------------------------- */
 .sentinel-mode-btn,
-.perimeter-mode-btn,
-.charge-mode-btn,
 .charge-mode-impact-btn,
 .token-voucher-sellback-btn {
     --tcut: 6px;
@@ -8561,8 +8627,6 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
 }
 
 .sentinel-mode-btn::after,
-.perimeter-mode-btn::after,
-.charge-mode-btn::after,
 .charge-mode-impact-btn::after,
 .token-voucher-sellback-btn::after {
     content: '';
@@ -8579,8 +8643,6 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
 }
 
 .sentinel-mode-btn--inactive:hover,
-.perimeter-mode-btn--inactive:hover,
-.charge-mode-btn--inactive:hover,
 .charge-mode-impact-btn--inactive:hover,
 .token-voucher-sellback-btn:hover:not(.token-voucher-sellback-btn--disabled) {
     --tile-bg: rgba(var(--acc), 0.14);
@@ -8589,8 +8651,6 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
 }
 
 .sentinel-mode-btn--active,
-.perimeter-mode-btn--active,
-.charge-mode-btn--active,
 .charge-mode-impact-btn--active {
     --tile-bg: linear-gradient(180deg, rgba(var(--acc), 0.36), rgba(var(--acc), 0.16));
     --tile-edge: rgb(var(--acc-hi));
@@ -8599,8 +8659,6 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
 }
 
 .sentinel-mode-btn:active,
-.perimeter-mode-btn:active,
-.charge-mode-btn:not(:disabled):not(.charge-mode-btn--disabled):active,
 .charge-mode-impact-btn:active,
 .token-voucher-sellback-btn:not(.token-voucher-sellback-btn--disabled):active {
     translate: 0 1px;
@@ -8682,73 +8740,36 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
     to { transform: rotate(360deg); }
 }
 
-/* Perimeter + charge: number grids */
-.perimeter-mode-buttons {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: repeat(5, auto);
-    grid-auto-flow: column;
-    gap: 6px;
-}
-
-.perimeter-mode-btn {
-    padding: 6px 8px;
-    min-height: 46px;
-}
-
-.charge-mode-buttons {
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    grid-template-rows: repeat(4, auto);
-    grid-auto-flow: column;
-    gap: 5px;
-}
-
-.charge-mode-btn {
-    --tcut: 5px;
-    padding: 4px 2px;
-    min-height: 34px;
-}
-
-.perimeter-mode-btn-label,
-.charge-mode-btn-label {
-    font-weight: 800;
+/* Charge + perimeter distance: same track and handle as the settings sliders. */
+.tower-distance-slider-value {
+    margin-left: auto;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0;
+    text-transform: none;
     font-variant-numeric: tabular-nums;
-    line-height: 1;
-    color: rgba(var(--acc-hi), 0.78);
-    pointer-events: none;
-    transition: color 0.15s ease;
-}
-
-.perimeter-mode-btn-label {
-    font-size: 18px;
-}
-
-.charge-mode-btn-label {
-    font-size: 14px;
-}
-
-.perimeter-mode-btn--inactive:hover .perimeter-mode-btn-label,
-.charge-mode-btn--inactive:hover .charge-mode-btn-label {
-    color: rgb(var(--acc-hi));
-}
-
-.perimeter-mode-btn--active .perimeter-mode-btn-label,
-.charge-mode-btn--active .charge-mode-btn-label {
     color: #fff;
-    text-shadow: 0 0 8px rgba(var(--acc), 0.8);
+    line-height: 1;
 }
 
-.charge-mode-btn--disabled,
-.charge-mode-btn:disabled {
-    --tile-bg: rgba(255, 255, 255, 0.02);
-    --tile-edge: rgba(255, 255, 255, 0.06);
-    cursor: var(--cursor-x) !important;
-    opacity: 0.4;
+.tower-distance-slider-bounds {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    margin: 0 0 1px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: rgba(132, 170, 208, 0.62);
+    pointer-events: none;
+    user-select: none;
 }
 
-.charge-mode-btn--disabled .charge-mode-btn-label {
-    color: rgba(255, 255, 255, 0.4);
+.tower-distance-slider {
+    width: 100%;
+    margin: 0;
 }
 
 /* Charge impact modes: each mode keeps its own colour. */
@@ -9397,8 +9418,12 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
     transition: transform 0.15s ease, opacity 0.15s ease;
 }
 
-/* Tower details: only visible while hovering the card */
-.tower-details-btn {
+/* Tower details: only visible while hovering the card.
+   2px keeps the glass inside the top-left chamfer and off the tower art.
+   (Other corner buttons keep the shared inset above.) */
+.inventory-item.tower .tower-details-btn {
+    top: 2px;
+    left: 2px;
     opacity: 0;
     pointer-events: none;
 }
@@ -9446,8 +9471,8 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
 
 .tower-settings-gear--inventory {
     position: absolute;
-    bottom: 17px;
-    left: 15px;
+    bottom: 0;
+    left: 0;
     width: 34px;
     opacity: 0;
     pointer-events: none;
@@ -11503,7 +11528,8 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
     transform: translateY(-2px);
 }
 
-#upgradeButtons {
+#upgradeButtons,
+.upgrade-options-row {
     .upgrade-option-column:first-child {
         transform: translateX(20px);
     }
@@ -11523,6 +11549,79 @@ body.hud-glass-lite :is(.sentinel-mode-panel, .perimeter-mode-panel, .charge-mod
     opacity: 0.5;
     filter: brightness(0.6) !important;
     cursor: var(--cursor-x) !important;
+}
+
+.tower-upgrade-max-all-row {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    margin-top: 8px;
+}
+
+.tower-upgrade-max-all-row--below-hex {
+    margin-top: 52px;
+}
+
+.modal.confirm-upgrade-max-all {
+    max-width: 980px;
+}
+
+/* Inventory tower card: two up-arrows side by side, overlapping slightly, as one shortcut.
+   Hidden until the card is hovered, same as the details glass and settings gear. */
+.inventory-tower-upgrade-shortcut {
+    position: absolute;
+    right: 2px;
+    bottom: 2px;
+    width: 46px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    cursor: var(--cursor-default);
+    z-index: 40;
+    line-height: 0;
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.inventory-item.tower:hover .inventory-tower-upgrade-shortcut {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.inventory-item.tower:hover .inventory-tower-upgrade-shortcut:hover {
+    opacity: 0.85;
+    transform: translateY(-3px);
+}
+
+.inventory-item.tower:has(.tower-frame-supercharger-tokens) .inventory-tower-upgrade-shortcut {
+    bottom: 36px;
+}
+
+.inventory-tower-upgrade-shortcut-arrows {
+    position: relative;
+    display: block;
+    width: 46px;
+    height: 28px;
+}
+
+.inventory-tower-upgrade-shortcut-arrows img {
+    position: absolute;
+    top: 0;
+    width: 26px;
+    height: auto;
+    image-rendering: pixelated;
+    pointer-events: none;
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.7));
+}
+
+.inventory-tower-upgrade-shortcut-arrows img:first-child {
+    left: 5px;
+}
+
+.inventory-tower-upgrade-shortcut-arrows img:last-child {
+    left: 18px;
 }
 
 /* CTA buttons use filter hover effect, not background colors - defined earlier in file */
@@ -15137,18 +15236,16 @@ body.hud-glass-lite #settingsModal .splash-menu-tooltip::before {
     --tt-tint: var(--hud-tint-lite);
 }
 
-/* Pop in from the cursor side: transform on the box, fades on the layers and content
-   (opacity on the box itself would stop the glass from blurring the map). */
-/* Only on hidden → shown (.game-tooltip--enter is set by the tooltip system), so live
-   content rewrites on map tooltips don't replay it. */
-#game-tooltip.game-tooltip--enter {
-    animation: game-tooltip-pop 170ms cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
-}
-
+/* No entrance fade. A fade armed while the tooltip is still display:none never
+   starts, and fill-mode leaves the glass and text at opacity 0 until a tab
+   switch forces a repaint. Hover intent already delays a passing cursor. */
+#game-tooltip.game-tooltip--enter,
+#game-tooltip.game-tooltip--intent,
 #game-tooltip.game-tooltip--enter::before,
 #game-tooltip.game-tooltip--enter::after,
 #game-tooltip.game-tooltip--enter > * {
-    animation: game-tooltip-fade 140ms ease-out both;
+    animation: none;
+    opacity: 1;
 }
 
 @keyframes game-tooltip-pop {
@@ -15156,16 +15253,12 @@ body.hud-glass-lite #settingsModal .splash-menu-tooltip::before {
     to { transform: none; }
 }
 
-@keyframes game-tooltip-fade {
-    from { opacity: 0; }
-    to { opacity: 1; }
-}
-
 @media (prefers-reduced-motion: reduce) {
     #game-tooltip.game-tooltip--enter,
     #game-tooltip.game-tooltip--enter::before,
     #game-tooltip.game-tooltip--enter::after,
-    #game-tooltip.game-tooltip--enter > * {
+    #game-tooltip.game-tooltip--enter > *,
+    #game-tooltip.game-tooltip--intent {
         animation: none;
     }
 }
@@ -17154,9 +17247,8 @@ body:has(#settingsModal.active) #game-tooltip:not(.game-tooltip--hero-portrait) 
     height: auto;
     z-index: 1;
     margin: 0;
+    opacity: 0;
     image-rendering: crisp-edges;
-    filter: drop-shadow(0 0 30px rgba(255, 107, 53, 0.6));
-    animation: storyVortexIconGlow 2s ease-in-out infinite;
 }
 
 #storyPanel2 .story-vortex-wrap {
@@ -17185,8 +17277,10 @@ body:has(#settingsModal.active) #game-tooltip:not(.game-tooltip--hero-portrait) 
     width: 280%;
     height: 280%;
     pointer-events: none;
-    z-index: 2;
 }
+
+#storyPanel2 .story-vortex-fx--under { z-index: 0; }
+#storyPanel2 .story-vortex-fx--over { z-index: 3; }
 
 #storyPanel2 .story-vortex-icon {
     position: relative;
@@ -17197,9 +17291,8 @@ body:has(#settingsModal.active) #game-tooltip:not(.game-tooltip--hero-portrait) 
     image-rendering: crisp-edges;
     transform-origin: center center;
     filter: drop-shadow(0 0 30px rgba(255, 107, 53, 0.6));
-    /* Level 2 Fire Whirlwind: 0.412 rev/s → ~2.427s per revolution */
-    animation: placementVortexSpin var(--vortex-spin-duration, 2.427s) linear infinite,
-               storyVortexIconGlow 2s ease-in-out infinite;
+    /* Spin is driven in storyVortexFx so it stays locked to the map vortex dressing. */
+    animation: storyVortexIconGlow 2s ease-in-out infinite;
 }
 
 @keyframes storyVortexIconGlow {
@@ -17207,23 +17300,31 @@ body:has(#settingsModal.active) #game-tooltip:not(.game-tooltip--hero-portrait) 
     50% { filter: drop-shadow(0 0 50px rgba(255, 107, 53, 0.8)); }
 }
 
-/* Story panel 3: five tower icons in two columns (3 left, 2 right) with overlap */
-.story-towers-stagger .story-towers-stagger-inner {
-    display: flex;
-    flex-direction: row;
-    justify-content: center;
-    align-items: flex-start;
-    gap: 1.5rem;
-    width: 100%;
-    max-width: 85%;
-    margin: 0 auto;
+/* Story panel 3: six towers on one ring, suppression bombs in the center */
+.story-towers-hex {
+    --ring: 9.4rem;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
 }
 
-.story-towers-stagger .story-towers-col {
-    display: flex;
-    flex-direction: column;
-    gap: 0;
-    align-items: center;
+.story-tower-slot {
+    position: absolute;
+    left: calc(50% + var(--nx) * var(--ring));
+    top: calc(50% + var(--ny) * var(--ring));
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+.story-tower-slot .story-tower-spin-wrap,
+.story-tower-slot .story-bomb-cycle {
+    margin-bottom: 0;
+}
+
+.story-tower-slot--center {
+    z-index: 2;
+    left: 50%;
+    top: 50%;
 }
 
 .story-tower-icon {
@@ -17233,12 +17334,6 @@ body:has(#settingsModal.active) #game-tooltip:not(.game-tooltip--hero-portrait) 
     image-rendering: crisp-edges;
     filter: drop-shadow(0 0 12px rgba(255, 107, 53, 0.4));
     margin-bottom: 1rem; /* overlap each row a bit */
-}
-
-.story-towers-stagger .story-towers-col .story-tower-icon:last-child,
-.story-towers-stagger .story-towers-col .story-tower-spin-wrap:last-child,
-.story-towers-stagger .story-towers-col .story-bomb-cycle:last-child {
-    margin-bottom: 0;
 }
 
 /* Rain / pulsing: map-style continuous spin (base +25%, then +20% more) */
@@ -17284,6 +17379,13 @@ body:has(#settingsModal.active) #game-tooltip:not(.game-tooltip--hero-portrait) 
     object-fit: contain;
 }
 
+.story-tower-icon--spin-base {
+    height: 7.2rem;
+    width: 7.2rem;
+    left: -3.6rem;
+    top: -3.6rem;
+}
+
 .story-tower-icon--snap {
     position: absolute;
     height: 7.2rem;
@@ -17305,9 +17407,24 @@ body:has(#settingsModal.active) #game-tooltip:not(.game-tooltip--hero-portrait) 
     position: relative;
     width: 6rem;
     height: 6rem;
-    margin-bottom: 1rem;
+    margin-bottom: 0;
     flex-shrink: 0;
-    transform: translateX(8px);
+}
+
+.story-tower-ground {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 0;
+}
+
+.story-tower-sheen {
+    position: absolute;
+    pointer-events: none;
+    z-index: 2;
+    mix-blend-mode: plus-lighter;
 }
 
 .story-bomb-cycle .story-tower-icon {
@@ -19541,9 +19658,9 @@ body.tutorial-mode #tutorialStartOverBtn.tutorial-allowed * {
 }
 
 .placement-new-fire-type-frame {
-    padding: 20px 25px;
+    padding: 10px 22px 12px;
     display: flex;
-    gap:5px;
+    gap: 2px;
     flex-direction: column;
     width: max-content;
     min-width: 297px;
@@ -19557,20 +19674,21 @@ body.tutorial-mode #tutorialStartOverBtn.tutorial-allowed * {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
+    gap: 6px;
     width: 100%;
+    line-height: 1;
 }
 
 .placement-new-fire-type-icon {
-    width: 28px;
-    height: 28px;
+    width: 24px;
+    height: 24px;
     image-rendering: crisp-edges;
     flex-shrink: 0;
 }
 
 .placement-new-fire-type-label {
     color: #FF4E4E;
-    font-size: 18px;
+    font-size: 16px;
     font-weight: bold;
     text-transform: uppercase;
 }
@@ -19580,7 +19698,8 @@ body.tutorial-mode #tutorialStartOverBtn.tutorial-allowed * {
     align-items: center;
     flex: 1;
     justify-content: center;
-    gap:8px;
+    gap: 6px;
+    margin-top: -4px;
 }
 
 .placement-new-fire-type-left {
@@ -19588,7 +19707,14 @@ body.tutorial-mode #tutorialStartOverBtn.tutorial-allowed * {
     display: flex;
     align-items: center;
     justify-content: center;
-    margin-top: -20px;
+    transform: translateY(-5px);
+}
+
+.placement-new-fire-type-hex-column {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
 }
 
 .placement-new-fire-type-hex-wrapper {
@@ -19600,44 +19726,22 @@ body.tutorial-mode #tutorialStartOverBtn.tutorial-allowed * {
     justify-content: center;
 }
 
-.placement-new-fire-type-hex-border {
+.placement-new-fire-type-hex-canvas {
     position: absolute;
-    width: 100px;
-    height: 115px;
-    background-image: url('assets/images/ui/frame-fire-type.png');
-    background-size: 100% 100%;
-    background-position: center 13px;
-    background-repeat: no-repeat;
-    z-index: 2;
-}
-
-.placement-new-fire-type-hex {
-    position: absolute;
-    top:15px;
-    width: 74px;
-    height: 89px;
-    clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
     z-index: 1;
+    pointer-events: none;
 }
 
 .placement-new-fire-type-name {
-    position: relative;
-    z-index: 3;
-    color: white;
-    /* 8px keeps the name in the hex; 0.21em corrects Luckiest Guy's high baseline. */
-    transform: translateY(calc(8px + 0.21em));
     font-family: "Luckiest Guy", Impact, sans-serif;
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 400;
     text-transform: uppercase;
     text-align: center;
-    line-height: 13px;
-    text-shadow:0 0 15px white, 0 0 5px white
-}
-
-.placement-new-fire-type-name-wrapped {
-    font-size: 16px;
-    line-height: 13px;
+    line-height: 1;
+    transform: translateY(0.12em);
+    letter-spacing: 0.02em;
+    text-shadow: none;
 }
 
 .placement-new-fire-type-right {
@@ -19684,6 +19788,7 @@ body.tutorial-mode #tutorialStartOverBtn.tutorial-allowed * {
     margin-top: -4px;
 }
 
+.placement-new-fire-type-name.placement-blackfyre-name-color-anim,
 .placement-new-vortex-name.placement-blackfyre-name-color-anim,
 #game-tooltip .placement-blackfyre-name-color-anim {
     text-shadow:
@@ -19918,13 +20023,6 @@ body.tutorial-mode #tutorialStartOverBtn.tutorial-allowed * {
     left: 13px;
 }
 
-.placement-new-fire-type--dark-fire .placement-new-fire-type-name {
-    text-shadow:
-        0 0 4px rgba(255, 255, 255, 1),
-        0 0 12px rgba(255, 255, 255, 0.95),
-        0 0 22px rgba(255, 255, 255, 0.6),
-        0 0 1px rgba(0, 0, 0, 0.8);
-}
 
 /* Approx. config.js Blackfyre 4-stop cycle (2.6s); see getFireTypeDisplayColor */
 @keyframes blackfyrePlacementHue {

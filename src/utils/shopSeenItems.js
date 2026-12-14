@@ -92,9 +92,7 @@ function isUnlockedShopSlot(gameState, itemType, playerLevel, level = null) {
   }
   if (itemType.startsWith('powerup_')) {
     const id = itemType.replace('powerup_', '');
-    const powerUp = Object.values(CONFIG.POWER_UPS || {}).find((p) => p.id === id);
-    if (!powerUp) return false;
-    return CONFIG.DEBUG_MODE ? true : playerLevel >= powerUp.unlockLevel;
+    return getTowerUnlockStatus(id, playerLevel, null, false).unlocked;
   }
   return getTowerUnlockStatus(itemType, playerLevel, null, false).unlocked;
 }
@@ -155,6 +153,139 @@ export function countUnseenVisibleShopPowerups(gameState, playerLevel) {
   return count;
 }
 
+function shopHighlightKeyForProgressionType(configType, level = null) {
+  if (configType === 'upgrade_plan') return 'upgrade_token';
+  if (CONFIG.POWER_UPS?.[configType]) return `powerup_${configType}`;
+  if (level != null && MULTI_LEVEL_SHOP_TYPES.includes(configType)) return `${configType}_${level}`;
+  return configType;
+}
+
+function unlockStatusTypeForConfigType(configType) {
+  return configType === 'upgrade_plan' ? 'upgrade_token' : configType;
+}
+
+function announcementKeyForSlot(configType, level = null) {
+  const statusType = unlockStatusTypeForConfigType(configType);
+  if (level != null && (statusType === 'suppression_bomb' || statusType === 'shield')) {
+    return `${statusType}_${level}`;
+  }
+  return String(statusType);
+}
+
+function isShopDiscoverySlotVisible(gameState, configType, level = null) {
+  if (configType === 'parts_voucher') return isPartsVoucherVisibleInShop(gameState);
+  if (configType === 'token_voucher') return isMetaItemUnlocked(gameState, 'token_voucher');
+  if (configType === 'tower_sellback') return isMetaItemUnlocked(gameState, 'tower_sellback');
+  if (SHOP_TOWER_TYPES.includes(configType)) return isMetaItemUnlocked(gameState, configType);
+  if (configType === 'suppression_bomb' || configType === 'shield') {
+    const lv = level ?? 1;
+    return isMetaItemUnlocked(gameState, `${configType}_${lv}`);
+  }
+  if (configType === 'suppression_bundle') return isMetaItemUnlocked(gameState, configType);
+  if (CONFIG.POWER_UPS?.[configType]) return isMetaItemUnlocked(gameState, configType);
+  return isMetaItemUnlocked(gameState, configType);
+}
+
+/**
+ * Every shop slot that can unlock at a player level and should surface in level-up DISCOVERIES.
+ * Built from {@link CONFIG.ITEM_UNLOCK_PROGRESSION} plus permanent power-ups only defined in {@link CONFIG.POWER_UPS}.
+ * @returns {Array<{ configType: string, statusType: string, discoveryType: string, level: number|null, shopHighlightKey: string, announcementKey: string }>}
+ */
+export function getShopLevelGatedDiscoverySlots() {
+  const slots = [];
+  const progressionTypes = new Set();
+  for (const entry of CONFIG.ITEM_UNLOCK_PROGRESSION || []) {
+    const configType = entry?.type;
+    if (!configType) continue;
+    progressionTypes.add(configType);
+    const unlockLevel = Number(entry.unlockLevel) || 0;
+    if (unlockLevel <= 0) continue;
+    const level = entry.level ?? null;
+    slots.push({
+      configType,
+      statusType: unlockStatusTypeForConfigType(configType),
+      discoveryType: configType,
+      level,
+      shopHighlightKey: shopHighlightKeyForProgressionType(configType, level),
+      announcementKey: announcementKeyForSlot(configType, level),
+    });
+  }
+  for (const powerUp of Object.values(CONFIG.POWER_UPS || {})) {
+    if (progressionTypes.has(powerUp.id)) continue;
+    const unlockLevel = Number(powerUp.unlockLevel) || 0;
+    if (unlockLevel <= 0) continue;
+    slots.push({
+      configType: powerUp.id,
+      statusType: powerUp.id,
+      discoveryType: powerUp.id,
+      level: null,
+      shopHighlightKey: `powerup_${powerUp.id}`,
+      announcementKey: powerUp.id,
+    });
+  }
+  return slots;
+}
+
+/**
+ * Detect shop items that just unlocked or were missed between two player levels.
+ * Mutates seen/highlight state; does not mark {@link gameState.player.announcedUnlocks} (callers own that).
+ * @param {object} gameState
+ * @param {number} previousLevel
+ * @param {number} newLevel
+ * @param {{ isAnnounced?: (announcementKey: string) => boolean, markAnnounced?: (announcementKey: string) => void, toast?: (message: string) => void, getItemDisplayName?: (discoveryType: string, level?: number|null) => string }} [hooks]
+ * @returns {Array<{ towerType: string, unlockLevel: number, level?: number|null }>}
+ */
+export function detectShopUnlockTransitions(gameState, previousLevel, newLevel, hooks = {}) {
+  const newlyUnlocked = [];
+  if (!gameState?.player) return newlyUnlocked;
+  if (!gameState.player.newlyUnlockedItems) {
+    gameState.player.newlyUnlockedItems = new Set();
+  }
+  const isAnnounced = hooks.isAnnounced || (() => false);
+  const markAnnounced = hooks.markAnnounced || null;
+  const toast = hooks.toast || null;
+  const getItemDisplayName = hooks.getItemDisplayName || ((t) => t);
+
+  for (const slot of getShopLevelGatedDiscoverySlots()) {
+    if (!isShopDiscoverySlotVisible(gameState, slot.configType, slot.level)) continue;
+
+    const { statusType, discoveryType, level, shopHighlightKey, announcementKey } = slot;
+    const currentStatus = getTowerUnlockStatus(statusType, newLevel, level, false);
+    if (!currentStatus.unlocked) continue;
+
+    const previousStatus = getTowerUnlockStatus(statusType, previousLevel, level, false);
+    const wasAlreadySeen = isShopItemSeen(gameState, shopHighlightKey);
+    const justUnlocked = !previousStatus.unlocked && currentStatus.unlocked;
+    const wasMissed =
+      currentStatus.unlocked
+      && !wasAlreadySeen
+      && currentStatus.unlockLevel <= newLevel
+      && previousStatus.unlocked;
+
+    if (!justUnlocked && !wasMissed) continue;
+
+    gameState.player.seenShopItems.delete(shopHighlightKey);
+    if (level != null) {
+      gameState.player.seenShopItems.delete(statusType);
+    }
+    gameState.player.newlyUnlockedItems.add(shopHighlightKey);
+
+    if (justUnlocked && !isAnnounced(announcementKey)) {
+      if (markAnnounced) markAnnounced(announcementKey);
+      newlyUnlocked.push({
+        towerType: discoveryType,
+        unlockLevel: currentStatus.unlockLevel,
+        level,
+      });
+      if (toast) {
+        toast(`${getItemDisplayName(discoveryType, level)} unlocked in the shop!`);
+      }
+    }
+  }
+
+  return newlyUnlocked;
+}
+
 /**
  * Seed player.announcedUnlocks with every discoverable item already unlocked at the
  * current player level. Used for legacy saves that predate announcedUnlocks so wave-end
@@ -168,27 +299,12 @@ export function seedAnnouncedUnlocksFromPlayerLevel(gameState) {
   }
   const set = gameState.player.announcedUnlocks;
   const playerLevel = gameState.player.level ?? 1;
-  const discoveryTypes = [
-    ...SHOP_TOWER_TYPES,
-    'suppression_bomb',
-    'shield',
-    'suppression_bundle',
-    'town_health',
-    'upgrade_token',
-  ];
 
-  for (const towerType of discoveryTypes) {
-    if (!isMetaItemUnlocked(gameState, towerType)) continue;
-    if (towerType === 'suppression_bomb' || towerType === 'shield') {
-      const maxLevel = towerType === 'suppression_bomb' ? getSuppressionBombMaxLevel() : SHIELD_MAX_LEVEL;
-      for (let level = 1; level <= maxLevel; level++) {
-        if (!isMetaItemUnlocked(gameState, `${towerType}_${level}`)) continue;
-        if (getTowerUnlockStatus(towerType, playerLevel, level, false).unlocked) {
-          set.add(`${towerType}_${level}`);
-        }
-      }
-    } else if (getTowerUnlockStatus(towerType, playerLevel, null, false).unlocked) {
-      set.add(towerType);
+  for (const slot of getShopLevelGatedDiscoverySlots()) {
+    if (!isShopDiscoverySlotVisible(gameState, slot.configType, slot.level)) continue;
+    const status = getTowerUnlockStatus(slot.statusType, playerLevel, slot.level, false);
+    if (status.unlocked) {
+      set.add(slot.announcementKey);
     }
   }
 }

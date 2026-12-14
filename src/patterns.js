@@ -1230,7 +1230,7 @@ export const HERO_PATTERNS = {
         complete: 'I didn\'t expect you to survive the night.' 
       },
       { 
-        placement: 'I don\'t have time for small talk. Are you on my side or not?', 
+        placement: 'I don\'t have time for small talk. Are you with us, or against us?', 
         complete: 'Impressive. The War Council is in need of aid. Interested?' 
       },
       { 

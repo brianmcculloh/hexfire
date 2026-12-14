@@ -17,7 +17,7 @@ import { lockSpeechBubbleWidth } from './textEffects.js';
 import { createSpeechBubble, placeSpeechBubble, revealSpeechBubble, dismissSpeechBubble, SPEECH_BUBBLE_OUT_MS } from './speechBubble.js';
 import { noteBestiarySpeech } from './bestiaryUnlocks.js';
 import { drawComboFloatNotification } from './comboFloatFx.js';
-import { createBossAbilityFloatElement, getBossAbilityFontSize, ABILITY_TITLE_DURATION } from './bossAbilityFloatFx.js';
+import { createBossAbilityFloatElement, getBossAbilityFontSize, ABILITY_TITLE_DURATION, CAST_GROW_SEC, CAST_SPEECH_HOLD_LARGE_SEC } from './bossAbilityFloatFx.js';
 import { axialToPixel, pixelToAxial, getHexVertices, getDirectionAngle, getDirectionAngle12, getHexInDirection, getHexLineFromAngle, getSpreadTowerTargets, getSpreadTowerSprayEndpoints, getNeighbors, getHexesInRadius, getHexesInRing, isInBounds, parseHexKey, hexDistance, axialRound } from './hexMath.js';
 import { getAutoShieldTossQueue, getShieldTossSpriteFilename } from './autoShieldToss.js';
 import { GlSpriteLayer } from './glSpriteLayer.js';
@@ -25,6 +25,7 @@ import { ImpactFx } from './impactFx.js';
 import { MapAmbientFx } from './mapAmbientFx.js';
 import { paintAshFireballSigils, paintAshFireballSigilGround, clearAshFireballSigils, ashFireballSigilsActive } from './ashFireballSigil.js';
 import { paintBossSigils, paintBossSigilGround, clearBossSigils, bossSigilsActive } from './bossSigils.js';
+import { paintItemSigilGround, paintItemSigilAir, itemSigilsActive, warmItemSigils } from './itemSigils.js';
 import {
   buildMapBoardGeometry,
   drawIslandShadow,
@@ -219,6 +220,14 @@ function zapMulberry(seed) {
   };
 }
 const BOMBER_WATER_CORE_BRIGHTNESS_LIFT = 0.4;
+
+/**
+ * Largest step for the fire fill ease. The ease reaches its target in one frame once
+ * dt exceeds ~1/3s (speed 3), and a spread / spawner tick often stalls the frame that
+ * first paints those new fires — so they popped in full. 60fps (and 30fps) stay under
+ * this cap, so the normal fill-up timing is unchanged.
+ */
+const FIRE_FILL_STEP_CAP_SEC = 0.05;
 
 /** Burning hexes with a tower or map pickup get a late-pass draining fire border (see drawBurningOccupiedHexBorders). */
 function hexQualifiesForDrainingFireBorder(hex) {
@@ -563,6 +572,8 @@ const PATH_INTRO = {
   itemGapSec: 0.22,
   /** Delay before a live (mid-wave / mid-group) spawn starts its entrance. */
   itemLiveLeadSec: 0.05,
+  /** Crossfade from the bright entrance board into settled shading, after the last entrance. */
+  settleFadeSec: 1.25,
 };
 
 /** Entrance look + sound per map item kind (see Renderer#_drawMapEntranceFx). */
@@ -664,6 +675,7 @@ export class Renderer {
     this.gameState = gameState;
     this.offsetX = 0;
     this.offsetY = 0;
+    warmItemSigils();
     // Camera zoom (1 = default / 100%). Driven by CONFIG.MAP_ZOOM + setMapZoom.
     const levels = CONFIG.MAP_ZOOM_LEVELS || [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
     let initialZoom = CONFIG.MAP_ZOOM ?? CONFIG.MAP_ZOOM_DEFAULT ?? 1;
@@ -1013,6 +1025,9 @@ export class Renderer {
     /** Path build-out + spawner entrance that rides on the wave-group map reveal. */
     this.pathIntro = null;
     this._pathIntroArmed = false;
+    /** Bright entrance board, held so settled shading can fade in instead of popping. */
+    this._introFadeSnap = null;
+    this._mapPolishFadeStartMs = null;
 
     // Minimap sidebar transition animation
     this.minimapSidebarOffset = 0; // Current animated offset
@@ -2141,6 +2156,7 @@ export class Renderer {
   hideMapUntilReveal() {
     this.mapAwaitingReveal = true;
     this.mapRevealStartMs = null;
+    this._clearIntroBoardFade();
     this._endMapPathIntro();
   }
 
@@ -2160,7 +2176,21 @@ export class Renderer {
     this.mapAwaitingReveal = false;
     this.mapRevealStartMs = null;
     this._pathIntroArmed = false;
+    this._clearIntroBoardFade();
     this._endMapPathIntro();
+  }
+
+  /**
+   * Finished hex map, with no fade, sweep, or path/spawner build.
+   * Back → Continue on a wave group whose intro already played lands here.
+   */
+  settleMapPresentation() {
+    this.mapAwaitingReveal = false;
+    this.mapRevealStartMs = null;
+    this._pathIntroArmed = false;
+    this._clearIntroBoardFade();
+    this._endMapPathIntro();
+    this._mapItemEntrances?.clear?.();
   }
 
   /** Hide map for Timepiece rewind until {@link startMapReveal}. */
@@ -2259,6 +2289,7 @@ export class Renderer {
   /** Snapshot the planned paths and spawners into a timed build-out (see {@link PATH_INTRO}). */
   _startMapPathIntro() {
     this._pathIntroArmed = false;
+    this._clearIntroBoardFade();
     this._endMapPathIntro();
     const gs = this.gameState;
     const gridSystem = gs?.gridSystem;
@@ -2733,23 +2764,147 @@ export class Renderer {
     this.pathIntro = null;
   }
 
-  /** Drop a finished intro before the grid draws, so the settled paths take over on the same frame. */
-  _expireMapPathIntro() {
-    const intro = this.pathIntro;
-    if (!intro) return;
-    if ((Date.now() - intro.startMs) / 1000 >= intro.end) this._endMapPathIntro();
+  _clearIntroBoardFade() {
+    this._mapPolishFadeStartMs = null;
+    this._introFadeSnap = null;
   }
 
-  /** Seconds into the live intro, or -1 (and the intro is cleared) once it has played out. */
+  /**
+   * How much of the bright entrance board is still covering the settled one.
+   * 1 at the moment the entrances finish, 0 once the shading has faded in.
+   */
+  _introBoardFadeCover() {
+    const snap = this._introFadeSnap;
+    const start = this._mapPolishFadeStartMs;
+    if (!snap || !start) return 0;
+    const dur = Math.max(0.05, PATH_INTRO.settleFadeSec) * 1000;
+    const t = (Date.now() - start) / dur;
+    if (t >= 1) {
+      this._clearIntroBoardFade();
+      return 0;
+    }
+    return 1 - introEaseInOutCubic(introClamp01(t));
+  }
+
+  /**
+   * Copy the entrance board (tiles, grove rim, clouds, path glow) before the intro
+   * object is dropped. The static cache is reused for the shaded board on this same
+   * frame, so the copy has to be its own canvas.
+   */
+  _captureIntroBoardFade(gridSystem) {
+    const c = this.gridStaticCache;
+    if (!c?.canvas || !c.pathIntroHidden || !this.pathIntro || !gridSystem) return;
+    if (this.getMapZoom() !== 1) return;
+    const w = c.canvas.width;
+    const h = c.canvas.height;
+    let canvas = this._introFadeCanvas;
+    let ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx || canvas.width !== w || canvas.height !== h) {
+      canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      this._introFadeCanvas = canvas;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(c.canvas, 0, 0);
+    ctx.setTransform(c.scale, 0, 0, c.scale, c.pad * c.scale, c.pad * c.scale);
+
+    const prevCtx = this.ctx;
+    const prevOx = this.offsetX;
+    const prevOy = this.offsetY;
+    this.ctx = ctx;
+    this.offsetX = c.offsetX;
+    this.offsetY = c.offsetY;
+    this._capturingIntroFade = true;
+    try {
+      this.drawPathSilhouetteOutlines(gridSystem);
+      this.drawTownCenterHex(gridSystem);
+      this.drawMapAtmosphere(gridSystem);
+      this.drawMapPathIntro(gridSystem);
+    } finally {
+      this._capturingIntroFade = false;
+      this.ctx = prevCtx;
+      this.offsetX = prevOx;
+      this.offsetY = prevOy;
+    }
+
+    this._introFadeSnap = {
+      canvas,
+      scale: c.scale,
+      pad: c.pad,
+      width: c.width,
+      height: c.height,
+      offsetX: c.offsetX,
+      offsetY: c.offsetY,
+    };
+    this._mapPolishFadeStartMs = Date.now();
+  }
+
+  /** Lay the bright entrance board over the shaded one, then let it thin out. */
+  _drawIntroBoardFade() {
+    if (this._capturingIntroFade || this.isBuildingGridCache) return;
+    const snap = this._introFadeSnap;
+    if (!snap) return;
+    if (this.getMapZoom() !== 1) {
+      this._clearIntroBoardFade();
+      return;
+    }
+    const cover = this._introBoardFadeCover();
+    if (cover <= 0.001 || !this._introFadeSnap) return;
+    const viewW = this.canvasCssWidth ?? (this.canvas.width / (this.dpr || 1));
+    const viewH = this.canvasCssHeight ?? (this.canvas.height / (this.dpr || 1));
+    if (snap.width !== viewW || snap.height !== viewH) {
+      this._clearIntroBoardFade();
+      return;
+    }
+    const s = snap.scale;
+    const sx = Math.round((snap.pad - (this.offsetX - snap.offsetX)) * s);
+    const sy = Math.round((snap.pad - (this.offsetY - snap.offsetY)) * s);
+    const sw = Math.round(snap.width * s);
+    const sh = Math.round(snap.height * s);
+    if (sx < 0 || sy < 0 || sx + sw > snap.canvas.width + 1 || sy + sh > snap.canvas.height + 1) {
+      this._clearIntroBoardFade();
+      return;
+    }
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalAlpha *= cover;
+    ctx.drawImage(snap.canvas, sx, sy, sw, sh, 0, 0, snap.width, snap.height);
+    ctx.restore();
+  }
+
+  /**
+   * Drop a finished intro before the grid draws, so the settled paths take over
+   * underneath a fade of the bright entrance board.
+   */
+  _expireMapPathIntro(gridSystem) {
+    if (this.isBuildingGridCache) return;
+    const intro = this.pathIntro;
+    if (!intro) return;
+    const t = (Date.now() - intro.startMs) / 1000;
+    if (t < intro.end) return;
+    const late = t - intro.end;
+    if (late < 0.45 && this._mapPolishMotion() > 0.5) {
+      try {
+        this._captureIntroBoardFade(gridSystem);
+      } catch {
+        this._capturingIntroFade = false;
+        this._clearIntroBoardFade();
+      }
+    }
+    this._endMapPathIntro();
+  }
+
+  /** Seconds into the live intro, or -1 when no intro is running. */
   _getPathIntroTime() {
     const intro = this.pathIntro;
     if (!intro) return -1;
-    const t = (Date.now() - intro.startMs) / 1000;
-    if (t >= intro.end) {
-      this._endMapPathIntro();
-      return -1;
-    }
-    return t;
+    return (Date.now() - intro.startMs) / 1000;
   }
 
   /** Seconds since this spawner's entrance began, or null when no intro is holding it. */
@@ -2834,6 +2989,7 @@ export class Renderer {
   }
 
   _playPathIntroSfx(key, options) {
+    if (this._capturingIntroFade) return;
     if (typeof window === 'undefined') return;
     window.AudioManager?.playSFX?.(key, options);
   }
@@ -3457,7 +3613,7 @@ export class Renderer {
     const sys = this.gameState?.heroAbilitySystem;
     const castingState = sys?.castingState || 'idle';
     const animationStart = sys?.castingAnimationStart || 0;
-    const entryDuration = 0.4;
+    const entryDuration = CAST_GROW_SEC;
     const exitDuration = 0.2;
     const leanPx = 25;
 
@@ -3489,7 +3645,7 @@ export class Renderer {
       visibleFraction,
       xOffset,
       scale,
-      suppressPulse: castingState !== 'idle',
+      suppressPulse: castingState === 'entering' || castingState === 'active' || castingState === 'exiting',
     };
   }
 
@@ -3983,7 +4139,7 @@ export class Renderer {
    */
   _getBossPlacementRevealOffsetY(imageHeight, castingState) {
     if (!this.bossPlacementRevealStartMs) return 0;
-    if (castingState && castingState !== 'idle') return 0;
+    if (castingState && castingState !== 'idle' && castingState !== 'announcing') return 0;
 
     const elapsed = (Date.now() - this.bossPlacementRevealStartMs) / 1000;
     const progress = Math.min(elapsed / this.bossPlacementRevealDuration, 1);
@@ -4052,7 +4208,7 @@ export class Renderer {
     const imageAspectRatio = bossSprite.naturalWidth / bossSprite.naturalHeight;
     const imageWidth = canvasWidth * 0.3 * sizeScale;
     const imageHeight = imageWidth / imageAspectRatio;
-    const entryDuration = 0.4;
+    const entryDuration = CAST_GROW_SEC;
     const exitDuration = 0.2;
 
     let visibleHeight = imageHeight * 0.5;
@@ -4295,7 +4451,10 @@ export class Renderer {
       }
     }
 
-    if (!castingState || castingState === 'idle' || !hasSpeeches) {
+    const speaking = this._isCastSpeechVisible(viewportOptions?.layer === 'summoned'
+      ? this.gameState?.bossSystem?.summonedBoss
+      : this.gameState?.bossSystem);
+    if (!castingState || castingState === 'idle' || !hasSpeeches || !speaking) {
       const bubble = this[bubbleRef];
       if (bubble && (this[fadeRef] === null || this[fadeRef] === undefined)) {
         this[fadeRef] = Date.now();
@@ -4304,7 +4463,7 @@ export class Renderer {
       return;
     }
 
-    if (castingState === 'entering' && !this[bubbleRef]) {
+    if (!this[bubbleRef]) {
       const text = speeches.length === 1
         ? speeches[0]
         : speeches[Math.floor(Math.random() * speeches.length)];
@@ -4314,17 +4473,9 @@ export class Renderer {
     }
 
     const activeBubble = this[bubbleRef];
-    if (
-      (castingState === 'entering' || castingState === 'active' || castingState === 'exiting') &&
-      activeBubble
-    ) {
+    if (activeBubble) {
       const pos = this.getBossViewportPosition(0.5, viewportOptions);
       if (pos) this._placePowerSpeechBubble(activeBubble, pos);
-    }
-
-    if (castingState === 'exiting' && this[bubbleRef] && (this[fadeRef] === null || this[fadeRef] === undefined)) {
-      this[fadeRef] = Date.now();
-      dismissSpeechBubble(this[bubbleRef], { remove: false });
     }
   }
 
@@ -4347,8 +4498,21 @@ export class Renderer {
   }
 
   /**
-   * Update boss power activation speech bubble. Show when entering/active, fade out when exiting.
-   * @param {string|null} castingState - 'entering'|'active'|'exiting'|'idle', or null to hide
+   * True during the resting speech, the grow, and one second at full size.
+   * @param {{ castingState?: string, castingAnimationStart?: number }|null|undefined} caster
+   */
+  _isCastSpeechVisible(caster) {
+    const state = caster?.castingState;
+    if (state === 'announcing' || state === 'entering') return true;
+    if (state !== 'active') return false;
+    const elapsed = (Date.now() - (caster.castingAnimationStart || 0)) / 1000;
+    return elapsed < CAST_SPEECH_HOLD_LARGE_SEC;
+  }
+
+  /**
+   * Boss power speech. Two seconds at rest, through the grow, then one more second at full size.
+   * The name plate takes over after that.
+   * @param {string|null} castingState - 'announcing'|'entering'|'active'|'exiting'|'idle', or null to hide
    */
   updateBossPowerSpeechBubble(castingState) {
     this._updateBossPowerSpeechBubbleForLayer({
@@ -4392,11 +4556,12 @@ export class Renderer {
   }
 
   /**
-   * Hero power speech, same lifecycle as boss activation speech:
-   * appear on windup, track the portrait (including the grow), fade on the way out.
+   * Hero blessing speech, same lifecycle as boss activation speech:
+   * two seconds at rest, through the grow, then one more second at full size.
    */
   updateHeroPowerSpeechBubble() {
-    const castingState = this.gameState?.heroAbilitySystem?.castingState || 'idle';
+    const heroCast = this.gameState?.heroAbilitySystem;
+    const castingState = heroCast?.castingState || 'idle';
     const speeches = this._resolveHeroPowerActivationSpeeches();
     const hasSpeeches = speeches.length > 0;
     const FADE_OUT_DURATION = SPEECH_BUBBLE_OUT_MS;
@@ -4414,8 +4579,9 @@ export class Renderer {
       }
     }
 
+    const speaking = this._isCastSpeechVisible(heroCast);
     const pos = this._heroSpeechAnchor();
-    if (!pos || !castingState || castingState === 'idle' || !hasSpeeches) {
+    if (!pos || !speaking || !hasSpeeches) {
       const bubble = this[bubbleRef];
       if (bubble && this[fadeRef] == null) {
         this[fadeRef] = Date.now();
@@ -4424,7 +4590,7 @@ export class Renderer {
       return;
     }
 
-    if (castingState === 'entering' && !this[bubbleRef]) {
+    if (!this[bubbleRef]) {
       const text = speeches.length === 1
         ? speeches[0]
         : speeches[Math.floor(Math.random() * speeches.length)];
@@ -4434,16 +4600,8 @@ export class Renderer {
     }
 
     const activeBubble = this[bubbleRef];
-    if (
-      (castingState === 'entering' || castingState === 'active' || castingState === 'exiting') &&
-      activeBubble
-    ) {
+    if (activeBubble) {
       this._placePowerSpeechBubble(activeBubble, pos);
-    }
-
-    if (castingState === 'exiting' && this[bubbleRef] && this[fadeRef] == null) {
-      this[fadeRef] = Date.now();
-      dismissSpeechBubble(this[bubbleRef], { remove: false });
     }
   }
 
@@ -4461,7 +4619,7 @@ export class Renderer {
     const animationStart = isSummoned
       ? (summonedBoss?.castingAnimationStart || 0)
       : (bossSystem?.castingAnimationStart || 0);
-    const entryDuration = 0.4;
+    const entryDuration = CAST_GROW_SEC;
     const exitDuration = 0.2;
 
     let visibleHeight = imageHeight * 0.5;
@@ -5243,7 +5401,7 @@ export class Renderer {
     for (let i = 0; i < list.length; i++) {
       const t = list[i];
       const elapsedMs = now - t.startTime;
-      const lifetimeMs = (t.duration || 3.75) * 1000 + 500; // 500ms grace
+      const lifetimeMs = (t.duration || ABILITY_TITLE_DURATION) * 1000 + 500; // 500ms grace
       if (elapsedMs >= lifetimeMs) {
         // Drop expired entry; also drop any orphan DOM node
         if (t.element?.parentNode) {
@@ -5372,6 +5530,27 @@ export class Renderer {
       if (boss) paintBossSigilGround(this);
       if (ash) paintAshFireballSigilGround(this);
     }
+    ctx.restore();
+  }
+
+  /**
+   * Item spawn seals (burning containers, Hexalon Sample digs), clipped to the island like
+   * the boss sigils. `ground` sits over the fires and under towers and items; `air` (flash,
+   * shockwave, sparks, the sample's atom) goes over the items.
+   * @param {'ground' | 'air'} [layer]
+   */
+  drawItemSigils(gridSystem, layer = 'ground') {
+    if (!itemSigilsActive()) return;
+    const ctx = this.ctx;
+    ctx.save();
+    const geo = gridSystem ? this._mapBoardGeometry(gridSystem) : null;
+    if (geo?.shadow) {
+      ctx.translate(this.offsetX, this.offsetY);
+      ctx.clip(geo.shadow);
+      ctx.translate(-this.offsetX, -this.offsetY);
+    }
+    if (layer === 'air') paintItemSigilAir(this);
+    else paintItemSigilGround(this);
     ctx.restore();
   }
 
@@ -7716,6 +7895,22 @@ export class Renderer {
   }
 
   /**
+   * Show a fire at its current logical fill with no entrance animation.
+   * Timepiece rewind restores burns that are already in progress.
+   * @param {object} hex
+   */
+  snapHexFireFill(hex) {
+    if (!hex?.isBurning) return;
+    const key = `fire-${hex.q},${hex.r}`;
+    const max = hex.maxExtinguishTime || 0;
+    const raw = max > 0 ? (hex.extinguishProgress || 0) / max : 1;
+    const fill = raw < 0 ? 0 : raw > 1 ? 1 : raw;
+    this.animatedValues.set(key, fill);
+    const ids = this._fireAppearIds || (this._fireAppearIds = new Map());
+    ids.set(key, hex.fireAppearId || 0);
+  }
+
+  /**
    * Hint options for map HP bars (ratio/sec). Mirrors tooltip `_hintHealthRatioVelocity`.
    * Frozen sim → `{ hintVelocity: 0 }`. Live with no current rate → `{}` so residual coast
    * between 1 Hz HP samples is preserved (passing 0 every frame used to fight the coast).
@@ -8937,11 +9132,9 @@ export class Renderer {
    */
   syncBossPowerMapBackgroundFx() {
     const boss = this.gameState?.bossSystem;
-    const mainCasting = !!(boss?.castingState && boss.castingState !== 'idle');
-    const summonedCasting = !!(
-      boss?.summonedBoss?.castingState &&
-      boss.summonedBoss.castingState !== 'idle'
-    );
+    const enlarged = (state) => state === 'entering' || state === 'active' || state === 'exiting';
+    const mainCasting = enlarged(boss?.castingState);
+    const summonedCasting = enlarged(boss?.summonedBoss?.castingState);
     const shouldShow = mainCasting || summonedCasting;
     const fx = this.mapBackgroundFx;
     const bossFxActive =
@@ -10914,15 +11107,17 @@ export class Renderer {
     const time = performance.now() * 0.001;
     this._drawMapCloudShadows(gridSystem, time, motion);
     if (
-      this._isGroveOutlineHeld() ||
-      this._isGroveIntroHidden() ||
-      gridSystem.isAnyTownHexBurning?.(this.gameState?.vortexSystem)
-    ) return;
-    const center = axialToPixel(0, 0);
-    this.ctx.save();
-    this.ctx.translate(this.offsetX, this.offsetY);
-    drawGroveAura(this.ctx, center.x, center.y, CONFIG.HEX_RADIUS, time, motion);
-    this.ctx.restore();
+      !this._isGroveOutlineHeld() &&
+      !this._isGroveIntroHidden() &&
+      !gridSystem.isAnyTownHexBurning?.(this.gameState?.vortexSystem)
+    ) {
+      const center = axialToPixel(0, 0);
+      this.ctx.save();
+      this.ctx.translate(this.offsetX, this.offsetY);
+      drawGroveAura(this.ctx, center.x, center.y, CONFIG.HEX_RADIUS, time, motion);
+      this.ctx.restore();
+    }
+    this._drawIntroBoardFade();
   }
 
   /**
@@ -11043,7 +11238,7 @@ export class Renderer {
    * @param {GridSystem} gridSystem - The grid system
    */
   drawGrid(gridSystem) {
-    this._expireMapPathIntro();
+    this._expireMapPathIntro(gridSystem);
     const groveHidden = this._isGroveIntroHidden();
     if (!this.isBuildingGridCache) {
       // Failsafe: if the static cache was built while the grove was burning, red fire
@@ -11624,10 +11819,15 @@ export class Renderer {
   drawFires(gridSystem) {
     const burningHexes = gridSystem.getBurningHexes();
     this._drawFireGroundGlow(burningHexes);
-    if (burningHexes.length === 0) return;
+    if (burningHexes.length === 0) {
+      this._clearFireFillIntros();
+      return;
+    }
 
     const fireInset = CONFIG.FIRE_HEX_INSET || 5;
     const animatedValues = this.animatedValues;
+    const activeAppear = this._fireAppearActive || (this._fireAppearActive = new Set());
+    activeAppear.clear();
     const borderColor = 'rgba(255, 255, 255, 0.125)'; // White 50% — same for every hex
     // Outlines are stroked in three batches by (q - r) mod 3. Neighbors never share a batch,
     // so an edge between two burning hexes is still stroked twice, as with per-hex strokes.
@@ -11647,6 +11847,11 @@ export class Renderer {
 
     for (let i = 0; i < burningHexes.length; i++) {
       const hex = burningHexes[i];
+      const fireAnimationKey = `fire-${hex.q},${hex.r}`;
+      // Advance even when this hex isn't drawn (vortex overlay, off-screen) so the
+      // entrance plays from the ignition frame, not from the first time it scrolls in.
+      activeAppear.add(fireAnimationKey);
+      const level = this._animateHexFireFill(hex);
       // Vortexes draw their own draining fill + icon overlay
       if (hex.hasVortex) continue;
       const { x, y } = axialToPixel(hex.q, hex.r);
@@ -11660,19 +11865,7 @@ export class Renderer {
 
       const fireColor = this._fireFrameDisplayColor(hex.fireType);
 
-      // Fire "fill level" (1.0 = full, 0.0 = empty)
-      const rawFill = hex.extinguishProgress / hex.maxExtinguishTime;
-      const fillLevel = rawFill < 0 ? 0 : rawFill > 1 ? 1 : rawFill;
-
-      // New fires animate from 0 → fillLevel. Use map.get (no separate has()) so we only
-      // pay one Map probe per hex per frame; getAnimatedValue inside also reuses the value.
-      const fireAnimationKey = `fire-${hex.q},${hex.r}`;
-      if (animatedValues.get(fireAnimationKey) === undefined) {
-        animatedValues.set(fireAnimationKey, 0);
-      }
-
       if (simple) {
-        const level = this.getAnimatedValue(fireAnimationKey, fillLevel, this.deltaTime || 0.016);
         let batch = simpleBatches.get(fireColor);
         if (!batch) {
           batch = [];
@@ -11687,11 +11880,12 @@ export class Renderer {
           screenX,
           screenY,
           fireColor,
-          fillLevel,
+          level,
           fireAnimationKey,
           fireInset,
           0.75,
-          look.coreAlpha * coreAlpha
+          look.coreAlpha * coreAlpha,
+          true
         );
       }
 
@@ -11722,6 +11916,7 @@ export class Renderer {
         this.ctx.fillText(countdownText, screenX, screenY + 8);
       }
     }
+    this._forgetEndedFireFills(activeAppear, animatedValues);
     this._fireLook = null;
 
     const ctx = this.ctx;
@@ -12015,16 +12210,20 @@ export class Renderer {
    * @param {number} inset - Optional inset in pixels to show underlying hex border (default: 0)
    * @param {number} [opacity=0.75]
    * @param {number} [hotCoreAlphaMult=1] — scales white-hot core opacity (blackfyre uses 0.5)
+   * @param {boolean} [fillAlreadySmoothed=false] — fillLevel is already this frame's eased level
    */
-  drawDrainingFireHexWithKey(x, y, color, fillLevel, animationKey, inset = 0, opacity = 0.75, hotCoreAlphaMult = 1) {
+  drawDrainingFireHexWithKey(x, y, color, fillLevel, animationKey, inset = 0, opacity = 0.75, hotCoreAlphaMult = 1, fillAlreadySmoothed = false) {
     // Use inset to show underlying hex border and color
     const fireRadius = CONFIG.HEX_RADIUS - inset;
 
     // Clamp fillLevel to valid range
     const clampedFillLevel = fillLevel < 0 ? 0 : (fillLevel > 1 ? 1 : fillLevel);
 
-    // Get smoothly animated fill level
-    const smoothFillLevel = this.getAnimatedValue(animationKey, clampedFillLevel, this.deltaTime || 0.016);
+    // Get smoothly animated fill level. Fire overlay eases once in _animateHexFireFill;
+    // a second step here would run on the raw frame delta and can skip the intro.
+    const smoothFillLevel = fillAlreadySmoothed
+      ? clampedFillLevel
+      : this.getAnimatedValue(animationKey, clampedFillLevel, this.deltaTime || 0.016);
 
     // Resolve color + opacity once (memoized).
     const colorWithOpacity = this._cachedColorWithOpacity(color, opacity);
@@ -13475,6 +13674,199 @@ export class Renderer {
   }
 
   /**
+   * Draw one placement-modal preview of a fully burning fire hex (map visuals + sparks).
+   * @param {CanvasRenderingContext2D} targetCtx
+   * @param {number} centerX
+   * @param {number} centerY
+   * @param {number} visualScale — scales map hex geometry to fit the UI slot
+   * @param {string} fireType
+   * @param {{ animationKey: string, sparks: object[], spawnAcc: number }} state
+   * @param {number} deltaTime
+   * @param {number} [canvasCssSize=100]
+   */
+  drawPlacementFireTypePreview(targetCtx, centerX, centerY, visualScale, fireType, state, deltaTime, canvasCssSize = 100) {
+    const prevCtx = this.ctx;
+    const prevDt = this.deltaTime;
+    const prevLook = this._fireLook;
+    this.ctx = targetCtx;
+    this.deltaTime = deltaTime;
+
+    const animationKey = state.animationKey || `fire-preview-0,0`;
+    state.animationKey = animationKey;
+    const dt = Math.max(0, Math.min(0.05, Number(deltaTime) || 0));
+    const fireInset = CONFIG.FIRE_HEX_INSET || 5;
+    const coreAlpha = Number.isFinite(CONFIG.FIRE_HOT_CORE_ALPHA) ? Math.max(0, CONFIG.FIRE_HOT_CORE_ALPHA) : 1;
+    const fireColor = this._fireFrameDisplayColor(fireType);
+    const look = this._getFireTierLook(getFireTypeStrengthRank(fireType));
+    this._fireLook = look;
+    const fillLevel = this.getAnimatedValue(animationKey, 1, dt);
+
+    targetCtx.save();
+    targetCtx.translate(centerX, centerY);
+    targetCtx.scale(visualScale, visualScale);
+
+    if (!this.isSimplifiedFireVisualsEnabled()) {
+      const extra = FIRE_STYLE_EXTRAS[this.fireVisualStyle || CONFIG.FIRE_VISUAL_STYLE];
+      const glow = extra && extra.groundGlow;
+      if (glow) {
+        targetCtx.save();
+        targetCtx.globalCompositeOperation = 'lighter';
+        glow(this, 0, 0, CONFIG.HEX_RADIUS, fireColor, 1, 0);
+        targetCtx.restore();
+      }
+    }
+
+    this.drawDrainingFireHexWithKey(
+      0,
+      0,
+      fireColor,
+      fillLevel,
+      animationKey,
+      fireInset,
+      0.75,
+      look.coreAlpha * coreAlpha,
+      true,
+    );
+
+    const R = CONFIG.HEX_RADIUS;
+    targetCtx.beginPath();
+    targetCtx.moveTo(R * _HEX_OUTLINE_COS[0], R * _HEX_OUTLINE_SIN[0]);
+    for (let v = 1; v < 6; v++) {
+      targetCtx.lineTo(R * _HEX_OUTLINE_COS[v], R * _HEX_OUTLINE_SIN[v]);
+    }
+    targetCtx.closePath();
+    targetCtx.strokeStyle = 'rgba(255, 255, 255, 0.125)';
+    targetCtx.lineWidth = 2;
+    targetCtx.stroke();
+
+    targetCtx.restore();
+
+    if (!this.isSimplifiedFireVisualsEnabled() && dt > 0) {
+      this._updatePlacementFireTypePreviewSparks(state, fireColor, dt);
+      this._drawPlacementFireTypePreviewSparks(state.sparks, centerX, centerY, visualScale);
+    }
+
+    this._featherPlacementFirePreviewCanvas(targetCtx, centerX, centerY, canvasCssSize);
+
+    this._fireLook = prevLook;
+    this.ctx = prevCtx;
+    this.deltaTime = prevDt;
+  }
+
+  /**
+   * Soft radial alpha so placement preview glow does not clip as a hard square.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} cx
+   * @param {number} cy
+   * @param {number} size
+   */
+  _featherPlacementFirePreviewCanvas(ctx, cx, cy, size) {
+    const half = size * 0.5;
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.translate(cx, cy);
+    ctx.scale(1, 0.94);
+    const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, half * 0.98);
+    grad.addColorStop(0, 'rgba(0,0,0,1)');
+    grad.addColorStop(0.58, 'rgba(0,0,0,1)');
+    grad.addColorStop(0.78, 'rgba(0,0,0,0.55)');
+    grad.addColorStop(0.92, 'rgba(0,0,0,0.12)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(-half, -half, size, size);
+    ctx.restore();
+  }
+
+  /**
+   * @param {{ sparks: object[], spawnAcc: number }} state
+   * @param {string} fireColor
+   * @param {number} dt
+   */
+  _updatePlacementFireTypePreviewSparks(state, fireColor, dt) {
+    const particles = state.sparks;
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        this._swapRemoveParticle(particles, i, this.fireHexSparkPool);
+        continue;
+      }
+      p.vx += (p.ax || 0) * dt;
+      p.vy += (p.ay || 0) * dt;
+      p.vx *= p.friction || 0.98;
+      p.vy *= p.friction || 0.98;
+      p.ox += p.vx * dt;
+      p.oy += p.vy * dt;
+    }
+
+    const hexR = CONFIG.HEX_RADIUS || 40;
+    const SPAWN_RATE = 3.125;
+    const MAX_SPARKS = 40;
+    let credit = state.spawnAcc || 0;
+    credit += SPAWN_RATE * dt;
+    const toSpawn = Math.min(Math.floor(credit), 2);
+    state.spawnAcc = credit - toSpawn;
+    if (toSpawn <= 0 || particles.length >= MAX_SPARKS) return;
+
+    const pal = this._fireSparkPaletteFromColor(fireColor);
+    for (let s = 0; s < toSpawn && particles.length < MAX_SPARKS; s++) {
+      const p = this._acquireFireHexSpark();
+      p.ox = (Math.random() - 0.5) * hexR * 0.5625;
+      p.oy = (Math.random() - 0.5) * hexR * 0.25 + hexR * 0.08;
+      p.vx = (Math.random() - 0.5) * 22;
+      p.vy = -(55 + Math.random() * 70);
+      p.ax = (Math.random() - 0.5) * 10;
+      p.ay = 28 + Math.random() * 25;
+      p.friction = 0.988;
+      p.life = 0.45 + Math.random() * 0.4;
+      p.maxLife = p.life;
+      p.size = 0.7 + Math.random() * 4.5;
+      p.r = pal.r;
+      p.g = pal.g;
+      p.b = pal.b;
+      p.coreR = pal.coreR;
+      p.coreG = pal.coreG;
+      p.coreB = pal.coreB;
+      particles.push(p);
+    }
+  }
+
+  /**
+   * @param {object[]} particles
+   * @param {number} baseX
+   * @param {number} baseY
+   * @param {number} mapScale
+   */
+  _drawPlacementFireTypePreviewSparks(particles, baseX, baseY, mapScale) {
+    if (!particles.length) return;
+    this._beginSpriteBatch('lighter');
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const screenX = baseX + p.ox * mapScale;
+      const screenY = baseY + p.oy * mapScale;
+      const alpha = Math.max(0, p.life / p.maxLife);
+      if (alpha <= 0.04) continue;
+
+      const size = Math.max(0.7, p.size * (0.55 + alpha * 0.65));
+      const speed = Math.hypot(p.vx, p.vy) || 1;
+      const angle = Math.atan2(p.vy, p.vx);
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      const streak = Math.min(11, 2.2 + speed * 0.04);
+      const sprite = this._getMapFxStreakSprite(p.r, p.g, p.b);
+      const thick = Math.max(1.2, size);
+
+      this._batchSpriteRot(sprite.canvas, screenX, screenY, cos, sin,
+        -streak, -thick * 0.5, streak * 2, thick, Math.min(1, alpha * 0.9));
+      const core = this._getMapFxSparkSprite(p.coreR, p.coreG, p.coreB);
+      const coreSize = size * 1.7;
+      this._batchSpriteRot(core.canvas, screenX, screenY, cos, sin,
+        -coreSize * 0.5, -coreSize * 0.5, coreSize, coreSize, Math.min(1, alpha * 0.95));
+    }
+    this._endSpriteBatch();
+  }
+
+  /**
    * Lerp a CSS color toward white (memoized via opacity cache keying on result string path).
    * @param {string} color
    * @param {number} amount 0..1
@@ -13543,16 +13935,79 @@ export class Renderer {
   }
 
   /**
+   * Drop fill-intro state for fires that are gone, so the next entrance starts empty
+   * instead of inheriting the full smoothed level from the burn that just ended.
+   * @param {Set<string>} activeKeys
+   * @param {Map<string, number>} animatedValues
+   */
+  _forgetEndedFireFills(activeKeys, animatedValues) {
+    const ids = this._fireAppearIds;
+    if (!ids || ids.size === 0) return;
+    for (const key of ids.keys()) {
+      if (activeKeys.has(key)) continue;
+      ids.delete(key);
+      animatedValues.delete(key);
+    }
+  }
+
+  /** No fires this frame — forget every intro so a later ignition cannot reuse a full fill. */
+  _clearFireFillIntros() {
+    const ids = this._fireAppearIds;
+    if (!ids || ids.size === 0) return;
+    const animatedValues = this.animatedValues;
+    for (const key of ids.keys()) animatedValues.delete(key);
+    ids.clear();
+  }
+
+  /**
+   * Eased fire fill for this frame. A new {@link fireAppearId} (or a missing value)
+   * starts at empty so spread, spawner, and adjacent ignitions fill up instead of popping
+   * in full. One step per frame — the draining border reads the cached level.
+   * @param {object} hex
+   * @returns {number} 0..1
+   */
+  _animateHexFireFill(hex) {
+    const key = `fire-${hex.q},${hex.r}`;
+    const frame = this._fxFrameId || 0;
+    const values = this._fireFillFrameValues || (this._fireFillFrameValues = new Map());
+    if (this._fireFillFrame !== frame) {
+      values.clear();
+      this._fireFillFrame = frame;
+    } else {
+      const hit = values.get(key);
+      if (hit !== undefined) return hit;
+    }
+
+    const max = hex.maxExtinguishTime || 0;
+    let fillLevel = 1;
+    if (max > 0) {
+      const raw = (hex.extinguishProgress || 0) / max;
+      fillLevel = raw < 0 ? 0 : raw > 1 ? 1 : raw;
+    }
+
+    const appearIds = this._fireAppearIds || (this._fireAppearIds = new Map());
+    const appearId = hex.fireAppearId || 0;
+    const animatedValues = this.animatedValues;
+    if (appearIds.get(key) !== appearId || animatedValues.get(key) === undefined) {
+      appearIds.set(key, appearId);
+      animatedValues.set(key, 0);
+    }
+
+    const dt = this.deltaTime || 0.016;
+    const stepDt = dt > FIRE_FILL_STEP_CAP_SEC ? FIRE_FILL_STEP_CAP_SEC : (dt > 0 ? dt : 0);
+    const level = this.getAnimatedValue(key, fillLevel, stepDt);
+    values.set(key, level);
+    return level;
+  }
+
+  /**
    * Animated fire fill level for a hex (shared by fire overlay + draining border).
    * @param {object} hex
    * @returns {number} 0..1
    */
   getAnimatedHexFireFillLevel(hex) {
-    const max = hex.maxExtinguishTime || 0;
-    if (max <= 0) return 1;
-    const raw = (hex.extinguishProgress || 0) / max;
-    const fillLevel = raw < 0 ? 0 : raw > 1 ? 1 : raw;
-    return this.getAnimatedValue(`fire-${hex.q},${hex.r}`, fillLevel, this.deltaTime || 0.016);
+    if (!hex) return 1;
+    return this._animateHexFireFill(hex);
   }
 
   /**
@@ -18513,7 +18968,7 @@ export class Renderer {
         textStateSet = true;
       }
       const font = isSeal
-        ? '400 42px "Luckiest Guy", Impact, sans-serif'
+        ? '400 31.5px "Luckiest Guy", Impact, sans-serif'
         : '400 26px "Luckiest Guy", Impact, sans-serif';
       if (font !== currentFont) {
         ctx.font = font;
@@ -18524,9 +18979,9 @@ export class Renderer {
         ctx.scale(pop, pop);
       }
       ctx.fillStyle = notif.color;
-      ctx.lineWidth = isSeal ? 7 : 3;
+      ctx.lineWidth = isSeal ? 5.25 : 3;
       const lines = notif.lines?.length ? notif.lines : [notif.text];
-      const lineH = isSeal ? 46 : 32;
+      const lineH = isSeal ? 34.5 : 32;
       const top = -((lines.length - 1) * lineH) / 2;
       for (let i = 0; i < lines.length; i++) {
         const ly = top + i * lineH;

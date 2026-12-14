@@ -3399,6 +3399,7 @@ export const CONFIG = {
       [{ type: 'tree_juice', count: 1 }],
       [{ type: 'repair_supplies', count: 1 }],
       [{ type: 'currency', amount: 2000 }],
+      [{ type: 'movement_token', count: 5 }],
       [{ type: 'permanent_power_up', powerUpId: 'water_pressure', count: 1 }],
       [{ type: 'permanent_power_up', powerUpId: 'xp_boost', count: 1 }],
       [{ type: 'permanent_power_up', powerUpId: 'tower_health', count: 1 }],
@@ -3408,62 +3409,63 @@ export const CONFIG = {
       [{ type: 'upgrade_plans', count: 2 }, { type: 'movement_token', count: 2 }],
       [{ type: 'tree_juice', count: 2 }, { type: 'movement_token', count: 2 }],
       [{ type: 'repair_supplies', count: 2 }, { type: 'movement_token', count: 2 }],
-      [{ type: 'movement_token', count: 5 }],
+      [{ type: 'movement_token', count: 10 }],
       [{ type: 'currency', amount: 5000 }],
       [{ type: 'permanent_power_up', powerUpId: 'tower_speed', count: 1 }],
     ],
     3: [
-      [{ type: 'upgrade_plans', count: 3 }, { type: 'movement_token', count: 3 }],
-      [{ type: 'tree_juice', count: 3 }, { type: 'movement_token', count: 3 }],
+      [{ type: 'upgrade_plans', count: 4 }, { type: 'movement_token', count: 4 }],
+      [{ type: 'tree_juice', count: 4 }, { type: 'movement_token', count: 4 }],
       [{ type: 'supercharger', count: 1 }],
-      [{ type: 'movement_token', count: 10 }],
-      [{ type: 'currency', amount: 9000 }],
-      [{ type: 'permanent_power_up', powerUpId: 'water_pressure', count: 1 }, { type: 'upgrade_plans', count: 1 }],
+      [{ type: 'movement_token', count: 20 }],
+      [{ type: 'currency', amount: 10000 }],
+      [{ type: 'permanent_power_up', powerUpId: 'water_pressure', count: 1 }, { type: 'upgrade_plans', count: 2 }],
     ],
     4: [
-      [{ type: 'upgrade_plans', count: 5 }],
-      [{ type: 'tree_juice', count: 5 }, { type: 'repair_supplies', count: 3 }],
+      [{ type: 'upgrade_plans', count: 7 }],
+      [{ type: 'tree_juice', count: 5 }, { type: 'repair_supplies', count: 5 }],
       [{ type: 'supercharger', count: 2 }],
       [{ type: 'specialty_plans', count: 1 }],
-      [{ type: 'currency', amount: 14000 }],
-      [{ type: 'permanent_power_up_random', count: 2 }],
+      [{ type: 'movement_token', count: 50 }],
+      [{ type: 'currency', amount: 20000 }],
+      [{ type: 'permanent_power_up_random', count: 2 }, { type: 'upgrade_plans', count: 3 }],
     ],
     5: [
-      [{ type: 'upgrade_plans', count: 7 }],
-      [{ type: 'supercharger', count: 3 }],
-      [{ type: 'tree_juice', count: 7 }],
-      [{ type: 'repair_supplies', count: 7 }],
-      [{ type: 'specialty_plans', count: 1 }],
-      [{ type: 'currency', amount: 20000 }],
-      [{ type: 'suppression_bundle', count: 5 }],
-      [{ type: 'permanent_power_up_random', count: 3 }],
+      [{ type: 'upgrade_plans', count: 10 }],
+      [{ type: 'supercharger', count: 4 }],
+      [{ type: 'tree_juice', count: 10 }],
+      [{ type: 'repair_supplies', count: 10 }],
+      [{ type: 'specialty_plans', count: 2 }],
+      [{ type: 'currency', amount: 40000 }],
+      [{ type: 'suppression_bundle', count: 10 }],
+      [{ type: 'permanent_power_up_random', count: 3 }, { type: 'upgrade_plans', count: 4 }],
     ],
     10: [
-      [{ type: 'upgrade_plans', count: 20 }],
+      [{ type: 'upgrade_plans', count: 28 }],
       [{ type: 'supercharger', count: 10 }],
-      [{ type: 'specialty_plans', count: 3 }],
-      [{ type: 'currency', amount: 60000 }],
-      [{ type: 'tree_juice', count: 10 }, { type: 'upgrade_plans', count: 10 }],
-      [{ type: 'permanent_power_up_random', count: 7 }],
-      [{ type: 'permanent_power_up', powerUpId: 'water_pressure', count: 4 }, { type: 'upgrade_plans', count: 4 }],
+      [{ type: 'specialty_plans', count: 5 }],
+      [{ type: 'currency', amount: 100000 }],
+      [{ type: 'tree_juice', count: 15 }, { type: 'upgrade_plans', count: 15 }],
+      [{ type: 'permanent_power_up_random', count: 8 }],
+      [{ type: 'permanent_power_up', powerUpId: 'water_pressure', count: 6 }, { type: 'upgrade_plans', count: 6 }],
     ],
     15: [
-      [{ type: 'upgrade_plans', count: 35 }],
-      [{ type: 'supercharger', count: 18 }],
-      [{ type: 'specialty_plans', count: 6 }],
-      [{ type: 'currency', amount: 120000 }],
-      [{ type: 'upgrade_plans', count: 10 }, { type: 'supercharger', count: 10 }],
-      [{ type: 'permanent_power_up_random', count: 12 }],
+      [{ type: 'upgrade_plans', count: 50 }],
+      [{ type: 'supercharger', count: 25 }],
+      [{ type: 'specialty_plans', count: 8 }],
+      [{ type: 'currency', amount: 180000 }],
+      [{ type: 'upgrade_plans', count: 14 }, { type: 'supercharger', count: 14 }],
+      [{ type: 'permanent_power_up_random', count: 15 }],
       [{ type: 'sixagon', count: 1 }],
     ],
     20: [
-      [{ type: 'upgrade_plans', count: 50 }],
-      [{ type: 'supercharger', count: 25 }],
-      [{ type: 'specialty_plans', count: 10 }],
-      [{ type: 'currency', amount: 200000 }],
-      [{ type: 'upgrade_plans', count: 10 }, { type: 'specialty_plans', count: 3 }, { type: 'supercharger', count: 10 }],
-      [{ type: 'permanent_power_up_random', count: 20 }],
-      [{ type: 'sixagon', count: 1 }, { type: 'upgrade_plans', count: 5 }, { type: 'specialty_plans', count: 5 }, { type: 'supercharger', count: 5 }],
+      [{ type: 'upgrade_plans', count: 70 }],
+      [{ type: 'supercharger', count: 35 }],
+      [{ type: 'specialty_plans', count: 12 }],
+      [{ type: 'currency', amount: 250000 }],
+      [{ type: 'upgrade_plans', count: 14 }, { type: 'specialty_plans', count: 4 }, { type: 'supercharger', count: 14 }],
+      [{ type: 'permanent_power_up_random', count: 24 }],
+      [{ type: 'sixagon', count: 1 }, { type: 'upgrade_plans', count: 7 }, { type: 'specialty_plans', count: 2 }, { type: 'supercharger', count: 7 }],
     ],
   },
 
@@ -3597,76 +3599,79 @@ export const CONFIG = {
    * Per dungeon level: weighted reward bundles; 3 are rolled when flooded.
    * Each row is { weight, rewards } (same bundle shape as artifact trader rewards).
    *
-   * `≈ $…` comments = baseline shop-value totals for comparing bundles.
-   * Uses face currency + first-purchase/base shop prices only (ignores movement-token
-   * and permanent power-up cost increases after prior buys):
-   *   shield=$300;
-   *   bomb L2=$300 L3=$400 L4=$1000;
-   *   movement token=$150; upgrade plans=$3000; tree juice (town defense)=$2000;
-   *   repair supplies=$2000;
-   *   water_pressure=$2000; xp_boost=$2000; tower_health=$3000; tower_speed=$4000.
+   * `≈ $…` comments = first-purchase shop-value totals (no prior buys this run).
+   * Later buys of the same item cost more, so a stack is worth at least this much.
+   *   shield=$300 (+$25); bomb L1=$200 L2=$300 L3=$400 L4=$1000 (+$25);
+   *   movement token=$150 (+$25); upgrade plans=$3000 (+$100);
+   *   tree juice=$3000 (+$150); repair supplies=$2000 (+$150);
+   *   water pressure / XP boost / tower durability=$5000 (+$2500); tower speed=$10000 (+$5000).
+   * A bundle is only offered when every part is unlocked. Cash is not left behind
+   * as a cheap stub when the items beside it are still locked.
+   * Within a level, ordinary options sit near that level's cash bundle. Bigger plan
+   * and power-up bundles are the rare high rolls.
    */
   DUNGEON_ENTRANCE_REWARD_POOLS: {
     1: [
-      { weight: 50, rewards: [{ type: 'currency', amount: 1500 }] },
-      { weight: 10, rewards: [{ type: 'currency', amount: 1000 }, { type: 'shield', level: 1, count: 2 }] },
-      { weight: 25, rewards: [{ type: 'currency', amount: 1000 }, { type: 'suppression_bomb', level: 2, count: 1 }, { type: 'movement_token', count: 1 }] },
-      { weight: 25, rewards: [{ type: 'currency', amount: 1000 }, { type: 'movement_token', count: 2 }] },
-      { weight: 20, rewards: [{ type: 'currency', amount: 1000 }, { type: 'suppression_bomb', level: 1, count: 2 }] },
-      { weight: 20, rewards: [{ type: 'suppression_bomb', level: 1, count: 4 }] },
-      { weight: 20, rewards: [{ type: 'movement_token', level: 1, count: 4 }] },
-      { weight: 10, rewards: [{ type: 'upgrade_plans', count: 1 }] },
-      { weight: 4, rewards: [{ type: 'permanent_power_up_random', count: 1 }] },
-      { weight: 6, rewards: [{ type: 'tree_juice', count: 1 }] },
-      { weight: 2, rewards: [{ type: 'upgrade_plans', count: 2 }] },
-      { weight: 0.5, rewards: [{ type: 'upgrade_plans', count: 3 }] },
+      { weight: 50, rewards: [{ type: 'currency', amount: 1500 }] }, // ≈ $1,500
+      { weight: 10, rewards: [{ type: 'currency', amount: 1000 }, { type: 'shield', level: 1, count: 2 }] }, // ≈ $1,625
+      { weight: 25, rewards: [{ type: 'currency', amount: 1000 }, { type: 'suppression_bomb', level: 2, count: 1 }, { type: 'movement_token', count: 1 }] }, // ≈ $1,450
+      { weight: 25, rewards: [{ type: 'currency', amount: 1200 }, { type: 'movement_token', count: 2 }] }, // ≈ $1,525
+      { weight: 20, rewards: [{ type: 'currency', amount: 1100 }, { type: 'suppression_bomb', level: 1, count: 2 }] }, // ≈ $1,525
+      { weight: 20, rewards: [{ type: 'suppression_bomb', level: 1, count: 6 }] }, // ≈ $1,575
+      { weight: 20, rewards: [{ type: 'movement_token', count: 7 }] }, // ≈ $1,575
+      { weight: 10, rewards: [{ type: 'upgrade_plans', count: 1 }] }, // ≈ $3,000
+      { weight: 4, rewards: [{ type: 'permanent_power_up_random', count: 1 }] }, // ≈ $5,000+
+      { weight: 6, rewards: [{ type: 'tree_juice', count: 1 }] }, // ≈ $3,000
+      { weight: 2, rewards: [{ type: 'upgrade_plans', count: 2 }] }, // ≈ $6,100
+      { weight: 0.5, rewards: [{ type: 'upgrade_plans', count: 3 }] }, // ≈ $9,300
     ],
     2: [
-      { weight: 30, rewards: [{ type: 'currency', amount: 3000 }] },
-      { weight: 30, rewards: [{ type: 'currency', amount: 2000 }, { type: 'shield', level: 1, count: 2 }] },
-      { weight: 30, rewards: [{ type: 'currency', amount: 2000 }, { type: 'suppression_bomb', level: 2, count: 2 }] },
-      { weight: 30, rewards: [{ type: 'currency', amount: 1000 }, { type: 'suppression_bomb', level: 3, count: 1 }, { type: 'shield', level: 1, count: 1 }] },
-      { weight: 15, rewards: [{ type: 'currency', amount: 1000 }, { type: 'upgrade_plans', count: 1 }] },
-      { weight: 5, rewards: [{ type: 'upgrade_plans', count: 2 }] },
-      { weight: 10, rewards: [{ type: 'shield', level: 1, count: 4 }] },
-      { weight: 30, rewards: [{ type: 'suppression_bomb', level: 3, count: 4 }] },
-      { weight: 10, rewards: [{ type: 'movement_token', level: 1, count: 8 }] },
-      { weight: 10, rewards: [{ type: 'currency', amount: 1000 }, { type: 'movement_token', level: 1, count: 4 }] },
-      { weight: 4, rewards: [{ type: 'currency', amount: 1000 }, { type: 'permanent_power_up_random', count: 1 }] },
-      { weight: 8, rewards: [{ type: 'tree_juice', count: 2 }] },
-      { weight: 2, rewards: [{ type: 'upgrade_plans', count: 4 }] },
-      { weight: 0.1, rewards: [{ type: 'upgrade_plans', count: 6 }] },
+      { weight: 30, rewards: [{ type: 'currency', amount: 3000 }] }, // ≈ $3,000
+      { weight: 30, rewards: [{ type: 'currency', amount: 2400 }, { type: 'shield', level: 1, count: 2 }] }, // ≈ $3,025
+      { weight: 30, rewards: [{ type: 'currency', amount: 2400 }, { type: 'suppression_bomb', level: 2, count: 2 }] }, // ≈ $3,025
+      { weight: 25, rewards: [{ type: 'currency', amount: 2200 }, { type: 'suppression_bomb', level: 1, count: 4 }] }, // ≈ $3,150
+      { weight: 20, rewards: [{ type: 'currency', amount: 1000 }, { type: 'repair_supplies', count: 1 }] }, // ≈ $3,000
+      { weight: 12, rewards: [{ type: 'shield', level: 1, count: 8 }] }, // ≈ $3,100
+      { weight: 10, rewards: [{ type: 'suppression_bomb', level: 2, count: 8 }] }, // ≈ $3,100
+      { weight: 12, rewards: [{ type: 'movement_token', count: 11 }] }, // ≈ $3,025
+      { weight: 12, rewards: [{ type: 'currency', amount: 2000 }, { type: 'movement_token', count: 6 }] }, // ≈ $3,275
+      { weight: 6, rewards: [{ type: 'permanent_power_up_random', count: 1 }] }, // ≈ $5,000+
+      { weight: 8, rewards: [{ type: 'tree_juice', count: 1 }] }, // ≈ $3,000
+      { weight: 8, rewards: [{ type: 'upgrade_plans', count: 1 }] }, // ≈ $3,000
+      { weight: 3, rewards: [{ type: 'upgrade_plans', count: 2 }] }, // ≈ $6,100
+      { weight: 0.4, rewards: [{ type: 'upgrade_plans', count: 4 }] }, // ≈ $12,600
     ],
     3: [
-      { weight: 30, rewards: [{ type: 'currency', amount: 8000 }] },
-      { weight: 30, rewards: [{ type: 'currency', amount: 5500 }, { type: 'shield', level: 1, count: 8 }] },
-      { weight: 30, rewards: [{ type: 'currency', amount: 5500 }, { type: 'suppression_bomb', level: 4, count: 2 }, { type: 'movement_token', count: 2 }, { type: 'repair_supplies', count: 1}] },
-      { weight: 10, rewards: [{ type: 'currency', amount: 3000 }, { type: 'tree_juice', count: 2 }] },
-      { weight: 10, rewards: [{ type: 'currency', amount: 3000 }, { type: 'upgrade_plans', count: 2 }] },
-      { weight: 5, rewards: [{ type: 'upgrade_plans', count: 3 }] },
-      { weight: 10, rewards: [{ type: 'repair_supplies', count: 4 }] },
-      { weight: 10, rewards: [{ type: 'movement_token', level: 1, count: 15 }] },
-      { weight: 3, rewards: [{ type: 'currency', amount: 3000 }, { type: 'permanent_power_up_random', count: 1 }] },
-      { weight: 3, rewards: [{ type: 'permanent_power_up_random', count: 2 }] },
-      { weight: 8, rewards: [{ type: 'currency', amount: 2000 }, { type: 'suppression_bomb', level: 4, count: 1 }, { type: 'shield', level: 1, count: 1 }, { type: 'movement_token', count: 1 }, { type: 'tree_juice', count: 1 }, { type: 'upgrade_plans', count: 1 }] },
-      { weight: 2, rewards: [{ type: 'upgrade_plans', count: 7 }] },
-      { weight: 0.2, rewards: [{ type: 'upgrade_plans', count: 10 }] },
+      { weight: 30, rewards: [{ type: 'currency', amount: 8000 }] }, // ≈ $8,000
+      { weight: 30, rewards: [{ type: 'currency', amount: 5500 }, { type: 'shield', level: 1, count: 8 }] }, // ≈ $8,600
+      { weight: 30, rewards: [{ type: 'currency', amount: 4000 }, { type: 'suppression_bomb', level: 2, count: 6 }, { type: 'repair_supplies', count: 1 }] }, // ≈ $8,175
+      { weight: 12, rewards: [{ type: 'currency', amount: 5700 }, { type: 'suppression_bomb', level: 4, count: 2 }, { type: 'movement_token', count: 2 }] }, // ≈ $8,050
+      { weight: 10, rewards: [{ type: 'currency', amount: 2000 }, { type: 'tree_juice', count: 2 }] }, // ≈ $8,150
+      { weight: 10, rewards: [{ type: 'currency', amount: 2000 }, { type: 'upgrade_plans', count: 2 }] }, // ≈ $8,100
+      { weight: 5, rewards: [{ type: 'upgrade_plans', count: 3 }] }, // ≈ $9,300
+      { weight: 10, rewards: [{ type: 'repair_supplies', count: 4 }] }, // ≈ $8,900
+      { weight: 10, rewards: [{ type: 'movement_token', count: 20 }] }, // ≈ $7,750
+      { weight: 3, rewards: [{ type: 'currency', amount: 3000 }, { type: 'permanent_power_up_random', count: 1 }] }, // ≈ $8,000+
+      { weight: 3, rewards: [{ type: 'permanent_power_up_random', count: 2 }] }, // ≈ $12,500+
+      { weight: 8, rewards: [{ type: 'currency', amount: 2500 }, { type: 'suppression_bomb', level: 3, count: 2 }, { type: 'shield', level: 1, count: 2 }, { type: 'movement_token', count: 2 }, { type: 'tree_juice', count: 1 }, { type: 'upgrade_plans', count: 1 }] }, // ≈ $10,275
+      { weight: 2, rewards: [{ type: 'upgrade_plans', count: 7 }] }, // ≈ $23,100
+      { weight: 0.2, rewards: [{ type: 'upgrade_plans', count: 10 }] }, // ≈ $34,500
     ],
     4: [
-      { weight: 30, rewards: [{ type: 'currency', amount: 20000 }] },
-      { weight: 30, rewards: [{ type: 'currency', amount: 15000 }, { type: 'repair_supplies', count: 4 }] },
-      { weight: 30, rewards: [{ type: 'tree_juice', count: 5 }] },
-      { weight: 15, rewards: [{ type: 'movement_token', count: 30 }] },
-      { weight: 10, rewards: [{ type: 'upgrade_plans', count: 7 }] },
-      { weight: 30, rewards: [{ type: 'suppression_bomb', level: 4, count: 15 }] },
-      { weight: 30, rewards: [{ type: 'shield', level: 1, count: 15 }] },
-      { weight: 10, rewards: [{ type: 'repair_supplies', count: 8 }] },
-      { weight: 10, rewards: [{ type: 'tree_juice', count: 4 }, { type: 'upgrade_plans', count: 4 }] },
-      { weight: 20, rewards: [{ type: 'movement_token', count: 15 }, { type: 'repair_supplies', count: 6 }] },
-      { weight: 8, rewards: [{ type: 'currency', amount: 5000 }, { type: 'permanent_power_up_random', count: 2 }] },
-      { weight: 7, rewards: [{ type: 'permanent_power_up_random', count: 3 }] },
-      { weight: 2, rewards: [{ type: 'upgrade_plans', count: 10 }] },
-      { weight: 0.2, rewards: [{ type: 'upgrade_plans', count: 14 }] },
+      { weight: 30, rewards: [{ type: 'currency', amount: 20000 }] }, // ≈ $20,000
+      { weight: 30, rewards: [{ type: 'currency', amount: 12000 }, { type: 'repair_supplies', count: 4 }] }, // ≈ $20,900
+      { weight: 30, rewards: [{ type: 'tree_juice', count: 6 }] }, // ≈ $20,250
+      { weight: 15, rewards: [{ type: 'movement_token', count: 36 }] }, // ≈ $21,150
+      { weight: 10, rewards: [{ type: 'upgrade_plans', count: 6 }] }, // ≈ $19,500
+      { weight: 30, rewards: [{ type: 'suppression_bomb', level: 4, count: 16 }] }, // ≈ $19,000
+      { weight: 30, rewards: [{ type: 'shield', level: 1, count: 30 }] }, // ≈ $19,875
+      { weight: 10, rewards: [{ type: 'repair_supplies', count: 8 }] }, // ≈ $20,200
+      { weight: 10, rewards: [{ type: 'tree_juice', count: 3 }, { type: 'upgrade_plans', count: 3 }] }, // ≈ $18,750
+      { weight: 20, rewards: [{ type: 'movement_token', count: 16 }, { type: 'repair_supplies', count: 6 }] }, // ≈ $19,650
+      { weight: 8, rewards: [{ type: 'currency', amount: 8000 }, { type: 'permanent_power_up_random', count: 2 }] }, // ≈ $20,500+
+      { weight: 7, rewards: [{ type: 'permanent_power_up_random', count: 3 }] }, // ≈ $22,500+
+      { weight: 2, rewards: [{ type: 'upgrade_plans', count: 10 }] }, // ≈ $34,500
+      { weight: 0.2, rewards: [{ type: 'upgrade_plans', count: 14 }] }, // ≈ $51,100
     ],
     5: [
       { weight: 30, rewards: [{ type: 'currency', amount: 40000 }] },

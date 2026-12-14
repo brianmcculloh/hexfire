@@ -71,7 +71,7 @@ function buildUnlocksHtml(unlocks, completedWaveGroups) {
       <div class="go-unlocks-head">
         <span class="go-eyebrow">Wave group ${completedWaveGroups} conquered</span>
         <h3 class="go-unlocks-title">${n === 1 ? 'New item unlocked!' : 'New items unlocked!'}</h3>
-        <p class="go-unlocks-copy">${n === 1 ? 'It joins' : 'They join'} every run from now on.</p>
+        <p class="go-unlocks-copy">${n === 1 ? 'It joins' : 'They join'} your next new run. Saved runs stay as they are.</p>
       </div>
       <div class="go-unlocks-list">${cards}</div>
     </section>`;

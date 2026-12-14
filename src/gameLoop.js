@@ -10,6 +10,7 @@ import { updateTowerStatusPanel } from './utils/towerStatusPanel.js';
 import { isEmpSimulationActive } from './utils/mapPresentationDefer.js';
 import { updateAutoShieldTosses } from './utils/autoShieldToss.js';
 import { setHiddenIfChanged, setTextIfChanged } from './utils/domWrite.js';
+import { tickItemSigils } from './utils/itemSigils.js';
 
 function _hexToRgb(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -746,6 +747,8 @@ export class GameLoop {
       if (this.gameState.bossSystem && this.gameState.wave.isActive && !isEffectivelyPaused) {
         this.gameState.bossSystem.update(simDelta);
       }
+      // Item spawn seals are FX: real time, frozen while paused, so they land with the drop bounce.
+      if (!isEffectivelyPaused) tickItemSigils(frameDelta);
 
       if (this.gameState.heroAbilitySystem) {
         if (this.gameState.wave.isActive && !isEffectivelyPaused) {
@@ -812,6 +815,7 @@ export class GameLoop {
     if (this.gameState.gridSystem) {
       this.renderer.drawFires(this.gameState.gridSystem);
       this.renderer.drawBossSigils(this.gameState.gridSystem, 'overlay');
+      this.renderer.drawItemSigils(this.gameState.gridSystem, 'ground');
     }
 
     // Wet / scorched / frosted hex aftermath under towers and pickups
@@ -910,6 +914,7 @@ export class GameLoop {
       this.renderer.drawDungeonEntrances(this.gameState.dungeonEntranceSystem);
     }
     this.renderer.drawMapItemEntranceFx();
+    this.renderer.drawItemSigils(this.gameState.gridSystem, 'air');
     
     // Draw currency items
     if (this.gameState.currencyItemSystem) {

@@ -1,6 +1,6 @@
 // Main Entry Point - Initializes and starts the game
 
-import { CONFIG, getWaveExtinguishPar, getFireTypeConfig, getSuppressionBombCost, getSuppressionBombTotalUses, getSuppressionBombMaxLevel, clampSuppressionBombLevel, normalizePurchasedSuppressionBombs, getEffectiveSuppressionBombPower, getShieldCost, getShieldHealth, getShieldItemSpriteFilename, clampShieldLevel, getSuppressionBundleItemSpritePath, getLevelThreshold, getLevelTierSpritePath, getTowerUnlockStatus, getPlayerLevel, getTowerPower, getPulsingPower, getPulsingAttackInterval, getRainPower, getBomberPower, getBomberAttackInterval, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, addPlayerScore, getPowerUpGraphicFilename, getPermanentPowerUpShopPurchaseCost, getPermanentPowerUpShopCostIncrease, getPowerUpShopPurchases, getMovementTokenShopCost, getPartsVoucherShopCost, getUpgradePlanShopCost, getTownUpgradeShopCost, getTowerRepairShopCost, getTowerSellbackShopCost, getEscalatingShopBulkCost, getShieldShopCost, getSuppressionBombShopCost, getEmpShopCost, getHexelixirShopCost, getSuppressionBundleShopCost, pickRandomSuppressionBundleLevel, getShieldPurchasesForLevel, getSuppressionBombPurchasesForLevel, getEmpPurchasesForRun, getHexelixirPurchasesForRun, getTimepiecePurchasesForRun, getTimepieceShopCost, getTotalSuppressionBombUnitsPurchased, getTowerShopCost, getTowerPurchasesForType, getTowerBaseShopCost, getArtifactById, isTowerRepairShopUnlocked, getWaveGroupName, formatActiveWaveTimerText, formatClockMinutesSeconds, formatWaveGroupSlotDisplay, formatPowerUpStackEffectSummary, getPermanentPowerUpDescription, getTempPowerUpDescription, resolveWaterTankTypeIdFromPoolRow, getWeightedRewardPoolEntryWeight, isWaterTankTypeAvailable, getSentinelTurretSizeMultiplier, getPerimeterTurretSizeMultiplier, getPerimeterTurretOffsetPx, getChargeTurretHeightMultiplier, getChargeTurretAspectRatio, getChargeTurretOffsetPx, getHealthBarFillColor, applyCurrencyGainBonuses, formatWaterDamageRate, getTowerSuperchargedAttrs, getTowerReachedSuperchargeLevelAttrs, canTowerBeUpgraded, getHeroBlessingVisualTargets, isItemHeroBlessedVisually, getHeroBlessingEnhancementTooltipHtmlForItem } from './config.js';
+import { CONFIG, getWaveExtinguishPar, getFireTypeConfig, getSuppressionBombCost, getSuppressionBombTotalUses, getSuppressionBombMaxLevel, clampSuppressionBombLevel, normalizePurchasedSuppressionBombs, getEffectiveSuppressionBombPower, getShieldCost, getShieldHealth, getShieldItemSpriteFilename, clampShieldLevel, getSuppressionBundleItemSpritePath, getLevelThreshold, getLevelTierSpritePath, getTowerUnlockStatus, getPlayerLevel, getTowerPower, getPulsingPower, getPulsingAttackInterval, getRainPower, getBomberPower, getBomberAttackInterval, getPowerUpMultiplier, getTowerRange, getSpreadTowerRange, getRainRange, addPlayerScore, getPowerUpGraphicFilename, getPermanentPowerUpShopPurchaseCost, getPermanentPowerUpShopCostIncrease, getPowerUpShopPurchases, getMovementTokenShopCost, getPartsVoucherShopCost, getUpgradePlanShopCost, getTownUpgradeShopCost, getTowerRepairShopCost, getTowerSellbackShopCost, getEscalatingShopBulkCost, getShieldShopCost, getSuppressionBombShopCost, getEmpShopCost, getHexelixirShopCost, getSuppressionBundleShopCost, pickRandomSuppressionBundleLevel, getShieldPurchasesForLevel, getSuppressionBombPurchasesForLevel, getEmpPurchasesForRun, getHexelixirPurchasesForRun, getTimepiecePurchasesForRun, getTimepieceShopCost, getTotalSuppressionBombUnitsPurchased, getTowerShopCost, getTowerPurchasesForType, getTowerBaseShopCost, getArtifactById, isTowerRepairShopUnlocked, getWaveGroupName, formatActiveWaveTimerText, formatClockMinutesSeconds, formatWaveGroupSlotDisplay, formatPowerUpStackEffectSummary, getPermanentPowerUpDescription, getTempPowerUpDescription, resolveWaterTankTypeIdFromPoolRow, getWeightedRewardPoolEntryWeight, isWaterTankTypeAvailable, getSentinelTurretSizeMultiplier, getPerimeterTurretSizeMultiplier, getPerimeterTurretOffsetPx, getChargeTurretHeightMultiplier, getChargeTurretAspectRatio, getChargeTurretOffsetPx, getHealthBarFillColor, applyCurrencyGainBonuses, formatWaterDamageRate, getTowerSuperchargedAttrs, getTowerReachedSuperchargeLevelAttrs, canTowerBeUpgraded, canAffordAnyTowerUpgrade, getHeroBlessingVisualTargets, isItemHeroBlessedVisually, getHeroBlessingEnhancementTooltipHtmlForItem } from './config.js';
 import { filterWeightedRewardPool } from './utils/rewardPoolUnlocks.js';
 import { setAttrIfChanged, setHiddenIfChanged, setTextIfChanged } from './utils/domWrite.js';
 import {
@@ -76,7 +76,7 @@ import { Renderer } from './utils/renderer.js';
 import './utils/fireStylesDev.js'; // Dev-only fire style picker — remove with its file + #settingFireStyle row
 import { InputHandler, CURSOR_DEFAULT, CURSOR_DRAG, CURSOR_PLUS, CURSOR_X, setBodyCursor } from './utils/inputHandler.js';
 import { NotificationSystem, normalizeNotificationLevel, showActionToast } from './utils/notifications.js';
-import { getTooltipLevel, normalizeTooltipLevel, shopOriginalCostNote, shopPriceLockedNote } from './utils/tooltip.js';
+import { getTooltipLevel, normalizeTooltipLevel, shopOriginalCostNote, shopPriceLockedNote, appendShopUnlockedAtLevelNote, createHoverIntentGate } from './utils/tooltip.js';
 import { saveGame, loadGame, renameSave, deleteSave, hasSaveData, getSaveInfo, getMostRecentSaveSlot, warmSaveListSummaries, applyLoadedState, repairStoredSave, stripDungeonEntrancesFromStoredSave, saveTutorialState, loadTutorialState, clearTutorialState, formatTimestamp, MAX_MANUAL_SAVE_SLOTS } from './utils/saveLoad.js';
 import { setLocalStorageItemWithRetry, trimLeaderboard, trimRunHistory } from './utils/localStorageQuota.js';
 import {
@@ -149,7 +149,7 @@ import {
   openMenuNewGameHub,
   closeMenuNewGameHub,
 } from './utils/menuHubUI.js';
-import { attachTowerSettingsGear } from './utils/towerSettingsShared.js';
+import { attachTowerSettingsGear, updateSettingSliderFill } from './utils/towerSettingsShared.js';
 import { wireSuperchargeModal, handleSuperchargerInventoryClick } from './utils/towerSuperchargeUI.js';
 import { grantTreeJuice, handleTreeJuiceInventoryClick, TREE_JUICE_COLOR } from './utils/treeJuiceUI.js';
 import { grantTimepiece, getTimepieceIconSrc, handleTimepieceInventoryClick, TIMEPIECE_COLOR } from './utils/timepieceUI.js';
@@ -159,6 +159,7 @@ import { setStoryVortexFxActive } from './utils/storyVortexFx.js';
 import { initMenuHexLattice } from './utils/menuHexLattice.js';
 import { setStorySpawnerFxActive } from './utils/storySpawnerFx.js';
 import { setStoryCollectiblesFxActive } from './utils/storyCollectiblesFx.js';
+import { setStoryTowerFxActive } from './utils/storyTowerFx.js';
 import { initStoryChronicle, setStoryChronicleChapter } from './utils/storyChronicle.js';
 import { axialToPixel, pixelToAxial } from './utils/hexMath.js';
 import { assetUrl } from './utils/assetUrl.js';
@@ -1953,7 +1954,8 @@ function init() {
   window.toggleDebugMode = () => {
     CONFIG.DEBUG_MODE = !CONFIG.DEBUG_MODE;
     if (CONFIG.DEBUG_MODE) gameState.runStats?.markDebugModeUsed?.();
-    updateDebugPanelVisibility();
+    saveUserSettings();
+    updateSettingsUI();
     console.log(`Debug mode: ${CONFIG.DEBUG_MODE ? 'ON' : 'OFF'}`);
   };
   window.setDebugMode = (enabled) => {
@@ -2046,7 +2048,7 @@ function init() {
     const target = e.target;
     if (isItemRevealEventTarget(target)) return;
     // Tower statistics glass is never part of the tutorial, including on an allowed card.
-    if (target.closest?.('.tower-details-btn') || target.closest?.('.tower-settings-gear')) {
+    if (target.closest?.('.tower-details-btn') || target.closest?.('.tower-settings-gear') || target.closest?.('.inventory-tower-upgrade-shortcut')) {
       e.preventDefault();
       e.stopPropagation();
       if (e.type === 'click') showTutorialBlockedNotification(e.clientX, e.clientY);
@@ -3236,6 +3238,8 @@ let sessionManualSaveSlot = null;
 let sessionLoadedFromSlot = undefined;
 /** When true, closing the save modal should unpause gameplay (opened via F6, not the menu). */
 let saveModalResumeOnClose = false;
+/** Overlay ids that were already active when the save modal opened (save excluded). */
+let saveModalUnderlyingOverlayIds = [];
 let quickSlotShortcutBusy = false;
 
 function noteSessionManualSaveSlot(slot) {
@@ -3712,6 +3716,15 @@ function setupKeyboardShortcuts() {
     cycleGameSpeedFromUi();
   });
 
+  // Build-phase shortcut.
+  document.addEventListener('keydown', (e) => {
+    if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    if (e.key !== 'd' && e.key !== 'D') return;
+    if (isTypingShortcutTarget(e.target) || isTypingShortcutTarget(document.activeElement)) return;
+    e.preventDefault();
+    window.toggleDebugMode?.();
+  });
+
   document.addEventListener('keydown', (e) => {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     if (e.key !== 'w' && e.key !== 'W') return;
@@ -3878,7 +3891,11 @@ function positionSplashMenuTooltip(clientX, clientY) {
   el.style.top = `${top}px`;
 }
 
-function showSplashMenuTooltip(text, clientX, clientY) {
+const splashHoverIntent = createHoverIntentGate();
+/** @type {{ text: string, clientX: number, clientY: number }|null} */
+let splashHoverTip = null;
+
+function paintSplashMenuTooltip(text, clientX, clientY) {
   if (getTooltipLevel() === 'none') return;
   const el = document.getElementById('splash-menu-tooltip');
   if (!el) return;
@@ -3886,10 +3903,31 @@ function showSplashMenuTooltip(text, clientX, clientY) {
   el.innerHTML = `<div class="splash-menu-tooltip-inner">${escapeTooltipText(text)}</div>`;
   el.hidden = false;
   positionSplashMenuTooltip(clientX, clientY);
-  requestAnimationFrame(() => positionSplashMenuTooltip(clientX, clientY));
+  requestAnimationFrame(() => {
+    if (!el.hidden) positionSplashMenuTooltip(splashHoverTip?.clientX ?? clientX, splashHoverTip?.clientY ?? clientY);
+  });
+}
+
+function showSplashMenuTooltip(text, clientX, clientY, intentKey) {
+  if (getTooltipLevel() === 'none') return;
+  splashHoverTip = { text, clientX, clientY };
+  splashHoverIntent.request(intentKey || text, {
+    conceal() {
+      const el = document.getElementById('splash-menu-tooltip');
+      if (!el) return;
+      el.hidden = true;
+    },
+    show() {
+      const tip = splashHoverTip;
+      if (!tip) return;
+      paintSplashMenuTooltip(tip.text, tip.clientX, tip.clientY);
+    },
+  });
 }
 
 function hideSplashMenuTooltip() {
+  splashHoverIntent.cancel();
+  splashHoverTip = null;
   const el = document.getElementById('splash-menu-tooltip');
   if (!el) return;
   el.hidden = true;
@@ -3914,7 +3952,7 @@ function bindTooltipPlainText(el, text, options = {}) {
     }
     if (splashMenuEl) {
       if (gameState?.tutorialMode && !options.allowInTutorial) return;
-      showSplashMenuTooltip(text, e.clientX, e.clientY);
+      showSplashMenuTooltip(text, e.clientX, e.clientY, el);
       const tip = document.getElementById('splash-menu-tooltip');
       const rect = tip?.getBoundingClientRect?.();
       splashTooltipDebug('after show', {
@@ -3940,6 +3978,10 @@ function bindTooltipPlainText(el, text, options = {}) {
   });
   el.addEventListener('mousemove', (e) => {
     if (splashMenuEl) {
+      if (splashHoverTip) {
+        splashHoverTip.clientX = e.clientX;
+        splashHoverTip.clientY = e.clientY;
+      }
       if (!document.getElementById('splash-menu-tooltip')?.hidden) {
         positionSplashMenuTooltip(e.clientX, e.clientY);
       }
@@ -6113,27 +6155,6 @@ async function promptDisplayNameIfNeeded() {
   persistDisplayName(entered || 'Player');
 }
 
-function updateSettingSliderFill(slider) {
-  if (!slider) return;
-  const min = parseFloat(slider.min);
-  const max = parseFloat(slider.max);
-  const val = parseFloat(slider.value);
-  const minV = Number.isFinite(min) ? min : 0;
-  const maxV = Number.isFinite(max) ? max : 100;
-  const valV = Number.isFinite(val) ? val : minV;
-  const span = maxV - minV;
-  const t = span <= 0 ? 0 : (valV - minV) / span;
-
-  // Match WebKit thumb travel: centers move between half-thumb inset on each end.
-  const trackWidth = slider.getBoundingClientRect().width;
-  const thumbW = parseFloat(getComputedStyle(slider).getPropertyValue('--setting-slider-thumb-w')) || 34;
-  const thumbRatio = trackWidth > 0 ? Math.min(1, Math.max(0, thumbW / trackWidth)) : 0;
-  const thumbCenterRatio = t * (1 - thumbRatio) + thumbRatio / 2;
-  const fillPct = thumbCenterRatio * 100;
-
-  slider.style.setProperty('--slider-fill-pct', `${fillPct}%`);
-}
-
 function refreshAllSettingSliderFills() {
   document.querySelectorAll('input.setting-slider').forEach(updateSettingSliderFill);
 }
@@ -7260,7 +7281,7 @@ function setupSettingsControls() {
     });
   }
 
-  // Map zoom: on-minimap + / − (keyboard - / = / 0 still work)
+  // Map zoom: on-minimap + / − (keyboard - / = / 0 still work). D toggles debug mode.
   const stopZoomEvent = (e) => e.stopPropagation();
   const wireMinimapZoomBtn = (id, direction, tooltipHtml) => {
     const btn = document.getElementById(id);
@@ -8175,6 +8196,9 @@ function showAutoSavingIndicator() {
  */
 async function openSaveGameModal({ resumeOnClose = false } = {}) {
   saveModalResumeOnClose = !!resumeOnClose;
+  saveModalUnderlyingOverlayIds = [...document.querySelectorAll('.modal-overlay.active')]
+    .map((el) => el.id)
+    .filter((id) => id && id !== 'saveGameModal');
   // Pause the game when opening save modal
   pauseGameWithAudio();
   if (window.syncPauseButton) {
@@ -8187,6 +8211,7 @@ async function openSaveGameModal({ resumeOnClose = false } = {}) {
     openModalOverlay(saveGameModal);
   } else {
     saveModalResumeOnClose = false;
+    saveModalUnderlyingOverlayIds = [];
     console.error('Save game modal element not found!');
   }
 }
@@ -8200,6 +8225,7 @@ async function openSaveGameModal({ resumeOnClose = false } = {}) {
 function closeSaveGameModal(_skipResume = false) {
   const shouldResume = saveModalResumeOnClose;
   saveModalResumeOnClose = false;
+  saveModalUnderlyingOverlayIds = [];
   const saveGameModal = document.getElementById('saveGameModal');
   if (saveGameModal?.classList.contains('active')) {
     closeModalOverlay(saveGameModal);
@@ -8207,6 +8233,23 @@ function closeSaveGameModal(_skipResume = false) {
   if (shouldResume) {
     resumeUnlessPausedByPlayer({ withAudio: false });
     if (window.syncPauseButton) window.syncPauseButton();
+  }
+}
+
+/** Close save UI and return to whatever was showing before the save modal opened. */
+function restoreUiAfterSuccessfulSave() {
+  const underlying = saveModalUnderlyingOverlayIds;
+  saveModalUnderlyingOverlayIds = [];
+  closeSaveGameModal();
+
+  const settingsModal = document.getElementById('settingsModal');
+  const openedFromPausedGameMenu =
+    underlying.includes('settingsModal') &&
+    settingsModal?.classList.contains('active') &&
+    settingsModal.classList.contains('splash-screen--paused');
+
+  if (openedFromPausedGameMenu) {
+    closeSplashScreen();
   }
 }
 
@@ -8314,6 +8357,7 @@ function wireSaveSlotsContainerActions(saveSlotsContainer) {
           await refreshSaveSlotInPlace(slot);
           updateLoadGameButtonState();
           showSaveGameSuccessNotification();
+          restoreUiAfterSuccessfulSave();
         }
       };
 
@@ -8458,6 +8502,8 @@ async function commitLoadedGame(slot, { closeSplash = true } = {}) {
     sessionManualSaveSlot = null;
     sessionLoadedFromSlot = slot;
     applyLoadedState(gameState, loadedData);
+    // Keep account unlocks that arrived via this save, without giving them to the loaded run.
+    saveUserSettings();
 
     // If we're in placement phase, properly initialize it.
     // Also check: if wave is not active and not a scenario, assume placement phase.
@@ -11037,6 +11083,7 @@ async function exitTutorialMode() {
     const loadedData = await loadGame(null);
     if (loadedData) {
       applyLoadedState(gameState, loadedData);
+      saveUserSettings();
       gameState.tutorialModeHadAutosave = false;
 
       const shouldBePlacementPhase = gameState.wave.isPlacementPhase ||
@@ -11139,6 +11186,7 @@ function closeStoryScreenAndStart(opts = {}) {
   setStoryVortexFxActive(false);
   setStorySpawnerFxActive(false);
   setStoryCollectiblesFxActive(false);
+  setStoryTowerFxActive(false);
   const storyScreenModal = document.getElementById('storyScreenModal');
   const mapProgressionModal = document.getElementById('mapProgressionModal');
   const showTutorial = opts.skipTutorial ? false : getShowTutorialPreference();
@@ -11223,6 +11271,7 @@ function showStoryPanel(panelNumber) {
     setStoryVortexFxActive(panelNumber === 2);
     setStorySpawnerFxActive(panelNumber === 2);
     setStoryCollectiblesFxActive(panelNumber === 4);
+    setStoryTowerFxActive(panelNumber === 3);
     if (panelNumber === 3) {
       nextPanel.querySelectorAll('.story-tower-icon--spin').forEach((img) => {
         if (typeof window.alignInventorySpinTurretPivot === 'function') {
@@ -11248,6 +11297,7 @@ function showStoryPanel(panelNumber) {
     setStoryVortexFxActive(panelNumber === 2);
     setStorySpawnerFxActive(panelNumber === 2);
     setStoryCollectiblesFxActive(panelNumber === 4);
+    setStoryTowerFxActive(panelNumber === 3);
     setStoryChronicleChapter(panelNumber);
     const skipInauguralPanelOneSfx =
       !storyFirstPanelRevealDone && panelNumber === 1;
@@ -13507,6 +13557,10 @@ function createShopItemWithTooltip(icon, name, cost, description, isUnlocked, un
       ${originalCostNote}
     `;
   }
+
+  if (isUnlocked && unlockLevel > 0) {
+    tooltipContent = appendShopUnlockedAtLevelNote(tooltipContent, unlockLevel);
+  }
   
   // Add tooltip on hover
   item.addEventListener('mouseenter', (e) => {
@@ -14695,9 +14749,10 @@ function updateShopPowerUps(currency, playerLevel) {
     const tutorialUnlockList = gameState.tutorialMode && Array.isArray(gameState.scenarioUnlockedItems)
       ? gameState.scenarioUnlockedItems
       : null;
+    const unlockStatus = getTowerUnlockStatus(powerUp.id, playerLevel, null, false);
     const isUnlocked = tutorialUnlockList
       ? tutorialUnlockList.includes(powerUp.id)
-      : (CONFIG.DEBUG_MODE ? true : (playerLevel >= powerUp.unlockLevel));
+      : (CONFIG.DEBUG_MODE ? true : unlockStatus.unlocked);
     const currentCount = gameState.player.powerUps[powerUp.id] || 0;
     const purchasedCount = getPowerUpShopPurchases(gameState, powerUp.id);
     const nextPurchaseCost = getPermanentPowerUpShopPurchaseCost(powerUp.id, purchasedCount);
@@ -14720,7 +14775,7 @@ function updateShopPowerUps(currency, playerLevel) {
       nextPurchaseCost,
       description,
       isUnlocked,
-      powerUp.unlockLevel,
+      unlockStatus.unlockLevel,
       isUnlocked && canAfford ? async () => {
         // Use the same icon format for modal (convert to 64px if it's an img tag)
         let modalIcon = powerUpIcon;
@@ -15035,6 +15090,77 @@ function getTowerDisplayData(tower) {
   return { towerIcon, towerName, fullTooltipContent: getTooltip(), getTooltip };
 }
 
+/**
+ * Double green-arrow shortcut on an inventory tower card.
+ * Shown only when the player can afford at least one upgrade step on that tower.
+ * Clicking it opens Choose an upgrade for that tower.
+ * @param {HTMLElement} cardEl
+ * @param {object} gameState
+ * @param {object} tower
+ * @param {'stored'|'purchased'} kind
+ * @param {number} index
+ */
+function attachInventoryTowerUpgradeShortcut(cardEl, gameState, tower, kind, index) {
+  if (!cardEl || !tower || tower.broken || gameState?.tutorialMode) return;
+  if (
+    gameState.isUpgradeSelectionMode ||
+    gameState.isTowerSellbackMode ||
+    gameState.isMovementTokenMode ||
+    gameState.isRepairSelectionMode ||
+    gameState.isPartsRecycleMode ||
+    gameState.inputHandler?.selectedShieldForPlacement
+  ) {
+    return;
+  }
+  if (!canAffordAnyTowerUpgrade(gameState, tower)) return;
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'inventory-tower-upgrade-shortcut';
+  btn.setAttribute('aria-label', 'Upgrade tower');
+  btn.innerHTML = `<span class="inventory-tower-upgrade-shortcut-arrows" aria-hidden="true"><img src="assets/images/ui/green-arrow.png" alt="" draggable="false" /><img src="assets/images/ui/green-arrow.png" alt="" draggable="false" /></span>`;
+
+  const tooltipSystem = gameState.inputHandler?.tooltipSystem;
+  const tip = '<div style="color: #FFFFFF; font-size: 13px; line-height: 1.4;">Click to upgrade this tower</div>';
+  const showTip = (clientX, clientY) => {
+    tooltipSystem?.show?.(tip, clientX, clientY - 12);
+  };
+  const restoreCardTooltipIfNeeded = (relatedTarget) => {
+    if (!tooltipSystem || !relatedTarget || !cardEl.contains(relatedTarget) || btn.contains(relatedTarget)) return;
+    const rect = cardEl.getBoundingClientRect();
+    cardEl.dispatchEvent(new MouseEvent('mouseenter', {
+      bubbles: false,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top,
+    }));
+  };
+
+  btn.addEventListener('mouseenter', (e) => {
+    e.stopPropagation();
+    showTip(e.clientX, e.clientY);
+  });
+  btn.addEventListener('mousemove', (e) => {
+    e.stopPropagation();
+    showTip(e.clientX, e.clientY);
+  });
+  btn.addEventListener('mouseleave', (e) => {
+    tooltipSystem?.hide?.();
+    restoreCardTooltipIfNeeded(e.relatedTarget);
+  });
+  btn.addEventListener('mousedown', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+  });
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    tooltipSystem?.hide?.();
+    gameState.progressionSystem?.openInventoryTowerUpgradeShortcut(kind, index);
+  });
+
+  cardEl.appendChild(btn);
+}
+
 /** Gray frame, hammer overlay, and tower desaturation are styled via `.inventory-tower-broken` in CSS. */
 function decorateBrokenInventoryTowerCard(cardEl) {
   if (!cardEl) return;
@@ -15085,6 +15211,7 @@ function updateInventoryItemsSubTab() {
     towerDiv.id = kind === 'stored' ? `stored-tower-${index}` : `tower-to-place-${index}`;
     attachTowerDetailsButton(towerDiv, gameState);
     attachTowerSettingsGear(towerDiv, gameState, tower);
+    attachInventoryTowerUpgradeShortcut(towerDiv, gameState, tower, kind, index);
     if (tower.broken) {
       decorateBrokenInventoryTowerCard(towerDiv);
     }

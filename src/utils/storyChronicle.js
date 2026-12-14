@@ -8,6 +8,7 @@
  * is decoration added once on init. The FX loop only runs while the story
  * modal is active and the tab is visible.
  */
+import { assetUrl } from './assetUrl.js';
 import { prefersReducedModalMotion } from './modal.js';
 import { pulseMenuHexLattice } from './menuHexLattice.js';
 
@@ -196,6 +197,17 @@ function splitHeader(h) {
       w.append(g);
     }
     h.append(w);
+  });
+}
+
+/** Reload story art through the shared asset cache-bust so it matches the map. */
+function bustStoryImages(root) {
+  root.querySelectorAll('img[src]').forEach((img) => {
+    const raw = img.getAttribute('src') || '';
+    const path = raw.split('#')[0].split('?')[0];
+    if (!path.startsWith('assets/')) return;
+    const next = assetUrl(path);
+    if (raw !== next) img.setAttribute('src', next);
   });
 }
 
@@ -892,6 +904,7 @@ export function initStoryChronicle() {
   container = modal?.querySelector('.story-screen-container') || null;
   if (!modal || !container) return;
   initDone = true;
+  bustStoryImages(modal);
 
   panels = [1, 2, 3, 4, 5].map((n) => document.getElementById(`storyPanel${n}`));
   panels.forEach((panel, i) => panel && enhancePanel(panel, i + 1));

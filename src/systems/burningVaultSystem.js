@@ -9,6 +9,7 @@ import { filterWeightedRewardPool, resolveRewardPoolTowerType, rollRandomTowerUp
 import { getHexesInRing, hexDistance, hexKey, isInBounds } from '../utils/hexMath.js';
 import { isValidMysteryDropHex } from './currencyItemSystem.js';
 import { rngLoot, rngSim } from '../utils/rng.js';
+import { spawnItemSigil, clearItemSigils } from '../utils/itemSigils.js';
 
 let burningVaultIdCounter = 0;
 
@@ -110,6 +111,7 @@ export class BurningVaultSystem {
     }
 
     if (!options.skipSpawnBounce) {
+      spawnItemSigil(kind, q, r);
       const trigger = kind === 'crate' ? 'burningCrateSpawned' : kind === 'chest' ? 'burningChestSpawned' : 'burningVaultSpawned';
       this.gameState.hintSystem?.notify?.(trigger, { q, r, burningVaultId: id });
     }
@@ -964,6 +966,7 @@ export class BurningVaultSystem {
     this.targetingTowers.clear();
     this._zapRefreshedThisFrame.clear();
     this._activeZapLinks.length = 0;
+    clearItemSigils(['crate', 'chest', 'vault']);
   }
 
   getAllItems() {

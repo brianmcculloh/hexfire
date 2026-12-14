@@ -34,6 +34,13 @@ import {
 } from '../utils/bossSigils.js';
 import { triggerChromaticAberration } from '../utils/chromaticAberration.js';
 import { rngSim } from '../utils/rng.js';
+import {
+  CAST_GROW_SEC,
+  CAST_PRE_FIRE_SEC,
+  CAST_SPEECH_HOLD_LARGE_SEC,
+  CAST_SPEECH_LEAD_SEC,
+  CAST_VISUAL_LEAD_SEC,
+} from '../utils/bossAbilityFloatFx.js';
 
 /** Per-boss ability counters swapped when a summoned boss casts (keeps main + summoned state isolated). */
 const BOSS_ACTIVATION_COUNTER_KEYS = [
@@ -157,7 +164,7 @@ export class BossSystem {
     this.fireBreatheSoundIndex = 0; // Alternates fire-breathe / fire-breathe-2 SFX each cast
     this.fireBreatheActivationCount = 0; // Casts completed this wave (scales hexes per activation)
     this.purifyActivationCount = 0; // Every 3rd firing does triple strike, then escalating path-end fast vortexes
-    this.castingState = 'idle'; // 'idle', 'entering', 'active', 'exiting'
+    this.castingState = 'idle'; // 'idle', 'announcing', 'entering', 'active', 'exiting'
     this.castingAnimationStart = 0; // When current animation phase started
     this.castingDuration = 0; // Total casting duration (spell effect time)
     this.currentCastingAbility = null; // The ability currently being cast (for animation/text)
@@ -393,18 +400,17 @@ export class BossSystem {
 
       at.timer += deltaTime;
 
-      // Start animation 1 second before the ability fires (only if not already casting)
-      // Skip animation if wave timer will hit 0 before the ability activates
+      // Speech, then the grow, then the hit. Skip the lead if the wave ends first.
       const timeUntilAbilityFires = at.ability.interval - at.timer;
       const waveTimeRemaining = this.gameState?.wave?.untimedSurvival
         ? Infinity
         : (this.gameState?.wave?.timeRemaining ?? Infinity);
       const waveEndsBeforeAbility = waveTimeRemaining <= timeUntilAbilityFires;
-      if (at.timer >= at.ability.interval - 1.0 && !at.animationTriggered && this.castingState === 'idle' && !waveEndsBeforeAbility) {
+      const visualLead = Math.min(CAST_VISUAL_LEAD_SEC, at.ability.interval);
+      if (at.timer >= at.ability.interval - visualLead && !at.animationTriggered && this.castingState === 'idle' && !waveEndsBeforeAbility) {
         at.animationTriggered = true;
-        this.currentCastingAbility = at.ability;
-        this.castingState = 'entering';
-        this.castingAnimationStart = Date.now();
+        const speechLead = Math.max(0, timeUntilAbilityFires - CAST_PRE_FIRE_SEC);
+        this._beginCasterVisual(this, at.ability, speechLead);
         // Purify's map pentagram telegraphs every cast during the wind-up (no hex target needed).
         if (at.ability.type === 'purify') {
           spawnBossSigil('purify', { q: 0, r: 0, size: SIGIL_SIZE.purify, impacts: [Math.max(0.2, timeUntilAbilityFires)] });
@@ -464,6 +470,7 @@ export class BossSystem {
     this.castingAnimationStart = 0;
     this.castingDuration = 0;
     this.currentCastingAbility = null;
+    this._nameplatePresentedFor = null;
   }
 
   resetSummonedCastingVisualState() {
@@ -472,6 +479,7 @@ export class BossSystem {
     this.summonedBoss.castingAnimationStart = 0;
     this.summonedBoss.castingDuration = 0;
     this.summonedBoss.currentCastingAbility = null;
+    this.summonedBoss._nameplatePresentedFor = null;
   }
 
   clearSummonedBoss() {
@@ -1066,32 +1074,29 @@ export class BossSystem {
       const waveEndsBeforeTrigger = timeUntilTrigger > 0 && waveTimeRemaining <= timeUntilTrigger;
 
       if (
-        timeUntilTrigger <= 1.0 &&
+        timeUntilTrigger <= CAST_VISUAL_LEAD_SEC &&
         timeUntilTrigger > 0 &&
         !this.summonAnimationTriggered[key] &&
         this.castingState === 'idle' &&
         !waveEndsBeforeTrigger
       ) {
         this.summonAnimationTriggered[key] = true;
-        this.currentCastingAbility = ability;
-        this.castingState = 'entering';
-        this.castingAnimationStart = Date.now();
+        const speechLead = Math.max(0, timeUntilTrigger - CAST_PRE_FIRE_SEC);
+        this._beginCasterVisual(this, ability, speechLead);
         spawnBossSigil('summon', { q: 0, r: 0, size: SIGIL_SIZE.summon, impacts: [timeUntilTrigger] });
       }
 
       if (elapsed >= triggerAt) {
         this.firedSummonTriggers.add(key);
         if (this.castingState === 'idle') {
-          this.currentCastingAbility = ability;
-          this.castingState = 'entering';
-          this.castingAnimationStart = Date.now();
+          this._beginCasterVisual(this, ability, 0);
         }
         this.castSummonBoss(ability);
-        if (this.gameState?.renderer) {
-          this.gameState.renderer.triggerBossAbilityText(ability.name || ability.type, {
-            caster: this.bossPattern?.name,
-          });
-        }
+        this._presentCasterNameplate(this, {
+          ability,
+          layer: 'main',
+          caster: this.bossPattern?.name,
+        });
         this.castingDuration = Math.max(this.castingDuration, 0.8);
       }
     }
@@ -1154,11 +1159,11 @@ export class BossSystem {
         ? Infinity
         : (this.gameState?.wave?.timeRemaining ?? Infinity);
       const waveEndsBeforeAbility = waveTimeRemaining <= timeUntilAbilityFires;
-      if (at.timer >= at.ability.interval - 1.0 && !at.animationTriggered && sb.castingState === 'idle' && !waveEndsBeforeAbility) {
+      const visualLead = Math.min(CAST_VISUAL_LEAD_SEC, at.ability.interval);
+      if (at.timer >= at.ability.interval - visualLead && !at.animationTriggered && sb.castingState === 'idle' && !waveEndsBeforeAbility) {
         at.animationTriggered = true;
-        sb.currentCastingAbility = at.ability;
-        sb.castingState = 'entering';
-        sb.castingAnimationStart = Date.now();
+        const speechLead = Math.max(0, timeUntilAbilityFires - CAST_PRE_FIRE_SEC);
+        this._beginCasterVisual(sb, at.ability, speechLead);
         if (at.ability.type === 'purify') {
           spawnBossSigil('purify', { q: 0, r: 0, size: SIGIL_SIZE.purify, impacts: [Math.max(0.2, timeUntilAbilityFires)] });
         }
@@ -1188,33 +1193,101 @@ export class BossSystem {
     }
   }
 
-  updateSummonedCastingAnimation() {
-    const sb = this.summonedBoss;
-    if (!sb || sb.castingState === 'idle') return;
+  /**
+   * Resting speech, then the grow. speechLead is how long to talk before the portrait moves.
+   * @param {object} caster
+   * @param {object} ability
+   * @param {number} speechLead
+   */
+  _beginCasterVisual(caster, ability, speechLead) {
+    if (!caster) return;
+    caster.currentCastingAbility = ability;
+    caster._nameplatePresentedFor = null;
+    const lead = Math.max(0, Number(speechLead) || 0);
+    caster.castingAnnouncingDuration = lead;
+    caster.castingState = lead > 0.05 ? 'announcing' : 'entering';
+    caster.castingAnimationStart = Date.now();
+  }
+
+  /**
+   * One name plate per cast. The wind-up shows it at full size; a cast that skipped
+   * the wind-up shows it when the ability fires.
+   * @param {object} caster
+   * @param {{ ability?: object, layer?: string, caster?: string, tone?: string }} [options]
+   */
+  _castSpeechStillUp(caster) {
+    const state = caster?.castingState;
+    if (state === 'announcing' || state === 'entering') return true;
+    if (state !== 'active') return false;
+    const elapsed = (Date.now() - (caster.castingAnimationStart || 0)) / 1000;
+    return elapsed < CAST_SPEECH_HOLD_LARGE_SEC;
+  }
+
+  _presentCasterNameplate(caster, options = {}) {
+    const ability = options.ability || caster?.currentCastingAbility;
+    if (!caster || !ability || ability.type === 'provoked-burn') return;
+    if (caster._nameplatePresentedFor === ability) return;
+    // The hit can land while the portrait is still speaking. Keep the plate until that second ends.
+    if (caster.currentCastingAbility === ability && this._castSpeechStillUp(caster)) return;
+    const name = ability.name || ability.type;
+    if (!name) return;
+    caster._nameplatePresentedFor = ability;
+    this.gameState?.renderer?.triggerBossAbilityText?.(name, {
+      layer: options.layer ?? 'main',
+      tone: options.tone,
+      caster: options.caster,
+    });
+  }
+
+  /**
+   * @param {object} caster
+   * @param {{ layer?: string, caster?: string, tone?: string, clearAbility?: boolean }} options
+   */
+  _advanceCasterVisual(caster, options = {}) {
+    if (!caster || caster.castingState === 'idle') return;
 
     const now = Date.now();
-    const elapsed = (now - sb.castingAnimationStart) / 1000;
-    const entryDuration = 0.4;
+    const elapsed = (now - caster.castingAnimationStart) / 1000;
     const exitDuration = 0.2;
-    const baseActiveDuration = 0.8;
-    const activeDuration = sb.castingDuration > 0 ? (0.6 + sb.castingDuration) : baseActiveDuration;
+    // Extra second at full size is the speech hold. The name plate replaces it after that.
+    const activeDuration = (caster.castingDuration > 0 ? (0.6 + caster.castingDuration) : 0.8) + CAST_SPEECH_HOLD_LARGE_SEC;
+    const announceFor = caster.castingAnnouncingDuration ?? CAST_SPEECH_LEAD_SEC;
 
-    if (sb.castingState === 'entering') {
-      if (elapsed >= entryDuration) {
-        sb.castingState = 'active';
-        sb.castingAnimationStart = now;
+    if (caster.castingState === 'announcing') {
+      if (elapsed >= announceFor) {
+        caster.castingState = 'entering';
+        caster.castingAnimationStart = now;
       }
-    } else if (sb.castingState === 'active') {
+    } else if (caster.castingState === 'entering') {
+      if (elapsed >= CAST_GROW_SEC) {
+        caster.castingState = 'active';
+        caster.castingAnimationStart = now;
+      }
+    } else if (caster.castingState === 'active') {
+      if (elapsed >= CAST_SPEECH_HOLD_LARGE_SEC) {
+        this._presentCasterNameplate(caster, options);
+      }
       if (elapsed >= activeDuration) {
-        sb.castingState = 'exiting';
-        sb.castingAnimationStart = now;
+        caster.castingState = 'exiting';
+        caster.castingAnimationStart = now;
       }
-    } else if (sb.castingState === 'exiting') {
+    } else if (caster.castingState === 'exiting') {
       if (elapsed >= exitDuration) {
-        sb.castingState = 'idle';
-        sb.castingDuration = 0;
+        caster.castingState = 'idle';
+        caster.castingDuration = 0;
+        caster._nameplatePresentedFor = null;
+        if (options.clearAbility) caster.currentCastingAbility = null;
       }
     }
+  }
+
+  updateSummonedCastingAnimation() {
+    const sb = this.summonedBoss;
+    if (!sb) return;
+    this._advanceCasterVisual(sb, {
+      layer: 'summoned',
+      caster: sb.bossPattern?.name,
+    });
   }
 
   /**
@@ -1243,11 +1316,10 @@ export class BossSystem {
 
     const matchingAbilities = bossPattern.abilities.filter(a => a.trigger === triggerEvent);
     matchingAbilities.forEach(ability => {
-      // Trigger abilities bypass the timer loop, so we must start the casting animation manually
+      // Trigger abilities bypass the timer loop, so we must start the casting animation manually.
+      // The effect itself still fires now; there is no spare second to speak first.
       if (this.castingState === 'idle') {
-        this.currentCastingAbility = ability;
-        this.castingState = 'entering';
-        this.castingAnimationStart = Date.now();
+        this._beginCasterVisual(this, ability, 0);
       }
       this.castBossAbility(ability);
     });
@@ -1512,11 +1584,12 @@ export class BossSystem {
         }
       }
 
-      // Animation should already be in progress (started 1 second earlier)
-      // Trigger ability text animation using ability name.
-      // Provoked-burn may fire many times per frame (item chains); text is shown once per chain in castProvokedBurn.
-      if (ability.type !== 'provoked-burn' && this.gameState?.renderer) {
-        this.gameState.renderer.triggerBossAbilityText(ability.name || ability.type, {
+      // Name plate usually appeared when the portrait reached full size. This covers
+      // casts that fire without that wind-up. Provoked-burn shows its own banner.
+      if (ability.type !== 'provoked-burn') {
+        const plateCaster = isSummoned ? this.summonedBoss : this;
+        this._presentCasterNameplate(plateCaster || this, {
+          ability,
           layer: isSummoned ? 'summoned' : 'main',
           caster: isSummoned ? this.summonedBoss?.bossPattern?.name : this.bossPattern?.name,
         });
@@ -1619,41 +1692,10 @@ export class BossSystem {
    * @param {number} deltaTime - Time elapsed in seconds
    */
   updateCastingAnimation(deltaTime) {
-    if (this.castingState === 'idle') return;
-
-    const now = Date.now();
-    const elapsed = (now - this.castingAnimationStart) / 1000; // Convert to seconds
-
-    // Entry animation: 0.4 seconds (ease-in)
-    const entryDuration = 0.4;
-    // Exit animation: 0.2 seconds (ease-out, half of entry)
-    const exitDuration = 0.2;
-    // Active duration: from end of entry (0.4s) until ability fires (at 1.0s) + time after
-    // Animation starts 1 second before ability fires
-    // Entry completes at 0.4s, ability fires at 1.0s, so active = 0.6s until fire + extra after
-    // If castingDuration is set (by abilities with long staggered effects), extend active state
-    const baseActiveDuration = 0.8; // Default active state duration
-    const activeDuration = this.castingDuration > 0 ? (0.6 + this.castingDuration) : baseActiveDuration;
-
-    if (this.castingState === 'entering') {
-      if (elapsed >= entryDuration) {
-        // Transition to active state
-        this.castingState = 'active';
-        this.castingAnimationStart = now;
-      }
-    } else if (this.castingState === 'active') {
-      if (elapsed >= activeDuration) {
-        // Transition to exit state
-        this.castingState = 'exiting';
-        this.castingAnimationStart = now;
-      }
-    } else if (this.castingState === 'exiting') {
-      if (elapsed >= exitDuration) {
-        // Return to idle
-        this.castingState = 'idle';
-        this.castingDuration = 0; // Reset extended duration
-      }
-    }
+    this._advanceCasterVisual(this, {
+      layer: 'main',
+      caster: this.bossPattern?.name,
+    });
   }
 
   /**
@@ -1689,10 +1731,10 @@ export class BossSystem {
       }
     }
 
-    // Schedule ignitions with random stagger
+    // Schedule ignitions with a seeded stagger so the same run seed ignites on the same clock.
     let maxDelay = 0;
     selectedHexes.forEach(hex => {
-      const delay = baseDelayMs + Math.random() * (staggerMax - staggerMin) + staggerMin; // Random delay in milliseconds
+      const delay = baseDelayMs + rngSim().nextFloat() * (staggerMax - staggerMin) + staggerMin;
       maxDelay = Math.max(maxDelay, delay);
       this.pendingIgnitions.push({
         q: hex.q,

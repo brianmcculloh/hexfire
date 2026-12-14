@@ -1,4 +1,4 @@
-// Timed hero powers. Mirrors boss casts: wind up, grow, speak, name the ability, then fire.
+// Timed hero powers. Mirrors boss casts: speak, then grow, then the name plate, then the blessing.
 
 import {
   CONFIG,
@@ -8,6 +8,7 @@ import {
 } from '../config.js';
 import { axialToPixel } from '../utils/hexMath.js';
 import { rngSim } from '../utils/rng.js';
+import { CAST_GROW_SEC, CAST_PRE_FIRE_SEC, CAST_SPEECH_HOLD_LARGE_SEC, CAST_SPEECH_LEAD_SEC, CAST_VISUAL_LEAD_SEC } from '../utils/bossAbilityFloatFx.js';
 
 export class HeroAbilitySystem {
   /** @param {import('../main.js').GameState} gameState */
@@ -160,6 +161,7 @@ export class HeroAbilitySystem {
     this.castingAnimationStart = 0;
     this.castingDuration = 0;
     this.currentCastingAbility = null;
+    this._nameplatePresentedFor = null;
   }
 
   _waveKey() {
@@ -217,24 +219,22 @@ export class HeroAbilitySystem {
       at.timer += dt;
       const timeUntilFire = wait - at.timer;
       const waveEndsBeforeAbility = waveTimeRemaining <= timeUntilFire;
+      const visualLead = Math.min(CAST_VISUAL_LEAD_SEC, wait);
       if (
-        at.timer >= wait - 1.0 &&
+        at.timer >= wait - visualLead &&
         !at.animationTriggered &&
         this.castingState === 'idle' &&
         !waveEndsBeforeAbility
       ) {
         at.animationTriggered = true;
-        this.currentCastingAbility = at.ability;
-        this.castingState = 'entering';
-        this.castingAnimationStart = Date.now();
+        const speechLead = Math.max(0, timeUntilFire - CAST_PRE_FIRE_SEC);
+        this._beginCastVisual(at.ability, speechLead);
       }
 
       if (at.timer >= wait) {
-        // A long frame can skip the 1s windup. Still play the grow with the cast.
+        // A long frame can skip the windup. Still play the grow with the cast.
         if (this.castingState === 'idle') {
-          this.currentCastingAbility = at.ability;
-          this.castingState = 'entering';
-          this.castingAnimationStart = Date.now();
+          this._beginCastVisual(at.ability, 0);
         }
         this.castHeroAbility(at.ability);
         at.wait = at.repeatInterval > 0 ? at.repeatInterval : wait;
@@ -245,25 +245,65 @@ export class HeroAbilitySystem {
   }
 
   /**
-   * Same phases as {@link import('./bossSystem.js').BossSystem#updateCastingAnimation}.
-   * Entry 0.4s, active 0.8s (ability fires 0.6s into active), exit 0.2s.
+   * Speech at rest, then the grow. speechLead is 0 when there isn't a spare second.
+   * @param {object} ability
+   * @param {number} speechLead
+   */
+  _beginCastVisual(ability, speechLead) {
+    this.currentCastingAbility = ability;
+    this._nameplatePresentedFor = null;
+    const lead = Math.max(0, Number(speechLead) || 0);
+    this.castingAnnouncingDuration = lead;
+    this.castingState = lead > 0.05 ? 'announcing' : 'entering';
+    this.castingAnimationStart = Date.now();
+  }
+
+  _presentCastNameplate(ability) {
+    if (!ability || this._nameplatePresentedFor === ability) return;
+    if (this.currentCastingAbility === ability) {
+      const state = this.castingState;
+      const elapsed = (Date.now() - (this.castingAnimationStart || 0)) / 1000;
+      const speaking = state === 'announcing' || state === 'entering'
+        || (state === 'active' && elapsed < CAST_SPEECH_HOLD_LARGE_SEC);
+      if (speaking) return;
+    }
+    const name = ability.name || ability.type;
+    if (!name) return;
+    this._nameplatePresentedFor = ability;
+    this.gameState?.renderer?.triggerBossAbilityText?.(name, {
+      layer: 'hero',
+      tone: 'grove',
+      caster: getActiveHeroPowerPattern(this.gameState)?.name,
+    });
+  }
+
+  /**
+   * Same phases as boss casts: two seconds of speech, the grow, one more second of speech
+   * at full size, then the name plate. Exit is 0.2s.
    */
   updateCastingAnimation() {
     if (this.castingState === 'idle') return;
 
     const now = Date.now();
     const elapsed = (now - this.castingAnimationStart) / 1000;
-    const entryDuration = 0.4;
     const exitDuration = 0.2;
-    const baseActiveDuration = 0.8;
-    const activeDuration = this.castingDuration > 0 ? (0.6 + this.castingDuration) : baseActiveDuration;
+    const activeDuration = (this.castingDuration > 0 ? (0.6 + this.castingDuration) : 0.8) + CAST_SPEECH_HOLD_LARGE_SEC;
+    const announceFor = this.castingAnnouncingDuration ?? CAST_SPEECH_LEAD_SEC;
 
-    if (this.castingState === 'entering') {
-      if (elapsed >= entryDuration) {
+    if (this.castingState === 'announcing') {
+      if (elapsed >= announceFor) {
+        this.castingState = 'entering';
+        this.castingAnimationStart = now;
+      }
+    } else if (this.castingState === 'entering') {
+      if (elapsed >= CAST_GROW_SEC) {
         this.castingState = 'active';
         this.castingAnimationStart = now;
       }
     } else if (this.castingState === 'active') {
+      if (elapsed >= CAST_SPEECH_HOLD_LARGE_SEC) {
+        this._presentCastNameplate(this.currentCastingAbility);
+      }
       if (elapsed >= activeDuration) {
         this.castingState = 'exiting';
         this.castingAnimationStart = now;
@@ -272,6 +312,7 @@ export class HeroAbilitySystem {
       if (elapsed >= exitDuration) {
         this.castingState = 'idle';
         this.castingDuration = 0;
+        this._nameplatePresentedFor = null;
         this.currentCastingAbility = null;
       }
     }
@@ -292,11 +333,7 @@ export class HeroAbilitySystem {
       window.AudioManager.playSFX(soundKey, { fallbackKey: 'hero-ability-default' });
     }
 
-    this.gameState?.renderer?.triggerBossAbilityText?.(ability.name || ability.type, {
-      layer: 'hero',
-      tone: 'grove',
-      caster: getActiveHeroPowerPattern(this.gameState)?.name,
-    });
+    this._presentCastNameplate(ability);
 
     switch (ability.type) {
       case 'ancient-blessing':

@@ -3,7 +3,7 @@
 import { getScenarioByName } from '../scenarios.js';
 import { CONFIG, getExpectedTownMaxHealth, getPlayerLevel, normalizeWaveGroupIndex, clampPerimeterRing, clampChargeTargetDistance, normalizeChargeMode, normalizeSentinelMode, isFinalSurvivalBossWaveGroup, normalizeTowerPurchasesByType, normalizeTowerPriceLocks, clampShieldLevel, clampSuppressionBombLevel, normalizePurchasedSuppressionBombs, normalizeSuppressionBombStoredUses, normalizeDungeonEmptyChanceReductionByLevel, applyDungeonEmptyChanceReductionForFlood, getDungeonLevelForWaveGroup } from '../config.js';
 import { RunStatsTracker, getTotalRunFiresExtinguished } from '../systems/runStatsSystem.js';
-import { normalizeMetaProgression, snapshotLoadedSaveMetaProgression } from './metaProgression.js';
+import { mergeMetaProgression, normalizeMetaProgression, snapshotLoadedSaveMetaProgression } from './metaProgression.js';
 import { migrateSeenShopItems, syncNewlyUnlockedFromSeen, seedAnnouncedUnlocksFromPlayerLevel } from './shopSeenItems.js';
 import {
   normalizeMaxFiresExtinguishedByWave,
@@ -804,10 +804,13 @@ function serializeGameState(gameState) {
       endlessMode: gameState.meta?.endlessMode ?? false,
       endlessUnlocked: gameState.meta?.endlessUnlocked ?? false,
       progression: normalizeMetaProgression(gameState.meta?.progression),
-      activeRunProgression: gameState.meta?.useRunStartMetaProgression
-        ? normalizeMetaProgression(gameState.meta?.activeRunProgression || gameState.meta?.progression)
+      // Frozen at run start. Never fall back to account progression here — that list
+      // can include unlocks granted when this run ended.
+      activeRunProgression: gameState.meta?.activeRunProgression
+        ? normalizeMetaProgression(gameState.meta.activeRunProgression)
         : null,
-      useRunStartMetaProgression: gameState.meta?.useRunStartMetaProgression === true,
+      useRunStartMetaProgression: gameState.meta?.useRunStartMetaProgression === true
+        || gameState.meta?.activeRunProgression != null,
       showFpsCounter: CONFIG.SHOW_FPS_COUNTER === true,
       mapZoom: (() => {
         const levels = CONFIG.MAP_ZOOM_LEVELS || [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -2249,15 +2252,18 @@ export function applyLoadedState(gameState, loadedData) {
     if (typeof loadedData.meta.endlessUnlocked === 'boolean') {
       gameState.meta.endlessUnlocked = loadedData.meta.endlessUnlocked;
     }
-    if (loadedData.meta.progression !== undefined) {
-      gameState.meta.progression = normalizeMetaProgression(loadedData.meta.progression);
-    } else {
-      gameState.meta.progression = normalizeMetaProgression(gameState.meta.progression);
-    }
-    gameState.meta.useRunStartMetaProgression = loadedData.meta.useRunStartMetaProgression === true;
-    gameState.meta.activeRunProgression = gameState.meta.useRunStartMetaProgression
-      ? normalizeMetaProgression(loadedData.meta.activeRunProgression || gameState.meta.progression)
-      : null;
+    // Account unlocks move forward only. This save's run keeps the set it started with.
+    const runFreeze = loadedData.meta.activeRunProgression != null
+      ? normalizeMetaProgression(loadedData.meta.activeRunProgression)
+      : (loadedData.meta.progression !== undefined
+        ? normalizeMetaProgression(loadedData.meta.progression)
+        : normalizeMetaProgression({ unlockedIds: [] }));
+    gameState.meta.progression = mergeMetaProgression(
+      gameState.meta.progression,
+      loadedData.meta.progression
+    );
+    gameState.meta.useRunStartMetaProgression = true;
+    gameState.meta.activeRunProgression = runFreeze;
     if (typeof loadedData.meta.showFpsCounter === 'boolean') {
       CONFIG.SHOW_FPS_COUNTER = loadedData.meta.showFpsCounter;
     }

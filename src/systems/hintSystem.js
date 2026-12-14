@@ -1142,13 +1142,16 @@ export class HintSystem {
     const ARROW_LEFT_EXTRA_SHIFT = 20;
     const stepOffsetX = step.offsetX ?? 0;
     const stepOffsetY = step.offsetY ?? 0;
+    const anchorXRatio = Number.isFinite(step.anchorXRatio) ? step.anchorXRatio : null;
     let offsetX = 0;
     let offsetY = 0;
     if (side === 'left') {
-      offsetX = -ARROW_TARGET_GAP - ARROW_LEFT_EXTRA_SHIFT + stepOffsetX;
+      // Default tip sits just outside the target's left edge. A ratio plants the tip
+      // on the target instead — needed when that edge is shared with the tab beside it.
+      offsetX = (anchorXRatio != null ? rect.width * anchorXRatio : -ARROW_TARGET_GAP - ARROW_LEFT_EXTRA_SHIFT) + stepOffsetX;
       offsetY = stepOffsetY;
     } else if (side === 'right') {
-      offsetX = ARROW_TARGET_GAP + stepOffsetX;
+      offsetX = (anchorXRatio != null ? -(rect.width * (1 - anchorXRatio)) : ARROW_TARGET_GAP) + stepOffsetX;
       offsetY = stepOffsetY;
     } else if (side === 'top') {
       offsetX = stepOffsetX;

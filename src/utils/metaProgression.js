@@ -86,6 +86,20 @@ export function ensureMetaProgression(gameState) {
   return gameState.meta.progression;
 }
 
+/**
+ * Account unlocks only move forward. Loading an older save must not drop
+ * unlocks already earned, and must not grant them to that save's run.
+ */
+export function mergeMetaProgression(a, b) {
+  const left = normalizeMetaProgression(a || {});
+  if (b == null) return left;
+  const right = normalizeMetaProgression(b);
+  return normalizeMetaProgression({
+    bestCompletedWaveGroup: Math.max(left.bestCompletedWaveGroup, right.bestCompletedWaveGroup),
+    unlockedIds: [...new Set([...left.unlockedIds, ...right.unlockedIds])],
+  });
+}
+
 export function startMetaProgressionRunSnapshot(gameState) {
   if (!gameState) return;
   gameState.meta = gameState.meta || {};
@@ -107,7 +121,7 @@ export function snapshotLoadedSaveMetaProgression(gameState) {
   gameState.meta.loadedSaveProgressionSnapshot = {
     progression,
     activeRunProgression: useRunStart
-      ? normalizeMetaProgression(gameState.meta.activeRunProgression || progression)
+      ? normalizeMetaProgression(gameState.meta.activeRunProgression || { unlockedIds: [] })
       : null,
     useRunStartMetaProgression: useRunStart,
   };
@@ -123,25 +137,40 @@ export function restoreLoadedSaveMetaProgression(gameState) {
   gameState.meta.progression = normalizeMetaProgression(snap.progression);
   gameState.meta.useRunStartMetaProgression = snap.useRunStartMetaProgression === true;
   gameState.meta.activeRunProgression = gameState.meta.useRunStartMetaProgression
-    ? normalizeMetaProgression(snap.activeRunProgression || snap.progression)
+    ? normalizeMetaProgression(snap.activeRunProgression || { unlockedIds: [] })
     : null;
   return true;
 }
 
+/**
+ * End of a run grants account unlocks only. The run's frozen set stays in place
+ * so this run — including a reload of its save — does not gain those items.
+ */
 export function endMetaProgressionRunSnapshot(gameState) {
   if (!gameState?.meta) return;
-  gameState.meta.useRunStartMetaProgression = false;
-  gameState.meta.activeRunProgression = null;
+  if (gameState.meta.activeRunProgression) {
+    gameState.meta.useRunStartMetaProgression = true;
+    gameState.meta.activeRunProgression = normalizeMetaProgression(gameState.meta.activeRunProgression);
+  }
+}
+
+/** Unlock set this run is allowed to use. A live or loaded run never consults later account unlocks. */
+export function getRunMetaProgression(gameState) {
+  if (gameState?.meta?.useRunStartMetaProgression && gameState.meta.activeRunProgression) {
+    return normalizeMetaProgression(gameState.meta.activeRunProgression);
+  }
+  return ensureMetaProgression(gameState);
 }
 
 export function isMetaProgressionUnlocked(gameState, unlockId) {
   if (!unlockId || !CONFIG.META_PROGRESSION_UNLOCKS?.[unlockId]) return true;
-  if (gameState?.meta?.useRunStartMetaProgression && !gameState?.gameOver && gameState.meta.activeRunProgression) {
-    const progression = normalizeMetaProgression(gameState.meta.activeRunProgression);
-    return progression.unlockedIds.includes(unlockId);
-  }
-  const progression = ensureMetaProgression(gameState);
-  return progression.unlockedIds.includes(unlockId);
+  return getRunMetaProgression(gameState).unlockedIds.includes(unlockId);
+}
+
+/** Account collection (unlocks compendium). Includes items earned for future new runs. */
+export function isAccountMetaProgressionUnlocked(gameState, unlockId) {
+  if (!unlockId || !CONFIG.META_PROGRESSION_UNLOCKS?.[unlockId]) return true;
+  return ensureMetaProgression(gameState).unlockedIds.includes(unlockId);
 }
 
 export function isMetaItemUnlocked(gameState, itemId) {
@@ -332,7 +361,7 @@ export function buildMetaProgressionGalleryHtml(gameState) {
   const unlocked = [];
   const locked = [];
   for (const def of unlocks) {
-    if (isMetaProgressionUnlocked(gameState, def.id)) unlocked.push(def);
+    if (isAccountMetaProgressionUnlocked(gameState, def.id)) unlocked.push(def);
     else locked.push(def);
   }
   // Unlocked first (wave-group order), then remaining locks, so the list always
@@ -340,7 +369,7 @@ export function buildMetaProgressionGalleryHtml(gameState) {
   const ordered = unlocked.concat(locked);
 
   return ordered.map((def) => {
-    const isUnlocked = isMetaProgressionUnlocked(gameState, def.id);
+    const isUnlocked = isAccountMetaProgressionUnlocked(gameState, def.id);
     const required = Math.max(0, Math.floor(Number(def.requiredCompletedWaveGroup) || 0));
     const displayName = isUnlocked ? escapeHtml(def.name).toUpperCase() : '???';
     const lockedClass = isUnlocked ? '' : ' is-locked';

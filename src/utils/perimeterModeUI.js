@@ -5,7 +5,7 @@ import {
   bindSettingsDismiss,
   hideAllTowerSettingsModals,
   highlightedTowerSettingsId,
-  layoutNumericControlGrid,
+  appendDistanceSlider,
   placeSettingsPanel,
   readPerimeterRing,
   registerTowerSettingsHider,
@@ -107,82 +107,51 @@ export function showPerimeterModeModal(gameState, tower, clientX, clientY, optio
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', 'Target ring');
 
-  const title = document.createElement('div');
-  title.className = 'perimeter-mode-title';
-  title.textContent = 'Target ring';
-  panel.appendChild(title);
-
-  const buttonsWrap = document.createElement('div');
-  buttonsWrap.className = 'perimeter-mode-buttons';
-
   const tooltipSystem = gameState?.inputHandler?.tooltipSystem;
   let selectedRing = readPerimeterRing(tower);
   let setAll = { isOn: () => false };
   const minRing = CONFIG.PERIMETER_RING_MIN ?? 1;
   const maxRing = CONFIG.PERIMETER_RING_MAX ?? 10;
-  const ringCount = maxRing - minRing + 1;
-  layoutNumericControlGrid(buttonsWrap, ringCount, 2);
+  let committedRing = selectedRing;
+  let soundedRing = selectedRing;
 
-  const syncRingButtons = () => {
-    buttonsWrap.querySelectorAll('.perimeter-mode-btn').forEach((el) => {
-      const isActive = Number(el.dataset.ring) === selectedRing;
-      el.classList.toggle('perimeter-mode-btn--active', isActive);
-      el.classList.toggle('perimeter-mode-btn--inactive', !isActive);
+  const applyRing = (ring) => {
+    applySettingToTargets(gameState, {
+      type: CONFIG.TOWER_TYPE_PERIMETER,
+      tower,
+      setAllOn: setAll.isOn(),
+      getValue: readPerimeterRing,
+      setValue: (target) => writePerimeterRing(gameState, target, ring),
     });
+    selectedRing = readPerimeterRing(tower);
+    setPerimeterModePreviewRing(selectedRing);
+    if (selectedRing !== soundedRing) {
+      soundedRing = selectedRing;
+      window.AudioManager?.playSFX?.('setting_updated', { maxConcurrent: 6 });
+    }
+    if (selectedRing !== ring) ringControl.setValue(selectedRing);
   };
 
-  for (let ring = minRing; ring <= maxRing; ring++) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'perimeter-mode-btn';
-    btn.dataset.ring = String(ring);
-    btn.setAttribute('aria-label', `Ring ${ring}`);
-    if (ring === selectedRing) {
-      btn.classList.add('perimeter-mode-btn--active');
-    } else {
-      btn.classList.add('perimeter-mode-btn--inactive');
-    }
-
-    const label = document.createElement('span');
-    label.className = 'perimeter-mode-btn-label';
-    label.textContent = String(ring);
-    btn.appendChild(label);
-
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const changed = applySettingToTargets(gameState, {
-        type: CONFIG.TOWER_TYPE_PERIMETER,
-        tower,
-        setAllOn: setAll.isOn(),
-        getValue: readPerimeterRing,
-        setValue: (target) => writePerimeterRing(gameState, target, ring),
-      });
-      selectedRing = readPerimeterRing(tower);
-      syncRingButtons();
+  const ringControl = appendDistanceSlider(panel, {
+    titleClass: 'perimeter-mode-title',
+    title: 'Target ring',
+    min: minRing,
+    max: maxRing,
+    value: selectedRing,
+    ariaLabel: 'Target ring',
+    onInput: applyRing,
+    onCommit: (ring) => {
+      applyRing(ring);
+      setPerimeterModePreviewRing(null);
+      if (selectedRing === committedRing) return;
+      committedRing = selectedRing;
       tooltipSystem?.hide?.();
-      if (!changed) return;
-      if (typeof window !== 'undefined' && window.AudioManager) {
-        window.AudioManager.playSFX('mode_selected');
-      }
       const toast = setAll.isOn()
         ? `All Perimeter Towers now target ring ${selectedRing}`
         : `Perimeter Tower now targets ring ${selectedRing}`;
       gameState.notificationSystem?.showToast?.(toast, 3500, 'neutral');
-    });
-
-    buttonsWrap.appendChild(btn);
-  }
-
-  buttonsWrap.addEventListener('mouseover', (e) => {
-    const btn = e.target.closest?.('.perimeter-mode-btn');
-    if (!btn) return;
-    setPerimeterModePreviewRing(Number(btn.dataset.ring));
+    },
   });
-  buttonsWrap.addEventListener('mouseleave', () => {
-    setPerimeterModePreviewRing(null);
-  });
-
-  panel.appendChild(buttonsWrap);
   setAll = appendSetAllToggle(panel, gameState, CONFIG.TOWER_TYPE_PERIMETER);
   panel.style.position = 'fixed';
   overlay.appendChild(panel);

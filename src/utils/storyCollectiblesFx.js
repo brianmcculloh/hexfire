@@ -3,6 +3,7 @@
  * and water-pressure power-up while they orbit.
  */
 
+import { drawDungeonIris } from './mapBoardPolish.js';
 import { drawTreasureShimmerAura } from './treasureShimmerAura.js';
 
 /** @type {Array<{ canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, fx: string, particles: object[], spawnCredit: number }>} */
@@ -311,8 +312,8 @@ function drawShimmer(slot, cssW, cssH) {
   const spriteW = Math.max(36, (icon?.clientWidth || wrap?.clientWidth || 80) * 0.85);
   const spriteH = Math.max(36, (icon?.clientHeight || wrap?.clientHeight || 80) * 0.85);
   const palette = fx === 'powerup' ? 'blue' : fx === 'artifact' ? 'fuchsia' : 'green';
-  // Map: mystery/powerup ~1.15, artifacts ~1.2 — keep story a touch softer
-  const scale = fx === 'artifact' ? 1.05 : 1.0;
+  // Map: mystery and power-ups 1.15, artifacts 1.2
+  const scale = fx === 'artifact' ? 1.2 : 1.15;
   ctx.save();
   ctx.translate(cssW * 0.5, cssH * 0.5);
   drawTreasureShimmerAura(ctx, spriteW, spriteH, fx, { palette, scale });
@@ -335,6 +336,11 @@ function tick(now) {
       const { hexR, sizeScale } = dungeonScale(slot);
       updateSmoulder(slot, dt, hexR, sizeScale);
       drawSmoulder(slot, cssW, cssH, hexR);
+      const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 0 : 1;
+      slot.ctx.save();
+      slot.ctx.translate(cssW * 0.5, cssH * 0.5);
+      drawDungeonIris(slot.ctx, hexR, performance.now() / 1000, motion, 'story-dungeon');
+      slot.ctx.restore();
     } else {
       drawShimmer(slot, cssW, cssH);
     }

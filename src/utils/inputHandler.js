@@ -2985,7 +2985,9 @@ export class InputHandler {
    * Called from the game render loop.
    */
   refreshGameTooltipIfVisible() {
-    if (!this.tooltipSystem?.isVisible() || !this.tooltipSystem.isFromCanvas() || !this._lastCanvasTooltipState) {
+    // Also while a map tip is waiting on hover intent. A still cursor does not
+    // emit another mousemove, so the pending show has to be retried from here.
+    if (!this.tooltipSystem?.isFromCanvas() || !this._lastCanvasTooltipState) {
       return;
     }
     if (this.gameState?.gameOver) return;
@@ -3042,7 +3044,11 @@ export class InputHandler {
         const heroPattern = heroGroup ? getHeroPatternForWaveGroup(heroGroup) : null;
         if (heroPattern) {
           const content = this.generateHeroPowerTooltipContent(heroPattern);
-          this.tooltipSystem.show(content, mouseX, mouseY, { fromCanvas: true, heroPortrait: true });
+          this.tooltipSystem.show(content, mouseX, mouseY, {
+            fromCanvas: true,
+            heroPortrait: true,
+            intentKey: `hero:survival:${heroGroup}`,
+          });
           return;
         }
       }
@@ -3054,7 +3060,11 @@ export class InputHandler {
         const heroPattern = getActiveHeroPowerPattern(this.gameState) ?? getHeroPatternForWaveGroup(this.gameState.waveSystem?.currentWaveGroup || 1);
         if (heroPattern) {
           const content = this.generateHeroPowerTooltipContent(heroPattern);
-          this.tooltipSystem.show(content, mouseX, mouseY, { fromCanvas: true, heroPortrait: true });
+          this.tooltipSystem.show(content, mouseX, mouseY, {
+            fromCanvas: true,
+            heroPortrait: true,
+            intentKey: 'hero:portrait',
+          });
           return;
         }
       }
@@ -3068,7 +3078,7 @@ export class InputHandler {
         && this.renderer?.isCanvasPointOverBossPortrait?.(canvasMouseX, canvasMouseY, 'summoned')
       ) {
         const content = this.generateBossTooltipContent(summonedPattern);
-        this.tooltipSystem.show(content, mouseX, mouseY, { fromCanvas: true });
+        this.tooltipSystem.show(content, mouseX, mouseY, { fromCanvas: true, intentKey: 'boss:summoned' });
         return;
       }
     }
@@ -3079,7 +3089,7 @@ export class InputHandler {
         (this.gameState?.waveSystem && getBossPatternForWaveGroup(this.gameState.waveSystem.currentWaveGroup))) ?? null;
       if (bossPattern) {
         const content = this.generateBossTooltipContent(bossPattern);
-        this.tooltipSystem.show(content, mouseX, mouseY, { fromCanvas: true });
+        this.tooltipSystem.show(content, mouseX, mouseY, { fromCanvas: true, intentKey: 'boss:main' });
         return;
       }
     }
@@ -3271,7 +3281,10 @@ export class InputHandler {
       // If only one tooltip, pass as single string for backwards compatibility
       // If multiple, pass as array
       const contentToShow = tooltipContents.length === 1 ? tooltipContents[0] : tooltipContents;
-      this.tooltipSystem.show(contentToShow, mouseX, mouseY, { fromCanvas: true });
+      this.tooltipSystem.show(contentToShow, mouseX, mouseY, {
+        fromCanvas: true,
+        intentKey: `hex:${hexCoords.q},${hexCoords.r}`,
+      });
     } else if (this.tooltipSystem.isFromCanvas()) {
       this.tooltipSystem.hide();
     }

@@ -157,6 +157,8 @@ export function applyWaveRewindMapState(gameState, snap, options = {}) {
         maxExtinguishTime: hexData.maxExtinguishTime,
         fireIgnitedBySpawn: !!hexData.fireIgnitedBySpawn,
       });
+      // Restored burns are already in progress — don't replay the entrance fill.
+      gameState.renderer?.snapHexFireFill?.(gameState.gridSystem.getHex(hexData.q, hexData.r));
     });
   }
 

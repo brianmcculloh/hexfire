@@ -10,6 +10,7 @@
 import { CONFIG, getFireTypeConfig, getPowerUpMultiplier, getHeroPowerFireDamageResistanceMultiplier, isFinalSurvivalBossWaveGroup } from '../config.js';
 import { isMetaItemUnlocked } from '../utils/metaProgression.js';
 import { getHexesInRing } from '../utils/hexMath.js';
+import { spawnItemSigil, clearItemSigils } from '../utils/itemSigils.js';
 import { rngSim } from '../utils/rng.js';
 
 let hexalonSampleIdCounter = 0;
@@ -309,6 +310,7 @@ export class HexalonSampleSystem {
     this.previewActive = true;
     this.digAge = 0;
     this.digEmitAcc = 0;
+    spawnItemSigil('sample', spot.q, spot.r);
     if (typeof window !== 'undefined' && window.AudioManager) {
       window.AudioManager.playSFX('sample_charging');
     }
@@ -741,7 +743,10 @@ export class HexalonSampleSystem {
   }
 
   _clearPlan() {
-    if (this._hasPlanHex()) this._setPending(this.plan.q, this.plan.r, false);
+    if (this._hasPlanHex()) {
+      this._setPending(this.plan.q, this.plan.r, false);
+      clearItemSigils(['sample']);
+    }
     this.plan = null;
     this.previewActive = false;
     this.digAge = 0;

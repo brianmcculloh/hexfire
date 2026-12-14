@@ -63,6 +63,66 @@ function resolveDungeonRewardBundle(gameState, bundle) {
   return filterRewardBundleParts(gameState, bundle);
 }
 
+function rewardPartQty(part) {
+  if (!part || part.type === 'currency') return 1;
+  const n = Number(part.count);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 1;
+}
+
+/**
+ * True when every authored part is still in the resolved bundle.
+ * Locked items are omitted by the filter; offering the leftover cash would
+ * put a $1,000 stub next to a full cash option.
+ * @param {object[]} source
+ * @param {object[]} resolved
+ * @returns {boolean}
+ */
+function dungeonBundleIsComplete(source, resolved) {
+  if (!Array.isArray(source) || source.length === 0) return false;
+  if (!Array.isArray(resolved) || resolved.length === 0) return false;
+  let randomNeeded = 0;
+  for (const part of source) {
+    if (!part?.type) continue;
+    if (part.type === 'permanent_power_up_random') {
+      randomNeeded += rewardPartQty(part);
+      continue;
+    }
+    if (part.type === 'currency') {
+      const amount = Number(part.amount) || 0;
+      const kept = resolved.some((row) => row?.type === 'currency' && Number(row.amount) === amount);
+      if (!kept) return false;
+      continue;
+    }
+    const need = rewardPartQty(part);
+    const have = resolved.reduce((sum, row) => {
+      if (!row || row.type !== part.type) return sum;
+      if (part.level != null && Number(row.level) !== Number(part.level)) return sum;
+      if (part.powerUpId != null && row.powerUpId !== part.powerUpId) return sum;
+      return sum + rewardPartQty(row);
+    }, 0);
+    if (have < need) return false;
+  }
+  if (randomNeeded > 0) {
+    const have = resolved.reduce((sum, row) => (
+      row?.type === 'permanent_power_up' ? sum + rewardPartQty(row) : sum
+    ), 0);
+    if (have < randomNeeded) return false;
+  }
+  return true;
+}
+
+/** Pure cash amount for this level, used only if every bundle was locked. */
+function dungeonCurrencyFallback(level) {
+  const pool = CONFIG.DUNGEON_ENTRANCE_REWARD_POOLS?.[level] || [];
+  const pure = pool.find((row) => (
+    Array.isArray(row?.rewards)
+    && row.rewards.length === 1
+    && row.rewards[0]?.type === 'currency'
+  ));
+  const amount = Math.floor(Number(pure?.rewards?.[0]?.amount) || 0);
+  return amount > 0 ? amount : 1500;
+}
+
 export class DungeonEntranceSystem {
   constructor(gridSystem, fireSystem, gameState) {
     this.gridSystem = gridSystem;
@@ -436,12 +496,12 @@ export class DungeonEntranceSystem {
       }
       const [row] = pool.splice(pickedIndex, 1);
       const rewards = resolveDungeonRewardBundle(this.gameState, row.rewards);
-      if (!rewards.length) continue;
+      if (!dungeonBundleIsComplete(row.rewards, rewards)) continue;
       choices.push(rewards);
     }
 
     if (choices.length === 0) {
-      choices.push([{ type: 'currency', amount: 1000 }]);
+      choices.push([{ type: 'currency', amount: dungeonCurrencyFallback(level) }]);
     }
     return choices;
   }

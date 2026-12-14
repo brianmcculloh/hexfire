@@ -5,7 +5,7 @@ import {
   bindSettingsDismiss,
   hideAllTowerSettingsModals,
   highlightedTowerSettingsId,
-  layoutNumericControlGrid,
+  appendDistanceSlider,
   placeSettingsPanel,
   readChargeDistance,
   readChargeMode,
@@ -150,15 +150,6 @@ export function showChargeModeModal(gameState, tower, clientX, clientY, options 
     });
   };
 
-  const syncDistanceButtons = () => {
-    buttonsWrap.querySelectorAll('.charge-mode-btn').forEach((el) => {
-      if (el.classList.contains('charge-mode-btn--disabled')) return;
-      const isActive = Number(el.dataset.distance) === selectedDistance;
-      el.classList.toggle('charge-mode-btn--active', isActive);
-      el.classList.toggle('charge-mode-btn--inactive', !isActive);
-    });
-  };
-
   const impactTitle = document.createElement('div');
   impactTitle.className = 'charge-mode-title';
   impactTitle.textContent = 'Impact mode';
@@ -234,78 +225,49 @@ export function showChargeModeModal(gameState, tower, clientX, clientY, options 
 
   panel.appendChild(impactButtonsWrap);
 
-  const targetTitle = document.createElement('div');
-  targetTitle.className = 'charge-mode-title charge-mode-title--spaced';
-  targetTitle.textContent = 'Target hex';
-  panel.appendChild(targetTitle);
-
-  const buttonsWrap = document.createElement('div');
-  buttonsWrap.className = 'charge-mode-buttons';
-
   const minDistance = CONFIG.CHARGE_TARGET_MIN ?? 1;
-  const maxDistance = CONFIG.CHARGE_TARGET_MAX ?? 20;
-  const distanceCount = maxDistance - minDistance + 1;
-  layoutNumericControlGrid(buttonsWrap, distanceCount, 5);
+  const absoluteMax = CONFIG.CHARGE_TARGET_MAX ?? 20;
+  const sliderMax = Math.max(minDistance, Math.min(absoluteMax, Math.floor(maxReach) || minDistance));
+  let committedDistance = selectedDistance;
+  let soundedDistance = selectedDistance;
 
-  for (let distance = minDistance; distance <= maxDistance; distance++) {
-    const isValid = distance <= maxReach;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'charge-mode-btn';
-    btn.dataset.distance = String(distance);
-    btn.setAttribute('aria-label', `Hex ${distance}`);
-    if (!isValid) {
-      btn.setAttribute('aria-disabled', 'true');
+  const applyDistance = (distance) => {
+    applySettingToTargets(gameState, {
+      type: CONFIG.TOWER_TYPE_CHARGE,
+      tower,
+      setAllOn: setAll.isOn(),
+      getValue: (target) => readChargeDistance(gameState, target),
+      setValue: (target) => writeChargeDistance(gameState, target, distance),
+    });
+    selectedDistance = readChargeDistance(gameState, tower);
+    setChargeModePreviewDistance(selectedDistance);
+    if (selectedDistance !== soundedDistance) {
+      soundedDistance = selectedDistance;
+      window.AudioManager?.playSFX?.('setting_updated', { maxConcurrent: 6 });
     }
-    if (distance === selectedDistance) {
-      btn.classList.add('charge-mode-btn--active');
-    } else if (isValid) {
-      btn.classList.add('charge-mode-btn--inactive');
-    } else {
-      btn.classList.add('charge-mode-btn--disabled');
-    }
+    if (selectedDistance !== distance) distanceControl.setValue(selectedDistance);
+  };
 
-    const label = document.createElement('span');
-    label.className = 'charge-mode-btn-label';
-    label.textContent = String(distance);
-    btn.appendChild(label);
-
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (!isValid) return;
-      const changed = applySettingToTargets(gameState, {
-        type: CONFIG.TOWER_TYPE_CHARGE,
-        tower,
-        setAllOn: setAll.isOn(),
-        getValue: (target) => readChargeDistance(gameState, target),
-        setValue: (target) => writeChargeDistance(gameState, target, distance),
-      });
-      selectedDistance = readChargeDistance(gameState, tower);
-      syncDistanceButtons();
+  const distanceControl = appendDistanceSlider(panel, {
+    titleClass: 'charge-mode-title charge-mode-title--spaced',
+    title: 'Target hex',
+    min: minDistance,
+    max: sliderMax,
+    value: selectedDistance,
+    ariaLabel: 'Target hex',
+    onInput: applyDistance,
+    onCommit: (distance) => {
+      applyDistance(distance);
+      setChargeModePreviewDistance(null);
+      if (selectedDistance === committedDistance) return;
+      committedDistance = selectedDistance;
       tooltipSystem?.hide?.();
-      if (!changed) return;
-      if (typeof window !== 'undefined' && window.AudioManager) {
-        window.AudioManager.playSFX('mode_selected');
-      }
       const toast = setAll.isOn()
         ? `All Charge Towers now target hex ${selectedDistance}`
         : `Charge Tower now targets hex ${selectedDistance}`;
       gameState.notificationSystem?.showToast?.(toast, 3500, 'neutral');
-    });
-
-    buttonsWrap.appendChild(btn);
-  }
-
-  buttonsWrap.addEventListener('mouseover', (e) => {
-    const btn = e.target.closest?.('.charge-mode-btn');
-    if (!btn || btn.classList.contains('charge-mode-btn--disabled')) return;
-    setChargeModePreviewDistance(Number(btn.dataset.distance));
+    },
   });
-  buttonsWrap.addEventListener('mouseleave', () => {
-    setChargeModePreviewDistance(null);
-  });
-
-  panel.appendChild(buttonsWrap);
   setAll = appendSetAllToggle(panel, gameState, CONFIG.TOWER_TYPE_CHARGE);
   panel.style.position = 'fixed';
   overlay.appendChild(panel);

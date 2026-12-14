@@ -39,6 +39,7 @@ const BURNING_VAULT_RETURN_FIRE_HINT = burningContainerReturnFireHint('BURNING_V
  * @property {'left'|'right'|'top'|'bottom'} [arrowSide]
  * @property {number} [offsetX]
  * @property {number} [offsetY]
+ * @property {number} [anchorXRatio] - Where a left/right arrow tip lands across the target, 0–1. Use this when the target sits in a row and the outside edge would point at the neighbor.
  * @property {boolean} [placementTilt] - Compact placement-screen tip. Right side tilts clockwise ~10° from the top-right, arrow on the bubble's left corner; left side mirrors from the top-left.
  * @property {number} [tiltXRatio] - Horizontal anchor on the target, 0–1. Defaults to the right-hand side of a card.
  */
@@ -86,7 +87,8 @@ export const HINTS = [
         skip: 'collection',
         openSidebar: true,
         arrowSide: 'left',
-        offsetX: -50,
+        // Left edge of this tab is the Items/Collection split, so an outside-left tip reads as Items.
+        anchorXRatio: 0.42,
       },
       {
         point: 'selector',
@@ -95,7 +97,8 @@ export const HINTS = [
         openSidebar: true,
         focusAwardCollection: true,
         arrowSide: 'left',
-        offsetX: -24,
+        // Default left gap lands well outside the card. This sits the tip on the card, beside the sprite.
+        offsetX: 56,
       },
     ],
   },
@@ -167,7 +170,8 @@ export const HINTS = [
         skip: 'collection',
         openSidebar: true,
         arrowSide: 'left',
-        offsetX: -50,
+        // Left edge of this tab is the Items/Collection split, so an outside-left tip reads as Items.
+        anchorXRatio: 0.42,
       },
       {
         point: 'artifactItem',
@@ -176,7 +180,8 @@ export const HINTS = [
         openSidebar: true,
         focusCollection: true,
         arrowSide: 'left',
-        offsetX: -20,
+        // Default left gap lands well outside the card. This sits the tip on the card, beside the sprite.
+        offsetX: 56,
       },
     ],
   },

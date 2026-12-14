@@ -708,7 +708,13 @@ export class FireSystem {
         maxExtinguishTime: fireConfig.extinguishTime,
         // Lightning / random ignition vs adjacent-hex spread (grove no-spread bonus ignores spawn damage)
         fireIgnitedBySpawn: !!isSpawn,
+        // Each entrance (spread, spawner, lightning, random) gets a new id so the
+        // fill-up intro replays. The smoothed fill stays at full after the last burn
+        // on this hex, which made the next ignition pop in already full — especially
+        // paths, spawner rings, and hexes adjacent fires keep re-lighting.
+        fireAppearId: (hex.fireAppearId || 0) + 1,
       });
+      this.gameState?.renderer?.resetHexFireFillAnimation?.(q, r);
       // Spread onto/within the grove disqualifies the no-fire-spread bonus; direct strikes do not
       if (!isSpawn && hex.isTown) {
         this._noteTownFireSpread(q, r, opts);

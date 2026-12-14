@@ -576,12 +576,13 @@
                         <span id="splashTaglineText">A hexagonal tower defense adventure in a distant world</span>
                     </p>
                     <div class="splash-buttons">
-                            <button class="choice-btn splash-btn cta-button" id="closeSettingsBtn" style="display: none;"><svg class="btn-chev btn-chev--back close-settings-chev" viewBox="0 0 24 16" aria-hidden="true" hidden><path d="M3 2l6 6-6 6M12 2l6 6-6 6"/></svg><span id="closeSettingsBtnLabel">Resume</span></button>
-                            <button type="button" class="choice-btn splash-btn cta-button cta-yellow overlay-row-tooltip" id="splashContinueBtn" style="display: none;" data-tooltip="Resume the most recent run in progress"><span class="btn-chev-label">Continue Run</span><svg class="btn-chev" viewBox="0 0 24 16" aria-hidden="true"><path d="M3 2l6 6-6 6M12 2l6 6-6 6"/></svg></button>
-                            <button type="button" class="choice-btn splash-btn cta-button cta-purple overlay-row-tooltip" id="splashNewGameBtn" data-tooltip="Start a new campaign or load a scenario">New Run</button>
-                        <button class="choice-btn splash-btn cta-button cta-green" id="saveGameBtn" style="display: none;">Save Game</button>
-                        <button type="button" class="choice-btn splash-btn cta-button cta-orange overlay-row-tooltip" id="splashCompeteHubBtn" data-tooltip="Play the daily challenge or see the leaderboard">Tournament</button>
-                        <button type="button" class="choice-btn splash-btn cta-button cta-blue" id="splashLoadGameMenuBtn" data-splash-load-game="1">Load Game</button>
+                            <button class="choice-btn splash-btn splash-menu-action cta-button" id="closeSettingsBtn" style="display: none;"><svg class="btn-chev btn-chev--back close-settings-chev" viewBox="0 0 24 16" aria-hidden="true" hidden><path d="M3 2l6 6-6 6M12 2l6 6-6 6"/></svg><span id="closeSettingsBtnLabel">Resume</span></button>
+                            <button type="button" class="choice-btn splash-btn splash-menu-action cta-button cta-yellow overlay-row-tooltip" id="splashContinueBtn" style="display: none;" data-tooltip="Resume the most recent run in progress"><span class="btn-chev-label">Continue Run</span><svg class="btn-chev" viewBox="0 0 24 16" aria-hidden="true"><path d="M3 2l6 6-6 6M12 2l6 6-6 6"/></svg></button>
+                            <button type="button" class="choice-btn splash-btn splash-menu-action cta-button cta-purple overlay-row-tooltip" id="splashNewGameBtn" data-tooltip="Start a new campaign or load a scenario">New Run</button>
+                        <button class="choice-btn splash-btn splash-menu-action cta-button cta-red" id="saveGameBtn" style="display: none;">Save Game</button>
+                        <button type="button" class="choice-btn splash-btn splash-menu-action cta-button cta-orange overlay-row-tooltip" id="splashCompeteHubBtn" data-tooltip="Play the daily challenge or see the leaderboard">Tournament</button>
+                        <button type="button" class="choice-btn splash-btn splash-menu-action cta-button cta-lime" id="splashLoadGameMenuBtn" data-splash-load-game="1">Load Game</button>
+                        <div class="splash-menu-divider" aria-hidden="true"><span></span></div>
                         <button type="button" class="choice-btn splash-btn cta-button cta-blue" id="splashOptionsHubBtn">Options</button>
                         <button type="button" class="choice-btn splash-btn cta-button cta-blue" id="splashTutorialBtn" data-splash-tutorial="1">Tutorial</button>
                         <button type="button" class="choice-btn splash-btn cta-button cta-blue" id="splashCollectionHubBtn">Compendium</button>
@@ -608,6 +609,7 @@
                         <h3 class="controls-group-title">Wave</h3>
                         <div class="controls-row"><kbd class="hotkey">Space</kbd><span>Pause or resume the wave</span></div>
                         <div class="controls-row"><kbd class="hotkey">F</kbd><span>Game speed: 1×, 2×, 3×</span></div>
+                        <div class="controls-row"><kbd class="hotkey">D</kbd><span>Toggle debug mode</span></div>
                         <div class="controls-row"><kbd class="hotkey">Esc</kbd><span>Menu, or close the current screen</span></div>
                         <div class="controls-row"><kbd class="hotkey">Enter</kbd><span>Confirm the open window</span></div>
                     </section>
@@ -1295,7 +1297,7 @@
                     <h2 class="framed-game-screen-title">War Council</h2>
                 </div>
             </div>
-            <p class="framed-game-screen-blurb">The Council recognizes and rewards your skill in battle.</p>
+            <p class="framed-game-screen-blurb">Be recognized and earn rewards for your accomplishments.</p>
             <div class="hud-card hud-card--feature framed-game-screen-panel">
                 <div id="awardRedemptionTreeGrid" class="specialty-tree-grid" role="list"></div>
             </div>
@@ -1514,8 +1516,9 @@
                             <img src="assets/images/items/flame_spawner.png" alt="Flame Spawner" class="story-spawner-icon">
                         </div>
                         <div class="story-vortex-wrap">
-                            <canvas class="story-vortex-fx" aria-hidden="true"></canvas>
-                            <img src="assets/images/items/vortex_whirlwind.png" alt="Fire Whirlwind" class="story-vortex-icon" style="--vortex-spin-duration: 2.427s;">
+                            <canvas class="story-vortex-fx story-vortex-fx--under" aria-hidden="true"></canvas>
+                            <img src="assets/images/items/vortex_whirlwind.png" alt="Fire Whirlwind" class="story-vortex-icon">
+                            <canvas class="story-vortex-fx story-vortex-fx--over" aria-hidden="true"></canvas>
                         </div>
                     </div>
                     <div class="story-text-frame">
@@ -1537,35 +1540,50 @@
             <div class="story-panel" id="storyPanel3" data-panel="3">
                 <div class="story-panel-content">
                     <div class="story-image story-towers-stagger">
-                        <div class="story-towers-stagger-inner">
-                            <div class="story-towers-col story-towers-col-left">
-                                <div class="story-tower-spin-wrap">
+                        <div class="story-towers-hex">
+                            <div class="story-tower-slot" style="--nx: -0.5; --ny: -0.866;">
+                                <div class="story-tower-spin-wrap" data-tower-type="jet">
                                     <div class="story-tower-snap-pivot">
-                                        <img src="assets/images/towers/jet_range_1.png?v=4" alt="Jet Tower" class="story-tower-icon story-tower-icon--snap">
-                                    </div>
-                                </div>
-                                <div class="story-tower-spin-wrap">
-                                    <div class="story-tower-snap-pivot" style="animation-delay: -1.6s;">
-                                        <img src="assets/images/towers/bomber_range_1.png?v=4" alt="Bomber Tower" class="story-tower-icon story-tower-icon--snap">
-                                    </div>
-                                </div>
-                                <div class="story-tower-spin-wrap story-tower-spin-wrap--large">
-                                    <div class="story-tower-spin-pivot">
-                                        <img src="assets/images/towers/pulsing_range_1.png?v=4" alt="Pulsing Tower" class="story-tower-icon story-tower-icon--spin" data-display-size="144" onload="window.alignInventorySpinTurretPivot&&window.alignInventorySpinTurretPivot(this)">
+                                        <img src="assets/images/towers/jet_range_1.png" alt="Jet Tower" class="story-tower-icon story-tower-icon--snap">
                                     </div>
                                 </div>
                             </div>
-                            <div class="story-towers-col story-towers-col-right">
-                                <div class="story-tower-spin-wrap story-tower-spin-wrap--large">
+                            <div class="story-tower-slot" style="--nx: 0.5; --ny: -0.866;">
+                                <div class="story-tower-spin-wrap story-tower-spin-wrap--large" data-tower-type="spread">
                                     <div class="story-tower-snap-pivot" style="animation-delay: -0.8s;">
-                                        <img src="assets/images/towers/spread_range_1.png?v=4" alt="Spread Tower" class="story-tower-icon story-tower-icon--snap story-tower-icon--snap-large">
+                                        <img src="assets/images/towers/spread_range_1.png" alt="Spread Tower" class="story-tower-icon story-tower-icon--snap story-tower-icon--snap-large">
                                     </div>
                                 </div>
-                                <div class="story-tower-spin-wrap story-tower-spin-wrap--large">
+                            </div>
+                            <div class="story-tower-slot" style="--nx: 1; --ny: 0;">
+                                <div class="story-tower-spin-wrap story-tower-spin-wrap--large" data-tower-type="rain">
                                     <div class="story-tower-spin-pivot">
-                                        <img src="assets/images/towers/rain_range_1.png?v=4" alt="Rain Tower" class="story-tower-icon story-tower-icon--spin" data-display-size="144" onload="window.alignInventorySpinTurretPivot&&window.alignInventorySpinTurretPivot(this)">
+                                        <img src="assets/images/towers/rain_range_1.png" alt="Rain Tower" class="story-tower-icon story-tower-icon--spin" data-display-size="144" onload="window.alignInventorySpinTurretPivot&&window.alignInventorySpinTurretPivot(this)">
                                     </div>
                                 </div>
+                            </div>
+                            <div class="story-tower-slot" style="--nx: 0.5; --ny: 0.866;">
+                                <div class="story-tower-spin-wrap" data-tower-type="sentinel">
+                                    <div class="story-tower-spin-pivot" style="animation-delay: -4s;">
+                                        <img src="assets/images/towers/sentinel_range_1.png" alt="Sentinel Tower" class="story-tower-icon story-tower-icon--spin story-tower-icon--spin-base" data-display-size="115" onload="window.alignInventorySpinTurretPivot&&window.alignInventorySpinTurretPivot(this)">
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="story-tower-slot" style="--nx: -0.5; --ny: 0.866;">
+                                <div class="story-tower-spin-wrap story-tower-spin-wrap--large" data-tower-type="pulsing">
+                                    <div class="story-tower-spin-pivot" style="animation-delay: -2.4s;">
+                                        <img src="assets/images/towers/pulsing_range_1.png" alt="Pulsing Tower" class="story-tower-icon story-tower-icon--spin" data-display-size="144" onload="window.alignInventorySpinTurretPivot&&window.alignInventorySpinTurretPivot(this)">
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="story-tower-slot" style="--nx: -1; --ny: 0;">
+                                <div class="story-tower-spin-wrap" data-tower-type="bomber">
+                                    <div class="story-tower-snap-pivot" style="animation-delay: -1.6s;">
+                                        <img src="assets/images/towers/bomber_range_1.png" alt="Bomber Tower" class="story-tower-icon story-tower-icon--snap">
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="story-tower-slot story-tower-slot--center">
                                 <div class="story-bomb-cycle">
                                     <img src="assets/images/items/suppression_1.png" alt="Suppression Bomb level 1" class="story-tower-icon">
                                     <img src="assets/images/items/suppression_2.png" alt="" class="story-tower-icon" aria-hidden="true">

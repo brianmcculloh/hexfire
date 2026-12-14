@@ -4,12 +4,15 @@ Queue:
 
 Check placement of all new tip speech boxes (reset tips and play through)
 
-Check dig site spawning. i'm on wave 5-5 and only one dig site exists (there are currently 11 dungeon entrances, which is fine)
-    --wave 6-2 already had 3 dig sites
-    --wave 6-4 had 5 which is almost too many, so actually i think we're good
-
 When usage resets, do an Opus High pass on:
+    --rework the auto-suppression options into visual formations with tooltips
+    --vortex spawn background animation effects
     --review for full TD type game feature set and then pivot to content updates only
+    -- Ranks and titles
+        -- player rank like chess just for tournaments/multiplayer
+        -- total overall umbrella game progression with thresholds to hit new ranks
+            -- wave group achieved, accolades earned, stars earned, achievements, etc.
+            -- ranks should ber water warrior themed with cool water graphics
 
 Test achievements
     --how do the widths and background frames look - they should be standardized
@@ -38,8 +41,16 @@ BETA:
     --need to get this right before wasting precious beta testers' time
 
 
+Explore tournament/bracket options for multiplayer
+    -- see the multiplayer tournament agent chat for ideas
+    
 
 New items/mechanics to add:
+--wheel spin mechanic where you collect 6 pie pieces to buy a wheel spin from the shop and then spin the wheel for a prize
+    --collect crystals and get your fortune at the crystal witch? crystals from the free icon pack and then the color spinner purchased from the shop
+    --opens a new modal themed after the crystal witch with a background and overlay modal that has the spin the wheel interface
+--events that open minigames like a mini playfield they have to survive for x amount of time, collect x number of items, etc.
+    --if they fail they just don't get the reward
 --Fleeting map items only hit with suppression or water that spawn on edges and come towards the grove and detonate when they get there
     --these should be used to buy new items that reset a random shop item that is above the base price back to its base price
 --Tower types should be taken into acount for special spawning items - some should only be able to be hit with suppression, and some only with water

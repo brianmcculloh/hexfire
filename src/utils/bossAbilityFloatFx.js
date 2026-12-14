@@ -11,8 +11,21 @@
 
 export const BOSS_ABILITY_FONT = '"Cinzel", "Times New Roman", serif';
 
-/** Seconds the card stays up; the exit plays over its last stretch. */
-export const ABILITY_TITLE_DURATION = 3.75;
+/**
+ * Cast presentation, shared by bosses and hero blessings.
+ * Speech holds for two seconds at the resting portrait, stays through the grow, then one
+ * more second at full size. The name plate replaces it after that.
+ */
+export const CAST_SPEECH_LEAD_SEC = 2;
+export const CAST_GROW_SEC = 0.4;
+/** Speech keeps going this long after the portrait reaches full size. */
+export const CAST_SPEECH_HOLD_LARGE_SEC = 1;
+/** Grow plus the hold at full size before the ability fires. */
+export const CAST_PRE_FIRE_SEC = 1;
+export const CAST_VISUAL_LEAD_SEC = CAST_SPEECH_LEAD_SEC + CAST_PRE_FIRE_SEC;
+
+/** Seconds the name plate stays up; the exit plays over its last stretch. */
+export const ABILITY_TITLE_DURATION = 4.25;
 const EXIT_LEAD = 0.8;
 
 if (typeof document !== 'undefined' && document.fonts?.load) {

@@ -95,13 +95,116 @@ export function towerTypeHasSettings(type) {
     || type === CONFIG.TOWER_TYPE_CHARGE;
 }
 
-/** Fill numeric picker buttons down each column instead of across rows. */
-export function layoutNumericControlGrid(container, itemCount, columns) {
-  if (!container) return;
-  const cols = Math.max(1, columns | 0);
-  const rows = Math.max(1, Math.ceil(Math.max(0, itemCount) / cols));
-  container.style.gridTemplateRows = `repeat(${rows}, auto)`;
-  container.style.gridAutoFlow = 'column';
+/**
+ * Paint a settings range track so the filled portion ends at the thumb center.
+ * @param {HTMLInputElement|null} slider
+ */
+export function updateSettingSliderFill(slider) {
+  if (!slider) return;
+  const min = parseFloat(slider.min);
+  const max = parseFloat(slider.max);
+  const val = parseFloat(slider.value);
+  const minV = Number.isFinite(min) ? min : 0;
+  const maxV = Number.isFinite(max) ? max : 100;
+  const valV = Number.isFinite(val) ? val : minV;
+  const span = maxV - minV;
+  const t = span <= 0 ? 0 : (valV - minV) / span;
+
+  const trackWidth = slider.getBoundingClientRect().width;
+  const thumbW = parseFloat(getComputedStyle(slider).getPropertyValue('--setting-slider-thumb-w')) || 34;
+  const thumbRatio = trackWidth > 0 ? Math.min(1, Math.max(0, thumbW / trackWidth)) : 0;
+  const thumbCenterRatio = t * (1 - thumbRatio) + thumbRatio / 2;
+  slider.style.setProperty('--slider-fill-pct', `${thumbCenterRatio * 100}%`);
+}
+
+/**
+ * Section label with a live number, plus a settings-style range slider.
+ * Max is the farthest value this tower can use; the track always runs min→max.
+ * @param {HTMLElement} panel
+ * @param {{ titleClass: string, title: string, min: number, max: number, value: number, ariaLabel: string, onInput: (n: number) => void, onCommit: (n: number) => void }} opts
+ * @returns {{ setValue: (n: number) => void, getValue: () => number }}
+ */
+export function appendDistanceSlider(panel, opts) {
+  const min = Math.floor(opts.min);
+  const max = Math.max(min, Math.floor(opts.max));
+  const clamp = (n) => {
+    const value = Math.floor(Number(n));
+    return Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
+  };
+
+  const title = document.createElement('div');
+  title.className = opts.titleClass;
+
+  const titleText = document.createElement('span');
+  titleText.textContent = opts.title;
+
+  const valueEl = document.createElement('span');
+  valueEl.className = 'tower-distance-slider-value';
+
+  title.appendChild(titleText);
+  title.appendChild(valueEl);
+  panel.appendChild(title);
+
+  const bounds = document.createElement('div');
+  bounds.className = 'tower-distance-slider-bounds';
+  const minLabel = document.createElement('span');
+  minLabel.textContent = String(min);
+  const maxLabel = document.createElement('span');
+  maxLabel.textContent = String(max);
+  bounds.append(minLabel, maxLabel);
+  panel.appendChild(bounds);
+
+  const slider = document.createElement('input');
+  slider.type = 'range';
+  slider.className = 'setting-slider tower-distance-slider';
+  slider.min = String(min);
+  slider.max = String(max);
+  slider.step = '1';
+  slider.dataset.sliderFillWired = '1';
+  slider.setAttribute('aria-label', opts.ariaLabel);
+  panel.appendChild(slider);
+
+  let value = clamp(opts.value);
+  const paint = () => {
+    slider.value = String(value);
+    valueEl.textContent = String(value);
+    updateSettingSliderFill(slider);
+  };
+
+  slider.addEventListener('input', () => {
+    value = clamp(slider.value);
+    valueEl.textContent = String(value);
+    updateSettingSliderFill(slider);
+    opts.onInput(value);
+  });
+  slider.addEventListener('change', () => {
+    value = clamp(slider.value);
+    valueEl.textContent = String(value);
+    updateSettingSliderFill(slider);
+    opts.onCommit(value);
+  });
+  slider.addEventListener('pointerdown', (e) => {
+    panel.dataset.sliderDragging = '1';
+    try { slider.setPointerCapture(e.pointerId); } catch { /* pointer already released */ }
+    const clearDrag = () => { delete panel.dataset.sliderDragging; };
+    document.addEventListener('pointerup', clearDrag, { capture: true, once: true });
+    document.addEventListener('pointercancel', clearDrag, { capture: true, once: true });
+  });
+
+  paint();
+  requestAnimationFrame(paint);
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(() => updateSettingSliderFill(slider));
+    observer.observe(slider);
+  }
+
+  return {
+    getValue: () => value,
+    setValue: (n) => {
+      value = clamp(n);
+      paint();
+    },
+  };
 }
 
 export function isTowerSettingsBlocked(gameState) {
@@ -410,6 +513,7 @@ export function bindSettingsDismiss(panel, hide, tooltipSystem, towerId) {
   });
   panel.addEventListener('pointerleave', () => {
     if (!panel.isConnected) return;
+    if (panel.dataset.sliderDragging === '1') return;
     cancelScheduledClose();
     leaveTimer = setTimeout(() => {
       leaveTimer = null;

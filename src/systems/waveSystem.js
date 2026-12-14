@@ -20,6 +20,7 @@ import {
   revealGroupFeatBanner,
 } from './groupFeatSystem.js';
 import { maybeBeginAwardRedemptionIntroFlow } from '../utils/awardRedemptionUI.js';
+import { mountPlacementFireTypePreviews, stopPlacementFireTypePreviews } from '../utils/placementFireTypePreview.js';
 
 /**
  * Regular and fast vortexes that {@link VortexSystem.trySpawnRandomItem} can roll this wave group.
@@ -509,6 +510,12 @@ export class WaveSystem {
     this.pendingGroupTransition = null;
 
     /**
+     * True after Start Placement has revealed this placement's map. Back → Continue
+     * must return to that finished map instead of replaying the wave-group intro.
+     */
+    this._placementMapShown = false;
+
+    /**
      * Set when the player leaves the artifact trader for placement this cycle; enables Back on the
      * placement modal until the wave starts.
      * @type {{ placementPhaseOptions: Object } | null}
@@ -541,6 +548,7 @@ export class WaveSystem {
    */
   startPlacementPhase(options = {}) {
     const skipDigSiteGeneration = options.skipDigSiteGeneration === true;
+    this._placementMapShown = false;
 
     // Dungeon / dig site entrances wait until the placement screen closes (enterPlacementMode).
     this.gameState.renderer?.holdMapItemEntrances?.();
@@ -1895,26 +1903,13 @@ export class WaveSystem {
           newFireTypes.forEach(fireType => {
             const fireConfig = getFireTypeConfig(fireType);
             const fireName = fireTypeNames[fireType] || fireType.charAt(0).toUpperCase() + fireType.slice(1);
-            const fireColor = fireConfig ? fireConfig.color : '#FFD700';
             const extinguishTime = fireConfig ? fireConfig.extinguishTime : 0;
             const damagePerSecond = fireConfig ? fireConfig.damagePerSecond : 0;
             
-            // Format fire type name for display (wrap firestorm and cataclysm)
-            let displayName = fireName.toUpperCase();
-            let nameClass = 'placement-new-fire-type-name';
-            let nameStyle = '';
-            if (fireType === 'firestorm') {
-              displayName = 'FIRE<br>STORM';
-              nameClass += ' placement-new-fire-type-name-wrapped';
-            } else if (fireType === 'cataclysm') {
-              displayName = 'CATA-<br>CLYSM';
-              nameClass += ' placement-new-fire-type-name-wrapped';
-            } else if (fireType === 'blackfyre') {
-              displayName = 'BLACK<br>FYRE';
-              nameClass += ' placement-new-fire-type-name-wrapped placement-blackfyre-name-color-anim';
-            } else if (fireType === 'cinder') {
-              // Cinder fire type uses black text instead of white
-              nameStyle = ' style="color: black;"';
+            const displayName = fireName.toUpperCase().replace(/\s+/g, '');
+            let nameClass = `placement-new-fire-type-name text-fire-${fireType}`;
+            if (fireType === CONFIG.FIRE_TYPE_BLACKFYRE) {
+              nameClass += ' placement-blackfyre-name-color-anim';
             }
             
             const newTypeRowClass = fireType === CONFIG.FIRE_TYPE_BLACKFYRE ? ' placement-new-fire-type--dark-fire' : '';
@@ -1927,20 +1922,12 @@ export class WaveSystem {
             newFireTypeHtml += '</div>';
             newFireTypeHtml += '<div class="placement-new-fire-type-content">';
             newFireTypeHtml += '<div class="placement-new-fire-type-left">';
+            newFireTypeHtml += '<div class="placement-new-fire-type-hex-column">';
             newFireTypeHtml += `<div class="placement-new-fire-type-hex-wrapper">`;
-            newFireTypeHtml += `<div class="placement-new-fire-type-hex-border"></div>`;
-            if (fireType === CONFIG.FIRE_TYPE_BLACKFYRE) {
-              newFireTypeHtml += `<div class="placement-new-fire-type-hex placement-new-fire-type-hex--rim" aria-hidden="true"></div>`;
-            }
-            const newTypeHexClass =
-              fireType === CONFIG.FIRE_TYPE_BLACKFYRE
-                ? 'placement-new-fire-type-hex placement-blackfyre-color-anim'
-                : 'placement-new-fire-type-hex';
-            const newTypeHexStyle =
-              fireType === CONFIG.FIRE_TYPE_BLACKFYRE ? '' : ` style="background: ${fireColor};"`;
-            newFireTypeHtml += `<div class="${newTypeHexClass}"${newTypeHexStyle}></div>`;
-            newFireTypeHtml += `<div class="${nameClass}"${nameStyle}>${displayName}</div>`;
+            newFireTypeHtml += `<canvas class="placement-new-fire-type-hex-canvas" data-fire-type="${fireType}" width="100" height="100" aria-hidden="true"></canvas>`;
             newFireTypeHtml += `</div>`;
+            newFireTypeHtml += `<div class="${nameClass}">${displayName}</div>`;
+            newFireTypeHtml += '</div>';
             newFireTypeHtml += '</div>';
             newFireTypeHtml += '<div class="placement-new-fire-type-right">';
             newFireTypeHtml += `<div class="placement-new-fire-type-stat"><img src="assets/images/misc/health.png" alt="HP" /> ${formatDisplayHundredths(extinguishTime)}HP</div>`;
@@ -2218,6 +2205,7 @@ export class WaveSystem {
         playPlacementIntro(modal, { boss: isBossWave && !!bossHtml });
         wirePlacementSpawnPercentTooltips(statsDiv);
         wirePlacementNewMapItemTooltips(modal);
+        mountPlacementFireTypePreviews(statsDiv, this.gameState.renderer);
         
         // Populate scenario inventory placeholder (main.js provides this)
         if (isScenario && typeof this.gameState.populateScenarioInventoryPlaceholder === 'function') {
@@ -2342,9 +2330,9 @@ export class WaveSystem {
   }
 
   /**
-   * Keep the new-item row on one line when it fits. When four or more cards
-   * would cross the right edge, wrap — four items use a 2×2 grid; larger counts
-   * start wider and step down until they fit.
+   * Keep the new-item row on one line when it fits. Four or more cards wrap
+   * before they cross the open sidebar (or the viewport). Four cards drop to
+   * three columns first, then fewer if that row still hits the right edge.
    * @param {HTMLElement} [modal]
    */
   fitPlacementNewItemRow(modal = document.getElementById('waveCompleteModal')) {
@@ -2362,8 +2350,17 @@ export class WaveSystem {
       return;
     }
 
-    const gutter = 20;
-    const limit = window.innerWidth - gutter;
+    const gutter = 24;
+    // The sidebar sits inside the viewport. A four-card row can clear the window
+    // edge and still run under the panel, so the limit is the panel's left edge.
+    let limit = window.innerWidth - gutter;
+    const panel = document.getElementById('sidePanel');
+    if (panel && !panel.classList.contains('collapsed')) {
+      const panelLeft = panel.getBoundingClientRect().left;
+      if (panelLeft > gutter && panelLeft < window.innerWidth) {
+        limit = Math.min(limit, panelLeft - gutter);
+      }
+    }
     const gap = parseFloat(getComputedStyle(container).columnGap) || 15;
     const cardW = frames[0].offsetWidth || 297;
     const rowWidth = (cols) => cols * cardW + Math.max(0, cols - 1) * gap;
@@ -2382,10 +2379,9 @@ export class WaveSystem {
       container.style.maxWidth = size;
     };
 
-    let cols = frames.length === 4 ? 2 : frames.length - 1;
+    let cols = frames.length === 4 ? 3 : frames.length - 1;
     applyCols(cols);
-    const minCols = frames.length === 4 ? 2 : 1;
-    while (cols > minCols && rightEdge() > limit + 0.5) {
+    while (cols > 1 && rightEdge() > limit + 0.5) {
       cols -= 1;
       applyCols(cols);
     }
@@ -2421,8 +2417,14 @@ export class WaveSystem {
     // Discoveries deferred under wave-complete / placement overlays can present now.
     this.gameState.progressionSystem?.flushDeferredUnlockModals?.();
 
+    // A freshly armed intro (new wave group, tutorial) still plays. Armed is consumed
+    // on the first reveal, so Back → Continue after that lands on the finished map.
+    const introArmed = this.gameState.renderer?._pathIntroArmed === true;
+    const returnToShownMap = this._placementMapShown === true && !introArmed;
     if (!options.skipMapReveal) {
-      if (this.waveInGroup === 1) {
+      if (returnToShownMap && this.waveInGroup === 1) {
+        this.gameState.renderer?.settleMapPresentation?.();
+      } else if (this.waveInGroup === 1) {
         // Already faded in for the first-award tip — don't restart that fade.
         if (this.gameState.renderer?.mapAwaitingReveal) {
           this.gameState.renderer.startMapReveal?.();
@@ -2431,6 +2433,7 @@ export class WaveSystem {
         this.gameState.renderer?.resetMapReveal?.();
       }
     }
+    this._placementMapShown = true;
     this.gameState.renderer?.releaseMapItemEntrances?.();
 
     if (isFinalSurvivalBossWaveGroup(this.gameState)) {
@@ -2542,7 +2545,11 @@ export class WaveSystem {
 
     modal.classList.remove('placement-intro', 'placement-boss-intro');
     if (this.waveInGroup === 1) {
-      this.gameState.renderer?.hideMapUntilReveal?.();
+      if (this._placementMapShown) {
+        this.gameState.renderer?.settleMapPresentation?.();
+      } else {
+        this.gameState.renderer?.hideMapUntilReveal?.();
+      }
     }
 
     modal.classList.add('active', 'upgrade-token-mask', 'placement-phase');
@@ -3827,8 +3834,8 @@ export class WaveSystem {
         finalWave: this.gameState.wave?.number,
         finalWaveGroup: this.currentWaveGroup,
       });
-      this.gameState.meta.useRunStartMetaProgression = false;
-      this.gameState.meta.activeRunProgression = null;
+      // Keep this run's frozen unlock set. Ending the campaign must not
+      // hand end-of-run unlocks to a reload of this same run.
       closeVictory();
       if (typeof window.openSplashScreen === 'function') {
         window.openSplashScreen(false);
@@ -5190,6 +5197,7 @@ export class WaveSystem {
    */
   teardownPlacementPhaseModal(modal, options = {}) {
     if (!modal) return;
+    stopPlacementFireTypePreviews();
     modal.classList.remove('placement-phase');
 
     const keepHero = options.keepHero || this.shouldKeepHeroGraphicForPlacement(modal);
